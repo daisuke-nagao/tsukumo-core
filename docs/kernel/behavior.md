@@ -62,8 +62,8 @@ through test-only link wrappers, which redirect a call to a test version in
 that test program only (the linker's `--wrap` option). They check the record
 and that no later startup step runs. `startup-idle-start-mie` injects the
 failure with interrupts enabled, and `startup-success` checks normal startup
-through the same wrappers. Each passes only when it prints `STARTUP FAILURE OK`
-or `STARTUP SUCCESS OK`.
+through the same wrappers. The [CTest result rules](../developer/testing.md#how-ctest-decides-a-result)
+list the required startup markers.
 
 ## Task stacks
 
@@ -283,14 +283,12 @@ number of messages ahead of it. A constant time for this send would need one
 queue per priority, and so a limit on `msgpri`, which the specification does
 not give.
 
-The budget for this send is `BUDGET_INSTRUCTIONS` in `test/cost.h`, a tenth
-of a 10 ms tick when QEMU runs with `-icount shift=5` (QEMU then counts guest
-time as 2^5 ns per instruction). The budget holds for `QUEUED` queued messages
-(`test/suites/mailbox_cost.c`) in the QEMU Debug and MinSizeRel
-configurations. Latency on hardware needs a measurement on the
-target. The `mailbox-cost` QEMU suite measures these calls, and
-[mailbox-di-budget.md](../developer/notes/mailbox-di-budget.md) records the
-budget and the counts.
+The QEMU `mailbox-cost` suite checks the
+[instruction budget](../../test/cost.h) at the queue length `QUEUED` in
+[mailbox_cost.c](../../test/suites/mailbox_cost.c).
+The [mailbox measurements](../developer/notes/mailbox-di-budget.md) give
+the measured counts and conditions. Hardware latency requires measurements
+on the target.
 
 After `tk_del_mbx`, the messages that were still queued belong to the
 application again. Their links are undefined, and sending a message again

@@ -27,9 +27,8 @@ UINT host_log_count;
 UD host_mtime;
 UD host_mtime_advance_after_low_read;
 
-jmp_buf host_wait_jmp;
-volatile int host_wait_armed;
-volatile int host_waited;
+static jmp_buf s_wait_jmp;
+static jmp_buf *s_active_capture;
 
 static int s_interrupts_enabled;
 static UINT s_stacks_used;
@@ -178,12 +177,26 @@ void host_ei(UINT intsts) {
   // right here: it asked for a switch (the software interrupt is pending) and
   // interrupts come back on. Abandon the call instead, and take the interrupt
   // as the trap would.
-  if (host_wait_armed && s_interrupts_enabled && s_msip != 0 &&
+  if (s_active_capture != NULL && s_interrupts_enabled && s_msip != 0 &&
       current != NULL && current->tskstat == TTS_WAI) {
-    host_wait_armed = 0;
+    jmp_buf *capture = s_active_capture;
+    s_active_capture = NULL;
     s_msip = 0;
-    longjmp(host_wait_jmp, 1);
+    longjmp(*capture, 1);
   }
+}
+
+BOOL host_capture_ei(host_ei_fn restore, UINT intsts) {
+  jmp_buf capture;
+  volatile BOOL switched = FALSE;
+  s_active_capture = &capture;
+  if (setjmp(capture) == 0) {
+    restore(intsts);
+  } else {
+    switched = TRUE;
+  }
+  s_active_capture = NULL;
+  return switched;
 }
 
 BOOL host_interrupts_enabled(void) { return s_interrupts_enabled != 0; }
@@ -213,8 +226,12 @@ tkmc_restore_external_interrupt_frame(void *frame, UW saved_mie_bits) {
 
 void host_arm_wait(void) {
   s_msip = 0;
-  host_wait_armed = 1;
+  s_active_capture = &s_wait_jmp;
 }
+
+void host_disarm_wait(void) { s_active_capture = NULL; }
+
+jmp_buf *host_wait_jmp_buffer(void) { return &s_wait_jmp; }
 
 // How many times the node is on the ring that starts at head.
 static UINT count_in_ring(const tkmc_list_head *head,
@@ -375,8 +392,7 @@ void host_reset(void) {
   }
   host_mtime = 0;
   host_mtime_advance_after_low_read = 0;
-  host_wait_armed = 0;
-  host_waited = 0;
+  s_active_capture = NULL;
   host_handler_calls = 0;
   host_handler_intno = 0;
   s_stacks_used =
@@ -492,18 +508,27 @@ ID host_create_semaphore(void) {
   return semid;
 }
 
-UINT host_count_creatable_semaphores(void) {
+UINT host_count_creatable_objects(host_create_object_fn create, UINT max) {
   UINT created = 0;
   for (;;) {
-    TEST_ASSERT_LESS_OR_EQUAL_UINT(CFN_MAX_SEMID, created);
-    ID semid = tk_cre_sem(
-        &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
-    if (semid < 0) {
-      TEST_ASSERT_EQUAL(E_LIMIT, semid);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT(max, created);
+    ID id = create();
+    if (id < 0) {
+      TEST_ASSERT_EQUAL(E_LIMIT, id);
       return created;
     }
     ++created;
   }
+}
+
+static ID create_semaphore_for_count(void) {
+  return tk_cre_sem(
+      &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+}
+
+UINT host_count_creatable_semaphores(void) {
+  return host_count_creatable_objects(create_semaphore_for_count,
+                                      CFN_MAX_SEMID);
 }
 
 host_context_t host_enter(BOOL in_isr, BOOL interrupts_off) {

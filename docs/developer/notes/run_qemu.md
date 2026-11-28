@@ -144,15 +144,15 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 | `idle-halt` | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite). |
 | `mailbox-cost` | How long mailbox calls keep interrupts disabled. | See [The mailbox-cost suite](#the-mailbox-cost-suite). |
 | `timer-cost` | How long the timer interrupt handler runs when many timed waits end in one tick. | See [The timer-cost suite](#the-timer-cost-suite). |
-| `timer-cost-max` | The worst cases of `timer-cost` again, at the kernel's limit of 31 waits. | No runner. Requires `TIMER COST MAX OK`. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
+| `timer-cost-max` | The worst cases of `timer-cost` again, at the kernel's limit of 31 waits. | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
 
 ### Startup and fatal-stop suites
 
 | Suite | What it checks | Notes |
 | --- | --- | --- |
-| `bss-clear` | The kernel clears `.bss` at boot. QEMU starts with zeroed RAM, so `test/bss_dirty_entry.S`, linked first, fills `.bss` with 0xa5 and then starts the kernel, as a board with dirty RAM would. The entry also leaves a value in `a0`, as boot code does, and `usermain()` must receive it. | No runner. Requires `BOOT ARG OK`, then `BSS OK`, which it prints if no 0xa5 is left. |
-| `startup-<case>` | Six ELFs: `success`, `initial-create`, `initial-start`, `idle-create`, `idle-start` and `idle-start-mie`. At startup the kernel creates and starts the initial task and the idle task. A link-time wrap makes one of those four calls fail, and startup must stop through `tkmc_startup_panic()` with the stage and error recorded, without reaching later steps. `success` checks normal startup through the same wraps. `idle-start-mie` injects the idle-start failure with interrupts enabled. | No runner. Requires `STARTUP SUCCESS OK` or `STARTUP FAILURE OK stage=`. |
-| `panic-illegal`, `panic-load-fault`, `panic-bad-stack` | A fatal trap stops the kernel and reports its cause: an illegal instruction, a load from an unmapped address, and an illegal instruction run with a stack pointer that points at nothing. The machine stops at the trap, so each ELF causes one trap. Its replaced `tkmc_panic()` (`test/panic_hook.c`) prints `PANIC OK` only if `mcause`, `mepc` and `mtval` are as expected. | Requires `PANIC OK`. |
+| `bss-clear` | The kernel clears `.bss` at boot. QEMU starts with zeroed RAM, so `test/bss_dirty_entry.S`, linked first, fills `.bss` with 0xa5 and then starts the kernel, as a board with dirty RAM would. The entry also leaves a value in `a0`, as boot code does, and `usermain()` must receive it. | No runner. The success marker requires both the boot argument and cleared memory checks. |
+| `startup-<case>` | Six ELFs: `success`, `initial-create`, `initial-start`, `idle-create`, `idle-start` and `idle-start-mie`. At startup the kernel creates and starts the initial task and the idle task. A link-time wrap makes one of those four calls fail, and startup must stop through `tkmc_startup_panic()` with the stage and error recorded, without reaching later steps. `success` checks normal startup through the same wraps. `idle-start-mie` injects the idle-start failure with interrupts enabled. | No runner. |
+| `panic-illegal`, `panic-load-fault`, `panic-bad-stack` | A fatal trap stops the kernel and reports its cause: an illegal instruction, a load from an unmapped address, and an illegal instruction run with a stack pointer that points at nothing. The machine stops at the trap, so each ELF causes one trap. Its replaced `tkmc_panic()` (`test/panic_hook.c`) checks `mcause`, `mepc` and `mtval`. | No runner. |
 | `task-context-<case>` | Fifteen ELFs built from `test/suites/task_context.c`, one case each: calls made from an ISR, with interrupts disabled or with no current task. See [The task-context suites](#the-task-context-suites). | All but `isr` have no runner, and each requires a marker line. |
 
 ### Test-runner self-tests
@@ -188,9 +188,8 @@ Each `task-context-<case>` suite is one ELF built from
 `test/suites/task_context.c` with one case:
 
 - `isr`: calls that an ISR may make, from the real timer trap, and the task
-  switch that follows. It uses the runner and requires `1 Tests 0 Failures`.
-- `no-current-wait`: wait calls made before any task runs. It requires
-  `NO CURRENT WAIT OK`.
+  switch that follows. It uses the runner.
+- `no-current-wait`: wait calls made before any task runs.
 - `di-ext`, `di-exd`, `isr-ext`, `isr-exd`, `no-current-ext` and
   `no-current-exd`: `tk_ext_tsk()` or `tk_exd_tsk()` called with interrupts
   disabled, from an ISR, or with no current task.
@@ -202,8 +201,9 @@ Each `task-context-<case>` suite is one ELF built from
   interrupts disabled, which ends in `tk_ext_tsk()`.
 
 In every case but `isr` and `no-current-wait` the kernel must stop through
-`tkmc_context_panic()` with `E_CTX` recorded and the task state unchanged, and
-the suite requires `CONTEXT STOP OK`.
+`tkmc_context_panic()` with `E_CTX` recorded and the task state unchanged.
+The [CTest result rules](../testing.md#how-ctest-decides-a-result) list the
+required markers.
 
 ### The interrupt suite
 
@@ -320,4 +320,4 @@ reach that limit because its runner and case task take two tasks.
   waits longest first and that they began in one tick, and that the call found
   32 tick edges and ended 31 waits.
 - It prints its counts on lines that start with `timer-cost-max:` and passes
-  only when it prints `TIMER COST MAX OK`.
+  only when it prints the [required marker](../testing.md#how-ctest-decides-a-result).

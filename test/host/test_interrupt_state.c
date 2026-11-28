@@ -29,6 +29,8 @@ static const row_t s_rows[] = {
     {FALSE, FALSE, FALSE, TRUE}, {FALSE, FALSE, TRUE, TRUE},
 };
 
+static void restore_interrupts(UINT intsts) { EI(intsts); }
+
 // Bit positions for the two checks within each row of the mismatch mask.
 enum {
   CHECK_ON,    // Interrupts after EI() are as expected.
@@ -139,29 +141,15 @@ test_ei_turning_interrupts_off_keeps_switch_request_for_later(void) {
                              "tk_slp_tsk did not restore interrupts");
   }
 
-  // Arm a second wait; this request must survive EI(off) and switch at EI(0).
-  host_arm_wait();
+  // This request must survive EI(off) and switch at EI(0).
   out_w(HOST_MSIP, 1);
 
-  // Each EI() installs its own jump target in this frame so a jump returns to
-  // the matching restore.
-  volatile BOOL switched = FALSE;
-  if (setjmp(host_wait_jmp) == 0) {
-    EI(off);
-  } else {
-    switched = TRUE;
-  }
-  const BOOL disabled_restore_did_not_switch = !switched;
+  const BOOL disabled_restore_did_not_switch =
+      !host_capture_ei(restore_interrupts, off);
   const BOOL request_survived_disabled_restore = in_w(HOST_MSIP) == 1;
   const BOOL disabled_after_restore = !host_interrupts_enabled();
 
-  switched = FALSE;
-  if (setjmp(host_wait_jmp) == 0) {
-    EI(0);
-  } else {
-    switched = TRUE;
-  }
-  const BOOL enabled_restore_switched = switched;
+  const BOOL enabled_restore_switched = host_capture_ei(restore_interrupts, 0);
   const BOOL enabled_after_restore = host_interrupts_enabled();
   const BOOL request_consumed_by_enabled_restore = in_w(HOST_MSIP) == 0;
   host_check_kernel_queues();

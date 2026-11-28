@@ -197,9 +197,13 @@ extern void host_two_tasks_and_objects(void);
 // Creates a semaphore with no units, a maximum of 1 and a FIFO wait queue.
 extern ID host_create_semaphore(void);
 
-// Creates semaphores, event flags or mailboxes until the kernel refuses with
-// E_LIMIT, and returns how many it made. Nothing deletes them. A free list that
-// does not end fails the test instead of hanging it.
+// Creates objects until the kernel refuses with E_LIMIT, and returns how many
+// it made. max bounds the loop if a broken create function never refuses.
+typedef ID (*host_create_object_fn)(void);
+extern UINT host_count_creatable_objects(host_create_object_fn create,
+                                         UINT max);
+
+// Existing semaphore-specific entry point, retained for its callers.
 extern UINT host_count_creatable_semaphores(void);
 
 // The execution context of a call: in_isr is the state the RV32 trap entries
@@ -252,32 +256,35 @@ extern UINT host_handler_intno;
 extern void host_counting_handler(UINT intno);
 extern const T_DINT host_counting_hlng;
 
-extern jmp_buf host_wait_jmp;
-extern volatile int host_wait_armed;
-extern volatile int host_waited;
-
 // Arms HOST_EXPECT_WAIT, and clears a software interrupt request an earlier
 // call may have left: on the target the switch would have taken it already,
 // and a request the statement itself does not make must not count.
 extern void host_arm_wait(void);
+extern void host_disarm_wait(void);
+extern jmp_buf *host_wait_jmp_buffer(void);
+
+// Runs an EI-like callback inside a frame that can safely catch the fake
+// machine's switch longjmp, returning whether the callback switched out.
+typedef void (*host_ei_fn)(UINT intsts);
+extern BOOL host_capture_ei(host_ei_fn restore, UINT intsts);
 
 // Runs statement, and stops it where the current task would be switched out:
 // the task is waiting, a context switch has been requested by the statement
 // (the machine software interrupt is pending) and interrupts are back on.
 // Stores in waited (a BOOL lvalue) whether that happened, and asserts nothing.
-// The setjmp() has to expand in the caller's frame, so this is a macro and the
-// three variables above stay visible.
+// setjmp() stays in the caller's frame; its jump buffer and arm state are
+// private to fakes.c.
 #define HOST_TRY_WAIT(waited, statement)                                       \
   do {                                                                         \
-    host_waited = 0;                                                           \
-    if (setjmp(host_wait_jmp) == 0) {                                          \
+    volatile BOOL host_did_wait = FALSE;                                       \
+    if (setjmp(*host_wait_jmp_buffer()) == 0) {                                \
       host_arm_wait();                                                         \
       statement;                                                               \
     } else {                                                                   \
-      host_waited = 1;                                                         \
+      host_did_wait = TRUE;                                                    \
     }                                                                          \
-    host_wait_armed = 0;                                                       \
-    (waited) = host_waited;                                                    \
+    host_disarm_wait();                                                        \
+    (waited) = host_did_wait;                                                  \
   } while (0)
 
 // HOST_TRY_WAIT, failing the test if the statement returns instead, or if it
