@@ -120,7 +120,7 @@ static void tk_wai_sem_times_out_not_before_limit(void) {
 // is ready at once, but it cannot run, and a signal that comes in the meantime
 // must not treat it as a waiter any more. The unit stays, and the waiter still
 // returns E_TMOUT when it runs.
-enum { LATE_PRIORITY = 5, SPIN_MS = 100 };
+enum { LATE_PRIORITY = 5, STARTUP_DELAY_MS = 10, SPIN_MS = 100 };
 _Static_assert(LATE_PRIORITY > TEST_CASE_PRIORITY,
                "the waiter must not run while the case spins");
 
@@ -131,24 +131,23 @@ typedef struct {
 
 static timed_wait_t g_timed;
 
-static void timed_waiter(void *arg) {
+static ER wait_on_semaphore(void *arg) {
   timed_wait_t *timed = arg;
-  timed->result = tk_wai_sem(timed->semid, 1, TIMEOUT_MS);
-  test_checkpoint();
+  return tk_wai_sem(timed->semid, 1, TIMEOUT_MS);
 }
+
+static test_callback_task_t g_timed_task = {wait_on_semaphore, &g_timed,
+                                            &g_timed.result};
 
 static void tk_sig_sem_after_wait_timeout_keeps_unit(void) {
   g_timed.semid = create_semaphore(0, 1);
   g_timed.result = E_SYS;
 
-  test_spawn(timed_waiter, LATE_PRIORITY, &g_timed);
-  tk_dly_tsk(10); // The waiter is below the case: it runs now, and blocks.
+  test_spawn(test_run_callback_task, LATE_PRIORITY, &g_timed_task);
 
   // Spin without blocking, past the waiter's time limit. The waiter is ready
   // by then and is starved by the case.
-  UW start = test_mtime();
-  while ((UW)(test_mtime() - start) < SPIN_MS * TEST_MTIME_PER_MS) {
-  }
+  test_delay_then_spin(STARTUP_DELAY_MS, SPIN_MS);
 
   TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(g_timed.semid, 1));
   test_join_expect(1);

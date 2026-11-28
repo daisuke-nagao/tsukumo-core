@@ -73,6 +73,25 @@ enum { MAX_LIMIT_MS = 400000 };
 // mtime of the QEMU virt machine ticks at 10 MHz (TEST_MTIME_PER_MS per ms).
 UW test_mtime(void) { return in_w(CLINT_BASE_ADDRESS + CLINT_MTIME_OFFSET); }
 
+__attribute__((noinline)) UW test_read_sp(void) {
+  UW sp;
+  __asm__ volatile("mv %0, sp" : "=r"(sp));
+  return sp;
+}
+
+void test_run_callback_task(void *arg) {
+  test_callback_task_t *task = arg;
+  *task->result = task->fn(task->arg);
+  test_checkpoint();
+}
+
+void test_delay_then_spin(RELTIM delay_ms, RELTIM spin_ms) {
+  tk_dly_tsk(delay_ms);
+  UW start = test_mtime();
+  while ((UW)(test_mtime() - start) < (UW)spin_ms * TEST_MTIME_PER_MS) {
+  }
+}
+
 UW test_mtime_mid_tick(void) {
   // tk_dly_tsk() returns right after a tick edge. Then spin for half a tick.
   tk_dly_tsk(1);

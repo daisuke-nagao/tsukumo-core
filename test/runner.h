@@ -69,6 +69,23 @@ enum { TEST_RUNNER_PRIORITY = 1, TEST_CASE_PRIORITY = 4 };
 enum { TEST_MTIME_PER_MS = 10000 };
 extern UW test_mtime(void);
 
+/// Reads sp inside a non-inlined function. The sample includes any frame
+/// the compiler allocates for this function.
+extern UW test_read_sp(void);
+
+/// A child callback and its argument, for a child that records an API result
+/// before reaching the runner checkpoint.
+typedef struct {
+  ER (*fn)(void *);
+  void *arg;
+  volatile ER *result;
+} test_callback_task_t;
+extern void test_run_callback_task(void *arg);
+
+/// Delays so a lower-priority child can enter its wait, then spins for the
+/// given time while it remains starved by the case.
+extern void test_delay_then_spin(RELTIM delay_ms, RELTIM spin_ms);
+
 /// Returns test_mtime() taken in the middle of a kernel tick (10 ms). A timed
 /// wait of n ticks lasts between n-1 and n ticks from an arbitrary start, so a
 /// lower-bound check can only tell "n ticks" from "n-1 ticks" when the start is

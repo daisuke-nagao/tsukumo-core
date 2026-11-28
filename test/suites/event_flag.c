@@ -22,7 +22,9 @@ enum {
   CASE_WAIT_MS = 1000,
   CHILD_WAIT_MS = 2000,
   TIMEOUT_MS = 50,
-  SETTER_PRIORITY = 5
+  SETTER_PRIORITY = 5,
+  TIMEOUT_STARTUP_DELAY_MS = 10,
+  TIMEOUT_SPIN_MS = 100
 };
 _Static_assert(SETTER_PRIORITY > TEST_CASE_PRIORITY,
                "the child must not run until the case blocks");
@@ -192,8 +194,6 @@ static void tk_wai_flg_refuses_second_waiter_on_single_wait_flag(void) {
 // is ready at once, but it cannot run, and a set that comes in the meantime
 // must not treat it as a waiter any more. It asked for TWF_CLR, so a waiter
 // that was woken wrongly would clear the pattern the setter left.
-enum { SPIN_MS = 100 };
-
 typedef struct {
   ID flgid;
   volatile ER result;
@@ -201,26 +201,25 @@ typedef struct {
 
 static timed_wait_t g_timed;
 
-static void timed_waiter(void *arg) {
+static ER wait_on_event_flag(void *arg) {
   timed_wait_t *timed = arg;
   UINT flgptn = 0;
-  timed->result = tk_wai_flg(timed->flgid, 0x00000001, TWF_ANDW | TWF_CLR,
-                             &flgptn, TIMEOUT_MS);
-  test_checkpoint();
+  return tk_wai_flg(timed->flgid, 0x00000001, TWF_ANDW | TWF_CLR, &flgptn,
+                    TIMEOUT_MS);
 }
+
+static test_callback_task_t g_timed_task = {wait_on_event_flag, &g_timed,
+                                            &g_timed.result};
 
 static void tk_set_flg_after_wait_timeout_keeps_pattern(void) {
   g_timed.flgid = create_flag(TA_TFIFO | TA_WSGL, 0);
   g_timed.result = E_SYS;
 
-  test_spawn(timed_waiter, SETTER_PRIORITY, &g_timed);
-  tk_dly_tsk(10); // The waiter is below the case: it runs now, and blocks.
+  test_spawn(test_run_callback_task, SETTER_PRIORITY, &g_timed_task);
 
   // Spin without blocking, past the waiter's time limit. The waiter is ready
   // by then and is starved by the case.
-  UW start = test_mtime();
-  while ((UW)(test_mtime() - start) < SPIN_MS * TEST_MTIME_PER_MS) {
-  }
+  test_delay_then_spin(TIMEOUT_STARTUP_DELAY_MS, TIMEOUT_SPIN_MS);
 
   TEST_ASSERT_EQUAL(E_OK, tk_set_flg(g_timed.flgid, 0x00000001));
   test_join_expect(1);

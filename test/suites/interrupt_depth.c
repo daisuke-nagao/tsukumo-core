@@ -102,15 +102,6 @@ void *__wrap_schedule(void *frame) {
   return __real_schedule(frame);
 }
 
-// Not forced inline: at -O0 every inlined copy would add to the frame of each
-// level and so to the stack figures. At -O0 it is a call that reads the stack
-// pointer inside its own 16-byte frame, 16 bytes below the caller's.
-static UW current_sp(void) {
-  UW sp;
-  __asm__ volatile("mv %0, sp" : "=r"(sp));
-  return sp;
-}
-
 static UW threshold(void) { return in_w(PLIC_THRESHOLD_REG); }
 
 static UINT source_of(UINT level) { return (level % 2) ? UART_IRQ : RTC_IRQ; }
@@ -266,7 +257,7 @@ static inline __attribute__((always_inline)) void level_body(UINT intno) {
   level->entry_order = ++s_order;
   level->intno = intno;
   level->depth = depth;
-  level->sp_entry = current_sp();
+  level->sp_entry = test_read_sp();
   level->mstatus_entry = test_read_mstatus();
   level->mie_entry = test_read_mie();
   level->threshold_entry = threshold();
@@ -285,7 +276,7 @@ static inline __attribute__((always_inline)) void level_body(UINT intno) {
 
   if (depth < NEST_DEPTH && !s_abort) {
     UINT next = source_of(depth + 1);
-    level->sp_before_child = current_sp();
+    level->sp_before_child = test_read_sp();
     if (depth >= 2) {
       EndOfInt(next); // The claim of level depth-1, on the source reused next.
     }
@@ -300,7 +291,7 @@ static inline __attribute__((always_inline)) void level_body(UINT intno) {
       level->threshold_after_child = threshold();
       level->mstatus_after_child = test_read_mstatus();
       level->mie_after_child = test_read_mie();
-      level->sp_after_child = current_sp();
+      level->sp_after_child = test_read_sp();
       UINT intsts;
       DI(intsts);
       if (!stack_boundary_ok()) {
@@ -318,7 +309,7 @@ static inline __attribute__((always_inline)) void level_body(UINT intno) {
     raise_a_request_that_must_wait(intno);
   }
 
-  level->sp_exit = current_sp();
+  level->sp_exit = test_read_sp();
   level->exit_order = ++s_order;
   level->done = 1;
 }
@@ -365,7 +356,7 @@ static BOOL paint_task_stack_prefix(task_view_t *view) {
     return FALSE;
   }
   view->task_bottom = view->task_top - TASK_STACK_SIZE;
-  UW sampled_sp = current_sp();
+  UW sampled_sp = test_read_sp();
   if (sampled_sp <= view->task_bottom + TASK_STACK_GUARD ||
       sampled_sp > view->task_top) {
     return FALSE;

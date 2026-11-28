@@ -9,10 +9,7 @@ suites count instructions, for this note and the other measurement notes.
 
 ## Summary
 
-- The budget is 31250 instructions for one handler call. That is a tenth of a
-  10 ms kernel tick when QEMU runs with `-icount shift=5`, the default for the
-  QEMU tests, under which each instruction counts as 32 ns of guest time (see
-  [How instructions are counted](#how-instructions-are-counted)).
+- The [instruction budget](#the-budget) applies to each handler call.
 - The handler normally reads one coherent `mtime` sample, then counts all
   edges up to that sample. The
   [single-sample measurements](#single-sample-measurements) compare the cost
@@ -34,10 +31,10 @@ suites count instructions, for this note and the other measurement notes.
 ## The budget
 
 The handler runs in the timer interrupt, with interrupts disabled. The budget
-allows the handler, by itself, at most a tenth of a kernel tick: 31250
-instructions. The count is the one the cost suites read around the handler. It
-leaves out the trap entry, the saving of registers, `schedule()` and the task
-switches.
+is `BUDGET_INSTRUCTIONS` in [test/cost.h](../../../test/cost.h), a tenth of a
+kernel tick at the default instruction-clock shift of 5. The cost suites
+count only the instructions in the handler. Trap entry, register saves,
+`schedule()` and task switches are outside the measurement.
 
 The budget is that count at any `-icount` shift. The handler spends the same
 instructions at any shift, and the shift only changes how many a tick holds.
@@ -56,23 +53,12 @@ The cost suites (`qemu-timer-cost`, `qemu-timer-cost-max` and
 `qemu-mailbox-cost`) count instructions, not time.
 [run_qemu.md](run_qemu.md) describes how the QEMU suites run.
 
-- The QEMU tests run QEMU with `-icount shift=N,sleep=off`, where N is the
-  CMake cache variable `QEMU_ICOUNT_SHIFT` (default 5, set in
-  `CMakeLists.txt`). Under `-icount`, guest
-  time follows the number of instructions the guest has run, and one
-  instruction takes 2^N ns. At shift 5 an instruction takes 32 ns, so a 10 ms
-  tick holds 312500 instructions. At shift 8 a tick holds about 39000.
-- `minstret` is the RISC-V machine-mode counter of retired (completed)
-  instructions. A suite reads it before and after the code it measures, and
-  the difference is the count.
-- QEMU counts instructions in `minstret` only under `-icount`. On the host
-  clock it returns host timer ticks, which are not comparable. The cost suites
-  therefore have no `-hostclock` run (the extra host-clock run that other QEMU
-  suites get), and CMake registers them only when it finds QEMU at configure
-  time and `QEMU_ICOUNT_SHIFT` is a number of 8 or less.
-- The counts do not depend on host timing.
-- QEMU models no cache and no memory delay, and 312500 instructions per tick
-  is a property of the `-icount` setting. A board will differ.
+The suites subtract the two `minstret` readings around the measured code.
+[Guest clock and host-clock runs](../testing.md#guest-clock-and-host-clock-runs)
+explains the counter, the CTest registration rules and how clock shifts turn an
+instruction count into guest time. A 10 ms tick holds about 39000 instructions
+at shift 8. The counts do not depend on host timing. QEMU models no cache or
+memory delay, so measurement on a board is required for hardware latency.
 
 ## What is measured
 

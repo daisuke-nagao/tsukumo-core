@@ -264,6 +264,35 @@ test_tk_cre_tsk_refuses_every_broken_packet_and_changes_nothing(void) {
       TEST_ASSERT_EQUAL_MESSAGE(next_free, tk_cre_tsk(&ok), label);
     }
   }
+
+  // Keep the original refusal order in one loaded state: the running task is
+  // followed by just the next-lowest-priority ready task.
+  host_reset();
+  ID running = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(running);
+  ID ready = host_make_task(HOST_HIGH_PRIORITY + 1);
+  TEST_ASSERT_EQUAL_UINT(TTS_RUN, tkmc_tcbs[running - 1].tskstat);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, tkmc_tcbs[ready - 1].tskstat);
+  T_CTSK refused[] = {
+      packet_with_priority(0),
+      packet_with_stack(s_stack, FRAME_BYTES),
+      packet_with_stack(byte_offset(s_stack, 8), 512),
+      packet_with_stack(wrapping_address(), 256),
+  };
+  ID next_free = tkmc_list_first_entry(&tkmc_free_tcb, TCB, head)->tskid;
+  for (UINT i = 0; i < HOST_COUNT(refused); ++i) {
+    char label[96];
+    snprintf(label, sizeof(label), "ordered refusal %u", i);
+    ID free_before = tkmc_list_first_entry(&tkmc_free_tcb, TCB, head)->tskid;
+    TEST_ASSERT_EQUAL_MESSAGE(next_free, free_before, label);
+    check_refused_with(&refused[i], E_PAR, label);
+    TEST_ASSERT_EQUAL_MESSAGE(
+        free_before, tkmc_list_first_entry(&tkmc_free_tcb, TCB, head)->tskid,
+        label);
+  }
+  T_CTSK ok = valid_packet();
+  TEST_ASSERT_EQUAL(next_free, tk_cre_tsk(&ok));
+  host_check_kernel_queues();
 }
 
 static void test_tk_cre_tsk_accepts_highest_and_lowest_priority(void) {
@@ -352,30 +381,6 @@ test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error(void) {
       check_refused(&broken[i], E_RSATR);
     }
   }
-}
-
-static void
-test_tk_cre_tsk_refused_creation_changes_nothing_and_takes_no_slot(void) {
-  // Something is running and something is ready, so that a refusal that
-  // touched either would show.
-  ID running = host_make_task(HOST_HIGH_PRIORITY);
-  host_set_current(running);
-  host_make_task(HOST_HIGH_PRIORITY + 1);
-
-  T_CTSK refused[] = {
-      packet_with_priority(0),
-      packet_with_stack(s_stack, FRAME_BYTES),
-      packet_with_stack(byte_offset(s_stack, 8), 512),
-      packet_with_stack(wrapping_address(), 256),
-  };
-  for (UINT i = 0; i < HOST_COUNT(refused); ++i) {
-    check_refused(&refused[i], E_PAR);
-  }
-
-  // The next free TCB is still the one that was next.
-  ID expected = tkmc_list_first_entry(&tkmc_free_tcb, TCB, head)->tskid;
-  T_CTSK ok = valid_packet();
-  TEST_ASSERT_EQUAL(expected, tk_cre_tsk(&ok));
 }
 
 static void test_tk_cre_tsk_refusals_do_not_use_up_task_capacity(void) {
@@ -619,7 +624,6 @@ void run_task_tests(void) {
   RUN_TEST(test_tk_cre_tsk_requires_alignment_only_at_end_of_stack);
   RUN_TEST(
       test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error);
-  RUN_TEST(test_tk_cre_tsk_refused_creation_changes_nothing_and_takes_no_slot);
   RUN_TEST(test_tk_cre_tsk_refusals_do_not_use_up_task_capacity);
   RUN_TEST(
       test_tk_wup_tsk_bounds_wakeup_count_for_ready_and_non_sleep_waiting_tasks);

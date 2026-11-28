@@ -1263,12 +1263,6 @@ static volatile UINT s_spin_ms;
 static volatile INT s_rtc_level;
 static volatile BOOL s_inner_wakes;
 
-static UW current_sp(void) {
-  UW sp;
-  __asm__ volatile("mv %0, sp" : "=r"(sp));
-  return sp;
-}
-
 static UW read_mip(void) {
   UW mip;
   __asm__ volatile("csrr %0, mip" : "=r"(mip));
@@ -1290,7 +1284,7 @@ static void nested_inner_handler(UINT intno) {
   }
   event(EV_INNER);
   s_inner_depth = tkmc_isr_depth;
-  s_inner_sp = current_sp();
+  s_inner_sp = test_read_sp();
   s_inner_threshold = in_w(PLIC_THRESHOLD_REG);
   s_inner_ran = TRUE;
   if (s_inner_wakes) {
@@ -1308,7 +1302,7 @@ static void nested_outer_handler(UINT intno) {
   out_b(UART_IER, 0);
   event(EV_OUTER_START);
   s_outer_depth = tkmc_isr_depth;
-  s_outer_sp = current_sp();
+  s_outer_sp = test_read_sp();
   s_outer_threshold = in_w(PLIC_THRESHOLD_REG);
   s_outer_mie = test_read_mie();
   if ((s_outer_mie & MIE_TIMER_AND_SOFTWARE) != 0) {
@@ -1614,7 +1608,7 @@ void asm_irq_callback(UINT intno, void *frame) {
     }
     event(EV_INNER);
     s_inner_depth = tkmc_isr_depth;
-    s_inner_sp = current_sp();
+    s_inner_sp = test_read_sp();
     s_inner_threshold = in_w(PLIC_THRESHOLD_REG);
     s_inner_ran = TRUE;
     if (s_inner_wakes) {
@@ -1634,7 +1628,7 @@ void asm_irq_callback(UINT intno, void *frame) {
     s_mixed_software_start = s_schedule_calls[TRAP_SOFTWARE];
     event(EV_OUTER_START);
     s_outer_depth = tkmc_isr_depth;
-    s_outer_sp = current_sp();
+    s_outer_sp = test_read_sp();
     s_outer_threshold = in_w(PLIC_THRESHOLD_REG);
     s_outer_mie = test_read_mie();
     EI(0);
