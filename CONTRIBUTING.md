@@ -42,6 +42,28 @@ After `pre-commit install`, the hooks run on every `git commit`. The first
 commit downloads the hooks, so it needs network access. If a hook changes a
 file, the commit stops: stage the change and commit again.
 
+## Continuous integration
+
+GitHub Actions runs for pull requests and pushes to `main`. Its checks cover
+the `host` tests with AddressSanitizer and UndefinedBehaviorSanitizer, the six
+RISC-V optimization and LTO presets (`debug`, `debug-lto`, `relwithdebinfo`,
+`relwithdebinfo-lto`, `minsizerel` and `minsizerel-lto`) with instruction-count
+clock shift 5 and host-clock runs, interrupt-completion traces, and pre-commit
+hooks across all files. See
+[Building and running the tests](docs/developer/testing.md) for test details and
+local build commands.
+
+To inspect a failure, open the pull request's **Checks** (or the repository's
+**Actions** page for a push), select the failed workflow run and job, then
+expand the failed step. Build output and CTest's `--output-on-failure` output
+show the command and failing test. Reproduce locally with the matching command
+from the testing guide: use `ctest --preset host` for host failures; for an
+RV32 failure, configure and build the named preset with
+`-DQEMU_ICOUNT_SHIFT=5`, then run CTest in `../build/<preset>` with
+`--output-on-failure --no-tests=error`. This runs the shift-5 tests, host-clock
+tests and registered completion traces. For formatting or lint failures,
+install the hooks as above and run `pre-commit run --all-files`.
+
 ## Make a change
 
 1. Start a branch from `main`. The branch name is up to you.
