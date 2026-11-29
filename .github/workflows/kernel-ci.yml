@@ -63,7 +63,7 @@ jobs:
       - name: Install build and emulation tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes clang-21 lld-21 llvm-21 cmake ninja-build qemu-system-misc
+          sudo apt-get install --yes clang-21 lld-21 llvm-21 cmake ninja-build qemu-system-riscv
           llvm_bin=/usr/lib/llvm-21/bin
           test -x "$llvm_bin/clang"
           test -x "$llvm_bin/ld.lld"
