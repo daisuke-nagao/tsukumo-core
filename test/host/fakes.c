@@ -27,6 +27,24 @@ UINT host_log_count;
 UD host_mtime;
 UD host_mtime_advance_after_low_read;
 
+// Compatibility C entry used by host tests. The RV32 trap entry uses
+// prepare/finish directly so TA_ASM handlers are entered without a live C
+// dispatcher frame; encountering TA_ASM here is a fatal context error.
+void host_external_interrupt(void) {
+  tkmc_interrupt_context ctx;
+  tkmc_prepare_external_interrupt(&ctx, NULL);
+  if (ctx.intno == 0) {
+    return;
+  }
+  if ((ctx.kind & TKMC_INTERRUPT_KIND_MASK) == TKMC_INTERRUPT_KIND_ASM) {
+    tkmc_invalid_ret_int();
+  }
+  if ((ctx.kind & TKMC_INTERRUPT_KIND_MASK) == TKMC_INTERRUPT_KIND_HLNG) {
+    ((void (*)(UINT))ctx.handler)(ctx.intno);
+  }
+  tkmc_finish_external_interrupt(&ctx);
+}
+
 static jmp_buf s_wait_jmp;
 static jmp_buf *s_active_capture;
 

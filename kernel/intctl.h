@@ -42,11 +42,6 @@ extern __attribute__((__noreturn__)) void tkmc_invalid_ret_int(void);
 // after .bss is cleared and before interrupts are enabled.
 extern void tkmc_init_intctl(void);
 
-// Compatibility C entry used by host tests/wrappers. The RV32 trap entry uses
-// prepare/finish directly so TA_ASM handlers are entered without a live C
-// dispatcher frame; encountering TA_ASM here is a fatal context error.
-extern void tkmc_external_interrupt(void);
-
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */
