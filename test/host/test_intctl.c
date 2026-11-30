@@ -27,7 +27,7 @@ test_external_interrupt_with_no_source_calls_no_handler_and_completes_nothing(
                                &(T_DINT){.intatr = TA_HLNG,
                                          .inthdr = (FP)host_counting_handler}));
   host_plic_set_enabled(HOST_SOME_SOURCE, TRUE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_EQUAL_UINT(0, host_handler_calls);
   TEST_ASSERT_EQUAL_UINT(0, host_write_count(host_plic_claim_port()));
   TEST_ASSERT_TRUE(host_plic_is_enabled(HOST_SOME_SOURCE));
@@ -49,7 +49,7 @@ test_default_handler_switches_off_source_beyond_table_and_completes_it(void) {
     host_plic_set_priority(src, 1);
     host_log_count = 0; // One claim leaves a few entries; the log is small.
     host_plic_raise(src);
-    tkmc_external_interrupt();
+    host_external_interrupt();
     for (UINT other = 1; other < PLIC_SOURCE_COUNT; ++other) {
       TEST_ASSERT_EQUAL_MESSAGE(other != src, host_plic_is_enabled(other),
                                 "only the claimed source is switched off");
@@ -70,7 +70,7 @@ test_tk_def_int_serves_first_and_last_interrupt_number_with_own_number(void) {
     TEST_ASSERT_EQUAL(E_OK, tk_def_int(edges[i], &host_counting_hlng));
     EnableInt(edges[i], 1);
     host_plic_raise(edges[i]);
-    tkmc_external_interrupt();
+    host_external_interrupt();
     TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
     TEST_ASSERT_EQUAL_UINT(edges[i], host_handler_intno);
   }
@@ -152,7 +152,7 @@ static void test_tk_def_int_refused_definition_keeps_old_handler(void) {
   TEST_ASSERT_EQUAL(E_RSATR, tk_def_int(HOST_SOME_SOURCE, &unknown_attribute));
   EnableInt(HOST_SOME_SOURCE, 1);
   host_plic_raise(HOST_SOME_SOURCE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
   TEST_ASSERT_EQUAL_UINT(HOST_SOME_SOURCE, host_handler_intno);
 }
@@ -169,7 +169,7 @@ static void test_tk_def_int_refuses_call_in_isr_state(void) {
   tkmc_isr_depth = 0;
   EnableInt(HOST_SOME_SOURCE, 1);
   host_plic_raise(HOST_SOME_SOURCE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_EQUAL_UINT_MESSAGE(0, host_handler_calls,
                                  "a refused call defined a handler");
 }
@@ -189,7 +189,7 @@ static void test_disable_int_in_handler_still_completes_source(void) {
                                              .inthdr = (FP)disabling_handler}));
   EnableInt(HOST_SOME_SOURCE, 1);
   host_plic_raise(HOST_SOME_SOURCE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
   TEST_ASSERT_FALSE_MESSAGE(host_plic_is_enabled(HOST_SOME_SOURCE),
                             "the handler's DisableInt() was undone");
@@ -204,7 +204,7 @@ static void
 test_default_handler_completes_source_before_switching_it_off(void) {
   EnableInt(HOST_SOME_SOURCE, 1);
   host_plic_raise(HOST_SOME_SOURCE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_FALSE(host_plic_is_enabled(HOST_SOME_SOURCE));
   TEST_ASSERT_EQUAL_UINT(0, host_plic_ignored_completions());
   TEST_ASSERT_EQUAL_UINT(HOST_SOME_SOURCE,
@@ -248,7 +248,7 @@ static void test_handler_runs_with_threshold_at_priority_of_its_source(void) {
   defines(HOST_OUTER_SOURCE, threshold_probe);
   EnableInt(HOST_OUTER_SOURCE, 3);
   host_plic_raise(HOST_OUTER_SOURCE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(3, s_threshold_seen,
                                  "the threshold in the handler");
@@ -260,7 +260,7 @@ static void nesting_handler(UINT intno) {
   (void)intno;
   s_threshold_seen = host_plic_threshold();
   host_plic_raise(HOST_INNER_SOURCE);
-  tkmc_external_interrupt(); // The trap of a higher priority source.
+  host_external_interrupt(); // The trap of a higher priority source.
   s_threshold_seen_after_nested = host_plic_threshold();
 }
 
@@ -275,7 +275,7 @@ static void test_nested_trap_raises_threshold_and_restores_outer_one(void) {
   EnableInt(HOST_OUTER_SOURCE, 2);
   EnableInt(HOST_INNER_SOURCE, 5);
   host_plic_raise(HOST_OUTER_SOURCE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_EQUAL_UINT(2, s_threshold_seen);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(5, s_inner_threshold_seen,
                                  "the threshold in the nested handler");
@@ -291,7 +291,7 @@ static void
 test_default_handler_leaves_threshold_alone_for_source_without_handler(void) {
   EnableInt(QUIET_SOURCE, 6);
   host_plic_raise(QUIET_SOURCE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_FALSE(host_plic_is_enabled(QUIET_SOURCE));
   TEST_ASSERT_EQUAL_UINT(0, host_plic_threshold_highest());
 }
@@ -309,7 +309,7 @@ static void test_enable_int_keeps_threshold_it_finds(void) {
   defines(HOST_OUTER_SOURCE, enabling_handler);
   EnableInt(HOST_OUTER_SOURCE, 4);
   host_plic_raise(HOST_OUTER_SOURCE);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_EQUAL_UINT_MESSAGE(4, s_threshold_seen,
                                  "EnableInt() changed the threshold");
 

@@ -67,6 +67,10 @@ extern UD host_mtime_advance_after_low_read;
 // found them, on every path out.
 extern BOOL host_interrupts_enabled(void);
 
+// Compatibility C entry for host interrupt tests. The RV32 trap entry calls
+// prepare/finish directly.
+extern void host_external_interrupt(void);
+
 // The kernel's timer queue and timer interrupt handler, which timer.h does not
 // declare.
 extern tkmc_list_head tkmc_timer_queue;

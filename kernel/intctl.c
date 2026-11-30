@@ -142,7 +142,7 @@ static void tkmc_complete_external_interrupt(tkmc_interrupt_context *ctx) {
 }
 
 // The threshold precedes completion so the next PLIC claim sees the priority
-// of the enclosing handler. A default unhandled source remains disabled.
+// of the enclosing handler.
 void tkmc_finish_external_interrupt(tkmc_interrupt_context *ctx) {
   if (ctx->intno == 0) {
     return;
@@ -158,6 +158,8 @@ void tkmc_finish_external_interrupt(tkmc_interrupt_context *ctx) {
   }
   tkmc_complete_external_interrupt(ctx);
   if (ctx->handler == NULL) {
+    // A default unhandled source remains disabled so an asserting device does
+    // not keep interrupting without a handler.
     set_enabled(ctx->intno, FALSE);
   }
   tkmc_active_interrupt_context = ctx->previous;
@@ -305,24 +307,6 @@ void ClearInt(UINT intno) {
   // Restoring the threshold also refreshes QEMU's pending-source delivery.
   out_w(PLIC_THRESHOLD, threshold);
   EI(intsts);
-}
-
-// The system's default handler, for a source with no handler: it is switched
-// off. Left on, a device that keeps asserting it would be served again and
-// again, and the system would do nothing else.
-void tkmc_external_interrupt(void) {
-  tkmc_interrupt_context ctx;
-  tkmc_prepare_external_interrupt(&ctx, NULL);
-  if (ctx.intno == 0) {
-    return;
-  }
-  if ((ctx.kind & TKMC_INTERRUPT_KIND_MASK) == TKMC_INTERRUPT_KIND_ASM) {
-    tkmc_invalid_ret_int();
-  }
-  if ((ctx.kind & TKMC_INTERRUPT_KIND_MASK) == TKMC_INTERRUPT_KIND_HLNG) {
-    ((void (*)(UINT))ctx.handler)(ctx.intno);
-  }
-  tkmc_finish_external_interrupt(&ctx);
 }
 
 __attribute__((__noreturn__)) void tkmc_invalid_ret_int(void) {

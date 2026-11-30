@@ -495,7 +495,7 @@ static void test_check_int_reads_one_pending_word_without_claiming(void) {
   TEST_ASSERT_TRUE(CheckInt(31));
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(31, &host_counting_hlng));
   EnableInt(31, 1);
-  tkmc_external_interrupt();
+  host_external_interrupt();
   TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
   TEST_ASSERT_FALSE(CheckInt(31));
 }
