@@ -27,7 +27,7 @@ extern void *schedule(void *sp);
 static inline void dispatch(void) {
   tkmc_compiler_barrier();
   // Trigger a machine software interrupt
-  out_w((CLINT_BASE_ADDRESS + CLINT_MSIP_OFFSET), 1);
+  out_w(CLINT_MSIP_ADDRESS, 1);
   tkmc_compiler_barrier();
 }
 

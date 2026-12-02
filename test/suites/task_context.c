@@ -490,7 +490,7 @@ void usermain(int argument) {
   }
 #endif
   if (CONTEXT_TEST_MODE == RET_HLNG) {
-    const T_DINT dint = {.intatr = TA_HLNG, .inthdr = ret_int_hlng_handler};
+    CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = ret_int_hlng_handler};
     if (tk_def_int(UART_IRQ, &dint) != E_OK) {
       fail("could not define UART context handler");
     }

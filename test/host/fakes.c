@@ -275,8 +275,9 @@ static void check_ring(const tkmc_list_head *head) {
   }
 }
 
-// Same as the kernel's NOEXS_MASK: the top bit of an object's ID says it does
-// not exist, and then its wait_queue is a link of the free list, not a queue.
+// Same as the kernel's TKMC_NOEXS_MASK: the top bit of an object's ID says it
+// does not exist, and then its wait_queue is a link of the free list, not a
+// queue.
 enum { OBJECT_NOEXS = 0x80000000u };
 
 // Everyone on the wait queue of an object is waiting for that kind of object.

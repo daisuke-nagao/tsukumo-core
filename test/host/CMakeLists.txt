@@ -23,7 +23,8 @@ set(HOST_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all)
 
 # The kernel sources the tests use. memcpy.c and memset.c are left out: their
 # weak memcpy/memset aliases would fight with the C library's. memset.c is
-# tested on its own through memset_under_test.c (see there).
+# tested on its own through memset_under_test.c (see there), which also gives
+# task.c the tkmc_memset() it calls, so host-tests must keep that file.
 add_library(
   kernel-host STATIC
   ${PROJECT_SOURCE_DIR}/kernel/context.c

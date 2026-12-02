@@ -70,7 +70,9 @@ target_compile_features(tsukumo-core-kernel PRIVATE c_std_11)
 # defined (include/tk/tkernel.h). PUBLIC on the kernel library, so that the
 # kernel and everything that links it read the same prototypes. Not defined per
 # executable: the kernel was then compiled without it and the option did
-# nothing.
+# nothing. Both values are supported: the debug-const-off preset builds with it
+# off and treats warnings as errors, so a test that passes a const packet to a
+# CONST parameter fails there.
 option(TKERNEL_CHECK_CONST
        "Define CONST as const in the system call prototypes" ON)
 if(TKERNEL_CHECK_CONST)
@@ -485,7 +487,7 @@ add_test_suite(memcpy SOURCES test/suites/memcpy.c)
 add_test_suite(ioport SOURCES test/suites/ioport.c)
 
 # The word loops of tkmc_memcpy() and tkmc_memset() must access memory as a type
-# that may alias any object (see kernel/memcpy.c). No test that runs can see a
+# that may alias any object (see kernel/uw_any.h). No test that runs can see a
 # wrong alias assumption reliably, as it shows only where the optimizer inlines
 # the function, so the IR clang makes is checked instead, with the flags of the
 # RISC-V build. It is registered only where the QEMU suites are, so that a build

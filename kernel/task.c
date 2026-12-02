@@ -39,7 +39,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->delay_ticks = 0;
   tcb->wupcause = E_OK;
   tcb->wupcnt = 0;
-  memset(&tcb->winfo, 0, sizeof(tcb->winfo));
+  tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
   tkmc_init_list_head(&tcb->winfo.wait_queue);
@@ -316,7 +316,7 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   tcb->delay_ticks = 0;
   tcb->wupcnt = 0;
   tcb->wupcause = E_OK;
-  memset(&tcb->winfo, 0, sizeof(tcb->winfo));
+  tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
   tkmc_init_list_head(&tcb->winfo.wait_queue);
 
   /* The previous run used this frame as ordinary stack space. */

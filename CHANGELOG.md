@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add a QEMU test of the `in_b`, `in_h`, `in_d`, `out_b`, `out_h` and `out_d` port access functions
 - Add PC tests of `TWF_ANDW`, `TWF_BITCLR`, a refused message priority of 0 and `TA_TFIFO` receiver order
+- Add the `debug-const-off` preset and CI job, which build and run the QEMU tests with `TKERNEL_CHECK_CONST` off
+  and warnings as errors (see [docs/developer/testing.md](docs/developer/testing.md#building-with-tkernel_check_const-off))
 
 ### Changed
 
@@ -47,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Declare the kernel's `schedule()` once, returning the `void *` frame, so that a wrapper of another type fails to build
 - Drop include lines from the PC tests that `test/host/fakes.h` already provides or that nothing uses
 - Define the timer and PLIC register addresses of the PC tests once, in `test/host/fakes.h`
+- Define the kernel's MSIP register address once, as `CLINT_MSIP_ADDRESS` in `kernel/asm/rv32/address.h`
+- Define the kernel's non-existent-object ID bit once, as `TKMC_NOEXS_MASK`, and check at build time that
+  `CFN_MAX_SEMID` and `CFN_MAX_MBXID`, like `CFN_MAX_FLGID`, stay below it
+- Define the `may_alias` word type of the kernel's `memcpy` and `memset` once, as `tkmc_uw_any` in `kernel/uw_any.h`
+- Call `tkmc_memset()` by name in the kernel and declare only it in `kernel/memset.h`; `memset` stays a weak alias
 - Share the PC tests' interrupt source numbers, a finite wait limit and the task priorities through `test/host/fakes.h`
 - Drop the arguments that every caller of the `test_wait.c` object helpers passed with the same value
 - Count creatable event flags and mailboxes with bounded fixture helpers, as semaphores already were
@@ -103,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before
 - Make three PC tests of a wake-up fail when the kernel does not record the cause of the wake-up
 - Make eight PC tests check the kernel queues, reset handler counters per PC test and delete two leaked QEMU objects
+- Stop the QEMU tests from warning that they discard `const` when `TKERNEL_CHECK_CONST` is off
 
 ## [0.0.1] - 2026-11-11
 

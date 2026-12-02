@@ -11,7 +11,7 @@
 // The typed cases write objects of several types, copy or fill them, and read
 // them back through their own types at once. If a word access were typed as
 // UW, an optimizer that inlines the function could keep the old values of a
-// float or a struct (see kernel/memcpy.c). Where this was checked (clang 20),
+// float or a struct (see kernel/uw_any.h). Where this was checked (clang 20),
 // no preset inlined the functions, not even with LTO: the calls stay opaque and
 // the cases check the bytes only. The word-access-tbaa test checks the access
 // types themselves.

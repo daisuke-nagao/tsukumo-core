@@ -101,12 +101,32 @@ CMake finds QEMU, like the suites.
 
 ### Building with TKERNEL_CHECK_CONST off
 
-The tests are run with the CMake option `TKERNEL_CHECK_CONST` on, the default,
-which declares the packet arguments of the system calls `const`. With it off,
-the build and the tests still pass, but the suites `interrupt`,
-`interrupt-depth-<n>`, `system-time`, `task-context-<case>` and `task-create`
-warn that they pass a `const` packet to a parameter without `const`. Those
-warnings are expected with the option off.
+The CMake option `TKERNEL_CHECK_CONST` is on by default. It declares the packet
+arguments of the system calls `const`. The QEMU tests also build and pass with
+it off. The `debug-const-off` preset builds `debug` that way and treats every
+compiler warning as an error:
+
+This preset requires CMake 3.24 or newer, where
+`CMAKE_COMPILE_WARNING_AS_ERROR` was added. Other presets keep the project's
+CMake 3.22 minimum.
+
+```shell
+cmake --preset debug-const-off
+cmake --build --preset debug-const-off
+ctest --test-dir ../build/debug-const-off --output-on-failure --no-tests=error
+```
+
+With the option off, a `const` packet passed to a system call loses its
+qualifier: the compiler warns, and in `debug-const-off` the build fails. So a
+test declares such a
+packet, and any helper parameter that passes it on, with the kernel's `CONST`
+macro instead of `const`.
+
+`test/check_const_off_build.py <build dir>` reads the build's
+`compile_commands.json`. It checks that every C source of the repository, except
+the public-declaration checks, is compiled without `TKERNEL_CHECK_CONST` and
+with `-Werror`. CI runs it on the `debug-const-off` build. The `host` preset
+always builds with the option on.
 
 ### Guest clock and host-clock runs
 
@@ -179,6 +199,10 @@ ctest --test-dir ../build/relwithdebinfo-lto --output-on-failure --no-tests=erro
 At `-O0`, clang does not optimize functions across files, so `debug-lto` builds
 with LTO but optimizes little. `CMakePresets.json` also has a `release` preset,
 which has no LTO twin and is not one of the six.
+
+Also run the tests in `debug-const-off`, which is not one of the six either: it
+builds `debug` with `TKERNEL_CHECK_CONST` off (see
+[Building with TKERNEL_CHECK_CONST off](#building-with-tkernel_check_const-off)).
 
 Every new build directory downloads Unity when it is configured. To reuse a
 copy without network access, see

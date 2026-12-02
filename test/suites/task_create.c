@@ -50,7 +50,7 @@ static T_CTSK packet(PRI itskpri, void *bufptr, SZ stksz) {
                   .bufptr = bufptr};
 }
 
-static void check_refused(const T_CTSK *pk) {
+static void check_refused(CONST T_CTSK *pk) {
   tkmc_list_head *next_free = tkmc_free_tcb.next;
   TEST_ASSERT_EQUAL(E_PAR, tk_cre_tsk(pk));
   TEST_ASSERT_EQUAL_PTR(next_free, tkmc_free_tcb.next);

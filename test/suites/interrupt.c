@@ -238,8 +238,8 @@ static void reset_counters(void) {
   s_last_intno = 0;
 }
 
-static const T_DINT s_uart_dint = {.intatr = TA_HLNG, .inthdr = uart_handler};
-static const T_DINT s_second_dint = {.intatr = TA_HLNG,
+static CONST T_DINT s_uart_dint = {.intatr = TA_HLNG, .inthdr = uart_handler};
+static CONST T_DINT s_second_dint = {.intatr = TA_HLNG,
                                      .inthdr = second_handler};
 
 static void handler_runs_with_its_interrupt_number(void) {
@@ -268,7 +268,7 @@ static void end_of_int_is_idempotent_for_hlng_with_disabled_source(void) {
   s_endint_hlng_hits = 0;
   s_endint_hlng_calls = 0;
   s_endint_hlng_retrigger = FALSE;
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = endint_hlng_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = endint_hlng_handler};
   ER defined = tk_def_int(UART_IRQ, &dint);
   EnableInt(UART_IRQ, UART_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -295,7 +295,7 @@ static void end_of_int_lets_still_asserted_source_be_raised_again(void) {
   s_endint_hlng_hits = 0;
   s_endint_hlng_calls = 0;
   s_endint_hlng_retrigger = TRUE;
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = endint_hlng_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = endint_hlng_handler};
   ER defined = tk_def_int(UART_IRQ, &dint);
   EnableInt(UART_IRQ, UART_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -391,7 +391,7 @@ static void handler_runs_as_isr_and_its_wakeup_switches_at_trap_exit(void) {
   TEST_ASSERT_GREATER_THAN(E_OK, s_sem);
   test_spawn(sleeping_child, CHILD_PRIORITY, NULL);
 
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = waking_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = waking_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -485,7 +485,7 @@ static void disabling_handler(UINT intno) {
 // completes the source, and it is served again once it is enabled.
 static void enable_int_serves_again_source_that_handler_switched_off(void) {
   reset_counters();
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = disabling_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = disabling_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -542,7 +542,7 @@ static void tk_def_int_refuses_bad_definitions_and_keeps_old_one(void) {
 static void tk_def_int_refuses_calls_from_isr_or_with_interrupts_off(void) {
   reset_counters();
   s_handler_er = E_OK;
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = defining_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = defining_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -627,7 +627,7 @@ static UW registers_after_an_interrupt(FP handler, BOOL a_task_is_woken) {
     TEST_ASSERT_GREATER_THAN(E_OK, s_sem);
     test_spawn(sleeping_child, CHILD_PRIORITY, NULL);
   }
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
   reset_trap_records();
@@ -679,7 +679,7 @@ static void isr_depth_rises_by_one_per_trap_and_drops_back(void) {
   enum { DEPTH = 5 };
   reset_counters();
   s_depth_in_handler = 0;
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = depth_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = depth_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
   UW saved_mie;
@@ -750,7 +750,7 @@ static void interrupt_stack_has_room_for_deepest_paths(void) {
   s_timed_waiter_done = FALSE;
   test_spawn(mailbox_receiver, CHILD_PRIORITY, NULL);
   test_spawn(timed_waiter, CHILD_PRIORITY, NULL);
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = mailbox_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = mailbox_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -789,7 +789,7 @@ static void interrupt_stack_runs_schedule_in_every_trap(void) {
       &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
   TEST_ASSERT_GREATER_THAN(E_OK, s_sem);
   test_spawn(sleeping_child, CHILD_PRIORITY, NULL);
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = waking_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = waking_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -943,7 +943,7 @@ static void clear_int_rtc_handler(UINT intno) {
   ++s_second_hits;
 }
 
-static const T_DINT s_clear_int_rtc_dint = {.intatr = TA_HLNG,
+static CONST T_DINT s_clear_int_rtc_dint = {.intatr = TA_HLNG,
                                             .inthdr = clear_int_rtc_handler};
 
 // What ClearInt(UART_IRQ) left. clear_the_pending_uart() makes the UART
@@ -1365,10 +1365,10 @@ static void nested_set_up(const nest_t *nest) {
   if (nest->inner_wakes) {
     test_spawn(nested_child, CHILD_PRIORITY, NULL);
   }
-  const T_DINT inner = {.intatr = TA_HLNG, .inthdr = nested_inner_handler};
+  CONST T_DINT inner = {.intatr = TA_HLNG, .inthdr = nested_inner_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(RTC_IRQ, &inner));
   EnableInt(RTC_IRQ, nest->rtc_level);
-  const T_DINT outer = {.intatr = TA_HLNG, .inthdr = nested_outer_handler};
+  CONST T_DINT outer = {.intatr = TA_HLNG, .inthdr = nested_outer_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &outer));
   EnableInt(UART_IRQ, OUTER_LEVEL);
 }
@@ -1695,7 +1695,7 @@ static void run_asm_irq_exit(BOOL direct, UINT manual_eoi_calls) {
   TEST_ASSERT_GREATER_THAN(E_OK, s_sem);
   test_spawn(asm_irq_child_with_timeout, CHILD_PRIORITY, NULL);
 
-  const T_DINT dint = {
+  CONST T_DINT dint = {
       .intatr = TA_ASM,
       .inthdr = (FP)(direct ? asm_irq_direct_entry : asm_irq_ret_entry)};
   ER defined = tk_def_int(UART_IRQ, &dint);
@@ -1784,16 +1784,16 @@ static void run_mixed_nested_entries(BOOL asm_outer, BOOL direct_asm_inner) {
   s_track_mixed_cause = TRUE;
 
   if (asm_outer) {
-    const T_DINT outer = {.intatr = TA_ASM, .inthdr = (FP)asm_irq_ret_entry};
+    CONST T_DINT outer = {.intatr = TA_ASM, .inthdr = (FP)asm_irq_ret_entry};
     TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &outer));
   }
   if (!asm_outer) {
-    const T_DINT inner = {.intatr = TA_ASM,
+    CONST T_DINT inner = {.intatr = TA_ASM,
                           .inthdr = (FP)(direct_asm_inner ? asm_irq_direct_entry
                                                           : asm_irq_ret_entry)};
     TEST_ASSERT_EQUAL(E_OK, tk_def_int(RTC_IRQ, &inner));
   } else {
-    const T_DINT inner = {.intatr = TA_HLNG, .inthdr = nested_inner_handler};
+    CONST T_DINT inner = {.intatr = TA_HLNG, .inthdr = nested_inner_handler};
     TEST_ASSERT_EQUAL(E_OK, tk_def_int(RTC_IRQ, &inner));
   }
 
@@ -1948,7 +1948,7 @@ hlng_handler_returning_with_interrupts_on_completes_with_them_off(void) {
   s_hlng_runs = 0;
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(1)); // Right after a tick edge.
   arm_finish_record();
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = hlng_returning_on_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = hlng_returning_on_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, OUTER_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -2030,10 +2030,10 @@ nested_hlng_handler_returning_with_interrupts_on_completes_with_them_off(void) {
   s_hlng_outer_mstatus = 0;
   s_hlng_outer_depth = NOT_WRITTEN;
   s_hlng_outer_threshold = NOT_WRITTEN;
-  const T_DINT inner = {.intatr = TA_HLNG, .inthdr = hlng_nested_inner_handler};
+  CONST T_DINT inner = {.intatr = TA_HLNG, .inthdr = hlng_nested_inner_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(RTC_IRQ, &inner));
   EnableInt(RTC_IRQ, HIGHER_LEVEL);
-  const T_DINT outer = {.intatr = TA_HLNG, .inthdr = hlng_nested_outer_handler};
+  CONST T_DINT outer = {.intatr = TA_HLNG, .inthdr = hlng_nested_outer_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &outer));
   EnableInt(UART_IRQ, OUTER_LEVEL);
   arm_finish_record();
@@ -2123,7 +2123,7 @@ hlng_handler_returning_with_interrupts_on_lets_timer_and_dispatch_run_after_exit
   TEST_ASSERT_GREATER_THAN(E_OK, s_sem);
   test_spawn(hlng_dispatch_child, CHILD_PRIORITY, NULL);
   arm_finish_record();
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = hlng_spinning_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = hlng_spinning_handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, OUTER_LEVEL);
   out_b(UART_IER, IER_THRE);
@@ -2279,7 +2279,7 @@ static void dummy_task(INT stacd, void *exinf) {
   tk_exd_tsk();
 }
 
-static const T_CTSK s_exiting_packet = {.exinf = NULL,
+static CONST T_CTSK s_exiting_packet = {.exinf = NULL,
                                         .tskatr = TA_HLNG | TA_USERBUF,
                                         .task = (FP)exiting_task,
                                         .itskpri = EXIT_TASK_PRIORITY,
@@ -2289,14 +2289,14 @@ static const T_CTSK s_exiting_packet = {.exinf = NULL,
 // tk_cre_tsk() is one of the calls a handler may make (docs/kernel/
 // interrupts.md, "Calls from a handler"). The new task gets another stack: the
 // old run's frames on the first one must stay as they are.
-static const T_CTSK s_restarted_packet = {.exinf = NULL,
+static CONST T_CTSK s_restarted_packet = {.exinf = NULL,
                                           .tskatr = TA_HLNG | TA_USERBUF,
                                           .task = (FP)exiting_task,
                                           .itskpri = EXIT_TASK_PRIORITY,
                                           .stksz = sizeof(s_restarted_stack),
                                           .bufptr = s_restarted_stack};
 
-static const T_CTSK s_dummy_packet = {.exinf = NULL,
+static CONST T_CTSK s_dummy_packet = {.exinf = NULL,
                                       .tskatr = TA_HLNG | TA_USERBUF,
                                       .task = (FP)dummy_task,
                                       .itskpri = DUMMY_PRIORITY,
@@ -2340,7 +2340,7 @@ static void restart_from_an_isr_right_after_the_exit(BOOL deletes) {
     }
     s_dummies[dummies++] = id;
   }
-  const T_DINT dint = {.intatr = TA_HLNG, .inthdr = restarting_handler};
+  CONST T_DINT dint = {.intatr = TA_HLNG, .inthdr = restarting_handler};
   ER defined = tk_def_int(UART_IRQ, &dint);
   EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
   ER started = tk_sta_tsk(s_exit_task, 0);

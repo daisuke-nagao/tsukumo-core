@@ -395,8 +395,8 @@ static void measure_task_stack(task_view_t *view) {
   view->task_used = view->task_top - view->task_min_sp;
 }
 
-static void run_chain(const chain_case_t *chain, const T_DINT *uart,
-                      const T_DINT *rtc, task_view_t *view) {
+static void run_chain(const chain_case_t *chain, CONST T_DINT *uart,
+                      CONST T_DINT *rtc, task_view_t *view) {
   view->mie_chain_entry = test_read_mie();
   s_case = chain;
   for (UINT i = 0; i < NEST_DEPTH + 2; ++i) {
@@ -615,16 +615,16 @@ static void assert_the_task_ran_after_the_chain(const task_view_t *view,
                            "a task switch ran at the wrong depth or stack");
 }
 
-static const T_DINT s_hlng = {.intatr = TA_HLNG, .inthdr = level_handler};
-static const T_DINT s_asm = {.intatr = TA_ASM, .inthdr = (FP)depth_asm_entry};
+static CONST T_DINT s_hlng = {.intatr = TA_HLNG, .inthdr = level_handler};
+static CONST T_DINT s_asm = {.intatr = TA_ASM, .inthdr = (FP)depth_asm_entry};
 
 #define ODD_LEVELS 0xaaaaaaaau
 #define EVEN_LEVELS 0x55555554u
 #define ALL_LEVELS 0xfffffffeu
 
 // A chain whose outermost exit dispatches from the external trap.
-static void run_external_case(const chain_case_t *chain, const T_DINT *uart,
-                              const T_DINT *rtc) {
+static void run_external_case(const chain_case_t *chain, CONST T_DINT *uart,
+                              CONST T_DINT *rtc) {
   task_view_t view = {0};
   run_chain(chain, uart, rtc, &view);
   assert_the_chain(&view);
@@ -634,8 +634,8 @@ static void run_external_case(const chain_case_t *chain, const T_DINT *uart,
 
 // A chain whose outermost exit is a direct return: the task runs from the
 // software trap that follows it.
-static void run_software_case(const chain_case_t *chain, const T_DINT *uart,
-                              const T_DINT *rtc) {
+static void run_software_case(const chain_case_t *chain, CONST T_DINT *uart,
+                              CONST T_DINT *rtc) {
   task_view_t view = {0};
   run_chain(chain, uart, rtc, &view);
   assert_the_chain(&view);
