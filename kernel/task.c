@@ -550,28 +550,17 @@ ER tk_wup_tsk(ID tskid) {
   UINT tskstat = tcb->tskstat;
   if (tcb == current && !tkmc_in_isr()) {
     ercd = E_OBJ; // A task cannot wake itself, with interrupts on or off
-  } else if (tskstat == TTS_WAI) {
-    UINT tskwait = tcb->tskwait;
-    if (tskwait == TTW_SLP) {
-      // If the task is waiting to sleep, make it ready (normal wake-up)
-      tkmc_complete_wait(tcb, E_OK);
+  } else if (tskstat == TTS_WAI && tcb->tskwait == TTW_SLP) {
+    // If the task is waiting to sleep, make it ready (normal wake-up)
+    tkmc_complete_wait(tcb, E_OK);
 
-      // Check if a higher-priority task needs to run
-      next = tkmc_get_highest_priority_task();
-      if (current != next) {
-        dispatch(); // Perform a context switch
-      }
-    } else {
-      // If the task is waiting on something else, increment the wakeup count
-      if (tcb->wupcnt < TK_WAKEUP_MAXCNT) {
-        tcb->wupcnt += 1;
-        ercd = E_OK;
-      } else {
-        ercd = E_QOVR; // Wakeup count overflow
-      }
+    // Check if a higher-priority task needs to run
+    next = tkmc_get_highest_priority_task();
+    if (current != next) {
+      dispatch(); // Perform a context switch
     }
-  } else if (tskstat == TTS_RDY || tskstat == TTS_RUN) {
-    // If the task is already ready or running, increment the wakeup count
+  } else if (tskstat == TTS_RDY || tskstat == TTS_RUN || tskstat == TTS_WAI) {
+    // Queue a wake-up for ready, running, or non-sleep waiting tasks
     if (tcb->wupcnt < TK_WAKEUP_MAXCNT) {
       tcb->wupcnt += 1;
       ercd = E_OK;
