@@ -302,7 +302,6 @@ ER tk_sig_sem(ID semid, INT cnt) {
     return E_PAR;
   }
 
-  ER ercd = E_OK;
   SEMCB *semcb = &tkmc_semcbs[semid - 1];
 
   UINT intsts = 0;
@@ -333,7 +332,7 @@ ER tk_sig_sem(ID semid, INT cnt) {
   }
   EI(intsts);
 
-  return ercd;
+  return E_OK;
 }
 
 /*
