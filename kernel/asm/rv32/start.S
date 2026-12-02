@@ -208,7 +208,7 @@ mtrap_handler:
   ENTER_ISR
 
   /* Clear software interrupt */
-  li t0, CLINT_BASE_ADDRESS+CLINT_MSIP_OFFSET
+  li t0, CLINT_MSIP_ADDRESS
   sw zero, 0(t0)
 
   /* Always switch: it is the request itself that brought us here. */
@@ -244,7 +244,7 @@ timer_interrupt:
 
   call tkmc_timer_handler
 
-  li t0, CLINT_BASE_ADDRESS+CLINT_MSIP_OFFSET
+  li t0, CLINT_MSIP_ADDRESS
   lw t1, 0(t0)
   beqz t1, 1f
   sw zero, 0(t0)
@@ -345,7 +345,7 @@ external_interrupt:
   li t0, 1
   bne t1, t0, 4f
 
-  li t0, CLINT_BASE_ADDRESS+CLINT_MSIP_OFFSET
+  li t0, CLINT_MSIP_ADDRESS
   lw t1, 0(t0)
   beqz t1, 2f
   sw zero, 0(t0)

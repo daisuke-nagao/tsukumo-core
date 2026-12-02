@@ -16,7 +16,6 @@ extern "C" {
 #endif /* __cplusplus */
 
 extern void *tkmc_memset(void *dest, int c, size_t n);
-extern void *memset(void *dest, int c, size_t n);
 
 #ifdef __cplusplus
 } /* extern "C" */

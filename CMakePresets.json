@@ -68,6 +68,15 @@
       }
     },
     {
+      "name": "debug-const-off",
+      "inherits": "debug",
+      "displayName": "Debug Build with TKERNEL_CHECK_CONST off, warnings as errors",
+      "cacheVariables": {
+        "TKERNEL_CHECK_CONST": "OFF",
+        "CMAKE_COMPILE_WARNING_AS_ERROR": "ON"
+      }
+    },
+    {
       "name": "host",
       "displayName": "PC unit tests (host clang, no RISC-V toolchain)",
       "generator": "Ninja",
@@ -107,6 +116,10 @@
     {
       "name": "minsizerel-lto",
       "configurePreset": "minsizerel-lto"
+    },
+    {
+      "name": "debug-const-off",
+      "configurePreset": "debug-const-off"
     },
     {
       "name": "host",

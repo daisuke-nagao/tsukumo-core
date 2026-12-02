@@ -32,8 +32,6 @@ static interrupt_handler s_handlers[CFN_MAX_INTNO];
 // Active external interrupt contexts are linked in nesting order.
 tkmc_interrupt_context *volatile tkmc_active_interrupt_context;
 
-#define CLINT_MSIP_ADDRESS (CLINT_BASE_ADDRESS + CLINT_MSIP_OFFSET)
-
 _Static_assert(TKMC_PLIC_BASE_ADDRESS == PLIC_BASE_ADDRESS,
                "public ASM PLIC base must match the RV32 port");
 _Static_assert(TKMC_PLIC_ENABLE_OFFSET == PLIC_ENABLE_OFFSET,

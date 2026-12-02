@@ -17,6 +17,8 @@ extern "C" {
 #define CLINT_MTIMECMP_OFFSET 0x4000
 #define CLINT_MTIME_OFFSET 0xBFF8
 
+#define CLINT_MSIP_ADDRESS (CLINT_BASE_ADDRESS + CLINT_MSIP_OFFSET)
+
 /*
  * The PLIC of the QEMU virt board. Context 0 is the machine mode external
  * interrupt of hart 0 (the device tree lists it first, then the supervisor

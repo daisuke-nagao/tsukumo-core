@@ -15,12 +15,11 @@
 
 // Event flag control block table
 FLGCB tkmc_flgcbs[CFN_MAX_FLGID];
+_Static_assert(CFN_MAX_FLGID < TKMC_NOEXS_MASK,
+               "CFN_MAX_FLGID must be less than TKMC_NOEXS_MASK (0x80000000).");
 
 // Free list of unused event flag control blocks
 static tkmc_list_head tkmc_free_flgcb;
-
-// Bitmask used to mark control blocks as non-existent
-#define NOEXS_MASK 0x80000000u
 
 /**
  * @brief Initialize the event flag control block table.
@@ -35,7 +34,7 @@ void tkmc_init_flgcb(void) {
 
     // Initialize all fields with default values and mark as non-existent
     *flgcb = (FLGCB){
-        .flgid = (i + 1) | NOEXS_MASK,
+        .flgid = (i + 1) | TKMC_NOEXS_MASK,
         .exinf = NULL,
         .flgatr = 0,
         .flgptn = 0,
@@ -79,7 +78,7 @@ ID tk_cre_flg(CONST T_CFLG *pk_cflg) {
     tkmc_init_list_head(&new_flgcb->wait_queue);
 
     // Update flag ID to mark as valid
-    new_flgid = new_flgcb->flgid & ~NOEXS_MASK;
+    new_flgid = new_flgcb->flgid & ~TKMC_NOEXS_MASK;
 
     new_flgcb->flgid = new_flgid;
     new_flgcb->exinf = pk_cflg->exinf;
@@ -162,7 +161,7 @@ ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
   }
 
   // Check existence
-  if ((flgcb->flgid & NOEXS_MASK) != 0) {
+  if ((flgcb->flgid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
   }
@@ -267,7 +266,7 @@ ER tk_set_flg(ID flgid, UINT setptn) {
   UINT intsts = 0;
   DI(intsts);
 
-  if ((flgcb->flgid & NOEXS_MASK) != 0) {
+  if ((flgcb->flgid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
   }
@@ -324,7 +323,7 @@ ER tk_clr_flg(ID flgid, UINT clrptn) {
   UINT intsts = 0;
   DI(intsts);
 
-  if ((flgcb->flgid & NOEXS_MASK) != 0) {
+  if ((flgcb->flgid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
   }

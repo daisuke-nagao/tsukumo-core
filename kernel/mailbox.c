@@ -16,11 +16,10 @@
 
 // Array of mailbox control blocks
 MBXCB tkmc_mbxcbs[CFN_MAX_MBXID];
+_Static_assert(CFN_MAX_MBXID < TKMC_NOEXS_MASK,
+               "CFN_MAX_MBXID must be less than TKMC_NOEXS_MASK (0x80000000).");
 // Free list that holds mailbox control blocks that are not yet allocated
 static tkmc_list_head tkmc_free_mbxcb;
-
-// Bitmask used to mark control blocks as non-existent (i.e. not allocated)
-#define NOEXS_MASK 0x80000000u
 
 static tkmc_list_head *msg_link(T_MSG *msg) { return &msg->list; }
 
@@ -148,7 +147,7 @@ void tkmc_init_mbxcb(void) {
     MBXCB *mbxcb = &tkmc_mbxcbs[i];
     *mbxcb = (MBXCB){
         // Set mbxid to (i+1) and mark as non-existent initially.
-        .mbxid = (i + 1) | NOEXS_MASK,
+        .mbxid = (i + 1) | TKMC_NOEXS_MASK,
         .exinf = NULL, // Extended information (user data), initially NULL.
         .mbxatr = 0,   // Mailbox attributes; will be set on creation.
     };
@@ -213,7 +212,7 @@ ID tk_cre_mbx(CONST T_CMBX *pk_cmbx) {
     tkmc_init_list_head(&new_mbxcb->mbx_queue);
 
     // Update mailbox ID to mark it as valid.
-    new_mbxid = new_mbxcb->mbxid & ~NOEXS_MASK;
+    new_mbxid = new_mbxcb->mbxid & ~TKMC_NOEXS_MASK;
 
     // Initialize the allocated MBXCB with the provided parameters.
     new_mbxcb->mbxid = new_mbxid;
@@ -247,7 +246,7 @@ ER tk_del_mbx(ID mbxid) {
 
   DI(intsts);
 
-  if ((mbxcb->mbxid & NOEXS_MASK) != 0) {
+  if ((mbxcb->mbxid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
   }
@@ -260,7 +259,7 @@ ER tk_del_mbx(ID mbxid) {
   // The queued messages are not visited. The application owns them, and
   // tk_snd_mbx() overwrites a message's link, so a deleted mailbox that still
   // linked them would not harm a later send of one of them.
-  mbxcb->mbxid = mbxid | NOEXS_MASK;
+  mbxcb->mbxid = mbxid | TKMC_NOEXS_MASK;
   mbxcb->exinf = NULL;
   mbxcb->mbxatr = 0;
   tkmc_init_list_head(&mbxcb->wait_queue);
@@ -315,7 +314,7 @@ ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg) {
   DI(intsts); // Disable interrupts to protect shared data.
 
   // Check if the mailbox exists.
-  if ((mbxcb->mbxid & NOEXS_MASK) != 0) {
+  if ((mbxcb->mbxid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS; // Mailbox does not exist.
   }
@@ -373,7 +372,7 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
     return E_CTX;
   }
 
-  if ((mbxcb->mbxid & NOEXS_MASK) != 0) {
+  if ((mbxcb->mbxid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
   }

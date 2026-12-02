@@ -13,6 +13,13 @@
 extern "C" {
 #endif /* __cplusplus */
 
+/*
+ * The ID of a control block that is not created carries this bit. The IDs of
+ * created objects are 1 to CFN_MAX_xxxID, so each such limit must be less
+ * than this bit; the file that owns each table checks its limit.
+ */
+#define TKMC_NOEXS_MASK 0x80000000u
+
 /**
  * @brief Tell whether id is a valid ID of a kind whose largest ID is max.
  *

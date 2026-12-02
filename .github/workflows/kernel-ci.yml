@@ -56,6 +56,7 @@ jobs:
           - relwithdebinfo-lto
           - minsizerel
           - minsizerel-lto
+          - debug-const-off
     steps:
       - uses: actions/checkout@v5
         with:
@@ -86,6 +87,11 @@ jobs:
           test -x "$qemu"
           cmake --preset "$PRESET" -DQEMU_EXECUTABLE="$qemu" -DQEMU_ICOUNT_SHIFT=5
           cmake --build --preset "$PRESET"
+      - name: Verify TKERNEL_CHECK_CONST off and warnings as errors
+        if: matrix.preset == 'debug-const-off'
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: python3 test/check_const_off_build.py "../build/$PRESET"
       - name: Verify QEMU test registration
         env:
           PRESET: ${{ matrix.preset }}

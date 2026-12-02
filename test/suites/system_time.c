@@ -42,7 +42,7 @@ static UD read_utc(void) {
 }
 
 static void set_utc(W hi, UW lo) {
-  const SYSTIM time = {.hi = hi, .lo = lo};
+  CONST SYSTIM time = {.hi = hi, .lo = lo};
   TEST_ASSERT_EQUAL(E_OK, tk_set_utc(&time));
 }
 
@@ -197,8 +197,8 @@ static void system_time_set_backward_ends_waits_normally(void) {
 // checked first, then the context; the buffer and the clock stay as they were.
 // The handler is wrapped at link time (see CMakeLists.txt), and the calls are
 // made right after the real one, in the state the handler's caller left.
-static const SYSTIM s_rejected = {.hi = 0x1234, .lo = 0x5678};
-static const SYSTIM s_negative = {.hi = -1, .lo = 0};
+static CONST SYSTIM s_rejected = {.hi = 0x1234, .lo = 0x5678};
+static CONST SYSTIM s_negative = {.hi = -1, .lo = 0};
 static volatile BOOL s_armed, s_observed, s_in_isr, s_mie_before, s_mie_after;
 static volatile ER s_null_set, s_null_get, s_negative_set, s_valid_set,
     s_valid_get;

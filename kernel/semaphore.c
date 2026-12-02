@@ -14,18 +14,17 @@
 
 // Array of semaphore control blocks
 SEMCB tkmc_semcbs[CFN_MAX_SEMID];
+_Static_assert(CFN_MAX_SEMID < TKMC_NOEXS_MASK,
+               "CFN_MAX_SEMID must be less than TKMC_NOEXS_MASK (0x80000000).");
 // Free list that holds semaphore control blocks that are not yet allocated
 static tkmc_list_head tkmc_free_semcb;
-
-// Bitmask used to mark control blocks as non-existent (i.e. not allocated)
-#define NOEXS_MASK 0x80000000u
 
 /**
  * @brief Initializes the semaphore control block table.
  *
  * This function sets up all semaphore control blocks (SEMCB) by:
  * - Initializing each SEMCB with a unique semid marked as non-existent
- *   (using NOEXS_MASK).
+ *   (using TKMC_NOEXS_MASK).
  * - Initializing the wait queue for each SEMCB.
  * - Adding each SEMCB to the free list for later allocation.
  */
@@ -36,7 +35,7 @@ void tkmc_init_semcb(void) {
     SEMCB *semcb = &tkmc_semcbs[i];
     *semcb = (SEMCB){
         // Set semid to (i+1) and mark as non-existent initially.
-        .semid = (i + 1) | NOEXS_MASK,
+        .semid = (i + 1) | TKMC_NOEXS_MASK,
         .exinf = NULL, // Extended information (user data), initially NULL.
         .sematr = 0,   // Semaphore attributes; will be set on creation.
         .semcnt = 0,   // Current resource count, initially 0.
@@ -55,7 +54,7 @@ void tkmc_init_semcb(void) {
  * This function allocates a semaphore control block (SEMCB) from the free list,
  * validates the given semaphore attributes and counts, and initializes the
  * SEMCB with the provided creation parameters. The semaphore is marked as
- * allocated by removing the NOEXS_MASK from its semid.
+ * allocated by removing the TKMC_NOEXS_MASK from its semid.
  *
  * @param pk_csem Pointer to a creation parameter structure containing:
  *                - sematr  : Semaphore attribute flags.
@@ -104,8 +103,8 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
     tkmc_list_del(&new_semcb->wait_queue);
     tkmc_init_list_head(&new_semcb->wait_queue);
 
-    // Remove the NOEXS_MASK to mark the semaphore as allocated.
-    new_semid = new_semcb->semid & ~NOEXS_MASK;
+    // Remove the TKMC_NOEXS_MASK to mark the semaphore as allocated.
+    new_semid = new_semcb->semid & ~TKMC_NOEXS_MASK;
     new_semcb->semid = new_semid;
 
     // Initialize semaphore control block with parameters provided.
@@ -170,8 +169,8 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
     return E_CTX;
   }
 
-  // Check if the semaphore object exists by verifying NOEXS_MASK.
-  if ((semcb->semid & NOEXS_MASK) != 0) {
+  // Check if the semaphore object exists by verifying TKMC_NOEXS_MASK.
+  if ((semcb->semid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
   }
@@ -310,7 +309,7 @@ ER tk_sig_sem(ID semid, INT cnt) {
   DI(intsts);
 
   // Confirm that the semaphore object exists (i.e. is allocated).
-  if ((semcb->semid & NOEXS_MASK) != 0) {
+  if ((semcb->semid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
   }
@@ -397,7 +396,7 @@ ER tk_del_sem(ID semid) {
   DI(intsts);
 
   // Check if the semaphore object exists (i.e. is allocated).
-  if ((semcb->semid & NOEXS_MASK) != 0) {
+  if ((semcb->semid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
   }
@@ -413,8 +412,8 @@ ER tk_del_sem(ID semid) {
     released = TRUE;
   }
 
-  // Mark the semaphore as non-existent by setting the NOEXS_MASK.
-  semcb->semid |= NOEXS_MASK;
+  // Mark the semaphore as non-existent by setting the TKMC_NOEXS_MASK.
+  semcb->semid |= TKMC_NOEXS_MASK;
 
   // Clear the semaphore attributes and counts.
   semcb->exinf = NULL;
