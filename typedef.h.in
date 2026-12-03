@@ -78,6 +78,10 @@ typedef struct systim {
     W       hi;                    /* Higher 32 bits */
     UW      lo;                    /* Lower 32 bits */
 } SYSTIM;
+/* Keep the specification's microsecond types for when the corresponding API
+ * is implemented. Keep this block disabled so enabling TK_SUPPORT_USEC alone
+ * does not expose types without the microsecond API. Remove #if 0 when that
+ * API is implemented. */
 #if 0
 #if TK_SUPPORT_USEC
 typedef D                    TMO_U;  /* Timeout in microseconds */
