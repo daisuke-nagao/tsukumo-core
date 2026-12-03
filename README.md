@@ -18,15 +18,18 @@ exist. The goal is to implement more of the μT-Kernel 3.0 API.
 
 - Target: RV32 (`rv32imac`, `ilp32` ABI), a single hart (hardware thread)
 - Emulator: QEMU `virt` machine
-- Build host: Windows, with Clang as the compiler
+- Build hosts: Windows and Linux, with Clang as the compiler. Linux builds are
+  verified by Kernel CI on Ubuntu 26.04.
 
 ## Requirements
 
-- Windows
-- Clang, with the LLD linker (`toolchain.cmake` links with `-fuse-ld=lld`)
+- Windows or Linux
+- Clang, with the LLD linker (`toolchain.cmake` links with `-fuse-ld=lld`). On
+  Ubuntu 26.04, Kernel CI installs `clang-21`, `lld-21`, and `llvm-21`.
 - CMake 3.22 or later
 - Ninja (the presets use the Ninja generator)
-- QEMU (`qemu-system-riscv32`), to run the kernel and the tests
+- QEMU (`qemu-system-riscv32`), to run the kernel and the tests. Kernel CI
+  installs it with the `qemu-system-riscv` package.
 
 The first configure of each build directory downloads the Unity test framework,
 so it needs network access.
