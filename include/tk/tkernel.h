@@ -102,7 +102,8 @@ extern "C" {
 #define TWF_CLR 0x10    /* Clear all */
 #define TWF_BITCLR 0x20 /* Clear only condition bits */
 
-// tk_cre_tsk requires TA_USERBUF and rejects invalid attributes with E_RSATR.
+// tk_cre_tsk returns E_RSATR for invalid attribute bits and E_NOSPT when
+// TA_USERBUF is omitted; both checks precede its E_PAR parameter checks.
 // The caller supplies writable storage and keeps it valid until task deletion.
 // On RV32, stksz is in bytes and must exceed the 128-byte initial frame. The
 // numerical end address (bufptr address plus stksz) must not wrap and must be
