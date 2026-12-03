@@ -17,17 +17,6 @@ extern "C" {
 _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
                                   "to 16, as required by TK_MAX_TSKPRI.");
 
-/* Lowest address of the area dynamically managed by uT-Kernel memory management
- * function */
-// #define CFN_SYSTEMAREA_TOP 0
-
-/* Highest address of the area dynamically managed by uT-Kernel memory
- * management function */
-// #define CFN_SYSTEMAREA_END 0
-
-/* System timer interrupt period (milliseconds) */
-// #define CFN_TIMER_PERIOD 10
-
 /* Maximum number of tasks */
 #define CFN_MAX_TSKID 32
 
@@ -44,36 +33,37 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
  * the highest one is CFN_MAX_INTNO - 1. */
 #define CFN_MAX_INTNO 32
 
+/* Settings defined by the specification but not yet implemented by this
+ * kernel. Defining these has no effect. */
+/* Lowest address of the area dynamically managed by uT-Kernel memory management
+ * function */
+// #define CFN_SYSTEMAREA_TOP 0
+/* Highest address of the area dynamically managed by uT-Kernel memory
+ * management function */
+// #define CFN_SYSTEMAREA_END 0
+/* System timer interrupt period (milliseconds). Ticks are fixed at 10 ms in
+ * TICK_COUNTS in timer.c and tkmc_ms_to_ticks in timer.h. */
+// #define CFN_TIMER_PERIOD 10
 /* Maximum number of mutexes */
 // #define CFN_MAX_MTXID 4
-
 /* Maximum number of message buffers */
 // #define CFN_MAX_MBFID 8
-
 /* Maximum number of fixed-size memory pools */
 // #define CFN_MAX_MPFID 8
-
 /* Maximum number of variable-size memory pools */
 // #define CFN_MAX_MPLID 4
-
 /* Maximum number of cyclic handlers */
 // #define CFN_MAX_CYCID 4
-
 /* Maximum number of alarm handlers */
 // #define CFN_MAX_ALMID 8
-
 /* Maximum number of subsystems */
 // #define CFN_MAX_SSYID      // Undefined
-
 /* Maximum number of subsystem priorities */
 // #define CFN_MAX_SSYPRI     // Undefined
-
 /* Maximum number of registered devices */
 // #define CFN_MAX_REGDEV 8
-
 /* Maximum number of open devices */
 // #define CFN_MAX_OPNDEV 16
-
 /* Maximum number of device requests */
 // #define CFN_MAX_REQDEV 16
 
