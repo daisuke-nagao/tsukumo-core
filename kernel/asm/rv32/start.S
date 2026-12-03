@@ -184,9 +184,8 @@ _start:
   la gp, __global_pointer$
   .option relax
 
-  /* a0 and a1 hold what the boot code passed (on QEMU the hart ID and the
-     device tree address) and go to tkmc_start as they are, so the vector
-     setup uses t0. */
+  /* Pass a0 (hart ID on QEMU virt) and a1 (dtb) through to tkmc_start.
+     Use t0 for the vector setup to preserve both. */
   la t0, trap_handlers
   addi t0, t0, 1
   csrw mtvec, t0

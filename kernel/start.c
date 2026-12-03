@@ -8,6 +8,7 @@
 
 #include "dispatch.h"
 #include "event_flag.h"
+#include "idl_tsk.h"
 #include "ini_tsk.h"
 #include "intctl.h"
 #include "mailbox.h"
@@ -42,9 +43,11 @@ static UINT idl_tsk_stack[128] __attribute__((aligned(16)));
  *
  * Parameters:
  * - a0: Argument passed to the initial task.
- * - a1: Reserved for future use.
+ * - dtb: Device tree address supplied by the QEMU virt boot code. Ignored.
  */
-void tkmc_start(int a0, int a1) {
+void tkmc_start(int a0, const void *dtb) {
+  (void)dtb;
+
   /* Clear the .bss section to initialize uninitialized variables to zero. */
   clear_bss();
 
@@ -83,7 +86,6 @@ void tkmc_start(int a0, int a1) {
 
   /* create tkmc_idl_tsk */
   {
-    extern void tkmc_idl_tsk(INT, void *);
     /* Define the attributes for the idle task (idl_tsk). */
     T_CTSK pk_ctsk = {
         .exinf = NULL,                  // No extended information
