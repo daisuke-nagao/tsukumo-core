@@ -9,6 +9,7 @@
 #include <tk/tkernel.h>
 
 #include "finish.h"
+#include "idl_tsk.h"
 #include "ini_tsk.h"
 #include "panic.h"
 #include "putstring.h"
@@ -24,7 +25,6 @@ extern ER __real_tk_sta_tsk(ID id, INT argument);
 extern TCB *__real_tkmc_get_highest_priority_task(void);
 extern void __real_tkmc_start_timer(void);
 extern void __real___launch_task(void **sp);
-extern void tkmc_idl_tsk(INT, void *);
 
 static UINT step, selections, timer_starts, launches;
 static ID created[2];
