@@ -310,7 +310,8 @@ can be written and executed. `linker.ld` declares the one RAM region `wxa`
 ### Stack size and nesting
 
 The stack held seven levels of the tested handlers in each of the six cross
-presets the record names (`release` was not run). A trap that starts inside a handler pushes a 128-byte frame, a
+presets the record names. That measurement predates the `release` and
+`release-lto` CI jobs. A trap that starts inside a handler pushes a 128-byte frame, a
 32-byte external-entry record and its own handler's frames on the same stack.
 The PLIC has 7 priorities. A chain admitted only at strictly increasing priorities can
 therefore reach seven levels. Handler call frames also consume this stack.

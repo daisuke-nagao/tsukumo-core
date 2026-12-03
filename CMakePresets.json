@@ -52,6 +52,14 @@
       }
     },
     {
+      "name": "release-lto",
+      "inherits": "release",
+      "displayName": "Release Build with LTO",
+      "cacheVariables": {
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON"
+      }
+    },
+    {
       "name": "relwithdebinfo-lto",
       "inherits": "relwithdebinfo",
       "displayName": "Release with Debug Info with LTO",
@@ -108,6 +116,10 @@
     {
       "name": "debug-lto",
       "configurePreset": "debug-lto"
+    },
+    {
+      "name": "release-lto",
+      "configurePreset": "release-lto"
     },
     {
       "name": "relwithdebinfo-lto",

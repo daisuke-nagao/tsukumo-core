@@ -52,6 +52,8 @@ jobs:
         preset:
           - debug
           - debug-lto
+          - release
+          - release-lto
           - relwithdebinfo
           - relwithdebinfo-lto
           - minsizerel
