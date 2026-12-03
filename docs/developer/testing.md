@@ -179,12 +179,13 @@ QEMU_ICOUNT_SHIFT to be a number of 8 or less`.
 ## Run the tests at every optimization level
 
 The suites should pass at every optimization level, with and without link-time
-optimization (LTO), which lets the compiler optimize across source files. Three
-presets set the level, and each has an LTO twin. Run the tests in all six:
+optimization (LTO), which lets the compiler optimize across source files. Four
+presets set the level, and each has an LTO twin. Run the tests in all eight:
 
 | Preset | Optimization | LTO twin |
 | --- | --- | --- |
 | `debug` | `-O0` | `debug-lto` |
+| `release` | `-O3` | `release-lto` |
 | `relwithdebinfo` | `-O2` | `relwithdebinfo-lto` |
 | `minsizerel` | `-Os` | `minsizerel-lto` |
 
@@ -197,11 +198,10 @@ ctest --test-dir ../build/relwithdebinfo-lto --output-on-failure --no-tests=erro
 ```
 
 At `-O0`, clang does not optimize functions across files, so `debug-lto` builds
-with LTO but optimizes little. `CMakePresets.json` also has a `release` preset,
-which has no LTO twin and is not one of the six.
+with LTO but optimizes little.
 
-Also run the tests in `debug-const-off`, which is not one of the six either: it
-builds `debug` with `TKERNEL_CHECK_CONST` off (see
+Also run the tests in `debug-const-off`, which builds `debug` with
+`TKERNEL_CHECK_CONST` off (see
 [Building with TKERNEL_CHECK_CONST off](#building-with-tkernel_check_const-off)).
 
 Every new build directory downloads Unity when it is configured. To reuse a

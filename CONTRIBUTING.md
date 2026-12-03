@@ -45,9 +45,9 @@ file, the commit stops: stage the change and commit again.
 ## Continuous integration
 
 GitHub Actions runs for pull requests and pushes to `main`. Its checks cover
-the `host` tests with AddressSanitizer and UndefinedBehaviorSanitizer, the six
-RISC-V optimization and LTO presets (`debug`, `debug-lto`, `relwithdebinfo`,
-`relwithdebinfo-lto`, `minsizerel` and `minsizerel-lto`) with instruction-count
+the `host` tests with AddressSanitizer and UndefinedBehaviorSanitizer, the eight
+RISC-V optimization and LTO presets (`debug`, `release`, `relwithdebinfo` and
+`minsizerel`, each with its `-lto` variant) with instruction-count
 clock shift 5 and host-clock runs, interrupt-completion traces, the
 `debug-const-off` preset (`debug` with `TKERNEL_CHECK_CONST` off and warnings as
 errors, checked by `test/check_const_off_build.py`), and pre-commit hooks across
