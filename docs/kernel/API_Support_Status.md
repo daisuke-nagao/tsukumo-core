@@ -18,6 +18,12 @@ The APIs are grouped by the three parts of the specification: μT-Kernel/OS
 as interrupt control, I/O port access, memory allocation and device
 management).
 
+`tk_cre_tsk` requires `TA_USERBUF` because automatic stack allocation is not
+supported. It returns `E_RSATR` for undefined attribute bits and `E_NOSPT` when
+`TA_USERBUF` is omitted, before checking the other parameters. This follows
+the specification's `E_NOSPT` description for unsupported `TA_USERBUF` use;
+the reference implementation returns `E_PAR` for the omission instead.
+
 | Part | Provided | Listed |
 | --- | --- | --- |
 | μT-Kernel/OS | 24 | 113 |

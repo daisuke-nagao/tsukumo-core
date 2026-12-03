@@ -67,8 +67,8 @@ list the required startup markers.
 
 ## Task stacks
 
-`tk_cre_tsk` requires `TA_USERBUF` and rejects unsupported task attributes, or
-the omission of `TA_USERBUF`, with `E_RSATR`. Its `bufptr` must be non-NULL and
+`tk_cre_tsk` returns `E_RSATR` for unsupported task attribute bits and
+`E_NOSPT` if `TA_USERBUF` is omitted. Its `bufptr` must be non-NULL and
 point to writable storage supplied by the caller. `stksz` is the buffer size in
 bytes and must be greater than the RV32 128-byte initial register frame. The
 numeric address sum of the buffer start and `stksz` must not wrap the address

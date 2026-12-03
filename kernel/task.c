@@ -146,7 +146,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     return E_PAR;
   }
   // Each field is read once, so a packet that changes during the call cannot
-  // get a value past the checks.
+  // get a value past the checks. The attribute checks precede parameter checks.
   const ATR tskatr = pk_ctsk->tskatr;
   const FP task = pk_ctsk->task;
   void *const bufptr = pk_ctsk->bufptr;
@@ -162,7 +162,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
   }
 
   if ((tskatr & TA_USERBUF) == 0) {
-    return E_RSATR; // User buffer not specified
+    return E_NOSPT; // Automatic stack allocation is not supported
   }
 
   if (task == NULL || bufptr == NULL) {

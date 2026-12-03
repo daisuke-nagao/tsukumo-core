@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Return `E_NOSPT` when `tk_cre_tsk` omits `TA_USERBUF`, while retaining `E_RSATR` for undefined attribute bits
 - Rename the PC tests and QEMU cases, all but the runner's self-test fixtures, to name what they test
   (see [naming rule](docs/developer/testing.md#name-a-test))
 - Restructure the tests around shared helpers and tables, split the largest files and register CTest cases by name

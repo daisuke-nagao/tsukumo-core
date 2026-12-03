@@ -362,11 +362,16 @@ static void test_tk_cre_tsk_requires_alignment_only_at_end_of_stack(void) {
 // packet breaks as well.
 static void
 test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error(void) {
-  const ATR bad_attributes[] = {
-      TA_HLNG | TA_USERBUF | TA_DSNAME, // a bit the kernel does not support
-      TA_HLNG,                          // no TA_USERBUF
+  static const struct {
+    ATR attributes;
+    ER result;
+  } cases[] = {
+      {TA_HLNG | TA_USERBUF | TA_DSNAME, E_RSATR}, // unsupported attribute bit
+      // An unsupported bit still wins when TA_USERBUF is missing.
+      {TA_HLNG | TA_DSNAME, E_RSATR},
+      {TA_HLNG, E_NOSPT}, // no TA_USERBUF
   };
-  for (UINT a = 0; a < HOST_COUNT(bad_attributes); ++a) {
+  for (UINT a = 0; a < HOST_COUNT(cases); ++a) {
     T_CTSK broken[] = {
         valid_packet(),
         packet_with_priority(0),
@@ -377,8 +382,8 @@ test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error(void) {
     };
     broken[0].task = NULL;
     for (UINT i = 0; i < HOST_COUNT(broken); ++i) {
-      broken[i].tskatr = bad_attributes[a];
-      check_refused(&broken[i], E_RSATR);
+      broken[i].tskatr = cases[a].attributes;
+      check_refused(&broken[i], cases[a].result);
     }
   }
 }
