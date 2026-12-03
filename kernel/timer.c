@@ -75,7 +75,9 @@ static UINT pass_elapsed_periods(UD *mtimecmp) {
   } else {
     while (mtime >= next_mtimecmp) {
       next_mtimecmp += TICK_COUNTS;
-      /* Keep the induction variable opaque to avoid 64-bit division. */
+      /* Keep the induction variable opaque to avoid 64-bit division; see
+       * docs/developer/notes/rv32-64-bit-division-runtime.md.
+       */
       asm volatile("" : "+r"(next_mtimecmp));
       periods += 1;
     }
