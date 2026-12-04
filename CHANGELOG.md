@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the public `TA_SSTKSZ` and `TA_USERSTACK` task attribute macros with the specification's values
 - Add the public `TSK_SELF` constant (value 0); an API accepts it only where
   documented (see [TSK_SELF](docs/kernel/API_Support_Status.md#tsk_self))
 
@@ -45,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Run the RV32 test suite in Release builds with and without link-time optimization
 - Return `E_NOSPT` when `tk_cre_tsk` omits `TA_USERBUF`, while retaining `E_RSATR` for undefined attribute bits
+- Return `E_NOSPT` instead of `E_RSATR` when `tk_cre_tsk` is given `TA_USERSTACK`, including with `TA_RNG0`.
+  `TA_SSTKSZ` still returns `E_RSATR` (see [API support status](docs/kernel/API_Support_Status.md))
 - Rename the PC tests and QEMU cases, all but the runner's self-test fixtures, to name what they test
   (see [naming rule](docs/developer/testing.md#name-a-test))
 - Restructure the tests around shared helpers and tables, split the largest files and register CTest cases by name

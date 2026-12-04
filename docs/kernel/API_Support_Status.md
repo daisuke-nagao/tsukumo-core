@@ -19,10 +19,21 @@ as interrupt control, I/O port access, memory allocation and device
 management).
 
 `tk_cre_tsk` requires `TA_USERBUF` because automatic stack allocation is not
-supported. It returns `E_RSATR` for undefined attribute bits and `E_NOSPT` when
-`TA_USERBUF` is omitted, before checking the other parameters. This follows
+supported. It returns `E_PAR` for a null creation packet. For a valid packet
+pointer it checks attribute bits first, then reports `E_NOSPT` if
+`TA_USERBUF` is omitted, before validating the remaining fields. This follows
 the specification's `E_NOSPT` description for unsupported `TA_USERBUF` use;
 the reference implementation returns `E_PAR` for the omission instead.
+
+`TA_USERSTACK` is unsupported, because the kernel has no separate user
+stack: `tk_cre_tsk` returns `E_NOSPT` for it, as the specification's `E_NOSPT`
+description lists. It does so with `TA_RNG0` as well, where the specification
+asks for `E_PAR`, because the unsupported feature is reported first.
+`TA_SSTKSZ` remains a reserved attribute for this implementation and returns
+`E_RSATR`, including when combined with `TA_USERSTACK`. The public header
+defines both macros with the specification's values. The reference
+implementation defines neither macro and returns `E_RSATR` for both bits
+when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |

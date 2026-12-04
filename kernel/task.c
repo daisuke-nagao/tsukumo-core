@@ -131,9 +131,10 @@ void tkmc_init_tcb(void) {
  *   E_PAR for a NULL packet, entry or buffer, a priority outside
  *   1..CFN_MAX_PRI, a stack of at most the 128 byte saved frame, a stack that
  *   runs past the end of the address space, or one that does not end on a 16
- *   byte boundary; E_RSATR for an attribute the kernel does not support, which
- *   is checked before the parameters; E_LIMIT when no TCB is free. A refused
- *   call changes nothing.
+ *   byte boundary; E_RSATR for an attribute the kernel does not know
+ *   (TA_SSTKSZ included); E_NOSPT for TA_USERSTACK or a missing TA_USERBUF.
+ *   Both attribute errors are checked before the parameters, E_RSATR first;
+ *   E_LIMIT when no TCB is free. A refused call changes nothing.
  *
  * The size check only tells that the frame fits. How deep the task can go
  * below it is up to the caller, who must also leave room for the kernel: an
@@ -153,16 +154,19 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
   const PRI itskpri = pk_ctsk->itskpri;
   const SZ stksz = pk_ctsk->stksz;
   void *const exinf = pk_ctsk->exinf;
-  static const ATR VALID_TSKATR =
-      TA_ASM | TA_HLNG | TA_USERBUF | TA_RNG0 | TA_RNG1 | TA_RNG2 | TA_RNG3;
+  // Recognize TA_USERSTACK so it reaches the E_NOSPT check below.
+  // TA_SSTKSZ is reserved here and therefore returns E_RSATR.
+  static const ATR VALID_TSKATR = TA_ASM | TA_HLNG | TA_USERSTACK | TA_USERBUF |
+                                  TA_RNG0 | TA_RNG1 | TA_RNG2 | TA_RNG3;
 
   /* Validate task attributes */
   if ((tskatr & ~VALID_TSKATR) != 0) {
     return E_RSATR; // Invalid attribute
   }
 
-  if ((tskatr & TA_USERBUF) == 0) {
-    return E_NOSPT; // Automatic stack allocation is not supported
+  // Neither a separate user stack nor automatic stack allocation is supported.
+  if ((tskatr & TA_USERSTACK) != 0 || (tskatr & TA_USERBUF) == 0) {
+    return E_NOSPT;
   }
 
   if (task == NULL || bufptr == NULL) {
