@@ -59,6 +59,13 @@ typedef struct TCB {
   WaitInfo winfo;
 } TCB;
 
+// Called with interrupts disabled for the resumed task.
+static inline ER tkmc_take_wakeup_cause(TCB *tcb) {
+  ER cause = ((volatile TCB *)tcb)->wupcause;
+  tcb->wupcause = E_OK;
+  return cause;
+}
+
 extern void tkmc_init_tcb(void);
 
 // Resumes the task whose saved frame *sp points to, with interrupts on, and

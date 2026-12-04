@@ -234,8 +234,7 @@ ER tk_dly_tsk(RELTIM dlytm) {
   EI(intsts);
   // wait to be awaken
   DI(intsts);
-  ER ercd = ((volatile TCB *)current)->wupcause;
-  current->wupcause = E_OK;
+  ER ercd = tkmc_take_wakeup_cause(current);
   EI(intsts);
   if (ercd == E_TMOUT) {
     ercd = E_OK;
@@ -298,8 +297,7 @@ ER tk_slp_tsk(TMO tmout) {
     EI(intsts);
     // wait to be awaken
     DI(intsts);
-    ercd = ((volatile TCB *)current)->wupcause;
-    current->wupcause = E_OK;
+    ercd = tkmc_take_wakeup_cause(current);
     EI(intsts);
   }
 

@@ -43,6 +43,7 @@ static void tk_slp_tsk_times_out(void) {
 static void released_child(void *arg) {
   (void)arg;
   TEST_ASSERT_EQUAL(E_RLWAI, tk_slp_tsk(SLEEP_MS));
+  TEST_ASSERT_EQUAL(E_OK, current->wupcause);
   TEST_ASSERT_EQUAL(E_RLWAI, tk_slp_tsk(SLEEP_MS));
   TEST_ASSERT_EQUAL(E_TMOUT, tk_slp_tsk(SLEEP_MS));
   test_checkpoint();
@@ -92,6 +93,7 @@ static void tk_wup_tsk_queued_before_sleep_is_consumed_by_tk_slp_tsk(void) {
 static void tk_dly_tsk_lasts_long_enough(void) {
   UW start = test_mtime_mid_tick();
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(SLEEP_MS));
+  TEST_ASSERT_EQUAL(E_OK, current->wupcause);
   TEST_ASSERT_GREATER_OR_EQUAL_UINT32(SLEEP_MS * TEST_MTIME_PER_MS,
                                       (UW)(test_mtime() - start));
 }
@@ -173,6 +175,7 @@ static void tk_wup_tsk_refuses_wakeup_past_limit_for_semaphore_waiter(void) {
 static void released_semaphore_waiter(void *arg) {
   (void)arg;
   TEST_ASSERT_EQUAL(E_RLWAI, tk_wai_sem(s_wakeup_gate, 1, TMO_FEVR));
+  TEST_ASSERT_EQUAL(E_OK, current->wupcause);
   TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_POL));
   TEST_ASSERT_EQUAL(E_TMOUT, tk_slp_tsk(TMO_POL));
   test_checkpoint();
