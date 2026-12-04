@@ -124,11 +124,11 @@ static void test_tk_sta_tsk_leaves_non_dormant_task_unchanged(void) {
 // ---- Creating a task: what tk_cre_tsk() refuses
 // -------------------------------
 //
-// A refusal is E_PAR (E_RSATR for a bad attribute, which is checked first), and
-// it changes nothing: tk_cre_tsk() writes nothing to the stack, so what the
-// contract promises is the return value and that no TCB was taken. A refused
-// call must never be followed by tk_sta_tsk(): the ID it returned is an error
-// code.
+// A refusal is E_PAR (E_RSATR or E_NOSPT for an attribute, which is checked
+// first), and it changes nothing: tk_cre_tsk() writes nothing to the stack, so
+// what the contract promises is the return value and that no TCB was taken. A
+// refused call must never be followed by tk_sta_tsk(): the ID it returned is an
+// error code.
 
 extern tkmc_list_head tkmc_free_tcb;
 
@@ -370,9 +370,20 @@ test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error(void) {
       // An unsupported bit still wins when TA_USERBUF is missing.
       {TA_HLNG | TA_DSNAME, E_RSATR},
       {TA_HLNG, E_NOSPT}, // no TA_USERBUF
+      // The kernel has no separate user stack, so TA_USERSTACK is an
+      // unsupported feature (E_NOSPT), even with TA_RNG0 where the
+      // specification asks for E_PAR. TA_SSTKSZ is a reserved bit here.
+      {TA_HLNG | TA_USERBUF | TA_RNG0 | TA_USERSTACK, E_NOSPT},
+      {TA_HLNG | TA_USERBUF | TA_RNG3 | TA_USERSTACK, E_NOSPT},
+      // Also the missing TA_USERBUF's result, so this row documents only.
+      {TA_HLNG | TA_USERSTACK, E_NOSPT},
+      {TA_HLNG | TA_USERBUF | TA_SSTKSZ, E_RSATR},
+      {TA_HLNG | TA_USERBUF | TA_SSTKSZ | TA_USERSTACK, E_RSATR},
   };
   for (UINT a = 0; a < HOST_COUNT(cases); ++a) {
+    // The first packet breaks no parameter rule.
     T_CTSK broken[] = {
+        valid_packet(),
         valid_packet(),
         packet_with_priority(0),
         packet_with_stack(s_stack, FRAME_BYTES),
@@ -380,10 +391,13 @@ test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error(void) {
         packet_with_stack(wrapping_address(), 256),
         packet_with_stack(NULL, 256),
     };
-    broken[0].task = NULL;
+    broken[1].task = NULL;
     for (UINT i = 0; i < HOST_COUNT(broken); ++i) {
+      char label[64];
+      snprintf(label, sizeof(label), "attributes 0x%lx, packet %u",
+               (unsigned long)cases[a].attributes, (unsigned)i);
       broken[i].tskatr = cases[a].attributes;
-      check_refused(&broken[i], cases[a].result);
+      check_refused_with(&broken[i], cases[a].result, label);
     }
   }
 }

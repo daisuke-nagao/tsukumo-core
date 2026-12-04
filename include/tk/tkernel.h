@@ -29,10 +29,12 @@ extern "C" {
 #define CONST
 #endif /* TKERNEL_CHECK_CONST */
 
-#define TA_ASM 0x00000000UL     /* Program by assembler */
-#define TA_HLNG 0x00000001UL    /* Program by high level programming language */
-#define TA_USERBUF 0x00000020UL /* Specify user buffer */
-#define TA_DSNAME 0x00000040UL  /* Use object name */
+#define TA_ASM 0x00000000UL    /* Program by assembler */
+#define TA_HLNG 0x00000001UL   /* Program by high level programming language */
+#define TA_SSTKSZ 0x00000002UL /* Specify system stack size */
+#define TA_USERSTACK 0x00000004UL /* Specify user stack pointer */
+#define TA_USERBUF 0x00000020UL   /* Specify user buffer */
+#define TA_DSNAME 0x00000040UL    /* Use object name */
 
 #define TA_RNG0 0x00000000UL /* Execute by protection level 0 */
 #define TA_RNG1 0x00000100UL /* Execute by protection level 1 */
@@ -102,8 +104,9 @@ extern "C" {
 #define TWF_CLR 0x10    /* Clear all */
 #define TWF_BITCLR 0x20 /* Clear only condition bits */
 
-// tk_cre_tsk returns E_RSATR for invalid attribute bits and E_NOSPT when
-// TA_USERBUF is omitted; both checks precede its E_PAR parameter checks.
+// tk_cre_tsk returns E_PAR for a NULL packet. Otherwise, invalid attribute
+// bits (including reserved TA_SSTKSZ) yield E_RSATR; TA_USERSTACK or omitted
+// TA_USERBUF yields E_NOSPT. Attribute checks precede field validation.
 // The caller supplies writable storage and keeps it valid until task deletion.
 // On RV32, stksz is in bytes and must exceed the 128-byte initial frame. The
 // numerical end address (bufptr address plus stksz) must not wrap and must be
