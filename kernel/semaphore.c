@@ -263,9 +263,7 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
 
   // After the wait, re-disable interrupts and fetch the wakeup cause.
   DI(intsts);
-  ER ercd = ((volatile TCB *)current)->wupcause;
-  // Reset wakeup cause for future wait operations.
-  current->wupcause = E_OK;
+  ER ercd = tkmc_take_wakeup_cause(current);
   EI(intsts);
 
   return ercd;
