@@ -22,9 +22,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Install build tools
+        uses: ./.github/actions/apt-cache
+        with:
+          group: host
+          experiment-attempt: ${{ github.event_name == 'pull_request' && github.run_attempt || 0 }}
+      - name: Add LLVM tools to PATH
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes clang-21 lld-21 llvm-21 libclang-rt-21-dev cmake ninja-build
           llvm_bin=/usr/lib/llvm-21/bin
           test -x "$llvm_bin/clang"
           test -x "$llvm_bin/ld.lld"
@@ -64,9 +67,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Install build and emulation tools
+        uses: ./.github/actions/apt-cache
+        with:
+          group: rv32
+          experiment-attempt: ${{ github.event_name == 'pull_request' && github.run_attempt || 0 }}
+      - name: Add LLVM tools to PATH
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes clang-21 lld-21 llvm-21 cmake ninja-build qemu-system-riscv
           llvm_bin=/usr/lib/llvm-21/bin
           test -x "$llvm_bin/clang"
           test -x "$llvm_bin/ld.lld"
