@@ -155,13 +155,33 @@ runs:
         fi
 
         # apt leaves lock files and partial-download artifacts in these directories.
-        sudo find "$APT_LISTS_DIR" "$APT_ARCHIVES_DIR" -type f \
-          \( -name lock -o -name '*.partial' \) -delete
-        sudo find "$APT_LISTS_DIR" "$APT_ARCHIVES_DIR" -type d -name partial -empty -delete
-        sudo chown -R "$(id -u):$(id -g)" "$APT_LISTS_DIR" "$APT_ARCHIVES_DIR"
+        if sudo find "$APT_LISTS_DIR" "$APT_ARCHIVES_DIR" -type f \
+            \( -name lock -o -name '*.partial' \) -delete; then
+          :
+        else
+          echo 'Could not fully clean apt cache lock/partial files; cache save will be skipped.' >&2
+        fi
+        if sudo find "$APT_LISTS_DIR" "$APT_ARCHIVES_DIR" -type d -name partial -empty -delete; then
+          :
+        else
+          echo 'Could not fully clean apt cache partial directories; cache save will be skipped.' >&2
+        fi
+        if sudo chown -R "$(id -u):$(id -g)" "$APT_LISTS_DIR" "$APT_ARCHIVES_DIR"; then
+          :
+        else
+          echo 'Could not make all apt cache files runner-readable; cache save will be skipped.' >&2
+        fi
 
-        list_files=$(find "$APT_LISTS_DIR" -type f | wc -l)
-        archive_files=$(find "$active_archives_dir" -type f -name '*.deb' | wc -l)
+        list_files=$(find "$APT_LISTS_DIR" -type f 2>/dev/null | wc -l || true)
+        archive_files=$(find "$APT_ARCHIVES_DIR" -type f -name '*.deb' 2>/dev/null | wc -l || true)
+        clean_payload=false
+        if forbidden=$(find "$APT_LISTS_DIR" "$APT_ARCHIVES_DIR" \
+            \( -type d -name partial -o -type f -name lock -o -type f -name '*.partial' \) \
+            -print -quit 2>/dev/null); then
+          [[ -z "$forbidden" ]] && clean_payload=true
+        else
+          echo 'Could not validate apt cache cleanliness; cache save will be skipped.' >&2
+        fi
         if [[ "$APT_EXPERIMENT_ATTEMPT" == 4 ]]; then
           if [[ "$fallback_exercised" == true ]]; then
             echo 'Empty-archive fallback was exercised.'
@@ -171,8 +191,7 @@ runs:
             echo 'Empty-archive fallback was not exercised: apt reported no missing packages.'
           fi
         fi
-        if [[ "$cache_worthy" == true && "$APT_CACHE_HIT" != true && "$APT_EXPERIMENT_ATTEMPT" != 4 && "$APT_EXPERIMENT_ATTEMPT" != 5 && "$APT_EXPERIMENT_ATTEMPT" -lt 6 && "$list_files" -gt 0 && "$archive_files" -gt 0 ]] \
-            && ! find "$APT_LISTS_DIR" "$APT_ARCHIVES_DIR" \( -type d -name partial -o -type f -name lock -o -type f -name '*.partial' \) -print -quit | grep -q .; then
+        if [[ "$cache_worthy" == true && "$APT_CACHE_HIT" != true && "$APT_EXPERIMENT_ATTEMPT" != 4 && "$APT_EXPERIMENT_ATTEMPT" != 5 && "$APT_EXPERIMENT_ATTEMPT" -lt 6 && "$list_files" -gt 0 && "$archive_files" -gt 0 && "$clean_payload" == true ]]; then
           echo 'save_cache=true' >> "$GITHUB_OUTPUT"
           echo "Prepared a clean cache payload ($list_files index files, $archive_files package archives)."
         else
@@ -180,8 +199,10 @@ runs:
           echo "Skipping apt cache save (attempt=$APT_EXPERIMENT_ATTEMPT, cache hit=$APT_CACHE_HIT, indexes=$list_files, package archives=$archive_files)."
         fi
 
-        echo "Apt cache list bytes: $(du -sb "$APT_LISTS_DIR" | cut -f 1)"
-        echo "Apt cache archive bytes: $(du -sb "$APT_ARCHIVES_DIR" | cut -f 1)"
+        list_bytes=$(du -sb "$APT_LISTS_DIR" 2>/dev/null | cut -f 1 || echo unavailable)
+        archive_bytes=$(du -sb "$APT_ARCHIVES_DIR" 2>/dev/null | cut -f 1 || echo unavailable)
+        echo "Apt cache list bytes: $list_bytes"
+        echo "Apt cache archive bytes: $archive_bytes"
         echo "Apt package workflow seconds: $(($(date +%s) - started))"
 
     - name: Save apt indexes and archives
