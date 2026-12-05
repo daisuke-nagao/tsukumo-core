@@ -203,6 +203,17 @@ extern ER tk_del_mbx(ID mbxid);
 extern ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg);
 extern ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout);
 
+typedef struct T_CMBF {
+  void *exinf;  // Extended information
+  ATR mbfatr;   // Message buffer attributes
+  SZ bufsz;     // Buffer size in bytes
+  INT maxmsz;   // Maximum message size in bytes
+  void *bufptr; // User buffer pointer
+} T_CMBF;
+
+extern ID tk_cre_mbf(CONST T_CMBF *pk_cmbf);
+extern ER tk_del_mbf(ID mbfid);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks each of
-the 40 provided APIs against the official
+the 42 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 24 | 113 |
+| μT-Kernel/OS | 26 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 40 | 236 |
+| Total | 42 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -51,7 +51,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_cre_cyc` - Create cyclic handler
 * [ ] `tk_cre_cyc_u` - Create cyclic handler (microsecond unit)
 * [x] `tk_cre_flg` - Create event flag
-* [ ] `tk_cre_mbf` - Create message buffer
+* [x] `tk_cre_mbf` - Create message buffer
 * [x] `tk_cre_mbx` - Create mailbox
 * [ ] `tk_cre_mpf` - Create fixed-size memory pool
 * [ ] `tk_cre_mpl` - Create variable-size memory pool
@@ -64,7 +64,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_del_alm` - Delete alarm handler
 * [ ] `tk_del_cyc` - Delete cyclic handler
 * [ ] `tk_del_flg` - Delete event flag
-* [ ] `tk_del_mbf` - Delete message buffer
+* [x] `tk_del_mbf` - Delete message buffer
 * [x] `tk_del_mbx` - Delete mailbox
 * [ ] `tk_del_mpf` - Delete fixed-size memory pool
 * [ ] `tk_del_mpl` - Delete variable-size memory pool
@@ -286,6 +286,19 @@ when reserved-attribute checking is enabled.
 * [ ] `waitfn` - Wait for completion function
 * [ ] `WaitNsec` - Micro wait (nanoseconds)
 * [ ] `WaitUsec` - Micro wait (microseconds)
+
+## Message buffer creation and deletion
+
+`tk_cre_mbf` requires `TA_USERBUF` and accepts `TA_TFIFO` or `TA_TPRI`.
+Omitting `TA_USERBUF` returns `E_NOSPT`. The caller owns the storage and must
+keep it valid until `tk_del_mbf` succeeds. For positive `bufsz`, `bufptr`
+must point to storage of at least `bufsz` bytes. The address has no alignment
+requirement. A zero `bufsz` is valid and ignores `bufptr`. `maxmsz` must be
+positive and may exceed `bufsz`.
+
+Creation and deletion are task-context operations and preserve the caller's
+interrupt state. They leave the caller's storage untouched. These are the two
+message buffer APIs currently available.
 
 ## TSK_SELF
 

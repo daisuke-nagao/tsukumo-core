@@ -47,7 +47,7 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 /* Maximum number of mutexes */
 // #define CFN_MAX_MTXID 4
 /* Maximum number of message buffers */
-// #define CFN_MAX_MBFID 8
+#define CFN_MAX_MBFID 8
 /* Maximum number of fixed-size memory pools */
 // #define CFN_MAX_MPFID 8
 /* Maximum number of variable-size memory pools */
