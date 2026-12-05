@@ -30,6 +30,7 @@
 #include "event_flag.h"
 #include "list.h"
 #include "mailbox.h"
+#include "message_buffer.h"
 #include "panic.h"
 #include "semaphore.h"
 #include "task.h"
@@ -94,6 +95,8 @@ typedef struct {
   unsigned char sems[sizeof(tkmc_semcbs)];
   unsigned char flgs[sizeof(tkmc_flgcbs)];
   unsigned char mbxs[sizeof(tkmc_mbxcbs)];
+  unsigned char mbfs[sizeof(tkmc_mbfcbs)];
+  unsigned char free_mbf[sizeof(tkmc_free_mbfcb)];
   TCB *current;
   TCB *next;
   UINT switch_requests;

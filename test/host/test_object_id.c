@@ -43,6 +43,7 @@ static ER call_clr_flg(ID id) { return tk_clr_flg(id, 0); }
 static ER call_snd_mbx(ID id) { return tk_snd_mbx(id, &s_message); }
 static ER call_rcv_mbx(ID id) { return tk_rcv_mbx(id, &s_received, TMO_POL); }
 static ER call_del_mbx(ID id) { return tk_del_mbx(id); }
+static ER call_del_mbf(ID id) { return tk_del_mbf(id); }
 
 typedef struct {
   const char *name;
@@ -67,6 +68,7 @@ static const api_t s_apis[] = {
     {"tk_snd_mbx", call_snd_mbx, CFN_MAX_MBXID, FALSE, FALSE},
     {"tk_rcv_mbx", call_rcv_mbx, CFN_MAX_MBXID, TRUE, FALSE},
     {"tk_del_mbx", call_del_mbx, CFN_MAX_MBXID, FALSE, FALSE},
+    {"tk_del_mbf", call_del_mbf, CFN_MAX_MBFID, FALSE, FALSE},
 };
 
 // Calls the API with id on a fresh kernel and checks that it returns expected

@@ -24,6 +24,7 @@ void run_interrupt_state_tests(void);
 void run_isr_context_tests(void);
 void run_list_tests(void);
 void run_mailbox_tests(void);
+void run_message_buffer_tests(void);
 void run_memset_tests(void);
 void run_object_id_tests(void);
 void run_semaphore_tests(void);
@@ -47,6 +48,7 @@ int main(void) {
   run_isr_context_tests();
   run_list_tests();
   run_mailbox_tests();
+  run_message_buffer_tests();
   run_memset_tests();
   run_object_id_tests();
   run_semaphore_tests();
