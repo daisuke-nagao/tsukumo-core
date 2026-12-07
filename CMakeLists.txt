@@ -601,6 +601,11 @@ add_test_suite(mailbox-cost ICOUNT_ONLY SOURCES test/suites/mailbox_cost.c)
 # link wrap reads the counter around the handler on the trap path.
 add_test_suite(mbf-cost ICOUNT_ONLY SOURCES test/suites/mbf_cost.c WRAP
                tkmc_timer_handler)
+# The 56 timer measurements in this sweep can exceed the generic 30-second host
+# timeout on slow LTO builds.
+if(TEST qemu-mbf-cost)
+  set_tests_properties(qemu-mbf-cost PROPERTIES TIMEOUT 90)
+endif()
 
 # How long the timer interrupt handler runs when many timed waits end in one
 # tick, from the guest's retired-instruction counter. The test-only link wrap
