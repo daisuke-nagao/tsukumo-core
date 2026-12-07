@@ -115,6 +115,7 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 | `semaphore` | Semaphores: `tk_cre_sem()`, `tk_wai_sem()`, `tk_sig_sem()`, `tk_del_sem()`, including the order in which a new request may take units ahead of the tasks that wait. | See [semaphore-order-mutation.md](semaphore-order-mutation.md). |
 | `semaphore-wait-release` | Where a signalled unit goes when the head of the wait queue leaves unserved, by a time-out, by `tk_rel_wai()` or by the deletion of the semaphore. Each under `TA_TFIFO` and `TA_TPRI`, with `TA_FIRST` and with `TA_CNT`. | |
 | `mailbox` | Mailboxes: `tk_cre_mbx()`, `tk_snd_mbx()`, `tk_rcv_mbx()`, `tk_del_mbx()`. | |
+| `message-buffer` | Creating and deleting message buffers from a task: `tk_cre_mbf()`, `tk_del_mbf()`, including a deleted ID, every slot in use, and a task with interrupts disabled. | The PC unit tests check the refusals; `task-context-isr` checks the calls from a real timer trap. |
 | `memset` | `tkmc_memset()`, from a copy of `kernel/memset.c` built with the undefined-shift check in trap mode. The kernel builds its fill word by a multiplication; an undefined shift there would stop the kernel at an illegal-instruction trap, and `test/panic_hook.c` prints the cause. | The same matrix runs on the PC with UBSan (`test/host/test_memset.c`). |
 | `memcpy` | `tkmc_memcpy()` and `tkmc_memset()` of the kernel library as callers get them, on bytes and on objects of other types. | |
 | `ioport` | `in_b()`, `in_h()`, `in_d()`, `out_b()`, `out_h()` and `out_d()` of `sys/ioport.h`, on a RAM buffer with guard bytes: the width and address of each access, and the low and high words of a double word. | RAM cannot show the order of the two word accesses of `in_d()`/`out_d()`. |
@@ -188,7 +189,8 @@ Each `task-context-<case>` suite is one ELF built from
 `test/suites/task_context.c` with one case:
 
 - `isr`: calls that an ISR may make, from the real timer trap, and the task
-  switch that follows. It uses the runner.
+  switch that follows; also `tk_cre_mbf()` and `tk_del_mbf()`, which it must
+  refuse with `E_CTX` and no change. It uses the runner.
 - `no-current-wait`: wait calls made before any task runs.
 - `di-ext`, `di-exd`, `isr-ext`, `isr-exd`, `no-current-ext` and
   `no-current-exd`: `tk_ext_tsk()` or `tk_exd_tsk()` called with interrupts
