@@ -115,7 +115,7 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 | `semaphore` | Semaphores: `tk_cre_sem()`, `tk_wai_sem()`, `tk_sig_sem()`, `tk_del_sem()`, including the order in which a new request may take units ahead of the tasks that wait. | See [semaphore-order-mutation.md](semaphore-order-mutation.md). |
 | `semaphore-wait-release` | Where a signalled unit goes when the head of the wait queue leaves unserved, by a time-out, by `tk_rel_wai()` or by the deletion of the semaphore. Each under `TA_TFIFO` and `TA_TPRI`, with `TA_FIRST` and with `TA_CNT`. | |
 | `mailbox` | Mailboxes: `tk_cre_mbx()`, `tk_snd_mbx()`, `tk_rcv_mbx()`, `tk_del_mbx()`. | |
-| `message-buffer` | Message buffers from a task: `tk_cre_mbf()`, `tk_del_mbf()`, including a deleted ID, every slot in use, and a task with interrupts disabled; `tk_snd_mbf()`, `tk_rcv_mbf()` without waits, with messages of odd sizes in a ring of an odd size at an odd address, so that the 4-byte size is split 1\|3, 2\|2 and 3\|1 at the end of the ring, and between two tasks; and receive waits: the size and bytes a waiting receiver gets from a send, with a ring of size 0 and with a message larger than the ring, and `E_TMOUT`, `E_RLWAI` and `E_DLT` when the wait ends without one; and send waits: a waiting sender returns `E_OK` once a receive takes its message, into a full ring that the receive frees, or straight from the sender with a ring of size 0 (the send comes first) and with a message larger than the ring, and `E_TMOUT`, `E_RLWAI` and `E_DLT` when the wait ends without sending. | The PC unit tests check the refusals; `task-context-isr` checks the calls from a real timer trap. |
+| `message-buffer` | Message buffers from a task: `tk_cre_mbf()`, `tk_del_mbf()`, including a deleted ID, every slot in use, and a task with interrupts disabled; `tk_snd_mbf()`, `tk_rcv_mbf()` without waits, with messages of odd sizes in a ring of an odd size at an odd address, so that the 4-byte size is split 1\|3, 2\|2 and 3\|1 at the end of the ring, and between two tasks; and receive waits: the size and bytes a waiting receiver gets from a send, with a ring of size 0 and with a message larger than the ring, and `E_TMOUT`, `E_RLWAI` and `E_DLT` when the wait ends without one; and send waits: a waiting sender returns `E_OK` once a receive takes its message, into a full ring that the receive frees, or straight from the sender with a ring of size 0 (the send comes first) and with a message larger than the ring, and `E_TMOUT`, `E_RLWAI` and `E_DLT` when the wait ends without sending; and a sender behind a first one that leaves by its time limit or `tk_rel_wai()` returns `E_OK` with no receive. | The PC unit tests check the refusals; `task-context-isr` checks the calls from a real timer trap. |
 | `memset` | `tkmc_memset()`, from a copy of `kernel/memset.c` built with the undefined-shift check in trap mode. The kernel builds its fill word by a multiplication; an undefined shift there would stop the kernel at an illegal-instruction trap, and `test/panic_hook.c` prints the cause. | The same matrix runs on the PC with UBSan (`test/host/test_memset.c`). |
 | `memcpy` | `tkmc_memcpy()` and `tkmc_memset()` of the kernel library as callers get them, on bytes and on objects of other types. | |
 | `ioport` | `in_b()`, `in_h()`, `in_d()`, `out_b()`, `out_h()` and `out_d()` of `sys/ioport.h`, on a RAM buffer with guard bytes: the width and address of each access, and the low and high words of a double word. | RAM cannot show the order of the two word accesses of `in_d()`/`out_d()`. |
@@ -144,9 +144,9 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 | --- | --- | --- |
 | `idle-halt` | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite). |
 | `mailbox-cost` | How long mailbox calls keep interrupts disabled. | See [The mailbox-cost suite](#the-mailbox-cost-suite). |
-| `mbf-cost` | How long a message buffer send and receive keep interrupts disabled. | See [The mbf-cost suite](#the-mbf-cost-suite). |
+| `mbf-cost` | How long a message buffer send and receive keep interrupts disabled, and how long the timer handler runs when time-outs of the first senders let the others send. | See [The mbf-cost suite](#the-mbf-cost-suite). |
 | `timer-cost` | How long the timer interrupt handler runs when many timed waits end in one tick. | See [The timer-cost suite](#the-timer-cost-suite). |
-| `timer-cost-max` | The worst cases of `timer-cost` again, at the kernel's limit of 31 waits. | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
+| `timer-cost-max` | The worst cases of `timer-cost` again, and time-outs of message buffer senders, at the kernel's limit of 31 waits. | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
 
 ### Startup and fatal-stop suites
 
@@ -318,8 +318,17 @@ the message one byte at a time, so the time grows with the message.
   it. The receive with 29 senders is held to the budget, and the senders after
   the second may cost on average no more than the second did and 8
   instructions.
+- The timer handler, wrapped at link time as in `qemu-timer-cost`, when it
+  ends the waits of the first m of 29 senders and then sends the messages of
+  the other 29 - m into the ring: m from 1 to 28, with the limits of the first
+  senders one tick apart, longest first and shortest first, and the call made
+  m ticks late by holding interrupts off. Before each call the case checks the
+  order of the senders and that their limits began in one tick; after it, that
+  one call ended every wait, the results and the order in which the senders
+  woke, and the messages in the ring. Every call is held to the budget.
 
-See [mbf-di-budget.md](mbf-di-budget.md) for the budget and the measurements.
+See [mbf-di-budget.md](mbf-di-budget.md) for the budget and the measurements,
+and [timer-delay-budget.md](timer-delay-budget.md) for the timer handler.
 
 ### The timer-cost suite
 
@@ -346,15 +355,17 @@ waits cost much more than the same delays (the semaphore margin). See
 ### The timer-cost-max suite
 
 `qemu-timer-cost-max` measures the two late cases with limits one tick apart,
-`tk_dly_tsk()` waits and time-outs on a `TA_CNT` semaphore, at the kernel's
-limit of 31 waits (every task but the idle task). `qemu-timer-cost` cannot
+`tk_dly_tsk()` waits and time-outs on a `TA_CNT` semaphore, and time-outs of
+senders whose messages never fit the ring of a message buffer, with their
+limits longest first and shortest first, at the kernel's limit of 31 waits
+(every task but the idle task). `qemu-timer-cost` cannot
 reach that limit because its runner and case task take two tasks.
 
 - It has no runner. `usermain()` creates 30 tasks and waits itself.
 - The link-time wrap of the handler makes the call 31 ticks late, inside the
   trap, by spinning with interrupts disabled.
 - It checks the budget, the semaphore margin, that the timer queue lists the
-  waits longest first and that they began in one tick, and that the call found
+  waits in the planned order and that they began in one tick, and that the call found
   32 tick edges and ended 31 waits.
 - It prints its counts on lines that start with `timer-cost-max:` and passes
   only when it prints the [required marker](../testing.md#how-ctest-decides-a-result).

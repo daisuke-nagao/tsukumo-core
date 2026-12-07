@@ -138,7 +138,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_sig_tev` - Send task event
 * [x] `tk_slp_tsk` - Transition self-task to wakeup wait state
 * [ ] `tk_slp_tsk_u` - Transition self-task to wakeup wait state (microsecond unit)
-* [x] `tk_snd_mbf` - Send to message buffer (provisional: see [message buffer send and receive](#message-buffer-send-and-receive))
+* [x] `tk_snd_mbf` - Send to message buffer
 * [ ] `tk_snd_mbf_u` - Send to message buffer (microsecond unit)
 * [x] `tk_snd_mbx` - Send to mailbox
 * [ ] `tk_sta_alm` - Start alarm handler
@@ -349,12 +349,14 @@ send wait ends with `E_TMOUT` when `tmout` runs out, `E_RLWAI` after
 sent. A call that needs no wait succeeds whatever its `tmout`.
 
 When the first sender leaves its wait without its message sent (`E_TMOUT` or
-`E_RLWAI`), the senders behind it do not move on at once. They wait for the
-next receive, which sends them as above, even when their messages would fit
-before it. Until then a new send that would fit waits too, unless under
-`TA_TPRI` it outranks the first of them. This is provisional, and may differ from the specification's rule that the waiting
-messages go on in queue order whenever there is room: a later change will let
-the senders behind go when the first one leaves.
+`E_RLWAI`), the messages of the senders behind it go into the ring at once, in
+the same way: first sender first, while they fit. A time-out does this in the
+timer interrupt, and `tk_rel_wai` from a handler in that handler, so their
+time grows with the bytes sent (see
+[mbf-di-budget.md](../developer/notes/mbf-di-budget.md) and
+[timer-delay-budget.md](../developer/notes/timer-delay-budget.md)). A sender
+that leaves from behind the first sends nothing, as the first one still does
+not fit, and neither does a delete.
 
 ## TSK_SELF
 

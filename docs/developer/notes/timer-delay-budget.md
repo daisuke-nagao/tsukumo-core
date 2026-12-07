@@ -27,6 +27,11 @@ suites count instructions, for this note and the other measurement notes.
   ticks late (see [single-sample measurements](#single-sample-measurements)).
   The per-edge cost in the original results has not been derived again since
   that change.
+- A time-out of the first sender of a message buffer makes the handler send
+  the messages of the senders behind it. With that, the largest call measured
+  is 27736 instructions (89%), in `debug`, ending 31 send waits 31 ticks
+  late; the budget holds for short messages behind the first sender only (see
+  [message buffer senders](#message-buffer-senders)).
 
 ## The budget
 
@@ -94,16 +99,20 @@ idle task: 31 waits.
 ### Cases of qemu-timer-cost-max
 
 The `qemu-timer-cost-max` suite has no runner, and measures the two late cases
-with distinct limits at the kernel's limit. `usermain` (the function the
-kernel's initial task calls) makes 30 tasks and waits itself. All 31 waits
-begin in one tick, the longest first (32 ticks down to 2), and one call 31
-ticks late ends them all. No task is left to hold interrupts off, so the
+with distinct limits at the kernel's limit, and two more with time-outs of
+message buffer senders (see
+[message buffer senders](#message-buffer-senders)). `usermain` (the function
+the kernel's initial task calls) makes 30 tasks and waits itself. All 31 waits
+begin in one tick, the longest first (32 ticks down to 2), or in the last case
+the shortest first (2 ticks up to 32), and one call 31 ticks late ends them
+all. No task is left to hold interrupts off, so the
 suite's wrapper of the handler makes the call late, inside the trap.
 
 The suite checks the same budget and the same semaphore margin as
 `qemu-timer-cost`. It also checks that the call found 32 edges and ended 31
-waits, and that the timer queue lists the waits longest first, each a tick
-shorter than the one before, which also shows that they began in one tick.
+waits, and that the timer queue lists the waits in the planned order, each a
+tick from the one before (longest first, or shortest first in the last case),
+which also shows that they began in one tick.
 
 The order matters. The scan for the earliest deadline costs most when the
 queue lists the waits latest first, and it costs about 1740 instructions less
@@ -244,10 +253,11 @@ the maximum lateness the original handler could handle within its budget.
   than these counts, which leave out the trap entry, `schedule()` and the
   switches.
 - The wrapper adds a few instructions of its own, the same for every case.
-- Only `tk_dly_tsk()` waits and `TA_TFIFO | TA_CNT` semaphore waits were
-  measured. After a time-out, `tkmc_complete_wait()` walks a queue only for a
-  semaphore wait, so the waits on flags and mailboxes should cost as
-  `tk_dly_tsk()` does, but they were not run.
+- Only `tk_dly_tsk()` waits, `TA_TFIFO | TA_CNT` semaphore waits and message
+  buffer send waits were measured. After a time-out, `tkmc_complete_wait()`
+  walks a queue only for a semaphore wait or the first sender of a message
+  buffer, so the waits on flags and mailboxes should cost as `tk_dly_tsk()`
+  does, but they were not run.
 - The semaphore case has one wait queue. Waiters of several semaphores that
   end in one call add no scan of their own, but were not run.
 - The longest lateness measured is 200 ticks. The limits in the lateness table
@@ -331,6 +341,71 @@ the low word, then check the compare and wait after each handler call.
 Both checks fail with the old live-read loop. The full RV32 CTest suite
 passed in each preset, including the instruction-clock and host-clock
 runs for task timers, low-word wrap, UTC and semaphore wait release.
+
+## Message buffer senders
+
+A sender to a message buffer whose wait ends by its time limit sent nothing.
+When it was the first sender, it held back the senders behind it, as no
+message goes ahead of another, and `tkmc_complete_wait()` sends their messages
+into the ring then, while they fit, inside the timer handler (see
+[message buffer send and receive](../../kernel/API_Support_Status.md#message-buffer-send-and-receive)).
+A time-out of a sender behind the first sends nothing, and the handler does
+not look for messages then. Looking would change nothing, and cost each of
+those time-outs about 50 instructions in `debug`: 31 send waits, longest
+first, took 29069 instructions with every time-out looking.
+
+So one call of the handler can end m time-outs of the first senders and then
+send the messages of the senders behind them. `qemu-mbf-cost` measures that
+with 29 senders, as many as its runner leaves: the first m wait with limits
+one tick apart and messages that never fit, the other 29 - m wait for ever
+with messages of 5 bytes that all fit in the empty ring, and the case holds
+interrupts off until one call ends them all. It sweeps m from 1 to 28, with
+the limits in two orders:
+
+- longest first, the order that costs the scan of the timer queue most, where
+  only the last time-out is of the first sender;
+- shortest first, where every time-out is of the first sender, and each looks
+  for messages to send.
+
+In both orders and every preset the worst call is the one with the most
+time-outs, 28, and one sender behind them. The cost falls a little over the
+first few m, as fewer messages are sent, and then rises with the time-outs.
+`qemu-timer-cost-max` adds the kernel's limit: 31 senders whose messages never
+fit, in both orders. Measured on 2026-12-07 (JST) with QEMU `-icount shift=5`:
+
+| Preset | m = 1, longest first | m = 28, longest first | m = 28, shortest first | 31 delays | 31 semaphore waits | 31 send waits, longest first | 31 send waits, shortest first |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `debug` | 15464 | 25046 | 25370 | 25627 | 27487 | 27556 | 27736 |
+| `debug-lto` | 15328 | 24803 | 25100 | 25369 | 27229 | 27298 | 27448 |
+| `release` | 4610 | 7741 | 8308 | 8137 | 8416 | 8494 | 9124 |
+| `release-lto` | 3891 | 7535 | 7805 | 7948 | 8227 | 8295 | 8595 |
+| `relwithdebinfo` | 4612 | 7770 | 8337 | 8169 | 8448 | 8526 | 9156 |
+| `relwithdebinfo-lto` | 3893 | 7564 | 7834 | 7980 | 8259 | 8327 | 8627 |
+| `minsizerel` | 5318 | 7720 | 7909 | 8119 | 8398 | 8476 | 8641 |
+| `minsizerel-lto` | 5314 | 7689 | 7878 | 8086 | 8365 | 8443 | 8608 |
+
+The first three columns are of 29 senders, the last four of 31 waits, 31
+ticks late. Before `tkmc_complete_wait()` checked for a first sender that
+leaves, the delays and semaphore waits took 25410 and 27270 instructions in
+`debug`, as in the [single-sample measurements](#single-sample-measurements):
+the check adds about 7 instructions to every delay and semaphore wait the
+handler ends. The send waits took 26898 without it longest first, and 25038
+shortest first. For them the check also compares each sender with the first,
+about 21 instructions a wait in all longest first; shortest first, every
+time-out is of the first sender and looks for messages, about 87 instructions
+a wait in all.
+
+The largest call is 27736 instructions (89% of the budget), in `debug`,
+ending 31 send waits, shortest first.
+
+These counts hold for messages that never fit, and for the 5-byte messages
+behind them. The handler copies the messages behind a first sender at about
+23 instructions per byte in `debug` and 11 in the optimized presets, as a
+receive does (see [mbf-di-budget.md](mbf-di-budget.md)), and as many bytes as
+fit in the room of the ring, which only `bufsz` bounds. So the budget is not
+promised for a time-out that lets longer messages go: in `debug`, about 255
+bytes more behind the 28 time-outs above would reach it. A `tk_rel_wai()` of
+the first sender from a handler copies them in that handler in the same way.
 
 ## Appendix: why semaphore time-outs skip the wait-queue walk
 

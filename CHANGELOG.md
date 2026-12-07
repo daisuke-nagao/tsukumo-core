@@ -29,12 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ring in queue order while they fit, without letting a later one go first,
   and takes a message straight from the first sender when the ring is empty
   (also with a ring of size 0, and for `TMO_POL`). A send wait ends with
-  `E_TMOUT`, `E_RLWAI`, or `E_DLT` from `tk_del_mbf`. For now, the senders
-  behind a first sender that leaves wait for the next receive
-  (see [message buffer send and receive](docs/kernel/API_Support_Status.md#message-buffer-send-and-receive)).
+  `E_TMOUT`, `E_RLWAI`, or `E_DLT` from `tk_del_mbf`. When the first sender
+  leaves by its time limit or `tk_rel_wai`, the messages of the senders
+  behind it go into the ring at once while they fit, also from the timer
+  interrupt and an ISR.
   QEMU tests cover the sender's results, and `mbf-cost` holds a receive of 256
-  bytes from a waiting sender, and one that sends the messages of 29 waiting
-  senders, to the instruction budget.
+  bytes from a waiting sender, one that sends the messages of 29 waiting
+  senders, and the timer interrupt that ends the waits of the first senders
+  and sends the others, to the instruction budget.
 
 - Add the public `TA_SSTKSZ` and `TA_USERSTACK` task attribute macros with the specification's values
 - Add the public `TSK_SELF` constant (value 0); an API accepts it only where

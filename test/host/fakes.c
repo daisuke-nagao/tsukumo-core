@@ -309,6 +309,15 @@ static void check_wait_queue(const tkmc_list_head *queue, UW kind) {
             "a TA_CNT waiter has a request that the units cover");
       }
     }
+    // The kernel finds the buffer of a sender that leaves the head of the
+    // queue through this pointer, to send the messages behind it.
+    if (kind == TTW_SMBF) {
+      const MBFCB *mbfcb =
+          tkmc_list_entry((tkmc_list_head *)queue, MBFCB, send_queue);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(
+          mbfcb, tcb->winfo.message_buffer.mbfcb,
+          "a sender points at another message buffer");
+    }
   }
 }
 
@@ -359,6 +368,17 @@ void host_check_kernel_queues(void) {
                                "the same message buffer");
       if ((mbfcb->mbfatr & TA_TPRI) != 0) {
         check_priority_order(&mbfcb->send_queue);
+      }
+      // A message that fits goes into the ring at once, or in the call that
+      // makes room for it: a receive, or the first sender leaving. So the
+      // first waiting sender's message, with its size, never fits.
+      if (!tkmc_list_empty(&mbfcb->send_queue)) {
+        enum { SIZE_BYTES = 4 };
+        const TCB *first = tkmc_list_first_entry(
+            (tkmc_list_head *)&mbfcb->send_queue, TCB, winfo.wait_queue);
+        TEST_ASSERT_GREATER_THAN_INT_MESSAGE(
+            mbfcb->frbufsz - SIZE_BYTES, first->winfo.message_buffer.msgsz,
+            "the first waiting sender's message fits in the ring");
       }
     }
   }

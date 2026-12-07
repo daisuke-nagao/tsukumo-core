@@ -33,9 +33,11 @@ typedef struct MailboxInfo {
   struct T_MSG *msg;
 } MailboxInfo;
 
+struct MBFCB;
 typedef struct MessageBufferInfo {
-  void *msg;          // Where a receiver's message goes.
-  CONST void *sndmsg; // The message a sender waits to send.
+  void *msg;           // Where a receiver's message goes.
+  CONST void *sndmsg;  // The message a sender waits to send.
+  struct MBFCB *mbfcb; // The buffer a sender waits to send to.
   INT msgsz; // The size of the message a send copied to a receiver, or of the
              // one a sender waits to send.
 } MessageBufferInfo;
@@ -89,10 +91,12 @@ extern TCB *tkmc_get_highest_priority_task(void);
 // takes the task off the timer queue and off the wait queue of the object it
 // waited for, clears what it waited for and its time limit, and puts it on its
 // ready queue once. The caller owns the rest: what the wait was for (units of a
-// semaphore, a flag pattern, a message), and the scheduling. One exception: a
-// semaphore waiter that leaves with E_TMOUT or E_RLWAI took no units, so the
-// waiters behind it are served here (tkmc_sem_serve_waiters()), and they may
-// become ready too. Interrupts must be disabled.
+// semaphore, a flag pattern, a message), and the scheduling. Two exceptions,
+// for a task that leaves with E_TMOUT or E_RLWAI: a semaphore waiter took no
+// units, so the waiters behind it are served here (tkmc_sem_serve_waiters()),
+// and a message buffer sender sent nothing, so the messages of the senders
+// behind it are sent here (tkmc_mbf_send_waiting_messages()). Either may make
+// more tasks ready. Interrupts must be disabled.
 extern void tkmc_complete_wait(TCB *tcb, ER cause);
 // Called only by idle, with interrupts disabled until after the possible WFI.
 extern BOOL tkmc_idle_can_halt(void);

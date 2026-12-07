@@ -12,7 +12,8 @@
 // docs/developer/notes/timer-delay-budget.md.
 //
 // usermain makes CFN_MAX_TSKID - 2 children and waits itself, so that all 31
-// tasks wait with limits one tick apart, the longest first, and all end in one
+// tasks wait with limits one tick apart, the longest first (in the last case
+// the shortest first), and all end in one
 // call that comes late. The order matters: the handler scans the timer queue
 // for the earliest deadline, and the scan costs most when the queue lists the
 // waits latest first. The children sleep between the cases and usermain wakes
@@ -23,9 +24,14 @@
 // interrupts off until the passed edges reach every limit, outside the window
 // it counts.
 //
-// Two cases: tk_dly_tsk() waits, and time-outs on a TA_CNT semaphore that
+// Four cases: tk_dly_tsk() waits; time-outs on a TA_CNT semaphore that
 // nothing signals, which may cost a little more than the delays but no walk of
-// the wait queue each (timer_cost.c).
+// the wait queue each (timer_cost.c); and time-outs of senders to a message
+// buffer whose ring their messages never fit, twice. Longest first, the last
+// time-out is of the first sender, and only it looks for messages behind it to
+// send. Shortest first, every time-out is of the first sender and looks: the
+// scan of the timer queue costs less in that order, the looks more
+// (mbf_cost.c measures both orders with senders behind).
 //
 // Without the runner there is no Unity: a failed TEST_ASSERT would only return.
 // The suite checks by hand, prints `:FAIL:` and exits with 1 on a failure, and
@@ -50,27 +56,34 @@ enum {
   CHILD_STACK_WORDS = 128,
   TICK_MS = 10,
   TICK_COUNTS = TICK_MS * TEST_MTIME_PER_MS,
-  // usermain waits WAITS * TICK_MS ms, child i (1 to CHILDREN) i ticks less:
-  // the kernel counts a limit in ticks rounded up, plus one, so usermain's
-  // wait is LONGEST_TICKS ticks and child i's LONGEST_TICKS - i.
+  // The longest wait is WAITS * TICK_MS ms (usermain's, or in the last case
+  // the last child's), and the others are one tick shorter each: the kernel
+  // counts a limit in ticks rounded up, plus one, so the longest wait is
+  // LONGEST_TICKS ticks.
   LONGEST_TICKS = WAITS + 1,
   // The edges a call must find passed to end the longest wait: one more than
   // this many ticks late. The least lateness that ends all of them.
   LATE_TICKS = LONGEST_TICKS - 1,
   SEMAPHORE_EXTRA_INSTRUCTIONS = BUDGET_INSTRUCTIONS / 10,
+  // A ring the message of a sender never fits: it needs 4 bytes more.
+  SEND_RING_BYTES = 8,
+  SEND_MESSAGE = SEND_RING_BYTES,
 };
 _Static_assert(CHILD_PRIORITY > 1, "usermain (priority 1) must wait first");
 
-enum { CASE_DELAY, CASE_SEMAPHORE, CASES };
+enum { CASE_DELAY, CASE_SEMAPHORE, CASE_SEND, CASE_SEND_SHORTEST_FIRST, CASES };
 static const char *const s_labels[CASES] = {
     "the most waits, one tick apart, as late as the longest",
-    "semaphore waits one tick apart, as late as the longest"};
+    "semaphore waits one tick apart, as late as the longest",
+    "message buffer send waits one tick apart, as late as the longest",
+    "message buffer send waits one tick apart, shortest first, as late as the "
+    "longest"};
 
 typedef struct {
   UW worst;       // Instructions of the late call.
   UINT edges;     // Tick edges that call found passed.
   UINT ended;     // Waits that call ended.
-  BOOL one_tick;  // The waits began in one tick, the longest first.
+  BOOL one_tick;  // The waits began in one tick, in the planned order.
   BOOL triggered; // The wrapper saw every task waiting.
 } record_t;
 
@@ -82,10 +95,14 @@ static ID s_main;
 static ID s_children[CHILDREN];
 static ID s_done;
 static ID s_timed;
+static ID s_mbf;
+static UB s_send_ring[SEND_RING_BYTES];
+static UB s_send_message[SEND_MESSAGE];
 static _Alignas(16) UW s_stacks[CHILDREN][CHILD_STACK_WORDS];
 
 static UINT wait_of_the_case(void) {
-  return s_case == CASE_SEMAPHORE ? TTW_SEM : TTW_DLY;
+  static const UINT waits_of[CASES] = {TTW_DLY, TTW_SEM, TTW_SMBF, TTW_SMBF};
+  return waits_of[s_case];
 }
 
 static BOOL waits(ID id) {
@@ -101,15 +118,24 @@ static UINT waiting_tasks(void) {
   return waiting;
 }
 
-// The queue lists usermain's wait first, then child i's at place i, each one
-// tick shorter: the waits began in one tick (one that began after a tick edge
-// would have a tick more left), and in the order that costs the scan most.
-static BOOL queued_longest_first_in_one_tick(void) {
+// The limit of the wait at place 0 (usermain's) to WAITS - 1 (child i at place
+// i): one tick apart, the longest first, or in the last case the shortest
+// first. The longest is WAITS * TICK_MS ms in every case.
+static UINT limit_ms_at(UINT place) {
+  return (s_case == CASE_SEND_SHORTEST_FIRST ? place + 1 : WAITS - place) *
+         TICK_MS;
+}
+
+// The queue lists usermain's wait first, then child i's at place i, each with
+// the ticks of its limit: the waits began in one tick (one that began after a
+// tick edge would have a tick more left), and in the planned order. Longest
+// first is the order that costs the scan most.
+static BOOL queued_in_order_in_one_tick(void) {
   UINT place = 0;
   for (tkmc_list_head *link = tkmc_timer_queue.next; link != &tkmc_timer_queue;
        link = link->next, ++place) {
     const TCB *tcb = tkmc_list_entry(link, TCB, head);
-    if (tcb->delay_ticks != LONGEST_TICKS - place) {
+    if (tcb->delay_ticks != limit_ms_at(place) / TICK_MS + 1) {
       return FALSE;
     }
   }
@@ -125,7 +151,7 @@ void __wrap_tkmc_timer_handler(void) {
   s_armed = FALSE;
   record_t *r = &s_records[s_case];
   r->triggered = TRUE;
-  r->one_tick = queued_longest_first_in_one_tick();
+  r->one_tick = queued_in_order_in_one_tick();
   // Late: the pending interrupt is for the edge at the compare value, and the
   // spin goes on to an eighth of a tick past LATE_TICKS edges after it. Under
   // -icount the guest clock follows the instructions, so it is repeatable.
@@ -144,23 +170,29 @@ void __wrap_tkmc_timer_handler(void) {
 }
 
 static ER timed_wait(UINT ms) {
-  return s_case == CASE_SEMAPHORE ? tk_wai_sem(s_timed, 1, (TMO)ms)
-                                  : tk_dly_tsk(ms);
+  switch (s_case) {
+  case CASE_SEMAPHORE:
+    return tk_wai_sem(s_timed, 1, (TMO)ms);
+  case CASE_SEND:
+  case CASE_SEND_SHORTEST_FIRST:
+    return tk_snd_mbf(s_mbf, s_send_message, SEND_MESSAGE, (TMO)ms);
+  default:
+    return tk_dly_tsk(ms);
+  }
 }
 
 static ER expected_timed_result(void) {
-  return s_case == CASE_SEMAPHORE ? E_TMOUT : E_OK;
+  return s_case == CASE_DELAY ? E_OK : E_TMOUT;
 }
 
-// Child i (1 to CHILDREN) waits (WAITS - i) * TICK_MS ms in every case.
+// Child i (1 to CHILDREN) waits limit_ms_at(i) ms.
 static void child(INT index, void *exinf) {
   (void)exinf;
   for (UINT c = 0; c < CASES; ++c) {
     if (tk_slp_tsk(TMO_FEVR) != E_OK) {
       s_child_errors += 1;
     }
-    if (timed_wait((WAITS - (UINT)index) * TICK_MS) !=
-        expected_timed_result()) {
+    if (timed_wait(limit_ms_at((UINT)index)) != expected_timed_result()) {
       s_child_errors += 1;
     }
     tk_sig_sem(s_done, 1);
@@ -215,9 +247,8 @@ static void measure(UINT c) {
       fail("a child could not be woken");
     }
   }
-  // usermain begins first and waits longest; the children follow as soon as
-  // it blocks.
-  if (timed_wait(WAITS * TICK_MS) != expected_timed_result()) {
+  // usermain begins first; the children follow as soon as it blocks.
+  if (timed_wait(limit_ms_at(0)) != expected_timed_result()) {
     fail("usermain's own wait ended with the wrong result");
   }
   s_armed = FALSE;
@@ -236,6 +267,13 @@ void usermain(int a0) {
       .exinf = 0, .sematr = TA_TFIFO | TA_CNT, .isemcnt = 0, .maxsem = 1});
   if (s_done <= 0 || s_timed <= 0) {
     fail("a semaphore could not be created");
+  }
+  s_mbf = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                               .bufsz = SEND_RING_BYTES,
+                               .maxmsz = SEND_MESSAGE,
+                               .bufptr = s_send_ring});
+  if (s_mbf <= 0) {
+    fail("the message buffer could not be created");
   }
   T_CTSK packet = {.exinf = NULL,
                    .tskatr = TA_HLNG | TA_USERBUF,
@@ -272,7 +310,7 @@ void usermain(int a0) {
       fail("no timer call found every task waiting");
     }
     if (!r->one_tick) {
-      fail("the waits did not begin in one tick, the longest first");
+      fail("the waits did not begin in one tick, in the planned order");
     }
     if (r->worst == 0) {
       fail("minstret does not count");

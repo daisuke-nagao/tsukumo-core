@@ -10,10 +10,12 @@
 // (BUDGET_INSTRUCTIONS, as for qemu-mailbox-cost and qemu-timer-cost) for
 // messages of up to PROMISED_MESSAGE bytes; a larger message keeps interrupts
 // off for longer. A receive that also sends the messages of waiting senders is
-// promised it under the conditions of the last case. The guest's
+// promised it under the conditions of its case. The guest's
 // retired-instruction counter gives the length: with interrupts disabled
 // throughout, the count between two reads around a call is the length of the
-// section.
+// section. The last cases measure the timer handler instead, when the
+// time-outs of the first senders let the others send (see the comment above
+// them).
 //
 // Each call is measured where the message lies in the ring in one of three
 // ways: in one piece, with its 4-byte size split at the end of the ring, and
@@ -25,6 +27,7 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
+#include "asm/rv32/address.h"
 #include "cost.h"
 #include "message_buffer.h"
 #include "runner.h"
@@ -483,6 +486,278 @@ static void mbf_receive_sending_most_waiting_senders_stays_within_budget(void) {
                                          "the receive is over the budget");
 }
 
+// Time-outs of the first senders, in the timer interrupt. When the first
+// waiting sender leaves by its time limit, the timer handler sends the
+// messages of the senders behind it while they fit (kernel/task.c,
+// tkmc_complete_wait()), so the handler's time grows with the time-outs it
+// ends, as in qemu-timer-cost, and with the messages it then sends.
+//
+// Each round makes TIMED senders wait first, with long messages that never fit
+// and limits one tick apart, and the other LEAVING_SENDERS - TIMED senders
+// behind them, for ever, with messages of CHAIN_MESSAGE bytes that all fit in
+// the empty ring. The case then holds interrupts off, as qemu-timer-cost does,
+// until the one late call of the handler ends every time-out; when the last of
+// the timed senders that are first leaves, the handler sends all the others.
+// The rounds sweep TIMED from 1 to LEAVING_SENDERS - 1. Two orders of the
+// limits:
+//
+// * longest first: the queue lists the deadlines latest first, the order that
+//   costs the handler's scan of the timer queue most, and only the last
+//   time-out is of the first sender;
+// * shortest first: every time-out is of the first sender, and each looks at
+//   the next.
+//
+// The senders are children made once per case, which wait to be woken
+// between the rounds: the runner keeps CFN_MAX_TSKID children for a case. The
+// wrapper of the timer handler (--wrap=tkmc_timer_handler) reads the
+// retired-instruction counter around it on the trap path, as in
+// qemu-timer-cost, and keeps the worst call and the senders it ended.
+//
+// The kernel lets CFN_MAX_TSKID - 1 tasks wait to send: all but the idle task.
+// The case measures LEAVING_SENDERS, two fewer, as the runner and the case
+// take two tasks.
+enum {
+  LEAVING_SENDERS = CFN_MAX_TSKID - 3,
+  LEAVING_SENDER_PRIORITY = TEST_CASE_PRIORITY - 1,
+  TICK_MS = 10,
+  TICK_COUNTS = TICK_MS * TEST_MTIME_PER_MS,
+  // Room for the messages of all senders but one timed sender.
+  LEAVING_RING_BYTES = (LEAVING_SENDERS - 1) * (SIZE_BYTES + CHAIN_MESSAGE),
+  // The message of a timed sender: one byte more than the empty ring holds.
+  LEAVING_LONG_MESSAGE = LEAVING_RING_BYTES - SIZE_BYTES + 1,
+};
+_Static_assert(LEAVING_SENDER_PRIORITY < TEST_CASE_PRIORITY,
+               "a sender must wait before the case goes on");
+
+typedef enum { LONGEST_FIRST, SHORTEST_FIRST } limit_order_t;
+
+typedef struct {
+  UB bytes[LEAVING_LONG_MESSAGE];
+  INT msgsz;
+  TMO tmout;
+  volatile ER result;
+  volatile UINT woke_as;
+} leaving_sender_t;
+
+static UB s_leaving_ring[LEAVING_RING_BYTES];
+static leaving_sender_t s_leaving[LEAVING_SENDERS];
+static ID s_leaving_mbf;
+static ID s_leaving_done;
+static ID s_leaving_ids[LEAVING_SENDERS];
+
+// What the wrapper saw while active. The counts are taken outside the
+// instruction count.
+static volatile BOOL s_timer_active;
+static volatile UW s_timer_worst;   // Instructions of the worst call.
+static volatile UINT s_timer_most;  // Most senders one call made ready.
+static volatile UINT s_timer_edges; // Tick edges the call that made them found.
+
+extern void __real_tkmc_timer_handler(void);
+
+static UINT senders_waiting(void) {
+  UINT waiting = 0;
+  for (UINT i = 0; i < LEAVING_SENDERS; ++i) {
+    const volatile TCB *tcb = &tkmc_tcbs[s_leaving_ids[i] - 1];
+    if (tcb->tskstat == TTS_WAI && tcb->tskwait == TTW_SMBF) {
+      ++waiting;
+    }
+  }
+  return waiting;
+}
+
+void __wrap_tkmc_timer_handler(void) {
+  if (!s_timer_active) {
+    __real_tkmc_timer_handler();
+    return;
+  }
+  const UINT waiting_before = senders_waiting();
+  const UW compare_before = in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET);
+  const UW before = test_instret();
+  __real_tkmc_timer_handler();
+  const UW used = test_instret() - before;
+  const UINT edges =
+      (in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET) - compare_before) /
+      TICK_COUNTS;
+  const UINT ended = waiting_before - senders_waiting();
+  if (used > s_timer_worst) {
+    s_timer_worst = used;
+  }
+  if (ended > s_timer_most) {
+    s_timer_most = ended;
+    s_timer_edges = edges;
+  }
+}
+
+static UINT s_rounds;
+
+static void leaving_sender(void *arg) {
+  leaving_sender_t *s = arg;
+  for (UINT r = 0; r < s_rounds; ++r) {
+    TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_FEVR));
+    s->result = tk_snd_mbf(s_leaving_mbf, s->bytes, s->msgsz, s->tmout);
+    s->woke_as = s_woken++;
+    TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_leaving_done, 1));
+  }
+  test_checkpoint();
+}
+
+// The ticks the kernel counts for a limit of ms, a multiple of TICK_MS: one
+// more than the ticks in it.
+static UINT ticks_of(UINT ms) { return ms / TICK_MS + 1; }
+
+// The limit of the timed sender at place i of timed.
+static UINT limit_ms(limit_order_t order, UINT timed, UINT i) {
+  return (order == LONGEST_FIRST ? timed - i : i + 1) * TICK_MS;
+}
+
+// The place in which the sender at place i becomes ready: the timed senders in
+// the order of their deadlines, then the others in queue order.
+static UINT ready_as(limit_order_t order, UINT timed, UINT i) {
+  if (i >= timed) {
+    return i;
+  }
+  return order == LONGEST_FIRST ? timed - 1 - i : i;
+}
+
+static UB leaving_byte(UINT timed, UINT i, UINT b) {
+  return (UB)(timed * 7U + i * 13U + b + 1U);
+}
+
+// Holds interrupts off until the machine time is late_ticks ticks and an eighth
+// of a tick past the compare value, the edge the pending interrupt is for, as
+// qemu-timer-cost does: the handler then finds late_ticks + 1 edges passed.
+static void hold_interrupts_off(UINT late_ticks) {
+  UINT intsts;
+  DI(intsts);
+  const UW compare = in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET);
+  const UW until = compare + late_ticks * TICK_COUNTS + TICK_COUNTS / 8;
+  while ((W)(test_mtime() - until) < 0) {
+  }
+  EI(intsts);
+}
+
+// One round: timed senders first, the rest behind them. Returns the worst call
+// of the handler, after checking that one call ended every wait, and that the
+// messages behind went into the ring, in queue order.
+static UW measure_time_outs(limit_order_t order, UINT timed) {
+  s_leaving_mbf = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                       .bufsz = LEAVING_RING_BYTES,
+                                       .maxmsz = LEAVING_LONG_MESSAGE,
+                                       .bufptr = s_leaving_ring});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_leaving_mbf);
+  for (UINT i = 0; i < LEAVING_SENDERS; ++i) {
+    leaving_sender_t *s = &s_leaving[i];
+    s->msgsz = i < timed ? LEAVING_LONG_MESSAGE : CHAIN_MESSAGE;
+    s->tmout = i < timed ? (TMO)limit_ms(order, timed, i) : TMO_FEVR;
+    for (INT b = 0; b < s->msgsz; ++b) {
+      s->bytes[b] = leaving_byte(timed, i, (UINT)b);
+    }
+    s->result = NOT_RETURNED;
+    s->woke_as = NOT_WOKEN;
+  }
+  s_woken = 0;
+
+  // The senders begin in one tick, in the order of their numbers: each runs
+  // as soon as it is woken, and waits.
+  start_on_a_tick_edge();
+  for (UINT i = 0; i < LEAVING_SENDERS; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_leaving_ids[i]));
+  }
+  tkmc_list_head *queue = &tkmc_mbfcbs[s_leaving_mbf - 1].send_queue;
+  tkmc_list_head *pos = queue->next;
+  for (UINT i = 0; i < LEAVING_SENDERS; ++i, pos = pos->next) {
+    TEST_ASSERT_TRUE_MESSAGE(pos != queue, "a sender does not wait");
+    const TCB *tcb = tkmc_list_entry(pos, TCB, winfo.wait_queue);
+    TEST_ASSERT_EQUAL_MESSAGE(s_leaving_ids[i], tcb->tskid,
+                              "the senders wait out of order");
+    if (i < timed) {
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(
+          ticks_of(limit_ms(order, timed, i)), tcb->delay_ticks,
+          "the timed senders did not begin in one tick");
+    }
+  }
+  TEST_ASSERT_TRUE_MESSAGE(pos == queue, "a task the case did not make waits");
+
+  s_timer_worst = 0;
+  s_timer_most = 0;
+  s_timer_edges = 0;
+  s_timer_active = TRUE;
+  const UINT late_ticks = ticks_of(timed * TICK_MS) - 1;
+  hold_interrupts_off(late_ticks);
+  // The senders outrank the case: every one whose wait the late call ended has
+  // run and reported before the case goes on.
+  TEST_ASSERT_EQUAL_MESSAGE(
+      E_OK, tk_wai_sem(s_leaving_done, LEAVING_SENDERS, TMO_POL),
+      "a sender's wait did not end in the late call");
+  s_timer_active = FALSE;
+
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(LEAVING_SENDERS, s_timer_most,
+                                 "no call of the handler ended every wait");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(late_ticks + 1, s_timer_edges,
+                                 "the call was not as late as planned");
+  for (UINT i = 0; i < LEAVING_SENDERS; ++i) {
+    TEST_ASSERT_EQUAL_MESSAGE(i < timed ? E_TMOUT : E_OK, s_leaving[i].result,
+                              "a sender ended its wait with the wrong result");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(ready_as(order, timed, i),
+                                   s_leaving[i].woke_as,
+                                   "the senders woke out of order");
+  }
+  for (UINT i = timed; i < LEAVING_SENDERS; ++i) {
+    TEST_ASSERT_EQUAL_INT(CHAIN_MESSAGE,
+                          tk_rcv_mbf(s_leaving_mbf, s_received, TMO_POL));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(s_leaving[i].bytes, s_received, CHAIN_MESSAGE);
+  }
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(s_leaving_mbf, s_received, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_leaving_mbf));
+  return s_timer_worst;
+}
+
+static void report_time_outs(limit_order_t order, UINT timed, UW used) {
+  UnityPrint("mbf-cost: ");
+  UnityPrintNumberUnsigned(timed);
+  UnityPrint(order == LONGEST_FIRST ? " time-outs, longest first,"
+                                    : " time-outs, shortest first,");
+  UnityPrint(" then ");
+  UnityPrintNumberUnsigned(LEAVING_SENDERS - timed);
+  UnityPrint(" senders: the timer handler took ");
+  UnityPrintNumberUnsigned(used);
+  UnityPrint(" of ");
+  UnityPrintNumberUnsigned(BUDGET_INSTRUCTIONS);
+  UnityPrint(" budgeted instructions");
+  UNITY_PRINT_EOL();
+}
+
+static void sweep_time_outs(limit_order_t order) {
+  s_rounds = LEAVING_SENDERS - 1;
+  s_leaving_done = tk_cre_sem(&(T_CSEM){
+      .exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = LEAVING_SENDERS});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_leaving_done);
+  for (UINT i = 0; i < LEAVING_SENDERS; ++i) {
+    s_leaving_ids[i] =
+        test_spawn(leaving_sender, LEAVING_SENDER_PRIORITY, &s_leaving[i]);
+  }
+  UW worst = 0;
+  for (UINT timed = 1; timed < LEAVING_SENDERS; ++timed) {
+    const UW used = measure_time_outs(order, timed);
+    report_time_outs(order, timed, used);
+    if (used > worst) {
+      worst = used;
+    }
+  }
+  test_join_expect(LEAVING_SENDERS);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_leaving_done));
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(
+      BUDGET_INSTRUCTIONS, worst, "the timer handler is over the budget");
+}
+
+static void mbf_time_outs_longest_first_then_senders_stay_within_budget(void) {
+  sweep_time_outs(LONGEST_FIRST);
+}
+
+static void mbf_time_outs_shortest_first_then_senders_stay_within_budget(void) {
+  sweep_time_outs(SHORTEST_FIRST);
+}
+
 static const test_case_t s_cases[] = {
     CASE(mbf_message_in_one_piece_stays_within_budget),
     CASE(mbf_message_with_split_size_stays_within_budget),
@@ -493,6 +768,8 @@ static const test_case_t s_cases[] = {
     CASE(mbf_receive_from_waiting_sender_stays_within_budget),
     CASE(mbf_handover_from_sender_in_buffer_of_size_0_stays_within_budget),
     CASE(mbf_receive_sending_most_waiting_senders_stays_within_budget),
+    CASE(mbf_time_outs_longest_first_then_senders_stay_within_budget),
+    CASE(mbf_time_outs_shortest_first_then_senders_stay_within_budget),
 };
 
 TEST_SUITE_MAIN("mbf-cost", s_cases, 20000)

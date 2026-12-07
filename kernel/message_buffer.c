@@ -236,16 +236,10 @@ static void start_wait(TMO tmout, UW tskwait) {
   }
 }
 
-// Sends the messages of the waiting senders into the ring, from the first,
-// while they fit, and makes each of those senders ready. Stops at the first
-// that does not fit: a later message, though it would fit, does not go ahead
-// of it. Returns whether a sender became ready.
-//
-// Only a receive calls this. A sender that leaves the head of the queue
-// without its message sent (E_TMOUT, E_RLWAI) does not: until that is
-// implemented, the senders behind it wait for the next receive even when their
-// messages fit (see docs/kernel/API_Support_Status.md).
-static BOOL send_waiting_messages(MBFCB *mbfcb) {
+// See message_buffer.h. A later message, though it would fit, does not go
+// ahead of the first that does not: the order of the send queue is the order
+// the messages go into the ring.
+BOOL tkmc_mbf_send_waiting_messages(MBFCB *mbfcb) {
   BOOL sent = FALSE;
   while (!tkmc_list_empty(&mbfcb->send_queue)) {
     TCB *tcb = tkmc_list_first_entry(&mbfcb->send_queue, TCB, winfo.wait_queue);
@@ -301,8 +295,9 @@ static void queue_sender(MBFCB *mbfcb) {
  * Otherwise copies msgsz bytes from msg into the ring, after its size, when
  * they fit and no task waits to send before this one (under TA_TPRI, none of
  * the same or a higher priority). Otherwise the task waits to send, in the
- * order it began or under TA_TPRI by priority, until a receive takes the
- * message or the senders before it. msg must stay valid while the task waits.
+ * order it began or under TA_TPRI by priority, until its message goes on: a
+ * receive takes it or makes room for it, or the senders before it leave. msg
+ * must stay valid while the task waits.
  * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
  *
  * @return E_OK when the message was copied; E_ID; E_PAR for msgsz <= 0, a
@@ -358,6 +353,7 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
     return E_TMOUT;
   }
 
+  current->winfo.message_buffer.mbfcb = mbfcb;
   current->winfo.message_buffer.sndmsg = msg;
   current->winfo.message_buffer.msgsz = msgsz;
   queue_sender(mbfcb);
@@ -445,7 +441,7 @@ INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
     return wait_to_receive(mbfcb, msg, tmout, intsts);
   }
 
-  if (send_waiting_messages(mbfcb)) {
+  if (tkmc_mbf_send_waiting_messages(mbfcb)) {
     woke = TRUE;
   }
   if (woke) {
