@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 40 APIs that tsukumo-core implements with the
+This review compares the 42 APIs that tsukumo-core implements with the
 official Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 40 entries checked in [API support status](API_Support_Status.md),
+- The 42 entries checked in [API support status](API_Support_Status.md),
   cross-checked against their public declarations and their definitions.
   Findings about the shared declarations and the service profile apply to all
   of them.
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 40 implemented entries are Checked. Some also carry a Defined choice or
+- All 42 implemented entries are Checked. Some also carry a Defined choice or
   an Evidence gap.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
@@ -137,7 +137,8 @@ depend on the suspension APIs, which are unimplemented (see
 ### Synchronization and communication
 
 The normative contracts are in the
-[synchronization and communication chapter](https://tron-forum.github.io/mtk3_spec_jp/synchronzation_and_communication_functions.html).
+[synchronization and communication chapter](https://tron-forum.github.io/mtk3_spec_jp/synchronzation_and_communication_functions.html)
+and the [extended synchronization and communication chapter](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html).
 
 | Entry | Assessment | Source and checked evidence |
 | --- | --- | --- |
@@ -153,11 +154,15 @@ The normative contracts are in the
 | `tk_del_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `mailbox`. Release of waiting receivers, queued messages returned to the application, reuse and dispatch. |
 | `tk_snd_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `mailbox`. Direct delivery to a waiting receiver, FIFO and priority insertion, the positive priority range, and stable order for equal priorities. |
 | `tk_rcv_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `mailbox`. Removal of the first message, polling, finite and endless waits, and the return paths for timeout, deletion and success. |
+| `tk_cre_mbf` | Checked / Defined choice / Evidence gap | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`. Caller-owned storage, attributes, packet validation, zero capacity, simulated interrupt context, and exhaustion. |
+| `tk_del_mbf` | Checked / Evidence gap | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`. ID validation, simulated interrupt context, object deletion, and ID reuse. |
 
 Supplemental probes passed for a semaphore count of 32767, mailbox priority
 `INT_MAX`, equal message priorities, event-flag bit 31 and the pattern
 returned before clearing. RV32 size and member-order assertions passed for the
 packets `T_CSEM`, `T_CFLG`, `T_CMBX`, `T_MSG` and `T_MSG_PRI`.
+The public-declaration compile check also checks the RV32 `T_CMBF` layout
+and the two message buffer API signatures.
 
 ### Time management
 
@@ -256,6 +261,7 @@ the review found the kernel's choice permitted.
 | --- | --- | --- |
 | Parameter packets | Packets omit the fields that disabled service-profile features would use. RV32 layout checks passed for the fields kept. The fixed-size link header of a mailbox message follows the rule for implementation-defined message headers. | [Packet-format rules](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html) |
 | `tk_wai_sem` | Rejects a count above the semaphore's maximum with `E_PAR`. The reference implementation contains the same check ([its semaphore source](https://github.com/tron-forum/mtkernel_3/blob/master/kernel/tkernel/semaphore.c)). | [Reference-code role](https://tron-forum.github.io/mtk3_spec_jp/reference_code_of_utk.html) |
+| `tk_cre_mbf` | Requires `TA_USERBUF` because automatic allocation is unavailable and returns `E_NOSPT` when the attribute is omitted. See [message buffer creation and deletion](API_Support_Status.md#message-buffer-creation-and-deletion). | [Message buffer creation](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html#tk_cre_mbf), [error-code adaptation rules](https://tron-forum.github.io/mtk3_spec_jp/list_of_error_codes.html) |
 | Unsupported features | Error codes for unsupported subfunctions, and the optional parameter and attribute checks, follow the adaptation rules. At the time of this review, `tk_cre_tsk` returned `E_RSATR` when `TA_USERBUF` was omitted. It now returns `E_NOSPT` because automatic buffer allocation is unsupported (`TK_SUPPORT_AUTOBUF` false). `TA_USERSTACK` also returns `E_NOSPT`, even with `TA_RNG0` where the specification lists `E_PAR`; `TA_SSTKSZ` returns `E_RSATR` (see [API support status](API_Support_Status.md)). | [Error-code adaptation rules](https://tron-forum.github.io/mtk3_spec_jp/list_of_error_codes.html) |
 | Protection levels (`tk_cre_tsk`) | The kernel maps the protection-level attributes `TA_RNG0` to `TA_RNG3` to its single privileged execution environment. All four passed the creation probe on the PC. The other context restrictions on creation and definition calls were assessed against the common context rules. | [Task-management rules](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html), [common call rules](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html) |
 | `tk_ext_tsk`, `tk_exd_tsk` | A call from an invalid context does not return. | [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) |
@@ -274,6 +280,11 @@ defining which times are invalid, and the specification does not say what
 follows the largest value.
 
 ## Evidence gaps
+
+### Message buffer creation and deletion
+
+Host tests cover `tk_cre_mbf` and `tk_del_mbf`, including simulated interrupt
+context. Direct RV32 runtime coverage of these APIs is pending.
 
 ### Interrupt nesting beyond two levels
 

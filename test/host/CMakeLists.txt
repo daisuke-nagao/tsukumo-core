@@ -33,6 +33,7 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/semaphore.c
   ${PROJECT_SOURCE_DIR}/kernel/event_flag.c
   ${PROJECT_SOURCE_DIR}/kernel/mailbox.c
+  ${PROJECT_SOURCE_DIR}/kernel/message_buffer.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
 target_include_directories(
   kernel-host
@@ -66,6 +67,7 @@ add_executable(
   test_isr_context.c
   test_list.c
   test_mailbox.c
+  test_message_buffer.c
   test_memset.c
   test_object_id.c
   test_semaphore.c

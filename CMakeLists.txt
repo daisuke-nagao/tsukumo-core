@@ -50,6 +50,7 @@ add_library(
   kernel/event_flag.c
   kernel/semaphore.c
   kernel/mailbox.c
+  kernel/message_buffer.c
   kernel/intctl.c
   kernel/panic.c)
 
