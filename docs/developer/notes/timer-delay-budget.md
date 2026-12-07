@@ -49,8 +49,8 @@ the `debug` and the `minsizerel` preset.
 
 ## How instructions are counted
 
-The cost suites (`qemu-timer-cost`, `qemu-timer-cost-max` and
-`qemu-mailbox-cost`) count instructions, not time.
+The cost suites (`qemu-timer-cost`, `qemu-timer-cost-max`,
+`qemu-mailbox-cost` and `qemu-mbf-cost`) count instructions, not time.
 [run_qemu.md](run_qemu.md) describes how the QEMU suites run.
 
 The suites subtract the two `minstret` readings around the measured code.

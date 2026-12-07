@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `tk_snd_mbf` and `tk_rcv_mbf` for calls that need no wait; a call that
   would wait returns `E_TMOUT` for `TMO_POL` and, for now, `E_NOSPT` otherwise
   (see [message buffer send and receive](docs/kernel/API_Support_Status.md#message-buffer-send-and-receive)).
+- Add QEMU tests of `tk_snd_mbf` and `tk_rcv_mbf` between tasks and in the real
+  timer trap, and the `mbf-cost` suite, which holds a send and a receive of up
+  to 256 bytes to the instruction budget
+  (see [mbf-di-budget.md](docs/developer/notes/mbf-di-budget.md)).
 
 - Add the public `TA_SSTKSZ` and `TA_USERSTACK` task attribute macros with the specification's values
 - Add the public `TSK_SELF` constant (value 0); an API accepts it only where

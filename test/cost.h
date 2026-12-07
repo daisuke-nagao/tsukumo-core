@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-// What the cost suites (mailbox-cost, timer-cost, timer-cost-max) measure
-// against.
+// What the cost suites (mailbox-cost, mbf-cost, timer-cost, timer-cost-max)
+// measure against.
 
 #ifndef UUID_01A1EDF0_394E_7DB0_A8CB_8DA069DDF268
 #define UUID_01A1EDF0_394E_7DB0_A8CB_8DA069DDF268

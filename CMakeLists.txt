@@ -595,6 +595,10 @@ add_test_suite(idle-halt ICOUNT_ONLY SOURCES test/suites/idle_halt.c)
 # retired-instruction counter.
 add_test_suite(mailbox-cost ICOUNT_ONLY SOURCES test/suites/mailbox_cost.c)
 
+# How long a message buffer send or receive keeps interrupts disabled, from the
+# guest's retired-instruction counter.
+add_test_suite(mbf-cost ICOUNT_ONLY SOURCES test/suites/mbf_cost.c)
+
 # How long the timer interrupt handler runs when many timed waits end in one
 # tick, from the guest's retired-instruction counter. The test-only link wrap
 # reads the counter around the handler on the trap path.
