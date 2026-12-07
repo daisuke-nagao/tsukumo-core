@@ -276,9 +276,10 @@ implements and applies the policy in the table to the others:
 | `tk_cre_mbf`, `tk_del_mbf` | Return `E_CTX` after validating the creation packet or ID. Task-context calls with interrupts disabled are allowed. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 
-Host tests simulate interrupt context for `tk_cre_mbf` and `tk_del_mbf`.
-The other rules in this table are verified for calls from a single-level
-handler. Calls from a nested handler need separate validation.
+The rules in this table are verified for calls from a single-level handler.
+For `tk_cre_mbf` and `tk_del_mbf` that check uses valid arguments; the PC tests
+check that the packet and ID are validated before `E_CTX`.
+Calls from a nested handler need separate validation.
 This kernel has no quasi-task portion,
 another context that the API Notation section defines, so the specification's
 rules for that context do not apply.

@@ -13,6 +13,7 @@
 #include "event_flag.h"
 #include "finish.h"
 #include "mailbox.h"
+#include "message_buffer.h"
 #include "panic.h"
 #include "putstring.h"
 #include "qemu_virt.h"
@@ -75,6 +76,8 @@ static struct {
   SEMCB sems[CFN_MAX_SEMID];
   FLGCB flags[CFN_MAX_FLGID];
   MBXCB mailboxes[CFN_MAX_MBXID];
+  MBFCB message_buffers[CFN_MAX_MBFID];
+  tkmc_list_head free_message_buffers;
   TCB *running, *scheduled;
   UINT isr;
   UW msip;
@@ -84,6 +87,10 @@ static ID semid, flgid, mbxid, gate;
 static T_MSG message, sentinel;
 static volatile ID probe_task, probe_sem, probe_flag, probe_mbx,
     probe_deleted_mbx;
+// A message buffer the case creates, which the ISR fails to delete.
+static ID probe_mbf;
+enum { PROBE_MBF_BYTES = 64, PROBE_MBF_MAX_MESSAGE = 16 };
+static UB probe_mbf_buffer[PROBE_MBF_BYTES], next_mbf_buffer[PROBE_MBF_BYTES];
 static T_MSG probe_message;
 static volatile BOOL armed, observed, child_done, child_in_isr;
 static volatile ER child_result, notified, flagged, probe_sem_deleted,
@@ -105,6 +112,10 @@ static void capture(void) {
   test_copy_bytes(snapshot.sems, tkmc_semcbs, sizeof(snapshot.sems));
   test_copy_bytes(snapshot.flags, tkmc_flgcbs, sizeof(snapshot.flags));
   test_copy_bytes(snapshot.mailboxes, tkmc_mbxcbs, sizeof(snapshot.mailboxes));
+  test_copy_bytes(snapshot.message_buffers, tkmc_mbfcbs,
+                  sizeof(snapshot.message_buffers));
+  test_copy_bytes(&snapshot.free_message_buffers, &tkmc_free_mbfcb,
+                  sizeof(snapshot.free_message_buffers));
   snapshot.running = current;
   snapshot.scheduled = next;
   snapshot.isr = tkmc_isr_depth;
@@ -122,6 +133,10 @@ static BOOL unchanged(void) {
                           sizeof(snapshot.flags)) &&
          test_equal_bytes(snapshot.mailboxes, tkmc_mbxcbs,
                           sizeof(snapshot.mailboxes)) &&
+         test_equal_bytes(snapshot.message_buffers, tkmc_mbfcbs,
+                          sizeof(snapshot.message_buffers)) &&
+         test_equal_bytes(&snapshot.free_message_buffers, &tkmc_free_mbfcb,
+                          sizeof(snapshot.free_message_buffers)) &&
          snapshot.running == current && snapshot.scheduled == next &&
          snapshot.isr == tkmc_isr_depth && snapshot.msip == in_w(MSIP);
 }
@@ -242,6 +257,29 @@ static void probe_compatible_calls(void) {
                  "tk_snd_mbx failed or changed IRQ state");
 }
 
+static T_CMBF probe_mbf_packet(UB *buffer) {
+  return (T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                  .bufsz = PROBE_MBF_BYTES,
+                  .maxmsz = PROBE_MBF_MAX_MESSAGE,
+                  .bufptr = buffer};
+}
+
+// An ISR may neither create nor delete a message buffer, even with valid
+// arguments (docs/kernel/interrupts.md).
+static void probe_message_buffer_refusals(void) {
+  capture();
+  T_CMBF packet = probe_mbf_packet(next_mbf_buffer);
+  ER created = tk_cre_mbf(&packet);
+  if (created != E_CTX || test_irq_enabled() || !unchanged()) {
+    fail("tk_cre_mbf in an ISR was not refused without changes");
+  }
+  capture();
+  ER deleted = tk_del_mbf(probe_mbf);
+  if (deleted != E_CTX || test_irq_enabled() || !unchanged()) {
+    fail("tk_del_mbf in an ISR was not refused without changes");
+  }
+}
+
 static __attribute__((__noreturn__)) void terminate_invalid(void) {
   capture();
   if (CONTEXT_TEST_MODE == DI_EXD || CONTEXT_TEST_MODE == ISR_EXD ||
@@ -348,6 +386,7 @@ void __wrap_tkmc_timer_handler(void) {
   }
   probe_waits();
   probe_compatible_calls();
+  probe_message_buffer_refusals();
   flagged = tk_set_flg(flgid, 2);
   notified = tk_sig_sem(gate, 1);
   if (child_done) {
@@ -376,6 +415,9 @@ static void isr_context_compatible_calls_work_in_real_isr_then_dispatch(void) {
   make_objects();
   gate = tk_cre_sem(&(T_CSEM){.maxsem = 1});
   TEST_ASSERT_GREATER_THAN(0, gate);
+  T_CMBF mbf_packet = probe_mbf_packet(probe_mbf_buffer);
+  probe_mbf = tk_cre_mbf(&mbf_packet);
+  TEST_ASSERT_GREATER_THAN(0, probe_mbf);
   test_spawn(child, CHILD_PRIORITY, NULL);
   current->wupcnt = 1;
   expected_current = current;
@@ -410,6 +452,13 @@ static void isr_context_compatible_calls_work_in_real_isr_then_dispatch(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_rcv_mbx(probe_mbx, &received, TMO_POL));
   TEST_ASSERT_EQUAL_PTR(&probe_message, received);
   TEST_ASSERT_EQUAL(E_OK, tk_del_mbx(probe_mbx));
+  // The ID the ISR failed to delete is still there, and a task can still
+  // create one. A slot the ISR took would show only in unchanged().
+  T_CMBF next_packet = probe_mbf_packet(next_mbf_buffer);
+  ID next_mbf = tk_cre_mbf(&next_packet);
+  TEST_ASSERT_GREATER_THAN(0, next_mbf);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(next_mbf));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(probe_mbf));
   TEST_ASSERT_TRUE(child_done);
   TEST_ASSERT_FALSE(child_in_isr);
   TEST_ASSERT_EQUAL(E_OK, child_result);
