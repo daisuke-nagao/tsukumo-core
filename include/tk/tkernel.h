@@ -213,6 +213,8 @@ typedef struct T_CMBF {
 
 extern ID tk_cre_mbf(CONST T_CMBF *pk_cmbf);
 extern ER tk_del_mbf(ID mbfid);
+extern ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout);
+extern INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout);
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `tk_cre_mbf`, `tk_del_mbf` and `T_CMBF` for caller-owned message buffers.
 - Add QEMU tests of `tk_cre_mbf` and `tk_del_mbf` from a task, and of their `E_CTX` refusal in the real timer trap.
+- Add `tk_snd_mbf` and `tk_rcv_mbf` for calls that need no wait; a call that
+  would wait returns `E_TMOUT` for `TMO_POL` and, for now, `E_NOSPT` otherwise
+  (see [message buffer send and receive](docs/kernel/API_Support_Status.md#message-buffer-send-and-receive)).
 
 - Add the public `TA_SSTKSZ` and `TA_USERSTACK` task attribute macros with the specification's values
 - Add the public `TSK_SELF` constant (value 0); an API accepts it only where

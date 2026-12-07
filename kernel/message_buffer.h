@@ -23,6 +23,14 @@ typedef struct MBFCB {
   SZ bufsz;
   INT maxmsz;
   void *bufptr;
+  // The ring: each message is its size in 4 bytes, least significant first,
+  // then its body, with no padding. frbufsz is the free bytes, the one
+  // record that tells a full ring from an empty one (head == tail in both).
+  // head is the offset of the oldest message and tail the offset the next one
+  // is written at, each below bufsz (0 when bufsz is 0).
+  SZ frbufsz;
+  SZ head;
+  SZ tail;
 } MBFCB;
 
 extern MBFCB tkmc_mbfcbs[CFN_MAX_MBFID];

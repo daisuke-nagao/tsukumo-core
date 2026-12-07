@@ -9,7 +9,8 @@
 // the kernel's table, and changes nothing. The IDs at both ends of the range
 // get past the check: with no object there they are E_NOEXS. That also catches
 // a check against the maximum of another kind, except between semaphores and
-// event flags, whose maxima are the same.
+// event flags, and between mailboxes and message buffers, whose maxima are the
+// same.
 //
 // The other arguments are valid, so the ID is the only reason for a refusal,
 // and a wait call polls, so it cannot block.
@@ -44,6 +45,9 @@ static ER call_snd_mbx(ID id) { return tk_snd_mbx(id, &s_message); }
 static ER call_rcv_mbx(ID id) { return tk_rcv_mbx(id, &s_received, TMO_POL); }
 static ER call_del_mbx(ID id) { return tk_del_mbx(id); }
 static ER call_del_mbf(ID id) { return tk_del_mbf(id); }
+static unsigned char s_bytes[1];
+static ER call_snd_mbf(ID id) { return tk_snd_mbf(id, s_bytes, 1, TMO_POL); }
+static ER call_rcv_mbf(ID id) { return tk_rcv_mbf(id, s_bytes, TMO_POL); }
 
 typedef struct {
   const char *name;
@@ -69,6 +73,8 @@ static const api_t s_apis[] = {
     {"tk_rcv_mbx", call_rcv_mbx, CFN_MAX_MBXID, TRUE, FALSE},
     {"tk_del_mbx", call_del_mbx, CFN_MAX_MBXID, FALSE, FALSE},
     {"tk_del_mbf", call_del_mbf, CFN_MAX_MBFID, FALSE, FALSE},
+    {"tk_snd_mbf", call_snd_mbf, CFN_MAX_MBFID, TRUE, FALSE},
+    {"tk_rcv_mbf", call_rcv_mbf, CFN_MAX_MBFID, TRUE, FALSE},
 };
 
 // Calls the API with id on a fresh kernel and checks that it returns expected

@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks each of
-the 42 provided APIs against the official
+the 44 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 26 | 113 |
+| μT-Kernel/OS | 28 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 42 | 236 |
+| Total | 44 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -100,7 +100,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_loc_mtx` - Lock mutex
 * [ ] `tk_loc_mtx_u` - Lock mutex (microsecond unit)
 * [ ] `tk_ras_tex` - Raise task exception
-* [ ] `tk_rcv_mbf` - Receive from message buffer
+* [x] `tk_rcv_mbf` - Receive from message buffer (no wait yet; see [message buffer send and receive](#message-buffer-send-and-receive))
 * [ ] `tk_rcv_mbf_u` - Receive from message buffer (microsecond unit)
 * [x] `tk_rcv_mbx` - Receive from mailbox
 * [ ] `tk_rcv_mbx_u` - Receive from mailbox (microsecond unit)
@@ -138,7 +138,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_sig_tev` - Send task event
 * [x] `tk_slp_tsk` - Transition self-task to wakeup wait state
 * [ ] `tk_slp_tsk_u` - Transition self-task to wakeup wait state (microsecond unit)
-* [ ] `tk_snd_mbf` - Send to message buffer
+* [x] `tk_snd_mbf` - Send to message buffer (no wait yet; see [message buffer send and receive](#message-buffer-send-and-receive))
 * [ ] `tk_snd_mbf_u` - Send to message buffer (microsecond unit)
 * [x] `tk_snd_mbx` - Send to mailbox
 * [ ] `tk_sta_alm` - Start alarm handler
@@ -297,8 +297,34 @@ requirement. A zero `bufsz` is valid and ignores `bufptr`. `maxmsz` must be
 positive and may exceed `bufsz`.
 
 Creation and deletion are task-context operations and preserve the caller's
-interrupt state. They leave the caller's storage untouched. These are the two
-message buffer APIs currently available.
+interrupt state. They leave the caller's storage untouched. Creation starts the
+ring empty, so a buffer created again over the same storage holds none of the
+messages of a deleted one.
+
+## Message buffer send and receive
+
+`tk_snd_mbf` copies a message into the ring buffer at `bufptr`, and
+`tk_rcv_mbf` copies the oldest message out and returns its size. Messages are
+received in the order they were sent. Each message takes 4 bytes for its size
+and `msgsz` bytes for its body, with no padding, so a message fits when the
+free space is at least `4 + msgsz` bytes. A ring of `bufsz` bytes therefore
+holds no message of more than `bufsz - 4` bytes. Such a message, which
+`tk_cre_mbf` accepts when `maxmsz` allows it, never fits. The kernel copies
+bytes one at a time, so neither `bufptr` nor `msg` need be aligned. The ring
+wraps at its end, and a message may be split across the end. `tk_rcv_mbf`
+writes only the bytes of the message, so `msg` must hold `maxmsz` bytes.
+
+Both are wait calls (see
+[context rules for wait calls](behavior.md#context-rules-for-wait-calls)): from
+an ISR, from a task with interrupts disabled, or with no current task they
+return `E_CTX`, even for `TMO_POL`.
+
+Waiting is not implemented yet. A send that does not fit, and a receive from
+an empty ring, return `E_TMOUT` for `TMO_POL`. For any other `tmout` they
+return `E_NOSPT` and change nothing. This is provisional: the waits will
+replace the `E_NOSPT`. A ring of size 0 holds no message, so until then every
+otherwise valid send and receive on it returns one of these two errors. A call that needs no
+wait succeeds whatever its `tmout`.
 
 ## TSK_SELF
 
