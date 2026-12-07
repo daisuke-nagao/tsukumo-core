@@ -115,7 +115,7 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 | `semaphore` | Semaphores: `tk_cre_sem()`, `tk_wai_sem()`, `tk_sig_sem()`, `tk_del_sem()`, including the order in which a new request may take units ahead of the tasks that wait. | See [semaphore-order-mutation.md](semaphore-order-mutation.md). |
 | `semaphore-wait-release` | Where a signalled unit goes when the head of the wait queue leaves unserved, by a time-out, by `tk_rel_wai()` or by the deletion of the semaphore. Each under `TA_TFIFO` and `TA_TPRI`, with `TA_FIRST` and with `TA_CNT`. | |
 | `mailbox` | Mailboxes: `tk_cre_mbx()`, `tk_snd_mbx()`, `tk_rcv_mbx()`, `tk_del_mbx()`. | |
-| `message-buffer` | Message buffers from a task: `tk_cre_mbf()`, `tk_del_mbf()`, including a deleted ID, every slot in use, and a task with interrupts disabled; and `tk_snd_mbf()`, `tk_rcv_mbf()` without waits, with messages of odd sizes in a ring of an odd size at an odd address, so that the 4-byte size is split 1\|3, 2\|2 and 3\|1 at the end of the ring, and between two tasks. | The PC unit tests check the refusals; `task-context-isr` checks the calls from a real timer trap. |
+| `message-buffer` | Message buffers from a task: `tk_cre_mbf()`, `tk_del_mbf()`, including a deleted ID, every slot in use, and a task with interrupts disabled; `tk_snd_mbf()`, `tk_rcv_mbf()` without waits, with messages of odd sizes in a ring of an odd size at an odd address, so that the 4-byte size is split 1\|3, 2\|2 and 3\|1 at the end of the ring, and between two tasks; and receive waits: the size and bytes a waiting receiver gets from a send, with a ring of size 0 and with a message larger than the ring, and `E_TMOUT`, `E_RLWAI` and `E_DLT` when the wait ends without one. | The PC unit tests check the refusals; `task-context-isr` checks the calls from a real timer trap. |
 | `memset` | `tkmc_memset()`, from a copy of `kernel/memset.c` built with the undefined-shift check in trap mode. The kernel builds its fill word by a multiplication; an undefined shift there would stop the kernel at an illegal-instruction trap, and `test/panic_hook.c` prints the cause. | The same matrix runs on the PC with UBSan (`test/host/test_memset.c`). |
 | `memcpy` | `tkmc_memcpy()` and `tkmc_memset()` of the kernel library as callers get them, on bytes and on objects of other types. | |
 | `ioport` | `in_b()`, `in_h()`, `in_d()`, `out_b()`, `out_h()` and `out_d()` of `sys/ioport.h`, on a RAM buffer with guard bytes: the width and address of each access, and the low and high words of a double word. | RAM cannot show the order of the two word accesses of `in_d()`/`out_d()`. |
@@ -302,6 +302,10 @@ the message one byte at a time, so the time grows with the message.
 - Before each measured send the case checks where the ring's next write is,
   and afterwards that the size went there; after the receive it checks the
   bytes.
+- A send of 256 bytes to a waiting receiver of a lower priority, in a ring with
+  room and in one of size 0, copies the message straight to the receiver. The
+  case checks that the ring is untouched, and the size and bytes the receiver
+  got.
 
 See [mbf-di-budget.md](mbf-di-budget.md) for the budget and the measurements.
 

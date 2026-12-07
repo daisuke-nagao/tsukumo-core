@@ -16,8 +16,12 @@ how long a message buffer call keeps interrupts disabled.
   send in [mailbox-di-budget.md](mailbox-di-budget.md).
 - The kernel promises the budget for messages of up to 256 bytes
   (`PROMISED_MESSAGE` in `test/suites/mbf_cost.c`). A message of 256 bytes
-  took at most 6245 instructions (20% of the budget) in `debug` and at most
-  2922 (9.4%) in `minsizerel`.
+  took at most 6262 instructions (20% of the budget) in `debug` and at most
+  2931 (9.4%) in `minsizerel`.
+- A send to a task that waits to receive copies the message straight into the
+  task's buffer, which costs less than a copy into the ring: 4617
+  instructions for 256 bytes in `debug`, 1396 in `minsizerel`. A ring of size
+  0 costs the same.
 - Where the message lies in the ring makes almost no difference: a split of
   the 4-byte size or of the body at the end of the ring adds at most 4
   instructions.
@@ -29,9 +33,10 @@ how long a message buffer call keeps interrupts disabled.
 ## What is measured
 
 `qemu-mbf-cost` (`test/suites/mbf_cost.c`) reads `minstret` before and after
-one call made by a task, with no tick handler in between. The call keeps
-interrupts disabled from after its argument checks to its return, so the
-count covers that section and the few instructions around it.
+one call made by a task, with no tick handler in between. None of the measured
+calls waits, and each keeps interrupts disabled from after its argument checks
+to its return, so the count covers that section and the few instructions
+around it. (A receive that waits enables interrupts while it waits.)
 
 Each send and receive of a 256-byte message is measured in a 1024-byte ring
 where the message lies in one piece, with its size split at the end of the
@@ -40,21 +45,32 @@ give the cost of one byte. Before each measured send the case checks where the
 ring's next write is, and afterwards that the size went there; after the
 receive it checks the bytes, so a measured call that took another path fails.
 
+A send of 256 bytes to a waiting receiver is measured in the 1024-byte ring and
+in a ring of size 0. The receiver has a lower priority than the measuring task,
+so the send makes it ready without switching to it, and the count is the send
+alone. A receiver of a higher priority adds the request for the switch, a few
+instructions, before interrupts are enabled again. After the send the case
+checks that the ring is untouched, and after the receiver ran, the size and
+bytes it got.
+
 ## Results
 
 Measured on 2026-12-07 (JST) with QEMU 11.1.0, `-icount shift=5`, the default
 of the presets. The counts are the same in every run of a build.
 
-| Preset | Send, in one piece | Send, size split | Send, body split | Receive, in one piece | Receive, size split | Receive, body split | Per byte |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `debug` | 6241 | 6245 | 6245 | 6218 | 6222 | 6222 | 23 |
-| `debug-lto` | 6227 | 6230 | 6230 | 6206 | 6209 | 6209 | 23 |
-| `release` | 2902 | 2902 | 2902 | 2897 | 2897 | 2897 | 11 |
-| `release-lto` | 2902 | 2902 | 2902 | 2896 | 2896 | 2896 | 11 |
-| `relwithdebinfo` | 2902 | 2902 | 2902 | 2897 | 2897 | 2897 | 11 |
-| `relwithdebinfo-lto` | 2902 | 2902 | 2902 | 2896 | 2896 | 2896 | 11 |
-| `minsizerel` | 2922 | 2922 | 2922 | 2917 | 2917 | 2917 | 11 |
-| `minsizerel-lto` | 2922 | 2922 | 2922 | 2917 | 2917 | 2917 | 11 |
+| Preset | Send, in one piece | Send, size split | Send, body split | Receive, in one piece | Receive, size split | Receive, body split | Per byte | Send to a waiting receiver |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `debug` | 6258 | 6262 | 6262 | 6218 | 6222 | 6222 | 23 | 4617 |
+| `debug-lto` | 6245 | 6248 | 6248 | 6206 | 6209 | 6209 | 23 | 4603 |
+| `release` | 2913 | 2913 | 2913 | 2905 | 2905 | 2905 | 11 | 1389 |
+| `release-lto` | 2913 | 2913 | 2913 | 2905 | 2905 | 2905 | 11 | 1389 |
+| `relwithdebinfo` | 2913 | 2913 | 2913 | 2905 | 2905 | 2905 | 11 | 1389 |
+| `relwithdebinfo-lto` | 2913 | 2913 | 2913 | 2905 | 2905 | 2905 | 11 | 1389 |
+| `minsizerel` | 2931 | 2931 | 2931 | 2923 | 2923 | 2923 | 11 | 1396 |
+| `minsizerel-lto` | 2931 | 2931 | 2931 | 2923 | 2923 | 2923 | 11 | 1394 |
+
+The send to a waiting receiver took the same count in the ring of size 0 as in
+the 1024-byte ring, in every preset.
 
 At 23 instructions per byte, `debug` would reach the budget near 1350 bytes.
 The promise stays at 256 bytes, which leaves room for the waits that later

@@ -5,11 +5,12 @@
  */
 
 // Tests of message buffers from a task: creating and deleting them (tk_cre_mbf,
-// tk_del_mbf), and sending and receiving without waits (tk_snd_mbf,
-// tk_rcv_mbf). The PC unit tests check every refusal; these cases check that
-// the calls work on the target: 32-bit addresses, a ring at an odd address,
-// and the size and bytes a receiving task sees. Calls from a real interrupt
-// handler are checked by the task-context-isr suite.
+// tk_del_mbf), sending and receiving without waits (tk_snd_mbf, tk_rcv_mbf),
+// and receive waits. The PC unit tests check every refusal and the queues;
+// these cases check that the calls work on the target: 32-bit addresses, a
+// ring at an odd address, and the size, bytes and causes a receiving task
+// sees. Calls from a real interrupt handler are checked by the
+// task-context-isr suite.
 //
 // Every case deletes the buffers it creates. A case that stops at a failed
 // assert leaves them behind, and the kernel has CFN_MAX_MBFID.
@@ -226,11 +227,131 @@ static void message_buffer_passes_messages_of_odd_sizes_between_tasks(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_shared_mbf));
 }
 
+// Receive waits. A receiver of a higher priority than the case starts at once
+// and waits; whatever ends its wait lets it run before the call that ended it
+// returns to the case. It records what tk_rcv_mbf() returned and leaves the
+// checks to the case.
+enum {
+  WAITING_RECEIVER_PRIORITY = TEST_CASE_PRIORITY - 1,
+  WAIT_MAX_MESSAGE = 16,
+  RECEIVED_BYTES = WAIT_MAX_MESSAGE + 4,
+  RECEIVE_LIMIT_MS = 30,
+  NOT_RETURNED = -999,
+};
+_Static_assert(WAITING_RECEIVER_PRIORITY < TEST_CASE_PRIORITY,
+               "the receiver must start, and resume, before the case goes on");
+
+typedef struct {
+  ID mbfid;
+  volatile INT result;
+  UB bytes[RECEIVED_BYTES];
+} receiver_t;
+
+static UB wait_ring[WAIT_MAX_MESSAGE];
+
+static ID create_wait_buffer(SZ bufsz) {
+  ID mbfid = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                  .bufsz = bufsz,
+                                  .maxmsz = WAIT_MAX_MESSAGE,
+                                  .bufptr = wait_ring});
+  TEST_ASSERT_GREATER_THAN(E_OK, mbfid);
+  return mbfid;
+}
+
+static void waiting_receiver(void *arg) {
+  receiver_t *r = arg;
+  r->result = tk_rcv_mbf(r->mbfid, r->bytes, TMO_FEVR);
+  test_checkpoint();
+}
+
+// Starts a receiver on mbfid, and checks that it waits.
+static ID start_receiver(receiver_t *r, ID mbfid) {
+  r->mbfid = mbfid;
+  r->result = NOT_RETURNED;
+  for (UINT i = 0; i < sizeof(r->bytes); ++i) {
+    r->bytes[i] = UNWRITTEN;
+  }
+  ID tskid = test_spawn(waiting_receiver, WAITING_RECEIVER_PRIORITY, r);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(tskid));
+  TEST_ASSERT_EQUAL_INT(NOT_RETURNED, r->result);
+  return tskid;
+}
+
+// A task that waits to receive gets the message a send copies to it, whether
+// the ring could hold it or not: a ring with room, a ring of size 0 (the
+// receive comes first, the send hands over) and a message larger than the
+// ring. tk_rcv_mbf() returns the size, and nothing past it is written. The
+// send is a poll, which succeeds because the receiver waits.
+static void message_buffer_waiting_receiver_gets_message_a_send_copies(void) {
+  static const struct {
+    SZ bufsz;
+    INT msgsz;
+  } rows[] = {
+      {sizeof(wait_ring), 5},
+      {0, WAIT_MAX_MESSAGE},
+      {sizeof(wait_ring) / 2, WAIT_MAX_MESSAGE},
+  };
+  for (UINT row = 0; row < sizeof(rows) / sizeof(rows[0]); ++row) {
+    static receiver_t r;
+    ID mbfid = create_wait_buffer(rows[row].bufsz);
+    start_receiver(&r, mbfid);
+
+    UB sent[WAIT_MAX_MESSAGE];
+    for (INT i = 0; i < rows[row].msgsz; ++i) {
+      sent[i] = (UB)(row * 17U + (UINT)i * 5U + 2U);
+    }
+    TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, sent, rows[row].msgsz, TMO_POL));
+    test_join_expect(row + 1);
+    TEST_ASSERT_EQUAL_INT(rows[row].msgsz, r.result);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(sent, r.bytes, rows[row].msgsz);
+    for (UINT i = (UINT)rows[row].msgsz; i < sizeof(r.bytes); ++i) {
+      TEST_ASSERT_EQUAL_HEX8(UNWRITTEN, r.bytes[i]);
+    }
+    UB none[WAIT_MAX_MESSAGE];
+    TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(mbfid, none, TMO_POL));
+    TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  }
+}
+
+// A receive wait that ends without a message returns why, and writes nothing:
+// E_TMOUT when its limit runs out, E_RLWAI after tk_rel_wai(), E_DLT when the
+// buffer is deleted.
+static void message_buffer_receive_wait_ends_without_message(void) {
+  UB bytes[RECEIVED_BYTES];
+  for (UINT i = 0; i < sizeof(bytes); ++i) {
+    bytes[i] = UNWRITTEN;
+  }
+  ID mbfid = create_wait_buffer(sizeof(wait_ring));
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(mbfid, bytes, RECEIVE_LIMIT_MS));
+  for (UINT i = 0; i < sizeof(bytes); ++i) {
+    TEST_ASSERT_EQUAL_HEX8(UNWRITTEN, bytes[i]);
+  }
+
+  static receiver_t released;
+  ID tskid = start_receiver(&released, mbfid);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(tskid));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(E_RLWAI, released.result);
+
+  static receiver_t deleted;
+  start_receiver(&deleted, mbfid);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL_INT(E_DLT, deleted.result);
+
+  for (UINT i = 0; i < sizeof(bytes); ++i) {
+    TEST_ASSERT_EQUAL_HEX8(UNWRITTEN, released.bytes[i]);
+    TEST_ASSERT_EQUAL_HEX8(UNWRITTEN, deleted.bytes[i]);
+  }
+}
+
 static const test_case_t cases[] = {
     CASE(message_buffer_deleted_id_reports_no_object),
     CASE(message_buffer_slots_run_out_and_come_back_on_delete),
     CASE(message_buffer_task_with_interrupts_disabled_creates_and_deletes),
     CASE(message_buffer_ring_splits_sizes_and_bodies_at_its_end),
     CASE(message_buffer_passes_messages_of_odd_sizes_between_tasks),
+    CASE(message_buffer_waiting_receiver_gets_message_a_send_copies),
+    CASE(message_buffer_receive_wait_ends_without_message),
 };
 TEST_SUITE_MAIN("message-buffer", cases, 5000)

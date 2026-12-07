@@ -7,7 +7,8 @@
 // Message buffers: creation and deletion (argument precedence, the free-list
 // lifecycle, the contexts in which the object calls are permitted), and the
 // sends and receives that need no wait (the ring buffer, its fit rule, FIFO
-// order, and the provisional E_NOSPT for a call that would have to wait).
+// order), receive waits and the sends that end them, and the provisional
+// E_NOSPT for a send that would have to wait.
 
 #include <limits.h>
 #include <stdio.h>
@@ -19,6 +20,7 @@
 
 #include "context.h"
 #include "fakes.h"
+#include "timer.h"
 
 enum { BUFFER_BYTES = 512, TEST_MBF_ID = 4 };
 
@@ -607,12 +609,15 @@ static void test_tk_snd_and_rcv_mbf_keep_fifo_order_across_wraps(void) {
   host_check_kernel_state();
 }
 
-// A call that would have to wait polls with E_TMOUT and, until waits are
-// implemented, refuses any other time limit with E_NOSPT. Either way it
-// changes nothing, the receiver's buffer included. That covers a ring of size
-// 0, a full ring, an empty one, and messages whose length and body cannot fit
-// any ring, at sizes where adding the 4-byte length overflows INT.
-static void test_tk_snd_and_rcv_mbf_that_would_wait_poll_or_report_nospt(void) {
+// A call that cannot finish at once polls with E_TMOUT. With any other time
+// limit a receive waits, and a send, until send waits are implemented, is
+// refused with E_NOSPT. A poll or a refusal changes nothing, and a receive
+// that waits writes nothing yet: not the ring, not the receiver's buffer. That
+// covers a ring of size 0, a full ring, an empty one, and messages whose
+// length and body cannot fit any ring, at sizes where adding the 4-byte length
+// overflows INT.
+static void
+test_tk_snd_and_rcv_mbf_that_cannot_finish_at_once_poll_or_wait(void) {
   enum { SMALL_BYTES = 8 };
   typedef enum { SEND, RECEIVE } call_t;
   static const struct {
@@ -637,7 +642,7 @@ static void test_tk_snd_and_rcv_mbf_that_would_wait_poll_or_report_nospt(void) {
   };
   static const struct {
     TMO tmout;
-    ER expected;
+    ER send_expected; // What a receive that does not wait returns, too.
   } limits[] = {
       {TMO_POL, E_TMOUT}, {HOST_WAIT_MS, E_NOSPT}, {TMO_FEVR, E_NOSPT}};
 
@@ -647,20 +652,38 @@ static void test_tk_snd_and_rcv_mbf_that_would_wait_poll_or_report_nospt(void) {
       snprintf(where, sizeof(where), "%s, limit %d", rows[i].name,
                (int)limits[k].tmout);
       host_reset();
-      run_a_task();
+      host_make_task(HOST_LOW_PRIORITY); // Runs while the caller waits.
+      const ID caller = host_make_task(HOST_HIGH_PRIORITY);
+      host_set_current(caller);
       ID mbfid = create_ring(TA_TFIFO, rows[i].bufsz, rows[i].maxmsz);
       if (rows[i].before != 0) {
         send_ok(mbfid, 1, rows[i].before, where);
       }
       ring_snapshot_t before;
       take_ring_snapshot(&before);
+      if (rows[i].call == RECEIVE && limits[k].tmout != TMO_POL) {
+        HOST_EXPECT_WAIT(tk_rcv_mbf(mbfid, s_received, limits[k].tmout));
+        const TCB *tcb = host_tcb(caller);
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, tcb->tskstat, where);
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(TTW_RMBF, tcb->tskwait, where);
+        TEST_ASSERT_EQUAL_MESSAGE(limits[k].tmout != TMO_FEVR,
+                                  host_in_queue(&tkmc_timer_queue, &tcb->head),
+                                  where);
+        TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before.guarded, s_guarded,
+                                         sizeof(s_guarded), where);
+        for (size_t b = 0; b < sizeof(s_received); ++b) {
+          TEST_ASSERT_EQUAL_HEX8_MESSAGE(OUT_SENTINEL, s_received[b], where);
+        }
+        host_check_kernel_state();
+        continue;
+      }
       // A send of INT_MAX bytes reads past s_message if it copies at all;
       // ASan reports it.
       const INT result =
           rows[i].call == SEND
               ? tk_snd_mbf(mbfid, s_message, rows[i].msgsz, limits[k].tmout)
               : tk_rcv_mbf(mbfid, s_received, limits[k].tmout);
-      TEST_ASSERT_EQUAL_INT_MESSAGE(limits[k].expected, result, where);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(limits[k].send_expected, result, where);
       assert_ring_unchanged(&before, where);
       host_check_kernel_state();
     }
@@ -721,15 +744,17 @@ static void test_tk_cre_mbf_starts_a_recreated_ring_empty(void) {
 // Errors from a task: those in the arguments the buffer does not hold first,
 // then E_NOEXS, then a size above the maximum of the buffer (which needs the
 // buffer, so a deleted one reports E_NOEXS even for it). A refusal changes
-// nothing, even with room in the ring.
+// nothing, even with room in the ring. A receive from a deleted buffer whose
+// ring had size 0, and so looks empty, is refused before it could wait.
 static void
 test_tk_snd_and_rcv_mbf_report_errors_in_order_without_changes(void) {
   typedef enum { SEND, RECEIVE } call_t;
-  enum { DELETED = -1 };
+  enum { DELETED = -1, DELETED_SIZE_0 = -2 };
   static const struct {
     const char *name;
     call_t call;
-    ID id; // 0 for the buffer the test made; DELETED for a deleted one.
+    ID id; // 0 for the buffer the test made; DELETED or DELETED_SIZE_0 for a
+           // deleted one, whose ring had RING_BYTES or 0 bytes.
     BOOL null_msg;
     INT msgsz;
     TMO tmout;
@@ -756,6 +781,10 @@ test_tk_snd_and_rcv_mbf_report_errors_in_order_without_changes(void) {
        TMO_POL, E_PAR},
       {"receive: from a deleted buffer", RECEIVE, DELETED, FALSE, 0, TMO_POL,
        E_NOEXS},
+      {"receive: for ever from a deleted buffer of size 0", RECEIVE,
+       DELETED_SIZE_0, FALSE, 0, TMO_FEVR, E_NOEXS},
+      {"receive: with a limit from a deleted buffer of size 0", RECEIVE,
+       DELETED_SIZE_0, FALSE, 0, HOST_WAIT_MS, E_NOEXS},
   };
   for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
     const char *where = rows[i].name;
@@ -764,9 +793,10 @@ test_tk_snd_and_rcv_mbf_report_errors_in_order_without_changes(void) {
     ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
     send_ok(mbfid, 1, 3, where); // A receive could succeed.
     ID id = mbfid;
-    if (rows[i].id == DELETED) {
-      id = create_message_buffer(TA_USERBUF | TA_TFIFO, RING_BYTES, RING_MAXMSZ,
-                                 s_buffers[1]);
+    if (rows[i].id == DELETED || rows[i].id == DELETED_SIZE_0) {
+      id = create_message_buffer(TA_USERBUF | TA_TFIFO,
+                                 rows[i].id == DELETED ? RING_BYTES : 0,
+                                 RING_MAXMSZ, s_buffers[1]);
       TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mbf(id), where);
     }
     ring_snapshot_t before;
@@ -783,6 +813,241 @@ test_tk_snd_and_rcv_mbf_report_errors_in_order_without_changes(void) {
   host_check_kernel_state();
 }
 
+// Receive waits. A receiver's buffer starts filled with OUT_SENTINEL and its
+// size record with UNSET_MSGSZ, which no send writes, so a kernel that skips
+// either write, or makes one it should not, fails.
+enum {
+  RECEIVERS = 3,
+  LARGE_MAXMSZ = 2 * RING_MAXMSZ,
+  OUT_BYTES = LARGE_MAXMSZ + GUARD_BYTES,
+  UNSET_MSGSZ = -77,
+};
+static unsigned char s_out[RECEIVERS][OUT_BYTES];
+
+// Makes a task at prio the running one and lets it wait in tk_rcv_mbf() with
+// tmout, receiving into s_out[slot]. Another task must be ready to run while
+// it waits. Returns its ID.
+static ID wait_to_receive(ID mbfid, PRI prio, UINT slot, TMO tmout) {
+  const ID tskid = host_make_task(prio);
+  host_set_current(tskid);
+  memset(s_out[slot], OUT_SENTINEL, OUT_BYTES);
+  HOST_EXPECT_WAIT(tk_rcv_mbf(mbfid, s_out[slot], tmout));
+  TCB *tcb = host_tcb(tskid);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, tcb->tskstat);
+  TEST_ASSERT_EQUAL_UINT(TTW_RMBF, tcb->tskwait);
+  tcb->wupcause = E_SYS;
+  tcb->winfo.message_buffer.msgsz = UNSET_MSGSZ;
+  return tskid;
+}
+
+// The receiver in slot holds the message of seed and msgsz bytes, and nothing
+// past it was written. A msgsz of 0 checks that nothing was written at all.
+static void check_received(UINT slot, UINT seed, INT msgsz, const char *where) {
+  for (INT i = 0; i < msgsz; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(body_byte(seed, i), s_out[slot][i], where);
+  }
+  for (size_t i = (size_t)msgsz; i < OUT_BYTES; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(OUT_SENTINEL, s_out[slot][i], where);
+  }
+}
+
+// The receiver's wait ended with cause, and no message was copied to it.
+static void check_left_without_message(ID receiver, UINT slot, ER cause,
+                                       const char *where) {
+  const TCB *tcb = host_tcb(receiver);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, tcb->tskstat, where);
+  TEST_ASSERT_EQUAL_MESSAGE(cause, tcb->wupcause, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(UNSET_MSGSZ, tcb->winfo.message_buffer.msgsz,
+                                where);
+  check_received(slot, 0, 0, where);
+}
+
+// A send to a buffer that a task waits to receive from copies the message
+// straight into that task's buffer. It does not pass through the ring, so it
+// works with a ring of size 0 and for a message too large for the ring, and
+// with any time limit, TMO_POL included. The receiver is ready with the size
+// recorded, nothing past the size is written, and the ring is still empty and
+// untouched.
+static void test_tk_snd_mbf_copies_into_a_waiting_receiver_past_the_ring(void) {
+  static const struct {
+    const char *name;
+    SZ bufsz;
+    INT maxmsz;
+    INT msgsz;
+    TMO wait; // The receiver's time limit.
+  } rows[] = {
+      {"a ring with room", RING_BYTES, RING_MAXMSZ, 5, TMO_FEVR},
+      {"a ring of size 0", 0, RING_MAXMSZ, RING_MAXMSZ, HOST_WAIT_MS},
+      {"a message larger than the ring", RING_MAXMSZ, LARGE_MAXMSZ,
+       LARGE_MAXMSZ, TMO_FEVR},
+  };
+  static const TMO limits[] = {TMO_POL, HOST_WAIT_MS, TMO_FEVR};
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    for (UINT k = 0; k < HOST_COUNT(limits); ++k) {
+      char where[96];
+      snprintf(where, sizeof(where), "%s, send limit %d", rows[i].name,
+               (int)limits[k]);
+      host_reset();
+      const ID sender = host_make_task(HOST_LOW_PRIORITY);
+      ID mbfid = create_ring(TA_TFIFO, rows[i].bufsz, rows[i].maxmsz);
+      const ID receiver =
+          wait_to_receive(mbfid, HOST_HIGH_PRIORITY, 0, rows[i].wait);
+      host_set_current(sender);
+      unsigned char ring_before[sizeof(s_guarded)];
+      memcpy(ring_before, s_guarded, sizeof(s_guarded));
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(
+          E_OK, send_message(mbfid, 7, rows[i].msgsz, limits[k]), where);
+      TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+      const TCB *tcb = host_tcb(receiver);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, tcb->tskstat, where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tcb->wupcause, where);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(rows[i].msgsz,
+                                    tcb->winfo.message_buffer.msgsz, where);
+      check_received(0, 7, rows[i].msgsz, where);
+      TEST_ASSERT_EQUAL_MEMORY_MESSAGE(ring_before, s_guarded,
+                                       sizeof(s_guarded), where);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(
+          E_TMOUT, tk_rcv_mbf(mbfid, s_received, TMO_POL), where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// Receivers get messages in the order they began to wait, whatever their
+// priorities, under TA_TPRI as under TA_TFIFO: the attribute orders senders
+// only. They arrive here from the lowest priority to the highest, which a
+// priority order would reverse.
+static void test_tk_snd_mbf_serves_receivers_in_arrival_order(void) {
+  static const ATR attributes[] = {TA_TFIFO, TA_TPRI};
+  static const PRI prios[RECEIVERS] = {HOST_LOW_PRIORITY + 1, HOST_LOW_PRIORITY,
+                                       HOST_HIGH_PRIORITY};
+  for (UINT a = 0; a < HOST_COUNT(attributes); ++a) {
+    const char *where = attributes[a] == TA_TPRI ? "TA_TPRI" : "TA_TFIFO";
+    host_reset();
+    const ID sender = host_make_task(HOST_LOW_PRIORITY + 2);
+    ID mbfid = create_ring(attributes[a], RING_BYTES, RING_MAXMSZ);
+    ID receiver[RECEIVERS];
+    for (UINT i = 0; i < RECEIVERS; ++i) {
+      receiver[i] = wait_to_receive(mbfid, prios[i], i, TMO_FEVR);
+    }
+    host_set_current(sender);
+    for (UINT i = 0; i < RECEIVERS; ++i) {
+      send_ok(mbfid, 10 + i, (INT)i + 1, where);
+      for (UINT j = 0; j < RECEIVERS; ++j) {
+        const BOOL served = j <= i;
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(served ? TTS_RDY : TTS_WAI,
+                                       host_tcb(receiver[j])->tskstat, where);
+        check_received(j, 10 + j, served ? (INT)j + 1 : 0, where);
+      }
+      host_check_kernel_state();
+    }
+  }
+}
+
+// A refused send leaves a waiting receiver as it was: the size check, which
+// keeps the copy inside the receiver's buffer, and the context check come
+// before the receiver is looked at.
+static void test_tk_snd_mbf_refused_leaves_a_waiting_receiver_waiting(void) {
+  static const struct {
+    const char *name;
+    BOOL in_isr;
+    BOOL interrupts_off;
+    INT msgsz;
+    ER expected;
+  } rows[] = {
+      {"a size above the maximum", FALSE, FALSE, RING_MAXMSZ + 1, E_PAR},
+      {"from an ISR", TRUE, FALSE, 3, E_CTX},
+      {"from a task with interrupts off", FALSE, TRUE, 3, E_CTX},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID sender = host_make_task(HOST_LOW_PRIORITY);
+    ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+    const ID receiver = wait_to_receive(mbfid, HOST_HIGH_PRIORITY, 0, TMO_FEVR);
+    host_set_current(sender);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const host_context_t entered =
+        host_enter(rows[i].in_isr, rows[i].interrupts_off);
+    const ER result = send_message(mbfid, 5, rows[i].msgsz, TMO_POL);
+    host_leave(entered);
+
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    host_assert_unchanged(&before, where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, host_tcb(receiver)->tskstat, where);
+    check_received(0, 0, 0, where);
+    host_check_kernel_state();
+  }
+}
+
+// A receiver whose wait ended without a message (its time limit ran out, or
+// tk_rel_wai() from a task or a handler) is off the receive queue before it
+// runs again: the next send puts its message in the ring for the next
+// receiver, and the task that gave up gets nothing.
+static void test_tk_snd_mbf_after_a_receiver_left_keeps_message_in_ring(void) {
+  typedef enum { TIME_OUT, RELEASE_FROM_A_TASK, RELEASE_FROM_AN_ISR } end_t;
+  static const struct {
+    const char *name;
+    end_t end;
+    ER cause;
+  } rows[] = {
+      {"time-out", TIME_OUT, E_TMOUT},
+      {"tk_rel_wai from a task", RELEASE_FROM_A_TASK, E_RLWAI},
+      {"tk_rel_wai from an ISR", RELEASE_FROM_AN_ISR, E_RLWAI},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID sender = host_make_task(HOST_LOW_PRIORITY);
+    ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+    const ID receiver =
+        wait_to_receive(mbfid, HOST_HIGH_PRIORITY, 0, HOST_WAIT_MS);
+    host_set_current(sender);
+    if (rows[i].end == TIME_OUT) {
+      host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS) - 1);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, host_tcb(receiver)->tskstat,
+                                     "the wait ended a tick early");
+      host_tick(1);
+    } else {
+      const host_context_t entered =
+          host_enter(rows[i].end == RELEASE_FROM_AN_ISR, FALSE);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(receiver), where);
+      host_leave(entered);
+    }
+    check_left_without_message(receiver, 0, rows[i].cause, where);
+    host_check_kernel_state();
+
+    send_ok(mbfid, 9, 5, where);
+    check_left_without_message(receiver, 0, rows[i].cause, where);
+    receive_ok(mbfid, 9, 5, where);
+    host_check_kernel_state();
+  }
+}
+
+// Deleting a message buffer ends every receive wait with E_DLT, with a time
+// limit or without, and writes nothing to the receivers' buffers.
+static void test_tk_del_mbf_releases_every_receiver_with_deleted_cause(void) {
+  static const TMO limits[RECEIVERS] = {TMO_FEVR, HOST_WAIT_MS, TMO_FEVR};
+  const ID sender = host_make_task(HOST_LOW_PRIORITY + 2);
+  ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+  ID receiver[RECEIVERS];
+  for (UINT i = 0; i < RECEIVERS; ++i) {
+    receiver[i] =
+        wait_to_receive(mbfid, (PRI)(HOST_LOW_PRIORITY - i), i, limits[i]);
+  }
+  host_set_current(sender);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  for (UINT i = 0; i < RECEIVERS; ++i) {
+    check_left_without_message(receiver[i], i, E_DLT, "a deleted buffer");
+  }
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_timer_queue));
+  host_check_kernel_state();
+}
+
 void run_message_buffer_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mbf_checks_arguments_before_isr_and_limit);
@@ -795,8 +1060,13 @@ void run_message_buffer_tests(void) {
   RUN_TEST(test_tk_snd_and_rcv_mbf_carry_all_four_bytes_of_the_length);
   RUN_TEST(test_tk_snd_mbf_fits_exactly_when_free_space_is_length_and_body);
   RUN_TEST(test_tk_snd_and_rcv_mbf_keep_fifo_order_across_wraps);
-  RUN_TEST(test_tk_snd_and_rcv_mbf_that_would_wait_poll_or_report_nospt);
+  RUN_TEST(test_tk_snd_and_rcv_mbf_that_cannot_finish_at_once_poll_or_wait);
   RUN_TEST(test_tk_snd_and_rcv_mbf_without_wait_succeed_for_every_limit);
   RUN_TEST(test_tk_cre_mbf_starts_a_recreated_ring_empty);
   RUN_TEST(test_tk_snd_and_rcv_mbf_report_errors_in_order_without_changes);
+  RUN_TEST(test_tk_snd_mbf_copies_into_a_waiting_receiver_past_the_ring);
+  RUN_TEST(test_tk_snd_mbf_serves_receivers_in_arrival_order);
+  RUN_TEST(test_tk_snd_mbf_refused_leaves_a_waiting_receiver_waiting);
+  RUN_TEST(test_tk_snd_mbf_after_a_receiver_left_keeps_message_in_ring);
+  RUN_TEST(test_tk_del_mbf_releases_every_receiver_with_deleted_cause);
 }

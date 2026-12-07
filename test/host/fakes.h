@@ -83,11 +83,11 @@ extern FLGCB tkmc_flgcbs[CFN_MAX_FLGID];
 extern MBXCB tkmc_mbxcbs[CFN_MAX_MBXID];
 
 // Everything the kernel keeps, as bytes: every task, ready queue, the timer
-// queue, every semaphore, event flag and mailbox, the current and next task,
-// and the number of context switch requests (writes to the software interrupt
-// register; its level is no use, setup may have left it set).
-// host_check_kernel_queues() is not enough to show that a call changed nothing:
-// it accepts a task that is waiting without being on any queue.
+// queue, every semaphore, event flag, mailbox and message buffer, the current
+// and next task, and the number of context switch requests (writes to the
+// software interrupt register; its level is no use, setup may have left it
+// set). host_check_kernel_queues() is not enough to show that a call changed
+// nothing: it accepts a task that is waiting without being on any queue.
 typedef struct {
   unsigned char tcbs[sizeof(tkmc_tcbs)];
   unsigned char ready[sizeof(tkmc_ready_queue)];
@@ -109,12 +109,14 @@ extern void host_take_snapshot(host_snapshot_t *s);
 extern void host_assert_unchanged(const host_snapshot_t *s, const char *what);
 
 // Fails the running test unless the kernel's queues are consistent: every queue
-// (ready, timer and the wait queue of every existing semaphore, event flag and
-// mailbox) is a well formed ring, a task is on at most one of the ready and
-// timer queues, a READY or RUNNING task is on the ready queue of its priority
-// and waits for nothing and has no time limit, a waiting task is on no ready
-// queue and is on the timer queue exactly when it has a time limit, and every
-// task on the wait queue of an object is waiting for that kind of object.
+// (ready, timer, the wait queue of every existing semaphore, event flag and
+// mailbox, and the receive queue of every existing message buffer) is a well
+// formed ring, a task is on at most one of the ready and timer queues, a READY
+// or RUNNING task is on the ready queue of its priority, waits for nothing,
+// is on no wait queue and has no time limit, a waiting task is on no ready
+// queue and is on the timer queue exactly when it has a time limit, every task
+// on the wait queue of an object is waiting for that kind of object, and a
+// message buffer with a waiting receiver holds no message.
 extern void host_check_kernel_queues(void);
 
 // host_check_kernel_queues(), and fails the running test if the call before

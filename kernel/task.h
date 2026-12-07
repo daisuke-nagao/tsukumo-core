@@ -33,12 +33,18 @@ typedef struct MailboxInfo {
   struct T_MSG *msg;
 } MailboxInfo;
 
+typedef struct MessageBufferInfo {
+  void *msg; // Where a receiver's message goes.
+  INT msgsz; // The size of the message a sender copied there.
+} MessageBufferInfo;
+
 typedef struct WaitInfo {
   tkmc_list_head wait_queue;
   union {
     EventFlagInfo event_flag;
     SemaphoreInfo semaphore;
     MailboxInfo mailbox;
+    MessageBufferInfo message_buffer;
   };
 } WaitInfo;
 
