@@ -1336,74 +1336,238 @@ static void test_tk_rcv_mbf_refused_leaves_a_waiting_sender_waiting(void) {
   }
 }
 
-// A sender whose wait ends without its message sent (its time limit ran out,
-// or tk_rel_wai() from a task or a handler) is off the send queue, and its
-// message never reaches the ring.
-//
-// Provisional, until a sender that leaves the head of the queue lets the
-// senders behind it go (docs/kernel/API_Support_Status.md): they stay waiting
-// even when their messages now fit, a new send that fits still goes behind
-// them (here a poll, so E_TMOUT), and only the next receive sends them.
-static void
-test_tk_snd_mbf_sender_that_left_holds_back_the_rest_until_a_receive(void) {
-  typedef enum { TIME_OUT, RELEASE_FROM_A_TASK, RELEASE_FROM_AN_ISR } end_t;
-  static const struct {
-    const char *name;
-    end_t end;
-    ER cause;
-  } rows[] = {
-      {"time-out", TIME_OUT, E_TMOUT},
-      {"tk_rel_wai from a task", RELEASE_FROM_A_TASK, E_RLWAI},
-      {"tk_rel_wai from an ISR", RELEASE_FROM_AN_ISR, E_RLWAI},
-  };
-  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
-    const char *where = rows[i].name;
-    host_reset();
-    const ID receiver = host_make_task(HOST_LOW_PRIORITY);
-    host_set_current(receiver);
-    ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
-    // 8 bytes left: too few for the first sender's 12, enough for 5.
-    send_ok(mbfid, 1, RING_MAXMSZ, where);
-    send_ok(mbfid, 2, RING_MAXMSZ, where);
-    const ID first = wait_to_send(mbfid, HOST_HIGH_PRIORITY, 0, 40, RING_MAXMSZ,
-                                  HOST_WAIT_MS);
-    const ID behind =
-        wait_to_send(mbfid, HOST_HIGH_PRIORITY, 1, 41, 1, TMO_FEVR);
-    host_set_current(receiver);
-    if (rows[i].end == TIME_OUT) {
-      host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS) - 1);
-      check_sender(first, TRUE, E_OK, "the wait ended a tick early");
-      host_tick(1);
-    } else {
-      const host_context_t entered =
-          host_enter(rows[i].end == RELEASE_FROM_AN_ISR, FALSE);
-      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(first), where);
-      host_leave(entered);
+// A first sender whose wait ends without its message sent, and the senders
+// behind it. The ring has 19 bytes left, after a 9-byte message (seed 1), and
+// five senders wait, in this order:
+//   A, 16 bytes: needs 20, does not fit, and holds back the rest;
+//   B, 1 byte: needs 5 and fits once A is gone, leaving 14;
+//   C, 2 bytes: needs 6 and fits after B, leaving 8;
+//   D, 8 bytes: needs 12, and does not fit in the 8 left;
+//   E, 1 byte: needs 5 and would fit after C, but does not go ahead of D.
+enum { LEAVING_SENDERS = 5, LEAVING_MAXMSZ = LARGE_MAXMSZ };
+static const INT s_leaving_sizes[LEAVING_SENDERS] = {16, 1, 2, 8, 1};
+enum { SENDER_A, SENDER_B, SENDER_C, SENDER_D, SENDER_E };
+static unsigned char s_leaving_send[LEAVING_SENDERS][LEAVING_MAXMSZ];
+
+typedef enum {
+  LEAVE_BY_TIME_OUT,
+  LEAVE_BY_TASK_RELEASE,
+  LEAVE_BY_ISR_RELEASE
+} leave_t;
+
+static UINT leaving_seed(UINT place) { return 40 + place; }
+
+// Fills the ring as above and lets the five senders wait, each with its limit
+// in limits. Returns the receiver, the running task, of a lower priority than
+// the senders.
+static ID wait_as_five_senders(ID *mbfid, ID sender[LEAVING_SENDERS],
+                               const TMO limits[LEAVING_SENDERS],
+                               const char *where) {
+  const ID receiver = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(receiver);
+  *mbfid = create_ring(TA_TFIFO, RING_BYTES, LEAVING_MAXMSZ);
+  send_ok(*mbfid, 1, 9, where);
+  for (UINT p = 0; p < LEAVING_SENDERS; ++p) {
+    sender[p] = host_make_task(HOST_HIGH_PRIORITY);
+    host_set_current(sender[p]);
+    for (INT i = 0; i < s_leaving_sizes[p]; ++i) {
+      s_leaving_send[p][i] = body_byte(leaving_seed(p), i);
     }
-    check_sender(first, FALSE, rows[i].cause, where);
-    check_sender(behind, TRUE, E_OK, where);
+    HOST_EXPECT_WAIT(
+        tk_snd_mbf(*mbfid, s_leaving_send[p], s_leaving_sizes[p], limits[p]));
+    host_tcb(sender[p])->wupcause = E_SYS;
+  }
+  host_set_current(receiver);
+  host_check_kernel_state();
+  return receiver;
+}
+
+// Limits under which only the sender at place waits with a time limit.
+static void only_limited(TMO limits[LEAVING_SENDERS], UINT place) {
+  for (UINT p = 0; p < LEAVING_SENDERS; ++p) {
+    limits[p] = p == place ? HOST_WAIT_MS : TMO_FEVR;
+  }
+}
+
+// Ends the wait of the sender, as the row says.
+static void leave(ID sender, leave_t how, const char *where) {
+  if (how == LEAVE_BY_TIME_OUT) {
+    host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS) - 1);
+    check_sender(sender, TRUE, E_OK, "the wait ended a tick early");
+    host_tick(1);
+  } else {
+    const host_context_t entered =
+        host_enter(how == LEAVE_BY_ISR_RELEASE, FALSE);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(sender), where);
+    host_leave(entered);
+  }
+}
+
+// Receives the messages of the senders at the places listed, in that order,
+// and checks that the ring is empty then.
+static void receive_senders(ID mbfid, const UINT *places, UINT count,
+                            const char *where) {
+  for (UINT i = 0; i < count; ++i) {
+    receive_ok(mbfid, leaving_seed(places[i]), s_leaving_sizes[places[i]],
+               where);
+  }
+  TEST_ASSERT_EQUAL_INT_MESSAGE(E_TMOUT, tk_rcv_mbf(mbfid, s_received, TMO_POL),
+                                where);
+}
+
+static const struct {
+  const char *name;
+  leave_t how;
+  ER cause;
+} s_leave_rows[] = {
+    {"time-out", LEAVE_BY_TIME_OUT, E_TMOUT},
+    {"tk_rel_wai from a task", LEAVE_BY_TASK_RELEASE, E_RLWAI},
+    {"tk_rel_wai from an ISR", LEAVE_BY_ISR_RELEASE, E_RLWAI},
+};
+
+// When the first sender leaves without its message sent (its time limit, or
+// tk_rel_wai() from a task or a handler), the messages of the senders behind
+// it go into the ring in queue order while they fit, and stop at the first
+// that does not: B and C go, D stops, and E, which would fit, waits behind D.
+// A's message never reaches the ring.
+static void
+test_tk_snd_mbf_first_sender_that_leaves_lets_the_senders_behind_go(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_leave_rows); ++i) {
+    const char *where = s_leave_rows[i].name;
+    host_reset();
+    ID mbfid;
+    ID sender[LEAVING_SENDERS];
+    TMO limits[LEAVING_SENDERS];
+    only_limited(limits, SENDER_A);
+    wait_as_five_senders(&mbfid, sender, limits, where);
+
+    leave(sender[SENDER_A], s_leave_rows[i].how, where);
+    check_sender(sender[SENDER_A], FALSE, s_leave_rows[i].cause, where);
+    check_sender(sender[SENDER_B], FALSE, E_OK, where);
+    check_sender(sender[SENDER_C], FALSE, E_OK, where);
+    check_sender(sender[SENDER_D], TRUE, E_OK, where);
+    check_sender(sender[SENDER_E], TRUE, E_OK, where);
     host_check_kernel_state();
 
-    ring_snapshot_t before;
-    take_ring_snapshot(&before);
-    TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, send_message(mbfid, 42, 1, TMO_POL),
-                              where);
-    assert_ring_unchanged(&before, where);
+    // The ring holds the first message, B's and C's; the receive of the first
+    // makes room for D and E.
+    receive_ok(mbfid, 1, 9, where);
+    check_sender(sender[SENDER_D], FALSE, E_OK, where);
+    check_sender(sender[SENDER_E], FALSE, E_OK, where);
+    static const UINT order[] = {SENDER_B, SENDER_C, SENDER_D, SENDER_E};
+    receive_senders(mbfid, order, HOST_COUNT(order), where);
+    host_check_kernel_state();
+  }
+}
 
-    receive_ok(mbfid, 1, RING_MAXMSZ, where);
-    check_sender(behind, FALSE, E_OK, where);
-    receive_ok(mbfid, 2, RING_MAXMSZ, where);
-    receive_ok(mbfid, 41, 1, where);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(
-        E_TMOUT, tk_rcv_mbf(mbfid, s_received, TMO_POL), where);
-    check_sender(first, FALSE, rows[i].cause, where);
+// One late timer interrupt in which the first sender's limit runs out, and
+// the later limit of a sender behind it too: the handler ends the waits in
+// the order of their deadlines, so A's time-out sends B before B's own limit
+// is reached, and B gets E_OK. D's limit is later still, and D, which the
+// chain stops at, stays on the timer queue with the ticks it has left.
+static void
+test_tk_snd_mbf_late_time_out_of_first_sender_sends_before_later_limits(void) {
+  ID mbfid;
+  ID sender[LEAVING_SENDERS];
+  const TMO limits[LEAVING_SENDERS] = {HOST_WAIT_MS, 2 * HOST_WAIT_MS, TMO_FEVR,
+                                       3 * HOST_WAIT_MS, TMO_FEVR};
+  wait_as_five_senders(&mbfid, sender, limits, "late");
+  const UINT a_ticks = host_tcb(sender[SENDER_A])->delay_ticks;
+  const UINT b_ticks = host_tcb(sender[SENDER_B])->delay_ticks;
+  const UINT d_ticks = host_tcb(sender[SENDER_D])->delay_ticks;
+  TEST_ASSERT_GREATER_THAN_UINT(a_ticks, b_ticks);
+  TEST_ASSERT_GREATER_THAN_UINT(b_ticks, d_ticks);
+
+  host_mtime += (UD)b_ticks * HOST_TICK;
+  tkmc_timer_handler();
+
+  check_sender(sender[SENDER_A], FALSE, E_TMOUT, "late");
+  check_sender(sender[SENDER_B], FALSE, E_OK, "late");
+  check_sender(sender[SENDER_C], FALSE, E_OK, "late");
+  check_sender(sender[SENDER_D], TRUE, E_OK, "late");
+  check_sender(sender[SENDER_E], TRUE, E_OK, "late");
+  const TCB *d = host_tcb(sender[SENDER_D]);
+  TEST_ASSERT_TRUE(host_in_queue(&tkmc_timer_queue, &d->head));
+  TEST_ASSERT_EQUAL_UINT(d_ticks - b_ticks, d->delay_ticks);
+  TEST_ASSERT_FALSE(
+      host_in_queue(&tkmc_timer_queue, &host_tcb(sender[SENDER_B])->head));
+  host_check_kernel_state();
+
+  receive_ok(mbfid, 1, 9, "late");
+  static const UINT order[] = {SENDER_B, SENDER_C, SENDER_D, SENDER_E};
+  receive_senders(mbfid, order, HOST_COUNT(order), "late");
+  host_check_kernel_state();
+}
+
+// A sender that leaves from behind the first sends nothing: the first one, and
+// so what fits, is the same. B leaves here, by its time limit or tk_rel_wai(),
+// and A still holds back the rest. The next receive sends A and C into the
+// room it makes, and stops at D, with E behind it; the receive of A sends D
+// and E.
+static void
+test_tk_snd_mbf_sender_that_leaves_behind_the_first_sends_nothing(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_leave_rows); ++i) {
+    const char *where = s_leave_rows[i].name;
+    host_reset();
+    ID mbfid;
+    ID sender[LEAVING_SENDERS];
+    TMO limits[LEAVING_SENDERS];
+    only_limited(limits, SENDER_B);
+    wait_as_five_senders(&mbfid, sender, limits, where);
+    unsigned char before[sizeof(s_guarded)];
+    memcpy(before, s_guarded, sizeof(s_guarded));
+
+    leave(sender[SENDER_B], s_leave_rows[i].how, where);
+    check_sender(sender[SENDER_B], FALSE, s_leave_rows[i].cause, where);
+    for (UINT p = SENDER_A; p < LEAVING_SENDERS; ++p) {
+      if (p != SENDER_B) {
+        check_sender(sender[p], TRUE, E_OK, where);
+      }
+    }
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before, s_guarded, sizeof(s_guarded),
+                                     where);
+    host_check_kernel_state();
+
+    receive_ok(mbfid, 1, 9, where);
+    check_sender(sender[SENDER_A], FALSE, E_OK, where);
+    check_sender(sender[SENDER_C], FALSE, E_OK, where);
+    check_sender(sender[SENDER_D], TRUE, E_OK, where);
+    check_sender(sender[SENDER_E], TRUE, E_OK, where);
+    receive_ok(mbfid, leaving_seed(SENDER_A), s_leaving_sizes[SENDER_A], where);
+    check_sender(sender[SENDER_D], FALSE, E_OK, where);
+    check_sender(sender[SENDER_E], FALSE, E_OK, where);
+    static const UINT order[] = {SENDER_C, SENDER_D, SENDER_E};
+    receive_senders(mbfid, order, HOST_COUNT(order), where);
     host_check_kernel_state();
   }
 }
 
 // Deleting a message buffer ends every send wait with E_DLT, with a time limit
-// or without, and leaves no sender on the timer queue.
+// or without, and leaves no sender on the timer queue. It sends nothing, even
+// where the first sender leaving would let the next go: B's message fits once
+// A is gone.
 static void test_tk_del_mbf_releases_every_sender_with_deleted_cause(void) {
+  {
+    const char *where = "a deleted ring with room behind the first sender";
+    ID mbfid;
+    ID sender[LEAVING_SENDERS];
+    TMO limits[LEAVING_SENDERS];
+    only_limited(limits, SENDER_D);
+    wait_as_five_senders(&mbfid, sender, limits, where);
+    unsigned char before[sizeof(s_guarded)];
+    memcpy(before, s_guarded, sizeof(s_guarded));
+
+    TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+    for (UINT p = 0; p < LEAVING_SENDERS; ++p) {
+      check_sender(sender[p], FALSE, E_DLT, where);
+    }
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before, s_guarded, sizeof(s_guarded),
+                                     where);
+    TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_timer_queue));
+    host_check_kernel_state();
+  }
+
+  host_reset();
   static const TMO limits[] = {TMO_FEVR, HOST_WAIT_MS, TMO_FEVR};
   const ID other = host_make_task(HOST_LOW_PRIORITY + 2);
   ID mbfid = create_ring(TA_TPRI, 0, RING_MAXMSZ);
@@ -1449,7 +1613,9 @@ void run_message_buffer_tests(void) {
       test_tk_snd_mbf_goes_ahead_of_waiting_senders_only_when_it_would_be_first);
   RUN_TEST(test_tk_rcv_mbf_takes_from_a_waiting_sender_past_the_ring);
   RUN_TEST(test_tk_rcv_mbf_refused_leaves_a_waiting_sender_waiting);
+  RUN_TEST(test_tk_snd_mbf_first_sender_that_leaves_lets_the_senders_behind_go);
   RUN_TEST(
-      test_tk_snd_mbf_sender_that_left_holds_back_the_rest_until_a_receive);
+      test_tk_snd_mbf_late_time_out_of_first_sender_sends_before_later_limits);
+  RUN_TEST(test_tk_snd_mbf_sender_that_leaves_behind_the_first_sends_nothing);
   RUN_TEST(test_tk_del_mbf_releases_every_sender_with_deleted_cause);
 }

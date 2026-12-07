@@ -13,8 +13,14 @@ how long a message buffer call keeps interrupts disabled.
   instructions per byte in `debug` and about 11 in the optimized presets.
 - A receive that frees room in the ring also sends the messages of the waiting
   senders into it, as many as fit, so its time also grows with the number of
-  senders it sends: about 500 instructions per sender of 5 bytes in `debug`,
-  and 129 to 168 in the optimized presets.
+  senders it sends: about 520 instructions per sender of 5 bytes in `debug`,
+  and 130 to 180 in the optimized presets.
+- When the first waiting sender leaves without its message sent, the messages
+  behind it go into the ring in the same way. By `tk_rel_wai()`, from a task
+  or a handler, that call sends them with interrupts disabled: the same send
+  as after a receive, without the receive's own copy, and not measured on its
+  own. By its time limit, the timer handler sends them; see
+  [timer-delay-budget.md](timer-delay-budget.md#message-buffer-senders).
 - The budget is 31250 instructions for one call, the budget of the timer
   handler in [timer-delay-budget.md](timer-delay-budget.md) and of the mailbox
   send in [mailbox-di-budget.md](mailbox-di-budget.md).
@@ -24,15 +30,15 @@ how long a message buffer call keeps interrupts disabled.
   or one too small for the next waiting message, and for the receive that
   sends waiting messages in the case below. A send or receive of 256 bytes
   through the ring took at most 6312 instructions (20% of the budget) in
-  `debug` and at most 2946 (9.4%) in `minsizerel`.
+  `debug` and at most 2953 (9.4%) in `minsizerel`.
 - For a receive that sends waiting messages, the kernel promises the budget in
   the case below: a receive of 256 bytes that then sends the messages of 29
-  waiting senders, 5 bytes each. It took 20994 instructions (67%) in `debug`
-  and 7843 (25%) in `minsizerel`.
+  waiting senders, 5 bytes each. It took 21429 instructions (69%) in `debug`
+  and 8197 (26%) in `minsizerel`.
 - A send to a task that waits to receive, and a receive from a task that waits
   to send, copy the message straight between the tasks, which costs less than
-  a copy through the ring: 4618 and 4656 instructions for 256 bytes in
-  `debug`, 1397 and 1415 in `minsizerel`. A ring of size 0 costs the same.
+  a copy through the ring: 4625 and 4671 instructions for 256 bytes in
+  `debug`, 1407 and 1432 in `minsizerel`. A ring of size 0 costs the same.
 - Where the message lies in the ring makes almost no difference: a split of
   the 4-byte size or of the body at the end of the ring adds at most 4
   instructions.
@@ -113,34 +119,34 @@ Through the ring, 256 bytes:
 | Preset | Send, in one piece | Send, size split | Send, body split | Receive, in one piece | Receive, size split | Receive, body split | Per byte |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `debug` | 6308 | 6312 | 6312 | 6273 | 6277 | 6277 | 23 |
-| `debug-lto` | 6297 | 6300 | 6300 | 6260 | 6263 | 6263 | 23 |
-| `release` | 2917 | 2917 | 2917 | 2928 | 2928 | 2928 | 11 |
-| `release-lto` | 2917 | 2917 | 2917 | 2923 | 2923 | 2923 | 11 |
-| `relwithdebinfo` | 2917 | 2917 | 2917 | 2928 | 2928 | 2928 | 11 |
-| `relwithdebinfo-lto` | 2917 | 2917 | 2917 | 2923 | 2923 | 2923 | 11 |
-| `minsizerel` | 2943 | 2943 | 2943 | 2946 | 2946 | 2946 | 11 |
-| `minsizerel-lto` | 2943 | 2943 | 2943 | 2946 | 2946 | 2946 | 11 |
+| `debug-lto` | 6296 | 6299 | 6299 | 6260 | 6263 | 6263 | 23 |
+| `release` | 2919 | 2919 | 2919 | 2936 | 2936 | 2936 | 11 |
+| `release-lto` | 2919 | 2919 | 2919 | 2927 | 2927 | 2927 | 11 |
+| `relwithdebinfo` | 2919 | 2919 | 2919 | 2936 | 2936 | 2936 | 11 |
+| `relwithdebinfo-lto` | 2919 | 2919 | 2919 | 2927 | 2927 | 2927 | 11 |
+| `minsizerel` | 2945 | 2945 | 2945 | 2953 | 2953 | 2953 | 11 |
+| `minsizerel-lto` | 2945 | 2945 | 2945 | 2953 | 2953 | 2953 | 11 |
 
 Straight between tasks, and a receive that sends waiting messages:
 
 | Preset | Send to a waiting receiver | Receive from a waiting sender | Receive, 1 sender | Receive, 29 senders | Per sender |
 | --- | --- | --- | --- | --- | --- |
-| `debug` | 4618 | 4656 | 6938 | 20994 | 502 |
-| `debug-lto` | 4606 | 4644 | 6923 | 20895 | 499 |
-| `release` | 1390 | 1413 | 3093 | 7153 | 145 |
-| `release-lto` | 1390 | 1409 | 3081 | 6693 | 129 |
-| `relwithdebinfo` | 1390 | 1413 | 3093 | 7153 | 145 |
-| `relwithdebinfo-lto` | 1390 | 1409 | 3081 | 6693 | 129 |
-| `minsizerel` | 1397 | 1415 | 3139 | 7843 | 168 |
-| `minsizerel-lto` | 1395 | 1413 | 3137 | 7841 | 168 |
+| `debug` | 4625 | 4671 | 6953 | 21429 | 517 |
+| `debug-lto` | 4613 | 4658 | 6937 | 21301 | 513 |
+| `release` | 1400 | 1426 | 3110 | 7450 | 155 |
+| `release-lto` | 1395 | 1412 | 3082 | 6722 | 130 |
+| `relwithdebinfo` | 1400 | 1426 | 3110 | 7450 | 155 |
+| `relwithdebinfo-lto` | 1395 | 1412 | 3082 | 6722 | 130 |
+| `minsizerel` | 1407 | 1432 | 3157 | 8197 | 180 |
+| `minsizerel-lto` | 1405 | 1430 | 3155 | 8195 | 180 |
 
 The copies straight between tasks took the same count in a ring of size 0 as
 in the other ring, in every preset. In every preset the second sender cost the
 same count as the later senders did on average.
 
 At 23 instructions per byte, `debug` would reach the budget with a single
-message near 1350 bytes; at about 500 instructions per sender it would reach it
-near 50 senders in the case above, more than the kernel has tasks. A larger
+message near 1350 bytes; at about 520 instructions per sender it would reach it
+near 48 senders in the case above, more than the kernel has tasks. A larger
 `bufsz` lets a receive send more bytes of waiting messages into the ring, at
 the cost per byte above, up to the room the receive leaves in it. A larger
 `maxmsz` lets the message a receive takes itself, from the ring or straight

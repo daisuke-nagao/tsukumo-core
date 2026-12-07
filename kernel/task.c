@@ -8,6 +8,7 @@
 #include "context.h"
 #include "dispatch.h"
 #include "memset.h"
+#include "message_buffer.h"
 #include "object_id.h"
 #include "panic.h"
 #include "semaphore.h"
@@ -252,6 +253,16 @@ TCB *tkmc_get_highest_priority_task(void) {
  */
 void tkmc_complete_wait(TCB *tcb, ER cause) {
   const UINT tskwait = tcb->tskwait;
+  // The message buffer of which the task is the first sender, if it leaves
+  // without its message sent, looked at before it leaves the queue (see
+  // below).
+  MBFCB *first_of = NULL;
+  if (tskwait == TTW_SMBF && (cause == E_TMOUT || cause == E_RLWAI)) {
+    MBFCB *mbfcb = tcb->winfo.message_buffer.mbfcb;
+    if (mbfcb->send_queue.next == &tcb->winfo.wait_queue) {
+      first_of = mbfcb;
+    }
+  }
   if (!tkmc_list_empty(&tcb->head)) {
     tkmc_list_del(&tcb->head);
   }
@@ -279,6 +290,19 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
     if ((semcb->sematr & TA_CNT) == 0) {
       tkmc_sem_serve_waiters(semcb);
     }
+  }
+
+  // The first sender of a message buffer that leaves without its message
+  // sent held back the senders behind it: no message goes ahead of another.
+  // They go on now, while they fit. Not after E_OK: the call that sent the
+  // message sends the rest. Not after E_DLT: the buffer is being deleted with
+  // every sender. Not for a sender behind the first: the first stays, and its
+  // message still does not fit, or it would have been sent. Calling the send
+  // for it as well would change nothing, but would cost each of the time-outs
+  // that one timer interrupt ends (see
+  // docs/developer/notes/timer-delay-budget.md).
+  if (first_of != NULL) {
+    (void)tkmc_mbf_send_waiting_messages(first_of);
   }
 }
 
@@ -459,6 +483,8 @@ void tk_exd_tsk(void) {
  *   ready queue.
  * - Triggers a context switch if a higher-priority task is ready.
  * - Leaves the task's queued wakeup requests for its next tk_slp_tsk().
+ * - Releasing the first sender of a message buffer sends the messages behind
+ *   it that fit, with interrupts disabled (see tkmc_complete_wait()).
  *
  * Parameters:
  * - tskid: Task ID of the task to be released.

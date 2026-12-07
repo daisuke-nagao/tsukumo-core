@@ -361,13 +361,14 @@ _Static_assert(WAITING_SENDER_PRIORITY < TEST_CASE_PRIORITY,
 typedef struct {
   ID mbfid;
   INT msgsz;
+  TMO tmout;
   volatile ER result;
   UB bytes[WAIT_MAX_MESSAGE];
 } sender_t;
 
 static void waiting_sender(void *arg) {
   sender_t *s = arg;
-  s->result = tk_snd_mbf(s->mbfid, s->bytes, s->msgsz, TMO_FEVR);
+  s->result = tk_snd_mbf(s->mbfid, s->bytes, s->msgsz, s->tmout);
   test_checkpoint();
 }
 
@@ -375,11 +376,12 @@ static UB sent_byte(UINT seed, INT i) {
   return (UB)(seed * 29U + (UINT)i * 3U + 1U);
 }
 
-// Starts a sender of msgsz bytes of the message of seed on mbfid, and checks
-// that it waits.
-static ID start_sender(sender_t *s, ID mbfid, INT msgsz, UINT seed) {
+// Starts a sender of msgsz bytes of the message of seed on mbfid, with tmout,
+// and checks that it waits.
+static ID start_sender(sender_t *s, ID mbfid, INT msgsz, UINT seed, TMO tmout) {
   s->mbfid = mbfid;
   s->msgsz = msgsz;
+  s->tmout = tmout;
   s->result = NOT_RETURNED;
   for (INT i = 0; i < msgsz; ++i) {
     s->bytes[i] = sent_byte(seed, i);
@@ -427,7 +429,7 @@ message_buffer_waiting_sender_returns_once_its_message_is_taken(void) {
       TEST_ASSERT_EQUAL(E_OK,
                         tk_snd_mbf(mbfid, filling, FILLING_MESSAGE, TMO_POL));
     }
-    start_sender(&s, mbfid, rows[row].msgsz, row + 1);
+    start_sender(&s, mbfid, rows[row].msgsz, row + 1, TMO_FEVR);
 
     if (rows[row].full) {
       receive_message_of(mbfid, 0, FILLING_MESSAGE);
@@ -459,7 +461,7 @@ static void message_buffer_send_wait_ends_without_sending(void) {
   TEST_ASSERT_EQUAL(E_TMOUT, tk_snd_mbf(mbfid, &late, 1, SEND_LIMIT_MS));
 
   static sender_t released;
-  ID tskid = start_sender(&released, mbfid, 1, 1);
+  ID tskid = start_sender(&released, mbfid, 1, 1, TMO_FEVR);
   TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(tskid));
   test_join_expect(1);
   TEST_ASSERT_EQUAL_INT(E_RLWAI, released.result);
@@ -470,10 +472,56 @@ static void message_buffer_send_wait_ends_without_sending(void) {
 
   TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, filling, FILLING_MESSAGE, TMO_POL));
   static sender_t deleted;
-  start_sender(&deleted, mbfid, 1, 2);
+  start_sender(&deleted, mbfid, 1, 2, TMO_FEVR);
   TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
   test_join_expect(2);
   TEST_ASSERT_EQUAL_INT(E_DLT, deleted.result);
+}
+
+// A sender behind a first one that leaves without its message sent returns
+// E_OK with no receive, as soon as its message fits: the first one's time
+// limit runs out, or tk_rel_wai() ends its wait. The ring has 8 bytes left
+// after a message of 4: too few for the first sender's 8, enough for the 2 of
+// the sender behind it.
+static void
+message_buffer_sender_behind_a_first_that_leaves_sends_at_once(void) {
+  enum { KEPT_MESSAGE = 4, FIRST_MESSAGE = 8, BEHIND_MESSAGE = 2 };
+  _Static_assert(SIZE_BYTES + FIRST_MESSAGE >
+                     sizeof(wait_ring) - (SIZE_BYTES + KEPT_MESSAGE),
+                 "the first sender's message must not fit beside the kept one");
+  _Static_assert(SIZE_BYTES + BEHIND_MESSAGE <=
+                     sizeof(wait_ring) - (SIZE_BYTES + KEPT_MESSAGE),
+                 "the message behind must fit beside the kept one");
+  static const BOOL time_out[] = {TRUE, FALSE};
+  for (UINT row = 0; row < sizeof(time_out) / sizeof(time_out[0]); ++row) {
+    UB kept[KEPT_MESSAGE];
+    for (INT i = 0; i < KEPT_MESSAGE; ++i) {
+      kept[i] = sent_byte(0, i);
+    }
+    ID mbfid = create_wait_buffer(sizeof(wait_ring));
+    TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, kept, KEPT_MESSAGE, TMO_POL));
+    static sender_t first;
+    static sender_t behind;
+    ID first_id = start_sender(&first, mbfid, FIRST_MESSAGE, 1,
+                               time_out[row] ? SEND_LIMIT_MS : TMO_FEVR);
+    start_sender(&behind, mbfid, BEHIND_MESSAGE, 2, TMO_FEVR);
+
+    if (!time_out[row]) {
+      // Both senders outrank the case, so both have run before tk_rel_wai()
+      // returns to it.
+      TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(first_id));
+      TEST_ASSERT_EQUAL_INT(E_OK, behind.result);
+    }
+    test_join_expect(2 * (row + 1));
+    TEST_ASSERT_EQUAL_INT(time_out[row] ? E_TMOUT : E_RLWAI, first.result);
+    TEST_ASSERT_EQUAL_INT(E_OK, behind.result);
+
+    receive_message_of(mbfid, 0, KEPT_MESSAGE);
+    receive_message_of(mbfid, 2, BEHIND_MESSAGE);
+    UB none[WAIT_MAX_MESSAGE];
+    TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(mbfid, none, TMO_POL));
+    TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  }
 }
 
 static const test_case_t cases[] = {
@@ -486,5 +534,6 @@ static const test_case_t cases[] = {
     CASE(message_buffer_receive_wait_ends_without_message),
     CASE(message_buffer_waiting_sender_returns_once_its_message_is_taken),
     CASE(message_buffer_send_wait_ends_without_sending),
+    CASE(message_buffer_sender_behind_a_first_that_leaves_sends_at_once),
 };
 TEST_SUITE_MAIN("message-buffer", cases, 5000)
