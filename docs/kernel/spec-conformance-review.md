@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 44 APIs that tsukumo-core implements with the
+This review compares the 45 APIs that tsukumo-core implements with the
 official Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,14 +15,14 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 44 entries checked in [API support status](API_Support_Status.md),
+- The 45 entries checked in [API support status](API_Support_Status.md),
   cross-checked against their public declarations and their definitions.
   Findings about the shared declarations and the service profile apply to all
   of them.
 
 The specification also defines APIs that are available in every profile, such
-as `tk_del_flg` and the object-reference calls (`tk_ref_*`), that the kernel
-does not implement. [API support status](API_Support_Status.md) shows them as
+as `tk_del_flg` and the object-reference calls (`tk_ref_*`) other than
+`tk_ref_mbf`, that the kernel does not implement. [API support status](API_Support_Status.md) shows them as
 missing; this review covers only the implemented subset and the contracts it
 shares
 ([API and profile availability](https://tron-forum.github.io/mtk3_spec_jp/list_of_api_and_service_profiles.html)).
@@ -54,7 +54,8 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 44 implemented entries are Checked. Some also carry a Defined choice.
+- All 45 implemented entries were reviewed. `tk_ref_mbf` has a documented
+  difference for an empty message queue with a waiting sender.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
   so that an ended task can no longer resume its old run, an ISR can release
@@ -68,8 +69,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
   kernel added `ClearInt` to discard one selected pending request. On
   2026-11-20 the kernel started turning interrupts off when a `TA_HLNG`
   handler returns with them on, which the specification allows.
-- The implemented subset has no reproduced differences. The
-  [interrupt profile](#interrupt-controller-profile) now provides all five
+- The [interrupt profile](#interrupt-controller-profile) now provides all five
   calls associated with `TK_SUPPORT_INTCTRL`.
 - Assembly task and external-interrupt entries use the documented
   [RV32 assembly contract](assembly-entry.md). The remaining evidence gaps
@@ -158,13 +158,14 @@ and the [extended synchronization and communication chapter](https://tron-forum.
 | `tk_del_mbf` | Checked | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait.c`, `message-buffer`, `task-context-isr`. ID validation, simulated interrupt context, object deletion, ID reuse, and the release of waiting receivers and senders with `E_DLT`. |
 | `tk_snd_mbf` | Checked / Defined choice | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait_context.c`, `test/host/test_wait.c`, `message-buffer`, `wait-context`, `task-context-isr`, `task-context-no-current-wait`, `mbf-cost`. Copy into the ring at every start position, the fit rule, `msgsz > maxmsz` after `E_NOEXS`, the context check, the copy straight to the first waiting receiver (also with a ring of size 0, a message larger than the ring, and `TMO_POL`), the send wait in FIFO or priority order, a send that goes at once only when it fits and would be first, the end of the wait by time-out, `tk_rel_wai` (also from an ISR) and deletion, and the messages of the senders behind a first sender that leaves sent while they fit (also from the timer interrupt and an ISR). |
 | `tk_rcv_mbf` | Checked / Defined choice | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait_context.c`, `test/host/test_wait.c`, `message-buffer`, `wait-context`, `task-context-isr`, `task-context-no-current-wait`, `mbf-cost`. FIFO order across the end of the ring, the returned size, the bytes written, the context check, the FIFO receive wait under either attribute, and its end by time-out, `tk_rel_wai` (also from an ISR) and deletion, the messages of waiting senders sent into the ring in queue order up to the first that does not fit, and the message taken straight from the first sender when the ring is empty (also with a ring of size 0, a message larger than the ring, and `TMO_POL`). |
+| `tk_ref_mbf` | Difference | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `message-buffer`, `task-context-isr`. The order of the `E_ID`, `E_PAR`, `E_CTX` and `E_NOEXS` checks with nothing written on a refusal, `exinf` and `maxmsz`, the first receiver and the first sender (also under `TA_TPRI`), the size of the oldest message in the ring at every start and with all 4 bytes of the size split across the end of the ring, the size of the first sender's message when the ring is empty (a ring of size 0 and a message larger than the ring) followed by a `TMO_POL` receive of that size, the free bytes from empty to full, and a call with interrupts disabled or before the first task. |
 
 Supplemental probes passed for a semaphore count of 32767, mailbox priority
 `INT_MAX`, equal message priorities, event-flag bit 31 and the pattern
 returned before clearing. RV32 size and member-order assertions passed for the
 packets `T_CSEM`, `T_CFLG`, `T_CMBX`, `T_MSG` and `T_MSG_PRI`.
-The public-declaration compile check also checks the RV32 `T_CMBF` layout
-and the four message buffer API signatures.
+The public-declaration compile check also checks the RV32 `T_CMBF` and
+`T_RMBF` layouts and the five message buffer API signatures.
 
 ### Time management
 
@@ -253,6 +254,15 @@ records the original failures, the correction and its verification.
 
 The [time-management entries](#time-management) cover the interfaces that use
 `SYSTIM`.
+
+## Differences
+
+When the ring is empty and a sender is waiting, `tk_ref_mbf` reports the size
+of the message that the next receive can take directly. The specification
+describes `msgsz` as 0 when the message queue is empty. The implementation's
+contract covers zero-capacity buffers and messages too large to enter the
+ring. See [message buffer state](API_Support_Status.md#message-buffer-state)
+and [tk_ref_mbf in the specification](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html#tk_ref_mbf).
 
 ## Defined choices
 

@@ -48,6 +48,8 @@ static ER call_del_mbf(ID id) { return tk_del_mbf(id); }
 static unsigned char s_bytes[1];
 static ER call_snd_mbf(ID id) { return tk_snd_mbf(id, s_bytes, 1, TMO_POL); }
 static ER call_rcv_mbf(ID id) { return tk_rcv_mbf(id, s_bytes, TMO_POL); }
+static T_RMBF s_rmbf;
+static ER call_ref_mbf(ID id) { return tk_ref_mbf(id, &s_rmbf); }
 
 typedef struct {
   const char *name;
@@ -75,6 +77,7 @@ static const api_t s_apis[] = {
     {"tk_del_mbf", call_del_mbf, CFN_MAX_MBFID, FALSE, FALSE},
     {"tk_snd_mbf", call_snd_mbf, CFN_MAX_MBFID, TRUE, FALSE},
     {"tk_rcv_mbf", call_rcv_mbf, CFN_MAX_MBFID, TRUE, FALSE},
+    {"tk_ref_mbf", call_ref_mbf, CFN_MAX_MBFID, FALSE, FALSE},
 };
 
 // Calls the API with id on a fresh kernel and checks that it returns expected
@@ -92,6 +95,7 @@ static void check_call(const api_t *api, ID id, ER expected,
   }
   s_flgptn = FLAG_SENTINEL;
   s_received = &s_sentinel;
+  s_rmbf.msgsz = -1;
   host_snapshot_t before;
   host_take_snapshot(&before);
 
@@ -99,6 +103,7 @@ static void check_call(const api_t *api, ID id, ER expected,
   TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), label);
   TEST_ASSERT_EQUAL_HEX_MESSAGE(FLAG_SENTINEL, s_flgptn, label);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, s_received, label);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(-1, s_rmbf.msgsz, label);
   host_assert_unchanged(&before, label);
 }
 

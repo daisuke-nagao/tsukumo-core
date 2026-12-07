@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks each of
-the 44 provided APIs against the official
+the 45 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 28 | 113 |
+| μT-Kernel/OS | 29 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 44 | 236 |
+| Total | 45 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -109,7 +109,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_ref_cyc` - Refer cyclic handler state
 * [ ] `tk_ref_cyc_u` - Refer cyclic handler state (microsecond unit)
 * [ ] `tk_ref_flg` - Refer event flag state
-* [ ] `tk_ref_mbf` - Refer message buffer state
+* [x] `tk_ref_mbf` - Refer message buffer state
 * [ ] `tk_ref_mbx` - Refer mailbox state
 * [ ] `tk_ref_mpf` - Refer fixed-size memory pool state
 * [ ] `tk_ref_mpl` - Refer variable-size memory pool state
@@ -357,6 +357,38 @@ time grows with the bytes sent (see
 [timer-delay-budget.md](../developer/notes/timer-delay-budget.md)). A sender
 that leaves from behind the first sends nothing, as the first one still does
 not fit, and neither does a delete.
+
+## Message buffer state
+
+`tk_ref_mbf` returns the state of a message buffer in a `T_RMBF` packet:
+
+* `exinf` and `maxmsz`, as given to `tk_cre_mbf`.
+* `wtsk`, the first task waiting to receive, and `stsk`, the first task
+  waiting to send, or 0 when none waits. Under `TA_TPRI` the first sender is
+  the one of the highest priority, and the first receiver is still the one
+  that began first.
+* `msgsz`, the size of the message the next receive takes: the oldest message
+  in the ring, or, when the ring is empty, the message of the first waiting
+  sender, which the receive takes straight from that sender. That is how a
+  ring of size 0 reports the message waiting to be passed, and so does a ring
+  too small for the message. With neither, `msgsz` is 0. While a task waits to
+  receive, the ring is empty and no task waits to send, so `msgsz` is 0
+  whenever `wtsk` is not.
+* `frbufsz`, the free bytes of the ring, in which each message takes 4 bytes
+  for its size and its body. It is 0 for a ring of size 0.
+
+When the ring is empty and a sender is waiting, this kernel reports the
+directly receivable message size. The specification describes `msgsz` as 0
+when the message queue is empty. See [tk_ref_mbf in the specification](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html#tk_ref_mbf).
+
+`tk_ref_mbf` is not a wait call. A task may call it with interrupts disabled,
+which stay disabled, and so may the start-up code before the first task; in an
+ISR it returns `E_CTX`. It returns `E_PAR` for a NULL packet, and writes
+nothing into the packet when it refuses.
+
+With `tk_ref_mbf`, the kernel provides all five message buffer APIs:
+`tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` and `tk_ref_mbf`. The
+microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 
 ## TSK_SELF
 

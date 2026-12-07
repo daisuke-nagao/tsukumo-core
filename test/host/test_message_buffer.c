@@ -1587,6 +1587,345 @@ static void test_tk_del_mbf_releases_every_sender_with_deleted_cause(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// The state a message buffer reports.
+
+// The fields of T_RMBF that change with the buffer's state; exinf and maxmsz
+// are those of the creation.
+typedef struct {
+  ID wtsk;
+  ID stsk;
+  INT msgsz;
+  SZ frbufsz;
+} mbf_state_t;
+
+static int s_unwritten;
+
+// A packet with a value the kernel never reports in each field, so that a
+// field the kernel does not write fails the comparison.
+static T_RMBF unwritten_state(void) {
+  return (T_RMBF){.exinf = &s_unwritten,
+                  .wtsk = -1,
+                  .stsk = -1,
+                  .msgsz = -1,
+                  .frbufsz = -1,
+                  .maxmsz = -1};
+}
+
+static void assert_unwritten(const T_RMBF *state, const char *where) {
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, state->exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(-1, state->wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(-1, state->stsk, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(-1, state->msgsz, where);
+  TEST_ASSERT_EQUAL_MESSAGE(-1, state->frbufsz, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(-1, state->maxmsz, where);
+}
+
+// Refers to the buffer, checks what it reports, and that the call changed
+// nothing: not the kernel, the ring or its guards.
+static void check_state(ID mbfid, INT maxmsz, mbf_state_t expected,
+                        const char *where) {
+  ring_snapshot_t before;
+  take_ring_snapshot(&before);
+  T_RMBF state = unwritten_state();
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_mbf(mbfid, &state), where);
+  assert_ring_unchanged(&before, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_extended_info, state.exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(expected.wtsk, state.wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(expected.stsk, state.stsk, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(expected.msgsz, state.msgsz, where);
+  TEST_ASSERT_EQUAL_MESSAGE(expected.frbufsz, state.frbufsz, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(maxmsz, state.maxmsz, where);
+}
+
+// The checks come in this order: the ID, the packet, the context, and then
+// whether the buffer exists. Each row also has every later failure present. A
+// refused call writes nothing to the packet and changes nothing.
+static void
+test_tk_ref_mbf_checks_id_then_packet_then_context_then_existence(void) {
+  enum { EXISTING = 1, MISSING = 2 };
+  static const struct {
+    const char *name;
+    ID mbfid;
+    BOOL null_packet;
+    BOOL in_isr;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, TRUE, E_ID},
+      {"an ID above the limit", CFN_MAX_MBFID + 1, TRUE, TRUE, E_ID},
+      {"ID 0 with a packet", 0, FALSE, TRUE, E_ID},
+      {"a NULL packet", MISSING, TRUE, TRUE, E_PAR},
+      {"a missing buffer in an ISR", MISSING, FALSE, TRUE, E_CTX},
+      {"an existing buffer in an ISR", EXISTING, FALSE, TRUE, E_CTX},
+      {"a deleted buffer", MISSING, FALSE, FALSE, E_NOEXS},
+  };
+  run_a_task();
+  TEST_ASSERT_EQUAL(EXISTING, create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ));
+  TEST_ASSERT_EQUAL(MISSING, create_message_buffer(TA_USERBUF | TA_TFIFO, 64,
+                                                   16, s_buffers[0]));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(MISSING));
+  send_ok(EXISTING, 1, 5, "a message in the existing buffer");
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_context_t context = {0};
+    if (rows[i].in_isr) {
+      context = host_enter(TRUE, FALSE);
+    }
+    ring_snapshot_t before;
+    take_ring_snapshot(&before);
+    T_RMBF state = unwritten_state();
+
+    const ER result =
+        tk_ref_mbf(rows[i].mbfid, rows[i].null_packet ? NULL : &state);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    assert_ring_unchanged(&before, where);
+    assert_unwritten(&state, where);
+    if (rows[i].in_isr) {
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_in_isr(), where);
+      host_leave(context);
+    }
+  }
+  host_check_kernel_state();
+}
+
+// With no task waiting: msgsz is the size of the oldest message in the ring,
+// the one the next receive takes, or 0 when the ring is empty, and frbufsz is
+// the bytes free, each message taking its 4-byte size and its body. The ring
+// is filled to its last byte (9 + 11 + 12 bytes) and emptied again.
+static void
+test_tk_ref_mbf_reports_the_oldest_message_and_the_free_bytes(void) {
+  run_a_task();
+  ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+  check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, 0, RING_BYTES}, "empty");
+  send_ok(mbfid, 1, 5, "the first message");
+  check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, 5, RING_BYTES - 9},
+              "one message");
+  send_ok(mbfid, 2, 7, "the second message");
+  check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, 5, RING_BYTES - 20},
+              "two messages");
+  send_ok(mbfid, 3, RING_MAXMSZ, "the third message");
+  check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, 5, 0}, "full");
+
+  receive_ok(mbfid, 1, 5, "the first message");
+  check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, 7, 9},
+              "after the first receive");
+  receive_ok(mbfid, 2, 7, "the second message");
+  check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, RING_MAXMSZ, 20},
+              "after the second receive");
+  receive_ok(mbfid, 3, RING_MAXMSZ, "the third message");
+  check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, 0, RING_BYTES},
+              "empty again");
+  host_check_kernel_state();
+}
+
+// The size of the oldest message is read wherever it starts, also when it is
+// split across the end of the ring (1|3, 2|2 and 3|1), and reading it does not
+// take the message: the receive after it gets the message whole.
+static void test_tk_ref_mbf_reads_the_size_at_every_start(void) {
+  enum { MSGSZ = 5 };
+  for (INT start = 0; start < RING_BYTES; ++start) {
+    char where[32];
+    snprintf(where, sizeof(where), "start %d", (int)start);
+    host_reset();
+    run_a_task();
+    ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+    UINT keeper_seed = 0;
+    INT keeper_size = 0;
+    place_next_write_at(mbfid, start, &keeper_seed, &keeper_size);
+    send_ok(mbfid, 7, MSGSZ, where);
+    receive_ok(mbfid, keeper_seed, keeper_size, where);
+
+    check_state(mbfid, RING_MAXMSZ,
+                (mbf_state_t){0, 0, MSGSZ, RING_BYTES - HEADER_BYTES - MSGSZ},
+                where);
+    receive_ok(mbfid, 7, MSGSZ, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mbf(mbfid), where);
+  }
+  host_check_kernel_state();
+}
+
+// All 4 bytes of the size, least significant first, each a different nonzero
+// value, with the size split 2|2 across the end of the ring (set up as in
+// test_tk_snd_and_rcv_mbf_carry_all_four_bytes_of_the_length()).
+static void test_tk_ref_mbf_reads_all_four_bytes_of_the_size(void) {
+  enum { FIRST = WIDE_MSGSZ - 2, KEEPER = 1 };
+  run_a_task();
+  ID mbfid = create_message_buffer(TA_USERBUF | TA_TFIFO, WIDE_BYTES,
+                                   WIDE_MSGSZ, s_wide_ring);
+  memset(s_wide_message, 0x11, WIDE_MSGSZ);
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_wide_message, FIRST, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, send_message(mbfid, 5, KEEPER, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(FIRST, tk_rcv_mbf(mbfid, s_wide_received, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_snd_mbf(mbfid, s_wide_message, WIDE_MSGSZ, TMO_POL));
+  receive_ok(mbfid, 5, KEEPER, "the keeper");
+  TEST_ASSERT_EQUAL_HEX8(0x05, s_wide_ring[WIDE_BYTES - 2]);
+  TEST_ASSERT_EQUAL_HEX8(0x01, s_wide_ring[1]);
+
+  check_state(
+      mbfid, WIDE_MSGSZ,
+      (mbf_state_t){0, 0, WIDE_MSGSZ, WIDE_BYTES - HEADER_BYTES - WIDE_MSGSZ},
+      "a size split 2|2");
+  TEST_ASSERT_EQUAL_INT(WIDE_MSGSZ,
+                        tk_rcv_mbf(mbfid, s_wide_received, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  host_check_kernel_state();
+}
+
+// wtsk is the first task waiting to receive. Receivers wait in the order they
+// began, under TA_TPRI too: the second, of a higher priority, is not first.
+// While a receiver waits the ring is empty, so msgsz is 0.
+static void test_tk_ref_mbf_reports_the_first_waiting_receiver(void) {
+  static const struct {
+    const char *name;
+    ATR mbfatr;
+    SZ bufsz;
+  } rows[] = {
+      {"TA_TFIFO", TA_TFIFO, RING_BYTES},
+      {"TA_TPRI", TA_TPRI, RING_BYTES},
+      {"a ring of size 0", TA_TFIFO, 0},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID sender = host_make_task(HOST_LOW_PRIORITY + 1);
+    ID mbfid = create_ring(rows[i].mbfatr, rows[i].bufsz, RING_MAXMSZ);
+    const ID first = wait_to_receive(mbfid, HOST_LOW_PRIORITY, 0, TMO_FEVR);
+    const ID second = wait_to_receive(mbfid, HOST_HIGH_PRIORITY, 1, TMO_FEVR);
+    host_set_current(sender);
+
+    check_state(mbfid, RING_MAXMSZ, (mbf_state_t){first, 0, 0, rows[i].bufsz},
+                where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(first), where);
+    check_state(mbfid, RING_MAXMSZ, (mbf_state_t){second, 0, 0, rows[i].bufsz},
+                where);
+    send_ok(mbfid, 3, 2, where);
+    check_received(1, 3, 2, where);
+    check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, 0, rows[i].bufsz},
+                where);
+    host_check_kernel_state();
+  }
+}
+
+// stsk is the first task waiting to send. When the ring is empty, msgsz is the
+// size of that sender's message: the next receive takes it straight from the
+// sender, also for TMO_POL, and returns that size. That is so with a ring of
+// size 0 and with a message larger than the ring. With a message in the ring,
+// msgsz is the size of that message. Under TA_TPRI the first sender is the
+// one of the highest priority, not the first to begin.
+static void
+test_tk_ref_mbf_reports_the_first_sender_and_the_message_received_next(void) {
+  enum { NONE = -1, SENDER_SEED = 20 };
+  typedef struct {
+    INT stsk; // The place in rows[].sizes of the first sender, or NONE.
+    INT msgsz;
+    SZ frbufsz;
+  } expected_t;
+  static const struct {
+    const char *name;
+    ATR mbfatr;
+    SZ bufsz;
+    INT maxmsz;
+    INT kept; // The message in the ring before the senders wait, or 0.
+    PRI prios[2];
+    INT sizes[2];
+    expected_t before; // While both wait.
+    expected_t after;  // After a TMO_POL receive.
+  } rows[] = {
+      {"a ring of size 0",
+       TA_TFIFO,
+       0,
+       RING_MAXMSZ,
+       0,
+       {HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       {RING_MAXMSZ, 3},
+       {0, RING_MAXMSZ, 0},
+       {1, 3, 0}},
+      // The second message fits once the first is taken: 7 of the 8 bytes.
+      {"a message larger than the ring",
+       TA_TFIFO,
+       RING_MAXMSZ,
+       LARGE_MAXMSZ,
+       0,
+       {HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       {LARGE_MAXMSZ, 3},
+       {0, LARGE_MAXMSZ, RING_MAXMSZ},
+       {NONE, 3, 1}},
+      // The first sender needs 20 of the 19 bytes left. Receiving the 9-byte
+      // message lets both senders go: 20 + 7 of the 32 bytes.
+      {"a message in the ring",
+       TA_TFIFO,
+       RING_BYTES,
+       LARGE_MAXMSZ,
+       9,
+       {HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       {LARGE_MAXMSZ, 3},
+       {0, 9, RING_BYTES - 13},
+       {NONE, LARGE_MAXMSZ, 5}},
+      {"TA_TPRI, a later sender of a higher priority",
+       TA_TPRI,
+       0,
+       RING_MAXMSZ,
+       0,
+       {HOST_LOW_PRIORITY, HOST_HIGH_PRIORITY},
+       {RING_MAXMSZ, 3},
+       {1, 3, 0},
+       {0, RING_MAXMSZ, 0}},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    char where[96];
+    host_reset();
+    const ID receiver = host_make_task(HOST_LOW_PRIORITY + 1);
+    host_set_current(receiver);
+    ID mbfid = create_ring(rows[i].mbfatr, rows[i].bufsz, rows[i].maxmsz);
+    if (rows[i].kept != 0) {
+      send_ok(mbfid, 1, rows[i].kept, rows[i].name);
+    }
+    ID sender[2];
+    for (UINT p = 0; p < 2; ++p) {
+      sender[p] = wait_to_send(mbfid, rows[i].prios[p], p, SENDER_SEED + p,
+                               rows[i].sizes[p], TMO_FEVR);
+    }
+    host_set_current(receiver);
+
+    snprintf(where, sizeof(where), "%s, while both wait", rows[i].name);
+    const expected_t *b = &rows[i].before;
+    check_state(mbfid, rows[i].maxmsz,
+                (mbf_state_t){0, sender[b->stsk], b->msgsz, b->frbufsz}, where);
+    const UINT seed =
+        rows[i].kept != 0 ? 1 : SENDER_SEED + (UINT)rows[i].before.stsk;
+    receive_expect(mbfid, seed, b->msgsz, TMO_POL, where);
+
+    snprintf(where, sizeof(where), "%s, after a receive", rows[i].name);
+    const expected_t *a = &rows[i].after;
+    check_state(mbfid, rows[i].maxmsz,
+                (mbf_state_t){0, a->stsk == NONE ? 0 : sender[a->stsk],
+                              a->msgsz, a->frbufsz},
+                where);
+    host_check_kernel_state();
+  }
+}
+
+// tk_ref_mbf() is not a wait call: the start-up code may call it before the
+// first task, and a task with interrupts disabled, which stay disabled.
+static void test_tk_ref_mbf_allows_no_current_task_and_task_di(void) {
+  ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+  check_state(mbfid, RING_MAXMSZ, (mbf_state_t){0, 0, 0, RING_BYTES},
+              "no current task");
+  run_a_task();
+  send_ok(mbfid, 1, 5, "a message");
+  UINT intsts = 0;
+  DI(intsts);
+  T_RMBF state = unwritten_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &state));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL_INT(5, state.msgsz);
+  TEST_ASSERT_EQUAL(RING_BYTES - 9, state.frbufsz);
+  EI(intsts);
+  host_check_kernel_state();
+}
+
 void run_message_buffer_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mbf_checks_arguments_before_isr_and_limit);
@@ -1618,4 +1957,12 @@ void run_message_buffer_tests(void) {
       test_tk_snd_mbf_late_time_out_of_first_sender_sends_before_later_limits);
   RUN_TEST(test_tk_snd_mbf_sender_that_leaves_behind_the_first_sends_nothing);
   RUN_TEST(test_tk_del_mbf_releases_every_sender_with_deleted_cause);
+  RUN_TEST(test_tk_ref_mbf_checks_id_then_packet_then_context_then_existence);
+  RUN_TEST(test_tk_ref_mbf_reports_the_oldest_message_and_the_free_bytes);
+  RUN_TEST(test_tk_ref_mbf_reads_the_size_at_every_start);
+  RUN_TEST(test_tk_ref_mbf_reads_all_four_bytes_of_the_size);
+  RUN_TEST(test_tk_ref_mbf_reports_the_first_waiting_receiver);
+  RUN_TEST(
+      test_tk_ref_mbf_reports_the_first_sender_and_the_message_received_next);
+  RUN_TEST(test_tk_ref_mbf_allows_no_current_task_and_task_di);
 }

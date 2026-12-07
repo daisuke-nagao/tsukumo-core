@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bytes from a waiting sender, one that sends the messages of 29 waiting
   senders, and the timer interrupt that ends the waits of the first senders
   and sends the others, to the instruction budget.
+- Add `tk_ref_mbf` and `T_RMBF`: the first waiting receiver and sender, the
+  size of the message the next receive takes (from the ring, or from the first
+  sender when the ring is empty), and the free bytes of the ring
+  (see [message buffer state](docs/kernel/API_Support_Status.md#message-buffer-state)).
+  All five message buffer APIs are now provided; their microsecond forms are
+  not.
 
 - Add the public `TA_SSTKSZ` and `TA_USERSTACK` task attribute macros with the specification's values
 - Add the public `TSK_SELF` constant (value 0); an API accepts it only where

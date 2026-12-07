@@ -307,9 +307,25 @@ static T_CMBF probe_mbf_packet(UB *buffer) {
                   .bufptr = buffer};
 }
 
-// An ISR may neither create nor delete a message buffer, even with valid
-// arguments (docs/kernel/interrupts.md).
+// An ISR may neither create nor delete a message buffer, nor refer to its
+// state, even with valid arguments (docs/kernel/interrupts.md).
 static void probe_message_buffer_refusals(void) {
+  capture();
+  // No field of the packet may be written: each starts with a value the kernel
+  // never reports.
+  static int unwritten;
+  static T_RMBF state = {.exinf = &unwritten,
+                         .wtsk = -1,
+                         .stsk = -1,
+                         .msgsz = -1,
+                         .frbufsz = -1,
+                         .maxmsz = -1};
+  ER referred = tk_ref_mbf(probe_mbf, &state);
+  if (referred != E_CTX || test_irq_enabled() || !unchanged() ||
+      state.exinf != &unwritten || state.wtsk != -1 || state.stsk != -1 ||
+      state.msgsz != -1 || state.frbufsz != -1 || state.maxmsz != -1) {
+    fail("tk_ref_mbf in an ISR was not refused without changes");
+  }
   capture();
   T_CMBF packet = probe_mbf_packet(next_mbf_buffer);
   ER created = tk_cre_mbf(&packet);

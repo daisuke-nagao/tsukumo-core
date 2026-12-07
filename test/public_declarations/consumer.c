@@ -44,7 +44,15 @@ _Static_assert(_Generic(&tk_del_mbf, ER (*)(ID): 1, default: 0),
                "tk_del_mbf() must return ER and take an ID");
 _Static_assert(_Generic(&tk_rcv_mbf, INT (*)(ID, void *, TMO): 1, default: 0),
                "tk_rcv_mbf() must return INT and take a mutable buffer");
+_Static_assert(_Generic(&tk_ref_mbf, ER (*)(ID, T_RMBF *): 1, default: 0),
+               "tk_ref_mbf() must return ER and take a mutable packet");
 #if defined(__riscv) && __riscv_xlen == 32
+_Static_assert(sizeof(T_RMBF) == 24 && offsetof(T_RMBF, exinf) == 0 &&
+                   offsetof(T_RMBF, wtsk) == 4 && offsetof(T_RMBF, stsk) == 8 &&
+                   offsetof(T_RMBF, msgsz) == 12 &&
+                   offsetof(T_RMBF, frbufsz) == 16 &&
+                   offsetof(T_RMBF, maxmsz) == 20,
+               "RV32 T_RMBF layout changed");
 _Static_assert(sizeof(T_CMBF) == 20 && offsetof(T_CMBF, exinf) == 0 &&
                    offsetof(T_CMBF, mbfatr) == 4 &&
                    offsetof(T_CMBF, bufsz) == 8 &&

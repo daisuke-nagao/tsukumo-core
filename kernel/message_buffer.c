@@ -450,3 +450,77 @@ INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
   EI(intsts);
   return msgsz;
 }
+
+// The size of the oldest message in a ring that is not empty, read without
+// taking the message.
+static INT ring_peek_size(CONST MBFCB *mbfcb) {
+  CONST UB *const ring = mbfcb->bufptr;
+  SZ pos = mbfcb->head;
+  UW msgsz = 0;
+  for (INT i = 0; i < HEADER_BYTES; ++i) {
+    msgsz |= (UW)ring[pos] << (8 * i);
+    if (++pos == mbfcb->bufsz) {
+      pos = 0;
+    }
+  }
+  return (INT)msgsz;
+}
+
+static ID first_task_id(tkmc_list_head *queue) {
+  if (tkmc_list_empty(queue)) {
+    return 0;
+  }
+  return tkmc_list_first_entry(queue, TCB, winfo.wait_queue)->tskid;
+}
+
+/**
+ * @brief Refer to the state of a message buffer.
+ *
+ * Writes into pk_rmbf: exinf and maxmsz as created; wtsk and stsk, the first
+ * task waiting to receive and the first waiting to send, or 0; msgsz, the size
+ * of the message the next receive takes: the oldest message in the ring, or
+ * when the ring is empty the message of the first waiting sender, or 0 when
+ * there is neither; and frbufsz, the free bytes of the ring, in which each
+ * message takes its 4-byte size and its body. It is not a wait call: a task
+ * may call it with interrupts disabled, and the start-up code before the
+ * first task.
+ *
+ * @return E_OK; E_ID; E_PAR for a NULL pk_rmbf; E_CTX in an ISR; E_NOEXS. A
+ *         refusal writes nothing into pk_rmbf.
+ */
+ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf) {
+  if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
+    return E_ID;
+  }
+  if (pk_rmbf == NULL) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  MBFCB *mbfcb = &tkmc_mbfcbs[mbfid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mbfcb->mbfid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  INT msgsz = 0;
+  if (mbfcb->frbufsz != mbfcb->bufsz) {
+    msgsz = ring_peek_size(mbfcb);
+  } else if (!tkmc_list_empty(&mbfcb->send_queue)) {
+    // As tk_rcv_mbf() takes it from the first sender.
+    msgsz = tkmc_list_first_entry(&mbfcb->send_queue, TCB, winfo.wait_queue)
+                ->winfo.message_buffer.msgsz;
+  }
+  pk_rmbf->exinf = mbfcb->exinf;
+  pk_rmbf->wtsk = first_task_id(&mbfcb->recv_queue);
+  pk_rmbf->stsk = first_task_id(&mbfcb->send_queue);
+  pk_rmbf->msgsz = msgsz;
+  pk_rmbf->frbufsz = mbfcb->frbufsz;
+  pk_rmbf->maxmsz = mbfcb->maxmsz;
+  EI(intsts);
+  return E_OK;
+}
