@@ -377,6 +377,10 @@ not fit, and neither does a delete.
 * `frbufsz`, the free bytes of the ring, in which each message takes 4 bytes
   for its size and its body. It is 0 for a ring of size 0.
 
+When the ring is empty and a sender is waiting, this kernel reports the
+directly receivable message size. The specification describes `msgsz` as 0
+when the message queue is empty. See [tk_ref_mbf in the specification](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html#tk_ref_mbf).
+
 `tk_ref_mbf` is not a wait call. A task may call it with interrupts disabled,
 which stay disabled, and so may the start-up code before the first task; in an
 ISR it returns `E_CTX`. It returns `E_PAR` for a NULL packet, and writes
