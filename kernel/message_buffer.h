@@ -32,9 +32,14 @@ typedef struct MBFCB {
   SZ head;
   SZ tail;
   // The tasks waiting to receive, in the order they began: TA_TPRI orders
-  // senders only. A task waits to receive only while the ring is empty, and a
-  // send goes to the first of them, so the ring stays empty while any waits.
+  // senders only. A task waits to receive only while the ring is empty and no
+  // task waits to send, and a send goes to the first of them, so neither a
+  // message nor a sender is there while any waits.
   tkmc_list_head recv_queue;
+  // The tasks waiting to send, in the order they began, or under TA_TPRI by
+  // priority and then in the order they began. Their messages go on in this
+  // order.
+  tkmc_list_head send_queue;
 } MBFCB;
 
 extern MBFCB tkmc_mbfcbs[CFN_MAX_MBFID];

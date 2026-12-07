@@ -554,6 +554,28 @@ static void wait_message_buffer(void) {
   TEST_ASSERT_GREATER_THAN(0, s_wake_mbfid);
   tk_rcv_mbf(s_wake_mbfid, s_wake_bytes, TMO_FEVR);
 }
+// Waits to send to a message buffer of size 0, which only a receive that
+// takes the message from the sender ends with E_OK.
+static void wait_to_send_message_buffer(void) {
+  s_wake_mbfid = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                      .bufsz = 0,
+                                      .maxmsz = sizeof(s_wake_bytes)});
+  TEST_ASSERT_GREATER_THAN(0, s_wake_mbfid);
+  tk_snd_mbf(s_wake_mbfid, s_wake_bytes, sizeof(s_wake_bytes), TMO_FEVR);
+}
+// Fills a ring with one message and waits to send another, which a receive
+// that frees the ring sends into it.
+static UB s_wake_ring[2 * sizeof(s_wake_bytes) + 4];
+static void wait_to_send_into_ring(void) {
+  s_wake_mbfid = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                      .bufsz = sizeof(s_wake_ring),
+                                      .maxmsz = sizeof(s_wake_bytes),
+                                      .bufptr = s_wake_ring});
+  TEST_ASSERT_GREATER_THAN(0, s_wake_mbfid);
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(s_wake_mbfid, s_wake_bytes,
+                                     sizeof(s_wake_bytes), TMO_POL));
+  tk_snd_mbf(s_wake_mbfid, s_wake_bytes, sizeof(s_wake_bytes), TMO_FEVR);
+}
 static void wait_semaphore_2_ticks(void) { tk_wai_sem(s_wake.semid, 1, 10); }
 static ER wake_wup(ID tskid) { return tk_wup_tsk(tskid); }
 static ER wake_rel_wai(ID tskid) { return tk_rel_wai(tskid); }
@@ -576,6 +598,12 @@ static ER wake_snd_mbf(ID tskid) {
 static ER wake_del_mbf(ID tskid) {
   (void)tskid;
   return tk_del_mbf(s_wake_mbfid);
+}
+static ER wake_rcv_mbf(ID tskid) {
+  (void)tskid;
+  UB bytes[sizeof(s_wake_bytes)];
+  const INT received = tk_rcv_mbf(s_wake_mbfid, bytes, TMO_POL);
+  return received == (INT)sizeof(bytes) ? E_OK : received;
 }
 static ER wake_sig_sem(ID tskid) {
   (void)tskid;
@@ -606,6 +634,11 @@ static const wake_call_t s_wake_calls[] = {
     {"tk_del_mbx", wait_mailbox, wake_del_mbx, E_DLT},
     {"tk_snd_mbf", wait_message_buffer, wake_snd_mbf, E_OK},
     {"tk_del_mbf", wait_message_buffer, wake_del_mbf, E_DLT},
+    {"tk_rcv_mbf from a sender", wait_to_send_message_buffer, wake_rcv_mbf,
+     E_OK},
+    {"tk_rcv_mbf into the ring", wait_to_send_into_ring, wake_rcv_mbf, E_OK},
+    {"tk_del_mbf of a sender", wait_to_send_message_buffer, wake_del_mbf,
+     E_DLT},
     {"tk_sig_sem", wait_semaphore, wake_sig_sem, E_OK},
     {"tk_del_sem", wait_semaphore, wake_del_sem, E_DLT},
     {"time-out", wait_semaphore_2_ticks, wake_time_out, E_TMOUT},

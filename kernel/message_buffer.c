@@ -40,6 +40,7 @@ void tkmc_init_mbfcb(void) {
     };
     tkmc_init_list_head(&mbfcb->free_link);
     tkmc_init_list_head(&mbfcb->recv_queue);
+    tkmc_init_list_head(&mbfcb->send_queue);
     tkmc_list_add_tail(&mbfcb->free_link, &tkmc_free_mbfcb);
   }
 }
@@ -93,13 +94,22 @@ ID tk_cre_mbf(CONST T_CMBF *pk_cmbf) {
   return mbfid;
 }
 
+// Ends the wait of every task on queue with E_DLT.
+static void release_all(tkmc_list_head *queue) {
+  while (!tkmc_list_empty(queue)) {
+    tkmc_complete_wait(tkmc_list_first_entry(queue, TCB, winfo.wait_queue),
+                       E_DLT);
+  }
+}
+
 /**
  * @brief Delete a message buffer.
  *
- * Tasks waiting to receive from it end their wait with E_DLT. Messages still
- * in the ring are discarded; the ring's memory is the application's again.
- * Interrupts are disabled for a time that grows with the number of waiting
- * tasks, at most CFN_MAX_TSKID.
+ * Tasks waiting to send to it or to receive from it end their wait with
+ * E_DLT; the messages of the senders are not sent. Messages still in the ring
+ * are discarded; the ring's memory is the application's again. Interrupts are
+ * disabled for a time that grows with the number of waiting tasks, at most
+ * CFN_MAX_TSKID.
  *
  * @return E_OK; E_ID; E_CTX in an ISR; E_NOEXS.
  */
@@ -120,11 +130,8 @@ ER tk_del_mbf(ID mbfid) {
     return E_NOEXS;
   }
 
-  while (!tkmc_list_empty(&mbfcb->recv_queue)) {
-    tkmc_complete_wait(
-        tkmc_list_first_entry(&mbfcb->recv_queue, TCB, winfo.wait_queue),
-        E_DLT);
-  }
+  release_all(&mbfcb->recv_queue);
+  release_all(&mbfcb->send_queue);
 
   mbfcb->mbfid = mbfid | TKMC_NOEXS_MASK;
   mbfcb->exinf = NULL;
@@ -133,7 +140,7 @@ ER tk_del_mbf(ID mbfid) {
   mbfcb->maxmsz = 0;
   mbfcb->bufptr = NULL;
   // The ring's free size and positions are left: tk_cre_mbf() sets them. The
-  // receive queue is empty again, for the next buffer in this block.
+  // wait queues are empty again, for the next buffer in this block.
   tkmc_init_list_head(&mbfcb->free_link);
   tkmc_list_add_tail(&mbfcb->free_link, &tkmc_free_mbfcb);
 
@@ -189,22 +196,124 @@ static BOOL fits(CONST MBFCB *mbfcb, INT msgsz) {
   return msgsz <= mbfcb->frbufsz - HEADER_BYTES;
 }
 
+// Writes a message that fits into the ring, after its size.
+static void ring_put(MBFCB *mbfcb, CONST UB *msg, INT msgsz) {
+  UB header[HEADER_BYTES] = {(UB)msgsz, (UB)(msgsz >> 8), (UB)(msgsz >> 16),
+                             (UB)(msgsz >> 24)};
+  ring_write(mbfcb, header, HEADER_BYTES);
+  ring_write(mbfcb, msg, msgsz);
+  mbfcb->frbufsz -= HEADER_BYTES + msgsz;
+}
+
+// Takes the oldest message out of a ring that is not empty, into msg, and
+// returns its size.
+static INT ring_get(MBFCB *mbfcb, UB *msg) {
+  UB header[HEADER_BYTES];
+  ring_read(mbfcb, header, HEADER_BYTES);
+  const INT msgsz = (INT)((UW)header[0] | (UW)header[1] << 8 |
+                          (UW)header[2] << 16 | (UW)header[3] << 24);
+  ring_read(mbfcb, msg, msgsz);
+  mbfcb->frbufsz += HEADER_BYTES + msgsz;
+  return msgsz;
+}
+
+// Takes the running task, already on a wait queue, off the ready queue to wait
+// as tskwait until the wait ends, or for tmout ms (TMO_FEVR: for ever), and
+// asks for the switch, which happens when interrupts are enabled again.
+// Interrupts must be disabled.
+static void start_wait(TMO tmout, UW tskwait) {
+  TCB *tcb = current;
+  if (tmout > 0) {
+    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait);
+  } else {
+    tcb->tskstat = TTS_WAI;
+    tcb->tskwait = tskwait;
+    tcb->delay_ticks = 0;
+    tkmc_list_del(&tcb->head);
+    tkmc_init_list_head(&tcb->head);
+    next = tkmc_get_highest_priority_task();
+    dispatch();
+  }
+}
+
+// Sends the messages of the waiting senders into the ring, from the first,
+// while they fit, and makes each of those senders ready. Stops at the first
+// that does not fit: a later message, though it would fit, does not go ahead
+// of it. Returns whether a sender became ready.
+//
+// Only a receive calls this. A sender that leaves the head of the queue
+// without its message sent (E_TMOUT, E_RLWAI) does not: until that is
+// implemented, the senders behind it wait for the next receive even when their
+// messages fit (see docs/kernel/API_Support_Status.md).
+static BOOL send_waiting_messages(MBFCB *mbfcb) {
+  BOOL sent = FALSE;
+  while (!tkmc_list_empty(&mbfcb->send_queue)) {
+    TCB *tcb = tkmc_list_first_entry(&mbfcb->send_queue, TCB, winfo.wait_queue);
+    const INT msgsz = tcb->winfo.message_buffer.msgsz;
+    if (!fits(mbfcb, msgsz)) {
+      break;
+    }
+    ring_put(mbfcb, tcb->winfo.message_buffer.sndmsg, msgsz);
+    tkmc_complete_wait(tcb, E_OK);
+    sent = TRUE;
+  }
+  return sent;
+}
+
+// Whether a send that no receiver waits for may write its message into the
+// ring now: it fits, and the send would be the first in the send queue. Under
+// TA_TPRI a send of a higher priority than the first sender would go ahead of
+// it; any other goes behind the senders there and may not take the room before
+// them.
+static BOOL may_send_at_once(CONST MBFCB *mbfcb, INT msgsz) {
+  if (!tkmc_list_empty(&mbfcb->send_queue)) {
+    const TCB *first =
+        tkmc_list_first_entry(&mbfcb->send_queue, TCB, winfo.wait_queue);
+    if ((mbfcb->mbfatr & TA_TPRI) == 0 || current->itskpri >= first->itskpri) {
+      return FALSE;
+    }
+  }
+  return fits(mbfcb, msgsz);
+}
+
+// Puts the running task on the send queue: at the end, or under TA_TPRI before
+// the first sender of a lower priority.
+static void queue_sender(MBFCB *mbfcb) {
+  TCB *tcb = current;
+  tkmc_list_head *before = &mbfcb->send_queue;
+  if ((mbfcb->mbfatr & TA_TPRI) != 0) {
+    TCB *pos;
+    tkmc_list_for_each_entry(pos, &mbfcb->send_queue, winfo.wait_queue) {
+      if (tcb->itskpri < pos->itskpri) {
+        before = &pos->winfo.wait_queue;
+        break;
+      }
+    }
+  }
+  tkmc_list_add_tail(&tcb->winfo.wait_queue, before);
+}
+
 /**
  * @brief Send a message to a message buffer.
  *
  * When a task waits to receive, copies the message straight into the buffer
  * of the first one, whatever the size of the ring, and makes it ready.
  * Otherwise copies msgsz bytes from msg into the ring, after its size, when
- * they fit. tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms.
+ * they fit and no task waits to send before this one (under TA_TPRI, none of
+ * the same or a higher priority). Otherwise the task waits to send, in the
+ * order it began or under TA_TPRI by priority, until a receive takes the
+ * message or the senders before it. msg must stay valid while the task waits.
+ * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
  *
  * @return E_OK when the message was copied; E_ID; E_PAR for msgsz <= 0, a
  *         NULL msg or tmout below TMO_FEVR; E_CTX if there is no current
  *         task, execution is in an ISR, or interrupts are disabled (see
  *         tk_slp_tsk()), checked before the buffer is looked at; E_NOEXS;
  *         E_PAR for msgsz above maxmsz, after E_NOEXS because it needs the
- *         buffer; when no receiver waits and the message does not fit,
- *         E_TMOUT for TMO_POL and E_NOSPT for any other tmout: send waits
- *         are not implemented yet. A refusal changes nothing.
+ *         buffer; E_TMOUT at once for TMO_POL when the message would wait, or
+ *         when tmout runs out; E_RLWAI after tk_rel_wai(); E_DLT when the
+ *         buffer is deleted. Only E_OK sends the message, and a refusal
+ *         changes nothing.
  */
 ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
   if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
@@ -239,40 +348,37 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
     EI(intsts);
     return E_OK;
   }
-  if (!fits(mbfcb, msgsz)) {
+  if (may_send_at_once(mbfcb, msgsz)) {
+    ring_put(mbfcb, msg, msgsz);
     EI(intsts);
-    return tmout == TMO_POL ? E_TMOUT : E_NOSPT;
+    return E_OK;
+  }
+  if (tmout == TMO_POL) {
+    EI(intsts);
+    return E_TMOUT;
   }
 
-  UB header[HEADER_BYTES] = {(UB)msgsz, (UB)(msgsz >> 8), (UB)(msgsz >> 16),
-                             (UB)(msgsz >> 24)};
-  ring_write(mbfcb, header, HEADER_BYTES);
-  ring_write(mbfcb, msg, msgsz);
-  mbfcb->frbufsz -= HEADER_BYTES + msgsz;
-
+  current->winfo.message_buffer.sndmsg = msg;
+  current->winfo.message_buffer.msgsz = msgsz;
+  queue_sender(mbfcb);
+  start_wait(tmout, TTW_SMBF);
   EI(intsts);
-  return E_OK;
+
+  DI(intsts);
+  const ER ercd = tkmc_take_wakeup_cause(current);
+  current->winfo.message_buffer.sndmsg = NULL;
+  EI(intsts);
+  return ercd;
 }
 
 // Waits until a send copies a message into msg, and returns its size or why
 // the wait ended. Interrupts are disabled on entry, and intsts is what DI()
 // saved; they are restored on return.
 static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
-  TCB *tcb = current;
-  tcb->winfo.message_buffer.msg = msg;
-  tcb->winfo.message_buffer.msgsz = 0;
-  tkmc_list_add_tail(&tcb->winfo.wait_queue, &mbfcb->recv_queue);
-  if (tmout > 0) {
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), TTW_RMBF);
-  } else {
-    tcb->tskstat = TTS_WAI;
-    tcb->tskwait = TTW_RMBF;
-    tcb->delay_ticks = 0;
-    tkmc_list_del(&tcb->head);
-    tkmc_init_list_head(&tcb->head);
-    next = tkmc_get_highest_priority_task();
-    dispatch();
-  }
+  current->winfo.message_buffer.msg = msg;
+  current->winfo.message_buffer.msgsz = 0;
+  tkmc_list_add_tail(&current->winfo.wait_queue, &mbfcb->recv_queue);
+  start_wait(tmout, TTW_RMBF);
   EI(intsts);
 
   DI(intsts);
@@ -287,15 +393,20 @@ static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
  * @brief Receive a message from a message buffer.
  *
  * Copies the oldest message into msg, which must hold maxmsz bytes; only the
- * bytes of the message are written. When the ring is empty the task waits, in
- * the order it began, for a send to copy a message into msg. tmout is
+ * bytes of the message are written. When the ring is empty and a task waits
+ * to send, its message is the oldest: it is copied straight from the first
+ * sender, whatever the size of the ring. When neither holds a message the task
+ * waits, in the order it began, for a send to copy one into msg. A receive
+ * then sends the messages of the waiting senders that fit into the ring, in
+ * their order, up to the first that does not; interrupts are disabled for a
+ * time that grows with the bytes and the number of those senders. tmout is
  * TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
  *
  * @return The size of the message; E_ID; E_PAR for a NULL msg or tmout below
  *         TMO_FEVR; E_CTX as for tk_snd_mbf(); E_NOEXS; E_TMOUT at once for
- *         TMO_POL on an empty ring, or when tmout runs out; E_RLWAI after
- *         tk_rel_wai(); E_DLT when the buffer is deleted. Only a message that
- *         was received writes msg, and a refusal changes nothing.
+ *         TMO_POL when there is no message, or when tmout runs out; E_RLWAI
+ *         after tk_rel_wai(); E_DLT when the buffer is deleted. Only a message
+ *         that was received writes msg, and a refusal changes nothing.
  */
 INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
   if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
@@ -316,21 +427,30 @@ INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
     EI(intsts);
     return E_NOEXS;
   }
-  if (mbfcb->frbufsz == mbfcb->bufsz) {
-    if (tmout == TMO_POL) {
-      EI(intsts);
-      return E_TMOUT;
-    }
+
+  INT msgsz;
+  BOOL woke = FALSE;
+  if (mbfcb->frbufsz != mbfcb->bufsz) {
+    msgsz = ring_get(mbfcb, msg);
+  } else if (!tkmc_list_empty(&mbfcb->send_queue)) {
+    TCB *tcb = tkmc_list_first_entry(&mbfcb->send_queue, TCB, winfo.wait_queue);
+    msgsz = tcb->winfo.message_buffer.msgsz;
+    copy_bytes(msg, tcb->winfo.message_buffer.sndmsg, msgsz);
+    tkmc_complete_wait(tcb, E_OK);
+    woke = TRUE;
+  } else if (tmout == TMO_POL) {
+    EI(intsts);
+    return E_TMOUT;
+  } else {
     return wait_to_receive(mbfcb, msg, tmout, intsts);
   }
 
-  UB header[HEADER_BYTES];
-  ring_read(mbfcb, header, HEADER_BYTES);
-  const INT msgsz = (INT)((UW)header[0] | (UW)header[1] << 8 |
-                          (UW)header[2] << 16 | (UW)header[3] << 24);
-  ring_read(mbfcb, msg, msgsz);
-  mbfcb->frbufsz += HEADER_BYTES + msgsz;
-
+  if (send_waiting_messages(mbfcb)) {
+    woke = TRUE;
+  }
+  if (woke) {
+    dispatch_if_needed();
+  }
   EI(intsts);
   return msgsz;
 }

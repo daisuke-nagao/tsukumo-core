@@ -312,6 +312,18 @@ static void check_wait_queue(const tkmc_list_head *queue, UW kind) {
   }
 }
 
+// The tasks on a wait queue of TA_TPRI are in priority order, highest first.
+static void check_priority_order(const tkmc_list_head *queue) {
+  PRI before = 0;
+  for (const tkmc_list_head *pos = queue->next; pos != queue; pos = pos->next) {
+    const TCB *tcb =
+        tkmc_list_entry((tkmc_list_head *)pos, TCB, winfo.wait_queue);
+    TEST_ASSERT_GREATER_OR_EQUAL_INT_MESSAGE(
+        before, tcb->itskpri, "a TA_TPRI wait queue is out of priority order");
+    before = tcb->itskpri;
+  }
+}
+
 void host_check_kernel_queues(void) {
   for (UINT prio = 0; prio < CFN_MAX_PRI; ++prio) {
     check_ring(&tkmc_ready_queue[prio]);
@@ -336,10 +348,18 @@ void host_check_kernel_queues(void) {
     const MBFCB *mbfcb = &tkmc_mbfcbs[i];
     if ((mbfcb->mbfid & OBJECT_NOEXS) == 0) {
       check_wait_queue(&mbfcb->recv_queue, TTW_RMBF);
+      check_wait_queue(&mbfcb->send_queue, TTW_SMBF);
       TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&mbfcb->recv_queue) ||
                                    mbfcb->frbufsz == mbfcb->bufsz,
                                "a task waits to receive from a message "
                                "buffer that holds a message");
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&mbfcb->recv_queue) ||
+                                   tkmc_list_empty(&mbfcb->send_queue),
+                               "tasks wait to send to and to receive from "
+                               "the same message buffer");
+      if ((mbfcb->mbfatr & TA_TPRI) != 0) {
+        check_priority_order(&mbfcb->send_queue);
+      }
     }
   }
 

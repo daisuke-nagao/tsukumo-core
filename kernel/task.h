@@ -34,8 +34,10 @@ typedef struct MailboxInfo {
 } MailboxInfo;
 
 typedef struct MessageBufferInfo {
-  void *msg; // Where a receiver's message goes.
-  INT msgsz; // The size of the message a sender copied there.
+  void *msg;          // Where a receiver's message goes.
+  CONST void *sndmsg; // The message a sender waits to send.
+  INT msgsz; // The size of the message a send copied to a receiver, or of the
+             // one a sender waits to send.
 } MessageBufferInfo;
 
 typedef struct WaitInfo {
