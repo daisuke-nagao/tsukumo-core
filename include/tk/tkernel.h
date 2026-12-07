@@ -211,10 +211,20 @@ typedef struct T_CMBF {
   void *bufptr; // User buffer pointer
 } T_CMBF;
 
+typedef struct T_RMBF {
+  void *exinf; // Extended information
+  ID wtsk;     // First task waiting to receive, or 0
+  ID stsk;     // First task waiting to send, or 0
+  INT msgsz;   // Size of the message received next, or 0
+  SZ frbufsz;  // Free bytes of the ring
+  INT maxmsz;  // Maximum message size in bytes
+} T_RMBF;
+
 extern ID tk_cre_mbf(CONST T_CMBF *pk_cmbf);
 extern ER tk_del_mbf(ID mbfid);
 extern ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout);
 extern INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout);
+extern ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf);
 
 #ifdef __cplusplus
 } /* extern "C" */

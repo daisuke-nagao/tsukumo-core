@@ -6,11 +6,11 @@
 
 // Tests of message buffers from a task: creating and deleting them (tk_cre_mbf,
 // tk_del_mbf), sending and receiving without waits (tk_snd_mbf, tk_rcv_mbf),
-// and receive and send waits. The PC unit tests check every refusal and the
-// queues; these cases check that the calls work on the target: 32-bit
-// addresses, a ring at an odd address, and the size, bytes and causes a
-// receiving or sending task sees. Calls from a real interrupt handler are
-// checked by the task-context-isr suite.
+// receive and send waits, and the state (tk_ref_mbf). The PC unit tests check
+// every refusal and the queues; these cases check that the calls work on the
+// target: 32-bit addresses, a ring at an odd address, and the size, bytes and
+// causes a receiving or sending task sees. Calls from a real interrupt handler
+// are checked by the task-context-isr suite.
 //
 // Every case deletes the buffers it creates. A case that stops at a failed
 // assert leaves them behind, and the kernel has CFN_MAX_MBFID.
@@ -524,6 +524,73 @@ message_buffer_sender_behind_a_first_that_leaves_sends_at_once(void) {
   }
 }
 
+// Refers to the state of mbfid and checks every field of it; maxmsz is that of
+// create_wait_buffer().
+static void expect_state(ID mbfid, void *exinf, ID wtsk, ID stsk, INT msgsz,
+                         SZ frbufsz) {
+  T_RMBF state = {.exinf = NULL,
+                  .wtsk = -1,
+                  .stsk = -1,
+                  .msgsz = -1,
+                  .frbufsz = -1,
+                  .maxmsz = -1};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &state));
+  TEST_ASSERT_EQUAL_PTR(exinf, state.exinf);
+  TEST_ASSERT_EQUAL(wtsk, state.wtsk);
+  TEST_ASSERT_EQUAL(stsk, state.stsk);
+  TEST_ASSERT_EQUAL_INT(msgsz, state.msgsz);
+  TEST_ASSERT_EQUAL(frbufsz, state.frbufsz);
+  TEST_ASSERT_EQUAL_INT(WAIT_MAX_MESSAGE, state.maxmsz);
+}
+
+// tk_ref_mbf() as a task sees it on the target: the exinf of the creation,
+// the size of the next message, in the ring or that of the waiting sender,
+// whose message is larger than the ring, the ID of a waiting receiver or
+// sender, and the free bytes of the ring.
+static void
+message_buffer_state_names_the_waiting_task_and_the_next_message(void) {
+  // The sender's message is larger than the ring, and of a size none of the
+  // other fields has.
+  enum { RING_MESSAGE = 5, HANDED_MESSAGE = 2, SENDER_MESSAGE = 13 };
+  static int extended_info;
+  ID mbfid = tk_cre_mbf(&(T_CMBF){.exinf = &extended_info,
+                                  .mbfatr = TA_TFIFO | TA_USERBUF,
+                                  .bufsz = sizeof(wait_ring),
+                                  .maxmsz = WAIT_MAX_MESSAGE,
+                                  .bufptr = wait_ring});
+  TEST_ASSERT_GREATER_THAN(E_OK, mbfid);
+  expect_state(mbfid, &extended_info, 0, 0, 0, sizeof(wait_ring));
+
+  UB message[WAIT_MAX_MESSAGE];
+  for (INT i = 0; i < RING_MESSAGE; ++i) {
+    message[i] = sent_byte(3, i);
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, message, RING_MESSAGE, TMO_POL));
+  expect_state(mbfid, &extended_info, 0, 0, RING_MESSAGE,
+               sizeof(wait_ring) - (SIZE_BYTES + RING_MESSAGE));
+  receive_message_of(mbfid, 3, RING_MESSAGE);
+
+  static receiver_t r;
+  ID receiver_id = start_receiver(&r, mbfid);
+  expect_state(mbfid, &extended_info, receiver_id, 0, 0, sizeof(wait_ring));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, message, HANDED_MESSAGE, TMO_POL));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(HANDED_MESSAGE, r.result);
+
+  static sender_t s;
+  _Static_assert(SIZE_BYTES + SENDER_MESSAGE > sizeof(wait_ring) &&
+                     SENDER_MESSAGE <= WAIT_MAX_MESSAGE,
+                 "the sender's message must be larger than the ring");
+  ID sender_id = start_sender(&s, mbfid, SENDER_MESSAGE, 4, TMO_FEVR);
+  expect_state(mbfid, &extended_info, 0, sender_id, SENDER_MESSAGE,
+               sizeof(wait_ring));
+  receive_message_of(mbfid, 4, SENDER_MESSAGE);
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL_INT(E_OK, s.result);
+  expect_state(mbfid, &extended_info, 0, 0, 0, sizeof(wait_ring));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+}
+
 static const test_case_t cases[] = {
     CASE(message_buffer_deleted_id_reports_no_object),
     CASE(message_buffer_slots_run_out_and_come_back_on_delete),
@@ -535,5 +602,6 @@ static const test_case_t cases[] = {
     CASE(message_buffer_waiting_sender_returns_once_its_message_is_taken),
     CASE(message_buffer_send_wait_ends_without_sending),
     CASE(message_buffer_sender_behind_a_first_that_leaves_sends_at_once),
+    CASE(message_buffer_state_names_the_waiting_task_and_the_next_message),
 };
 TEST_SUITE_MAIN("message-buffer", cases, 5000)
