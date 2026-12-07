@@ -124,8 +124,9 @@ ID create_worker(void) {
 
 ## Context rules for wait calls
 
-The wait calls are `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg` and
-`tk_rcv_mbx`. Each needs all of the following when it is called:
+The wait calls are `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`,
+`tk_rcv_mbx`, `tk_snd_mbf` and `tk_rcv_mbf`. Each needs all of the following
+when it is called:
 
 - a current task,
 - interrupts enabled,
@@ -148,12 +149,20 @@ rejected. This differs from temporary unavailability: a within-limit poll can
 return `E_TMOUT`, while a finite or endless wait can block. This is a defined
 choice; see the [spec-conformance review](spec-conformance-review.md#defined-choices).
 
+`tk_snd_mbf` checks `msgsz > maxmsz` at the same point: `maxmsz` belongs to the
+message buffer, so the `E_PAR` comes after the context check and `E_NOEXS`. A
+deleted buffer returns `E_NOEXS` even for a size above its old maximum, and a
+call in a context that cannot wait returns `E_CTX`. The other `E_PAR` cases
+(`msgsz <= 0`, a NULL `msg`, `tmout <= -2`) need no buffer and come before the
+context check.
+
 Tests: the `wait-context` QEMU suite calls each wait call with interrupts
 disabled. The `task-context-*` QEMU suites call them from a real timer
 interrupt and before the first task starts, when there is no current task. In
 the timer handler they also clear every enable bit in `mie`, turn `MIE` on, and
 check that each wait call still returns `E_CTX` and changes nothing. The PC
-unit tests cover the same contexts.
+unit tests cover the same contexts. `tk_snd_mbf` and `tk_rcv_mbf` are so far
+covered by the PC unit tests only; the QEMU suites do not call them yet.
 
 ## Waiting for event flags
 

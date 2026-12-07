@@ -4,9 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Message-buffer creation and deletion: argument precedence, the free-list
-// lifecycle, and the contexts in which the object calls are permitted.
+// Message buffers: creation and deletion (argument precedence, the free-list
+// lifecycle, the contexts in which the object calls are permitted), and the
+// sends and receives that need no wait (the ring buffer, its fit rule, FIFO
+// order, and the provisional E_NOSPT for a call that would have to wait).
 
+#include <limits.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <sys/interrupt.h>
@@ -268,6 +272,517 @@ static void test_tk_del_mbf_checks_id_then_context_then_existence(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// Sends and receives that need no wait.
+
+// The ring under test sits between two guards, so a copy that runs past either
+// end of bufptr shows. RING_FILL marks ring bytes no message has written yet.
+enum {
+  RING_BYTES = 32,
+  RING_MAXMSZ = 8,
+  GUARD_BYTES = 8,
+  GUARD = 0x5a,
+  RING_FILL = 0xe7,
+  OUT_SENTINEL = 0xc3,
+  HEADER_BYTES = 4,
+};
+
+static unsigned char s_guarded[GUARD_BYTES + BUFFER_BYTES + GUARD_BYTES];
+static unsigned char *const s_ring = s_guarded + GUARD_BYTES;
+static unsigned char s_message[BUFFER_BYTES];
+static unsigned char s_received[BUFFER_BYTES + GUARD_BYTES];
+
+// Makes a task the running one, so that the wait calls pass the context check.
+static void run_a_task(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+}
+
+static ID create_ring(ATR mbfatr, SZ bufsz, INT maxmsz) {
+  memset(s_guarded, GUARD, sizeof(s_guarded));
+  memset(s_ring, RING_FILL, (size_t)bufsz);
+  return create_message_buffer(TA_USERBUF | mbfatr, bufsz, maxmsz, s_ring);
+}
+
+static void check_guards(SZ bufsz, const char *where) {
+  for (size_t i = 0; i < sizeof(s_guarded); ++i) {
+    if (i >= GUARD_BYTES && i < GUARD_BYTES + (size_t)bufsz) {
+      continue;
+    }
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(GUARD, s_guarded[i], where);
+  }
+}
+
+// The bytes of a message: seed tells messages apart, so a receive that returns
+// the wrong one, or a mix of two, fails the comparison.
+static unsigned char body_byte(UINT seed, INT i) {
+  return (unsigned char)(seed * 37U + (UINT)i * 11U + 1U);
+}
+
+static ER send_message(ID mbfid, UINT seed, INT msgsz, TMO tmout) {
+  for (INT i = 0; i < msgsz; ++i) {
+    s_message[i] = body_byte(seed, i);
+  }
+  return tk_snd_mbf(mbfid, s_message, msgsz, tmout);
+}
+
+static void send_ok(ID mbfid, UINT seed, INT msgsz, const char *where) {
+  TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, send_message(mbfid, seed, msgsz, TMO_POL),
+                                where);
+  TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+}
+
+// Receives with tmout and checks the size, the bytes, and that nothing past the
+// size was written.
+static void receive_expect(ID mbfid, UINT seed, INT msgsz, TMO tmout,
+                           const char *where) {
+  memset(s_received, OUT_SENTINEL, sizeof(s_received));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(msgsz, tk_rcv_mbf(mbfid, s_received, tmout),
+                                where);
+  TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+  for (INT i = 0; i < msgsz; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(body_byte(seed, i), s_received[i], where);
+  }
+  for (size_t i = (size_t)msgsz; i < sizeof(s_received); ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(OUT_SENTINEL, s_received[i], where);
+  }
+}
+
+static void receive_ok(ID mbfid, UINT seed, INT msgsz, const char *where) {
+  receive_expect(mbfid, seed, msgsz, TMO_POL, where);
+}
+
+// Checks that a refused call changed nothing: the kernel, the ring, its guards,
+// and the receiver's buffer.
+typedef struct {
+  host_snapshot_t kernel;
+  unsigned char guarded[sizeof(s_guarded)];
+} ring_snapshot_t;
+
+static void take_ring_snapshot(ring_snapshot_t *s) {
+  host_take_snapshot(&s->kernel);
+  memcpy(s->guarded, s_guarded, sizeof(s_guarded));
+  memset(s_received, OUT_SENTINEL, sizeof(s_received));
+}
+
+static void assert_ring_unchanged(const ring_snapshot_t *s, const char *where) {
+  TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+  host_assert_unchanged(&s->kernel, where);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->guarded, s_guarded, sizeof(s_guarded),
+                                   where);
+  for (size_t i = 0; i < sizeof(s_received); ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(OUT_SENTINEL, s_received[i], where);
+  }
+}
+
+// Sends and receives so that the next message is written at start, with one
+// message (whose seed and size are returned) still in the ring. The ring is
+// never empty on the way, so an implementation that moves its positions back
+// to 0 whenever the ring empties is driven to the same start position.
+// Returns after checking each message it took out.
+static void place_next_write_at(ID mbfid, INT start, UINT *keeper_seed,
+                                INT *keeper_size) {
+  enum { STEP_MIN = HEADER_BYTES + 1, STEP_MAX = HEADER_BYTES + RING_MAXMSZ };
+  UINT seed = 1000;
+  INT size = 1;
+  send_ok(mbfid, seed, size, "the first keeper");
+
+  INT distance = ((start - STEP_MIN) % RING_BYTES + RING_BYTES) % RING_BYTES;
+  if (distance != 0 && distance < STEP_MIN) {
+    distance += RING_BYTES;
+  }
+  const INT steps = (distance + STEP_MAX - 1) / STEP_MAX;
+  for (INT k = 0; k < steps; ++k) {
+    const INT step = distance / steps + (k < distance % steps ? 1 : 0);
+    send_ok(mbfid, seed + 1, step - HEADER_BYTES, "a keeper");
+    receive_ok(mbfid, seed, size, "the keeper before");
+    seed += 1;
+    size = step - HEADER_BYTES;
+  }
+  *keeper_seed = seed;
+  *keeper_size = size;
+}
+
+// Every start position in the ring, for sizes that put the end of the 4-byte
+// length at every offset from the end of the ring (the length split 1|3, 2|2
+// and 3|1, the body split, no split). The send must write exactly the length,
+// least significant byte first, and the body, at start and onwards modulo the
+// size, and nothing else; the receive must return both messages whole.
+static void test_tk_snd_and_rcv_mbf_wrap_length_and_body_at_every_start(void) {
+  static const INT sizes[] = {1, 3, 4, 5, RING_MAXMSZ};
+  for (INT start = 0; start < RING_BYTES; ++start) {
+    for (UINT k = 0; k < HOST_COUNT(sizes); ++k) {
+      const INT msgsz = sizes[k];
+      char where[64];
+      snprintf(where, sizeof(where), "start %d, size %d", (int)start,
+               (int)msgsz);
+      host_reset();
+      run_a_task();
+      ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+      UINT keeper_seed = 0;
+      INT keeper_size = 0;
+      place_next_write_at(mbfid, start, &keeper_seed, &keeper_size);
+
+      unsigned char expected[RING_BYTES];
+      memcpy(expected, s_ring, sizeof(expected));
+      for (INT i = 0; i < HEADER_BYTES; ++i) {
+        expected[(start + i) % RING_BYTES] =
+            (unsigned char)((UINT)msgsz >> (8 * i));
+      }
+      for (INT i = 0; i < msgsz; ++i) {
+        expected[(start + HEADER_BYTES + i) % RING_BYTES] = body_byte(7, i);
+      }
+      send_ok(mbfid, 7, msgsz, where);
+      TEST_ASSERT_EQUAL_MEMORY_MESSAGE(expected, s_ring, sizeof(expected),
+                                       where);
+      check_guards(RING_BYTES, where);
+
+      receive_ok(mbfid, keeper_seed, keeper_size, where);
+      receive_ok(mbfid, 7, msgsz, where);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(
+          E_TMOUT, tk_rcv_mbf(mbfid, s_received, TMO_POL), where);
+      check_guards(RING_BYTES, where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mbf(mbfid), where);
+    }
+  }
+  host_check_kernel_state();
+}
+
+// A message whose size has a different nonzero value in each of its 4 bytes:
+// its length must be written least significant byte first, all 4 bytes of it,
+// and read back whole. The length is placed across the end of the ring (2|2),
+// behind a message left in it.
+enum {
+  WIDE_MSGSZ = 0x01020305,
+  WIDE_BYTES = HEADER_BYTES + WIDE_MSGSZ + HEADER_BYTES + 1,
+};
+static unsigned char s_wide_ring[WIDE_BYTES];
+static unsigned char s_wide_message[WIDE_MSGSZ];
+static unsigned char s_wide_received[WIDE_MSGSZ + GUARD_BYTES];
+
+static void test_tk_snd_and_rcv_mbf_carry_all_four_bytes_of_the_length(void) {
+  enum { FIRST = WIDE_MSGSZ - 2, KEEPER = 1 };
+  run_a_task();
+  ID mbfid = create_message_buffer(TA_USERBUF | TA_TFIFO, WIDE_BYTES,
+                                   WIDE_MSGSZ, s_wide_ring);
+  // The first message ends where the keeper starts, and the keeper ends 2
+  // bytes before the end of the ring. Receiving the first leaves exactly
+  // room for the wide message, which starts there.
+  memset(s_wide_message, 0x11, FIRST);
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_wide_message, FIRST, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, send_message(mbfid, 5, KEEPER, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(FIRST, tk_rcv_mbf(mbfid, s_wide_received, TMO_POL));
+
+  for (INT i = 0; i < WIDE_MSGSZ; ++i) {
+    s_wide_message[i] = body_byte(9, i);
+  }
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_snd_mbf(mbfid, s_wide_message, WIDE_MSGSZ, TMO_POL));
+  static const unsigned char length[HEADER_BYTES] = {0x05, 0x03, 0x02, 0x01};
+  TEST_ASSERT_EQUAL_HEX8(length[0], s_wide_ring[WIDE_BYTES - 2]);
+  TEST_ASSERT_EQUAL_HEX8(length[1], s_wide_ring[WIDE_BYTES - 1]);
+  TEST_ASSERT_EQUAL_HEX8(length[2], s_wide_ring[0]);
+  TEST_ASSERT_EQUAL_HEX8(length[3], s_wide_ring[1]);
+
+  receive_ok(mbfid, 5, KEEPER, "the keeper");
+  memset(s_wide_received, OUT_SENTINEL, sizeof(s_wide_received));
+  TEST_ASSERT_EQUAL_INT(WIDE_MSGSZ,
+                        tk_rcv_mbf(mbfid, s_wide_received, TMO_POL));
+  TEST_ASSERT_EQUAL_MEMORY(s_wide_message, s_wide_received, WIDE_MSGSZ);
+  for (size_t i = WIDE_MSGSZ; i < sizeof(s_wide_received); ++i) {
+    TEST_ASSERT_EQUAL_HEX8(OUT_SENTINEL, s_wide_received[i]);
+  }
+  TEST_ASSERT_EQUAL_INT(E_TMOUT, tk_rcv_mbf(mbfid, s_wide_received, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  host_check_kernel_state();
+}
+
+// A message fits when the free space holds its 4-byte length and its body. A
+// ring filled exactly to the last byte is full, not empty: it refuses even the
+// smallest message, and gives back what it holds in order.
+static void
+test_tk_snd_mbf_fits_exactly_when_free_space_is_length_and_body(void) {
+  enum { FIT_BYTES = 16, FIT_MAXMSZ = 12 };
+  static const struct {
+    const char *name;
+    INT before; // Size of a message sent first; 0 for none.
+    INT msgsz;
+    ER expected;
+  } rows[] = {
+      {"an empty ring exactly fits", 0, FIT_MAXMSZ, E_OK},
+      {"free space is the length and the body", 3, 5, E_OK},
+      {"free space is one byte short", 3, 6, E_TMOUT},
+      {"free space is the length alone", 8, 1, E_TMOUT},
+      {"free space is below the length", 9, 1, E_TMOUT},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    run_a_task();
+    ID mbfid = create_ring(TA_TFIFO, FIT_BYTES, FIT_MAXMSZ);
+    if (rows[i].before != 0) {
+      send_ok(mbfid, 1, rows[i].before, where);
+    }
+    ring_snapshot_t before;
+    take_ring_snapshot(&before);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        rows[i].expected, send_message(mbfid, 2, rows[i].msgsz, TMO_POL),
+        where);
+    if (rows[i].expected != E_OK) {
+      assert_ring_unchanged(&before, where);
+    } else {
+      take_ring_snapshot(&before);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_TMOUT, send_message(mbfid, 3, 1, TMO_POL),
+                                    where);
+      assert_ring_unchanged(&before, where);
+    }
+    if (rows[i].before != 0) {
+      receive_ok(mbfid, 1, rows[i].before, where);
+    }
+    if (rows[i].expected == E_OK) {
+      receive_ok(mbfid, 2, rows[i].msgsz, where);
+    }
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        E_TMOUT, tk_rcv_mbf(mbfid, s_received, TMO_POL), where);
+    check_guards(FIT_BYTES, where);
+  }
+  host_check_kernel_state();
+}
+
+// Random sends and receives against a model of the ring: each send fits when
+// the model's free space holds its length and body, each receive returns the
+// oldest message the model holds. Sizes differ and the positions travel round
+// the ring many times, so FIFO order holds across the wrap.
+static void test_tk_snd_and_rcv_mbf_keep_fifo_order_across_wraps(void) {
+  enum { MODEL_BYTES = 29, MODEL_MAXMSZ = 11, OPERATIONS = 2000, QUEUE = 8 };
+  run_a_task();
+  ID mbfid = create_ring(TA_TFIFO, MODEL_BYTES, MODEL_MAXMSZ);
+  UINT seeds[QUEUE];
+  INT sizes[QUEUE];
+  UINT head = 0;
+  UINT count = 0;
+  INT free_bytes = MODEL_BYTES;
+  UINT random = 12345;
+  UINT next_seed = 1;
+  UINT sent = 0;
+  UINT wrapped = 0;
+  INT written = 0;
+
+  for (UINT op = 0; op < OPERATIONS; ++op) {
+    char where[64];
+    snprintf(where, sizeof(where), "operation %u", (unsigned)op);
+    if (host_next_random(&random) % 2 == 0) {
+      const INT msgsz = (INT)(host_next_random(&random) % MODEL_MAXMSZ) + 1;
+      const BOOL fits = free_bytes >= HEADER_BYTES + msgsz;
+      TEST_ASSERT_EQUAL_INT_MESSAGE(
+          fits ? E_OK : E_TMOUT, send_message(mbfid, next_seed, msgsz, TMO_POL),
+          where);
+      if (fits) {
+        TEST_ASSERT_LESS_THAN_UINT_MESSAGE(QUEUE, count, where);
+        seeds[(head + count) % QUEUE] = next_seed;
+        sizes[(head + count) % QUEUE] = msgsz;
+        ++count;
+        ++next_seed;
+        ++sent;
+        free_bytes -= HEADER_BYTES + msgsz;
+        written += HEADER_BYTES + msgsz;
+        if (written >= MODEL_BYTES) {
+          written -= MODEL_BYTES;
+          ++wrapped;
+        }
+      }
+    } else if (count == 0) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(
+          E_TMOUT, tk_rcv_mbf(mbfid, s_received, TMO_POL), where);
+    } else {
+      receive_ok(mbfid, seeds[head], sizes[head], where);
+      free_bytes += HEADER_BYTES + sizes[head];
+      head = (head + 1) % QUEUE;
+      --count;
+    }
+  }
+  check_guards(MODEL_BYTES, "after the random operations");
+  // The sequence must have done what it is here for.
+  TEST_ASSERT_GREATER_THAN_UINT(OPERATIONS / 4, sent);
+  TEST_ASSERT_GREATER_THAN_UINT(20, wrapped);
+  host_check_kernel_state();
+}
+
+// A call that would have to wait polls with E_TMOUT and, until waits are
+// implemented, refuses any other time limit with E_NOSPT. Either way it
+// changes nothing, the receiver's buffer included. That covers a ring of size
+// 0, a full ring, an empty one, and messages whose length and body cannot fit
+// any ring, at sizes where adding the 4-byte length overflows INT.
+static void test_tk_snd_and_rcv_mbf_that_would_wait_poll_or_report_nospt(void) {
+  enum { SMALL_BYTES = 8 };
+  typedef enum { SEND, RECEIVE } call_t;
+  static const struct {
+    const char *name;
+    SZ bufsz;
+    INT maxmsz;
+    INT before; // Size of a message sent first; 0 for none.
+    call_t call;
+    INT msgsz;
+  } rows[] = {
+      {"send to a ring of size 0", 0, 4, 0, SEND, 1},
+      {"receive from a ring of size 0", 0, 4, 0, RECEIVE, 0},
+      {"send to a full ring", SMALL_BYTES, 4, 4, SEND, 1},
+      {"receive from an empty ring", SMALL_BYTES, 4, 0, RECEIVE, 0},
+      {"INT_MAX bytes to a ring of size 0", 0, INT_MAX, 0, SEND, INT_MAX},
+      {"INT_MAX - 3 bytes to a ring of size 0", 0, INT_MAX, 0, SEND,
+       INT_MAX - 3},
+      {"INT_MAX bytes to an empty ring", SMALL_BYTES, INT_MAX, 0, SEND,
+       INT_MAX},
+      {"INT_MAX - 3 bytes to an empty ring", SMALL_BYTES, INT_MAX, 0, SEND,
+       INT_MAX - 3},
+  };
+  static const struct {
+    TMO tmout;
+    ER expected;
+  } limits[] = {
+      {TMO_POL, E_TMOUT}, {HOST_WAIT_MS, E_NOSPT}, {TMO_FEVR, E_NOSPT}};
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    for (UINT k = 0; k < HOST_COUNT(limits); ++k) {
+      char where[96];
+      snprintf(where, sizeof(where), "%s, limit %d", rows[i].name,
+               (int)limits[k].tmout);
+      host_reset();
+      run_a_task();
+      ID mbfid = create_ring(TA_TFIFO, rows[i].bufsz, rows[i].maxmsz);
+      if (rows[i].before != 0) {
+        send_ok(mbfid, 1, rows[i].before, where);
+      }
+      ring_snapshot_t before;
+      take_ring_snapshot(&before);
+      // A send of INT_MAX bytes reads past s_message if it copies at all;
+      // ASan reports it.
+      const INT result =
+          rows[i].call == SEND
+              ? tk_snd_mbf(mbfid, s_message, rows[i].msgsz, limits[k].tmout)
+              : tk_rcv_mbf(mbfid, s_received, limits[k].tmout);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(limits[k].expected, result, where);
+      assert_ring_unchanged(&before, where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// A call that needs no wait succeeds whatever its time limit.
+static void test_tk_snd_and_rcv_mbf_without_wait_succeed_for_every_limit(void) {
+  static const TMO limits[] = {TMO_POL, HOST_WAIT_MS, TMO_FEVR};
+  run_a_task();
+  ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+  for (UINT k = 0; k < HOST_COUNT(limits); ++k) {
+    char where[32];
+    snprintf(where, sizeof(where), "limit %d", (int)limits[k]);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        E_OK, send_message(mbfid, k + 1, 3, limits[k]), where);
+    receive_expect(mbfid, k + 1, 3, limits[k], where);
+  }
+  host_check_kernel_state();
+}
+
+// A deleted message buffer leaves nothing behind for the next one made in the
+// same control block over the same memory: the old message is gone, the whole
+// ring is free again, and the positions start over.
+static void test_tk_cre_mbf_starts_a_recreated_ring_empty(void) {
+  enum { RECREATED_MAXMSZ = RING_BYTES - HEADER_BYTES };
+  run_a_task();
+  exhaust_message_buffers();
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(TEST_MBF_ID));
+  memset(s_guarded, GUARD, sizeof(s_guarded));
+  memset(s_ring, RING_FILL, RING_BYTES);
+  ID mbfid = create_message_buffer(TA_USERBUF | TA_TFIFO, RING_BYTES,
+                                   RECREATED_MAXMSZ, s_ring);
+  TEST_ASSERT_EQUAL(TEST_MBF_ID, mbfid);
+  // Both positions away from 0, and a message left in the ring.
+  send_ok(mbfid, 1, 5, "the first message");
+  receive_ok(mbfid, 1, 5, "the first message");
+  send_ok(mbfid, 2, 7, "the message left behind");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+
+  ID again = create_message_buffer(TA_USERBUF | TA_TFIFO, RING_BYTES,
+                                   RECREATED_MAXMSZ, s_ring);
+  TEST_ASSERT_EQUAL(TEST_MBF_ID, again);
+  TEST_ASSERT_EQUAL_INT(E_TMOUT, tk_rcv_mbf(again, s_received, TMO_POL));
+  // Only a ring that is wholly free takes a message of its whole size.
+  send_ok(again, 3, RECREATED_MAXMSZ, "a message as large as the ring");
+  receive_ok(again, 3, RECREATED_MAXMSZ, "a message as large as the ring");
+  send_ok(again, 4, 2, "a message unlike the earlier ones");
+  receive_ok(again, 4, 2, "a message unlike the earlier ones");
+  check_guards(RING_BYTES, "the recreated ring");
+
+  for (ID id = 1; id <= CFN_MAX_MBFID; ++id) {
+    TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(id));
+  }
+  host_check_kernel_state();
+}
+
+// Errors from a task: those in the arguments the buffer does not hold first,
+// then E_NOEXS, then a size above the maximum of the buffer (which needs the
+// buffer, so a deleted one reports E_NOEXS even for it). A refusal changes
+// nothing, even with room in the ring.
+static void
+test_tk_snd_and_rcv_mbf_report_errors_in_order_without_changes(void) {
+  typedef enum { SEND, RECEIVE } call_t;
+  enum { DELETED = -1 };
+  static const struct {
+    const char *name;
+    call_t call;
+    ID id; // 0 for the buffer the test made; DELETED for a deleted one.
+    BOOL null_msg;
+    INT msgsz;
+    TMO tmout;
+    ER expected;
+  } rows[] = {
+      {"send: size 0", SEND, 0, FALSE, 0, TMO_POL, E_PAR},
+      {"send: size -1", SEND, 0, FALSE, -1, TMO_POL, E_PAR},
+      {"send: INT_MIN", SEND, 0, FALSE, INT_MIN, TMO_POL, E_PAR},
+      {"send: NULL message", SEND, 0, TRUE, 1, TMO_POL, E_PAR},
+      {"send: time below for ever", SEND, 0, FALSE, 1, TMO_FEVR - 1, E_PAR},
+      {"send: NULL message to a deleted buffer", SEND, DELETED, TRUE, 1,
+       TMO_POL, E_PAR},
+      {"send: to a deleted buffer", SEND, DELETED, FALSE, 1, TMO_POL, E_NOEXS},
+      {"send: above the old maximum to a deleted buffer", SEND, DELETED, FALSE,
+       RING_MAXMSZ + 1, TMO_POL, E_NOEXS},
+      {"send: above the maximum", SEND, 0, FALSE, RING_MAXMSZ + 1, TMO_POL,
+       E_PAR},
+      {"send: INT_MAX above the maximum", SEND, 0, FALSE, INT_MAX, TMO_FEVR,
+       E_PAR},
+      {"receive: NULL buffer", RECEIVE, 0, TRUE, 0, TMO_POL, E_PAR},
+      {"receive: time below for ever", RECEIVE, 0, FALSE, 0, TMO_FEVR - 1,
+       E_PAR},
+      {"receive: NULL buffer from a deleted buffer", RECEIVE, DELETED, TRUE, 0,
+       TMO_POL, E_PAR},
+      {"receive: from a deleted buffer", RECEIVE, DELETED, FALSE, 0, TMO_POL,
+       E_NOEXS},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    run_a_task();
+    ID mbfid = create_ring(TA_TFIFO, RING_BYTES, RING_MAXMSZ);
+    send_ok(mbfid, 1, 3, where); // A receive could succeed.
+    ID id = mbfid;
+    if (rows[i].id == DELETED) {
+      id = create_message_buffer(TA_USERBUF | TA_TFIFO, RING_BYTES, RING_MAXMSZ,
+                                 s_buffers[1]);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mbf(id), where);
+    }
+    ring_snapshot_t before;
+    take_ring_snapshot(&before);
+    const INT result =
+        rows[i].call == SEND
+            ? tk_snd_mbf(id, rows[i].null_msg ? NULL : s_message, rows[i].msgsz,
+                         rows[i].tmout)
+            : tk_rcv_mbf(id, rows[i].null_msg ? NULL : s_received,
+                         rows[i].tmout);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(rows[i].expected, result, where);
+    assert_ring_unchanged(&before, where);
+  }
+  host_check_kernel_state();
+}
+
 void run_message_buffer_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mbf_checks_arguments_before_isr_and_limit);
@@ -276,4 +791,12 @@ void run_message_buffer_tests(void) {
   RUN_TEST(test_tk_cre_and_del_mbf_allow_task_di_and_restore_disabled_state);
   RUN_TEST(test_tk_cre_mbf_reuses_deleted_slot_and_refuses_when_full);
   RUN_TEST(test_tk_del_mbf_checks_id_then_context_then_existence);
+  RUN_TEST(test_tk_snd_and_rcv_mbf_wrap_length_and_body_at_every_start);
+  RUN_TEST(test_tk_snd_and_rcv_mbf_carry_all_four_bytes_of_the_length);
+  RUN_TEST(test_tk_snd_mbf_fits_exactly_when_free_space_is_length_and_body);
+  RUN_TEST(test_tk_snd_and_rcv_mbf_keep_fifo_order_across_wraps);
+  RUN_TEST(test_tk_snd_and_rcv_mbf_that_would_wait_poll_or_report_nospt);
+  RUN_TEST(test_tk_snd_and_rcv_mbf_without_wait_succeed_for_every_limit);
+  RUN_TEST(test_tk_cre_mbf_starts_a_recreated_ring_empty);
+  RUN_TEST(test_tk_snd_and_rcv_mbf_report_errors_in_order_without_changes);
 }

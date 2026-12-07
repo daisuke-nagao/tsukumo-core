@@ -13,18 +13,21 @@
 // state, including MIE on.
 //
 // A refusal is checked to change nothing the kernel keeps: every task, ready
-// queue, timer queue, semaphore, event flag and mailbox as bytes, the current
+// queue, timer queue, semaphore, event flag, mailbox and message buffer as
+// bytes, the ring of the message buffer, the current
 // and next task, and the context switch requests (the writes to the software
 // interrupt register; its level is no use, setup may have left it set).
 // host_check_kernel_queues() is not enough for this: it accepts a task that is
 // waiting without being on any queue.
 //
 // Errors in the arguments come first (except the E_PAR of tk_wai_sem() for a
-// count above the maximum, which needs the semaphore and comes after E_NOEXS),
+// count above the maximum, which needs the semaphore and comes after E_NOEXS,
+// and that of tk_snd_mbf() for a size above the maximum, for the same reason),
 // and the check comes before the object checks (E_NOEXS, E_OBJ), the immediate
 // success and the poll.
 
 #include <stdio.h>
+#include <string.h>
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -36,49 +39,87 @@ static const UINT FLAG_SENTINEL = 0xdeadbeefU;
 
 enum { UNUSED_ID = 2 }; // No object of any kind has this ID in the fixture.
 
-typedef enum { API_DLY, API_SLP, API_SEM, API_FLG, API_MBX, API_COUNT } api_t;
+typedef enum {
+  API_DLY,
+  API_SLP,
+  API_SEM,
+  API_FLG,
+  API_MBX,
+  API_SND_MBF,
+  API_RCV_MBF,
+  API_COUNT
+} api_t;
 
 static const char *const api_name[API_COUNT] = {
-    "tk_dly_tsk", "tk_slp_tsk", "tk_wai_sem", "tk_wai_flg", "tk_rcv_mbx"};
+    "tk_dly_tsk", "tk_slp_tsk", "tk_wai_sem", "tk_wai_flg",
+    "tk_rcv_mbx", "tk_snd_mbf", "tk_rcv_mbf"};
+
+enum {
+  MBF_BYTES = 32,
+  MBF_MAXMSZ = 8,
+  MBF_SENTINEL = 0xc3,
+  MBF_RING_FILL = 0xe7,
+  MBF_MESSAGE_FILL = 0x96
+};
 
 static ID s_self;
 static ID s_other;
 static host_objects_t s_obj;
 static T_MSG s_message;
 static T_MSG s_sentinel;
+static ID s_mbfid;
+static unsigned char s_ring[MBF_BYTES];
+static unsigned char s_mbf_message[MBF_MAXMSZ];
+static unsigned char s_mbf_received[MBF_MAXMSZ];
 
 // Two tasks of one priority (the first one runs) and one object of each kind.
 // The priorities must be equal: a refusal that wrongly yielded would change
 // nothing visible when the running task is alone at its priority.
 // With ready set every call that could succeed at once has what it needs: a
 // wake-up request is queued for the running task, the semaphore has a unit, the
-// flag is set and the mailbox holds a message.
+// flag is set, the mailbox holds a message and the message buffer holds one
+// with room for another. Otherwise the message buffer has a ring of size 0, so
+// both a send and a receive would wait.
 static void fresh(BOOL ready) {
   s_self = host_make_task(HOST_HIGH_PRIORITY);
   s_other = host_make_task(HOST_HIGH_PRIORITY);
   s_obj = host_make_objects();
+  // Values the kernel never writes, so a write before the refusal shows.
+  memset(s_ring, MBF_RING_FILL, sizeof(s_ring));
+  memset(s_mbf_message, MBF_MESSAGE_FILL, sizeof(s_mbf_message));
+  const T_CMBF pk_cmbf = {.mbfatr = TA_USERBUF | TA_TFIFO,
+                          .bufsz = ready ? MBF_BYTES : 0,
+                          .maxmsz = MBF_MAXMSZ,
+                          .bufptr = s_ring};
+  s_mbfid = tk_cre_mbf(&pk_cmbf);
+  TEST_ASSERT_GREATER_THAN(0, s_mbfid);
   host_set_current(s_self);
   if (ready) {
     tkmc_tcbs[s_self - 1].wupcnt = 1; // tk_wup_tsk() refuses a self-wakeup.
     TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_obj.semid, 1));
     TEST_ASSERT_EQUAL(E_OK, tk_set_flg(s_obj.flgid, 0x1));
     TEST_ASSERT_EQUAL(E_OK, tk_snd_mbx(s_obj.mbxid, &s_message));
+    TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(s_mbfid, s_mbf_message, 1, TMO_POL));
   }
 }
 
 // One call of a wait API. The ID and the arguments that matter to the checks
-// are in the row; USE_FIXTURE_ID takes the ID of the object in the fixture.
-enum { USE_FIXTURE_ID = -1000 };
+// are in the row; USE_FIXTURE_ID takes the ID of the object in the fixture,
+// and USE_DELETED_MBF_ID that of a message buffer made and deleted for the
+// row.
+enum { USE_FIXTURE_ID = -1000, USE_DELETED_MBF_ID = -1001 };
 
 typedef struct {
   const char *label;
   api_t api;
   ID id;
-  INT cnt;
+  INT cnt; // tk_wai_sem(): the count; tk_snd_mbf(): the message size.
   TMO tmo;
   UINT waiptn;
   UINT wfmode;
-  BOOL null_output; // Flag/mailbox: no place to put the output.
+  // tk_wai_flg(), tk_rcv_mbx(), tk_rcv_mbf(): no place for the output;
+  // tk_snd_mbf(): no message.
+  BOOL null_output;
   ER expected;
 } row_t;
 
@@ -98,6 +139,13 @@ static ER call_row(const row_t *row, UINT *flgptn, T_MSG **message) {
   case API_MBX:
     return tk_rcv_mbx(row->id == USE_FIXTURE_ID ? s_obj.mbxid : row->id,
                       row->null_output ? NULL : message, row->tmo);
+  case API_SND_MBF:
+    return tk_snd_mbf(row->id == USE_FIXTURE_ID ? s_mbfid : row->id,
+                      row->null_output ? NULL : s_mbf_message, row->cnt,
+                      row->tmo);
+  case API_RCV_MBF:
+    return tk_rcv_mbf(row->id == USE_FIXTURE_ID ? s_mbfid : row->id,
+                      row->null_output ? NULL : s_mbf_received, row->tmo);
   case API_COUNT:
     break;
   }
@@ -142,6 +190,9 @@ static void check_call_in(const context_t *context, const row_t *row) {
   }
   host_snapshot_t before;
   host_take_snapshot(&before);
+  unsigned char ring[sizeof(s_ring)];
+  memcpy(ring, s_ring, sizeof(ring));
+  memset(s_mbf_received, MBF_SENTINEL, sizeof(s_mbf_received));
 
   const host_context_t entered = host_enter(FALSE, context->interrupts_off);
   tkmc_isr_depth = context->isr_depth;
@@ -154,6 +205,10 @@ static void check_call_in(const context_t *context, const row_t *row) {
   TEST_ASSERT_EQUAL_INT_MESSAGE(row->expected, ercd, label);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(FLAG_SENTINEL, flgptn, label);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, message, label);
+  for (UINT i = 0; i < sizeof(s_mbf_received); ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(MBF_SENTINEL, s_mbf_received[i], label);
+  }
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(ring, s_ring, sizeof(ring), label);
   host_assert_unchanged(&before, label);
   host_check_kernel_queues();
 }
@@ -192,6 +247,24 @@ static void test_wait_context_argument_errors_come_before_context_check(void) {
        HOST_WAIT_MS, 1, TWF_ORW, TRUE, E_PAR},
       {"tk_rcv_mbx: time below for ever", API_MBX, USE_FIXTURE_ID, 1,
        TMO_FEVR - 1, 1, TWF_ORW, FALSE, E_PAR},
+      {"tk_snd_mbf: ID 0", API_SND_MBF, 0, 1, HOST_WAIT_MS, 1, TWF_ORW, FALSE,
+       E_ID},
+      {"tk_snd_mbf: ID too large", API_SND_MBF, CFN_MAX_MBFID + 1, 1,
+       HOST_WAIT_MS, 1, TWF_ORW, FALSE, E_ID},
+      {"tk_snd_mbf: size 0", API_SND_MBF, USE_FIXTURE_ID, 0, HOST_WAIT_MS, 1,
+       TWF_ORW, FALSE, E_PAR},
+      {"tk_snd_mbf: no message", API_SND_MBF, USE_FIXTURE_ID, 1, HOST_WAIT_MS,
+       1, TWF_ORW, TRUE, E_PAR},
+      {"tk_snd_mbf: time below for ever", API_SND_MBF, USE_FIXTURE_ID, 1,
+       TMO_FEVR - 1, 1, TWF_ORW, FALSE, E_PAR},
+      {"tk_rcv_mbf: ID 0", API_RCV_MBF, 0, 1, HOST_WAIT_MS, 1, TWF_ORW, FALSE,
+       E_ID},
+      {"tk_rcv_mbf: ID too large", API_RCV_MBF, CFN_MAX_MBFID + 1, 1,
+       HOST_WAIT_MS, 1, TWF_ORW, FALSE, E_ID},
+      {"tk_rcv_mbf: no place for the message", API_RCV_MBF, USE_FIXTURE_ID, 1,
+       HOST_WAIT_MS, 1, TWF_ORW, TRUE, E_PAR},
+      {"tk_rcv_mbf: time below for ever", API_RCV_MBF, USE_FIXTURE_ID, 1,
+       TMO_FEVR - 1, 1, TWF_ORW, FALSE, E_PAR},
   };
   for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
     host_reset();
@@ -201,9 +274,23 @@ static void test_wait_context_argument_errors_come_before_context_check(void) {
 }
 
 // An object that does not exist is not reported ahead of the context: the
-// check comes before the object is looked at.
+// check comes before the object is looked at. Nor is a message size above the
+// maximum of the buffer, which needs the buffer.
 static void test_wait_context_check_comes_before_object_checks(void) {
   const row_t rows[] = {
+      {"tk_snd_mbf: no such message buffer", API_SND_MBF, UNUSED_ID, 1,
+       HOST_WAIT_MS, 1, TWF_ORW, FALSE, E_CTX},
+      {"tk_snd_mbf: size above the maximum", API_SND_MBF, USE_FIXTURE_ID,
+       MBF_MAXMSZ + 1, HOST_WAIT_MS, 1, TWF_ORW, FALSE, E_CTX},
+      {"tk_rcv_mbf: no such message buffer", API_RCV_MBF, UNUSED_ID, 1,
+       HOST_WAIT_MS, 1, TWF_ORW, FALSE, E_CTX},
+      {"tk_snd_mbf: deleted message buffer", API_SND_MBF, USE_DELETED_MBF_ID, 1,
+       HOST_WAIT_MS, 1, TWF_ORW, FALSE, E_CTX},
+      {"tk_snd_mbf: deleted message buffer, size above its maximum",
+       API_SND_MBF, USE_DELETED_MBF_ID, MBF_MAXMSZ + 1, HOST_WAIT_MS, 1,
+       TWF_ORW, FALSE, E_CTX},
+      {"tk_rcv_mbf: deleted message buffer", API_RCV_MBF, USE_DELETED_MBF_ID, 1,
+       HOST_WAIT_MS, 1, TWF_ORW, FALSE, E_CTX},
       {"tk_wai_sem: no such semaphore", API_SEM, UNUSED_ID, 1, HOST_WAIT_MS, 1,
        TWF_ORW, FALSE, E_CTX},
       {"tk_wai_flg: no such flag", API_FLG, UNUSED_ID, 1, HOST_WAIT_MS, 1,
@@ -214,7 +301,18 @@ static void test_wait_context_check_comes_before_object_checks(void) {
   for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
     host_reset();
     fresh(FALSE);
-    check_call_in(&TASK_IN_DI, &rows[i]);
+    row_t row = rows[i];
+    if (row.id == USE_DELETED_MBF_ID) {
+      static unsigned char ring[MBF_BYTES];
+      const T_CMBF pk_cmbf = {.mbfatr = TA_USERBUF | TA_TFIFO,
+                              .bufsz = sizeof(ring),
+                              .maxmsz = MBF_MAXMSZ,
+                              .bufptr = ring};
+      row.id = tk_cre_mbf(&pk_cmbf);
+      TEST_ASSERT_GREATER_THAN(0, row.id);
+      TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(row.id));
+    }
+    check_call_in(&TASK_IN_DI, &row);
   }
 }
 
@@ -348,6 +446,26 @@ test_wait_context_isr_and_absent_current_keep_argument_error_priority(void) {
       {"tk_rcv_mbx: no such mailbox", API_MBX, UNUSED_ID, 1, TMO_POL, 1,
        TWF_ORW, FALSE, E_CTX},
       {"tk_rcv_mbx: no place for the message", API_MBX, USE_FIXTURE_ID, 1,
+       TMO_POL, 1, TWF_ORW, TRUE, E_PAR},
+      {"tk_snd_mbf: time -2", API_SND_MBF, USE_FIXTURE_ID, 1, -2, 1, TWF_ORW,
+       FALSE, E_PAR},
+      {"tk_snd_mbf: ID 0", API_SND_MBF, 0, 1, TMO_POL, 1, TWF_ORW, FALSE, E_ID},
+      {"tk_snd_mbf: no such message buffer", API_SND_MBF, UNUSED_ID, 1, TMO_POL,
+       1, TWF_ORW, FALSE, E_CTX},
+      {"tk_snd_mbf: size 0", API_SND_MBF, USE_FIXTURE_ID, 0, TMO_POL, 1,
+       TWF_ORW, FALSE, E_PAR},
+      {"tk_snd_mbf: no message", API_SND_MBF, USE_FIXTURE_ID, 1, TMO_POL, 1,
+       TWF_ORW, TRUE, E_PAR},
+      // Above the maximum of the buffer: that needs the buffer, so the context
+      // check comes first.
+      {"tk_snd_mbf: size above the maximum", API_SND_MBF, USE_FIXTURE_ID,
+       MBF_MAXMSZ + 1, TMO_POL, 1, TWF_ORW, FALSE, E_CTX},
+      {"tk_rcv_mbf: time -2", API_RCV_MBF, USE_FIXTURE_ID, 1, -2, 1, TWF_ORW,
+       FALSE, E_PAR},
+      {"tk_rcv_mbf: ID 0", API_RCV_MBF, 0, 1, TMO_POL, 1, TWF_ORW, FALSE, E_ID},
+      {"tk_rcv_mbf: no such message buffer", API_RCV_MBF, UNUSED_ID, 1, TMO_POL,
+       1, TWF_ORW, FALSE, E_CTX},
+      {"tk_rcv_mbf: no place for the message", API_RCV_MBF, USE_FIXTURE_ID, 1,
        TMO_POL, 1, TWF_ORW, TRUE, E_PAR},
   };
   for (UINT c = 0; c < HOST_COUNT(contexts); ++c) {

@@ -24,6 +24,10 @@ _Static_assert(_Generic(&tk_set_utc, ER (*)(const SYSTIM *): 1, default: 0),
                "CONST must make the tk_set_utc() parameter const");
 _Static_assert(_Generic(&tk_cre_mbf, ID (*)(const T_CMBF *): 1, default: 0),
                "CONST must make the tk_cre_mbf() parameter const");
+_Static_assert(_Generic(&tk_snd_mbf,
+                   ER (*)(ID, const void *, INT, TMO): 1,
+                   default: 0),
+               "CONST must make the tk_snd_mbf() message const");
 #else
 _Static_assert(_Generic(&tk_cre_tsk, ID (*)(T_CTSK *): 1, default: 0),
                "disabled CONST must leave the public parameter mutable");
@@ -31,9 +35,15 @@ _Static_assert(_Generic(&tk_set_utc, ER (*)(SYSTIM *): 1, default: 0),
                "disabled CONST must leave the tk_set_utc() parameter mutable");
 _Static_assert(_Generic(&tk_cre_mbf, ID (*)(T_CMBF *): 1, default: 0),
                "disabled CONST must leave the tk_cre_mbf() parameter mutable");
+_Static_assert(_Generic(&tk_snd_mbf,
+                   ER (*)(ID, void *, INT, TMO): 1,
+                   default: 0),
+               "disabled CONST must leave the tk_snd_mbf() message mutable");
 #endif
 _Static_assert(_Generic(&tk_del_mbf, ER (*)(ID): 1, default: 0),
                "tk_del_mbf() must return ER and take an ID");
+_Static_assert(_Generic(&tk_rcv_mbf, INT (*)(ID, void *, TMO): 1, default: 0),
+               "tk_rcv_mbf() must return INT and take a mutable buffer");
 #if defined(__riscv) && __riscv_xlen == 32
 _Static_assert(sizeof(T_CMBF) == 20 && offsetof(T_CMBF, exinf) == 0 &&
                    offsetof(T_CMBF, mbfatr) == 4 &&
