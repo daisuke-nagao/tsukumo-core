@@ -115,11 +115,11 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 | `semaphore` | Semaphores: `tk_cre_sem()`, `tk_wai_sem()`, `tk_sig_sem()`, `tk_del_sem()`, including the order in which a new request may take units ahead of the tasks that wait. | See [semaphore-order-mutation.md](semaphore-order-mutation.md). |
 | `semaphore-wait-release` | Where a signalled unit goes when the head of the wait queue leaves unserved, by a time-out, by `tk_rel_wai()` or by the deletion of the semaphore. Each under `TA_TFIFO` and `TA_TPRI`, with `TA_FIRST` and with `TA_CNT`. | |
 | `mailbox` | Mailboxes: `tk_cre_mbx()`, `tk_snd_mbx()`, `tk_rcv_mbx()`, `tk_del_mbx()`. | |
-| `message-buffer` | Creating and deleting message buffers from a task: `tk_cre_mbf()`, `tk_del_mbf()`, including a deleted ID, every slot in use, and a task with interrupts disabled. | The PC unit tests check the refusals; `task-context-isr` checks the calls from a real timer trap. |
+| `message-buffer` | Message buffers from a task: `tk_cre_mbf()`, `tk_del_mbf()`, including a deleted ID, every slot in use, and a task with interrupts disabled; and `tk_snd_mbf()`, `tk_rcv_mbf()` without waits, with messages of odd sizes in a ring of an odd size at an odd address, so that the 4-byte size is split 1\|3, 2\|2 and 3\|1 at the end of the ring, and between two tasks. | The PC unit tests check the refusals; `task-context-isr` checks the calls from a real timer trap. |
 | `memset` | `tkmc_memset()`, from a copy of `kernel/memset.c` built with the undefined-shift check in trap mode. The kernel builds its fill word by a multiplication; an undefined shift there would stop the kernel at an illegal-instruction trap, and `test/panic_hook.c` prints the cause. | The same matrix runs on the PC with UBSan (`test/host/test_memset.c`). |
 | `memcpy` | `tkmc_memcpy()` and `tkmc_memset()` of the kernel library as callers get them, on bytes and on objects of other types. | |
 | `ioport` | `in_b()`, `in_h()`, `in_d()`, `out_b()`, `out_h()` and `out_d()` of `sys/ioport.h`, on a RAM buffer with guard bytes: the width and address of each access, and the low and high words of a double word. | RAM cannot show the order of the two word accesses of `in_d()`/`out_d()`. |
-| `wait-context` | The wait calls `tk_dly_tsk()`, `tk_slp_tsk()`, `tk_wai_sem()`, `tk_wai_flg()` and `tk_rcv_mbx()` return `E_CTX` and change nothing when a task calls them with interrupts disabled by `DI()`. | Real traps are covered by the `task-context-*` suites. |
+| `wait-context` | The wait calls `tk_dly_tsk()`, `tk_slp_tsk()`, `tk_wai_sem()`, `tk_wai_flg()`, `tk_rcv_mbx()`, `tk_snd_mbf()` and `tk_rcv_mbf()` return `E_CTX` and change nothing when a task calls them with interrupts disabled by `DI()`. | Real traps are covered by the `task-context-*` suites. |
 | `interrupt-state` | `EI()` puts back the interrupt state that `DI()` saved, whatever the state is when `EI()` runs, and `EI(0)` turns interrupts on. It also checks that `DI(status)` fills a caller's variable named `status`: the macro used to declare a local of that name, which hid the caller's variable. | |
 | `wakeup-context` | `tk_wup_tsk()` called from the real timer trap: the ISR that interrupted a task may queue a wake-up request for that task, while the task itself may not. | Uses a link-time wrap of `tkmc_timer_handler()`. See [wakeup-context-mutation.md](wakeup-context-mutation.md). |
 | `interrupt` | External interrupts through the PLIC, the interrupt stack and nested handlers. | See [The interrupt suite](#the-interrupt-suite). |
@@ -144,6 +144,7 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 | --- | --- | --- |
 | `idle-halt` | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite). |
 | `mailbox-cost` | How long mailbox calls keep interrupts disabled. | See [The mailbox-cost suite](#the-mailbox-cost-suite). |
+| `mbf-cost` | How long a message buffer send and receive keep interrupts disabled. | See [The mbf-cost suite](#the-mbf-cost-suite). |
 | `timer-cost` | How long the timer interrupt handler runs when many timed waits end in one tick. | See [The timer-cost suite](#the-timer-cost-suite). |
 | `timer-cost-max` | The worst cases of `timer-cost` again, at the kernel's limit of 31 waits. | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
 
@@ -285,6 +286,24 @@ long the call keeps interrupts disabled.
 
 See [mailbox-di-budget.md](mailbox-di-budget.md) for the budget and the
 measurements.
+
+### The mbf-cost suite
+
+`qemu-mbf-cost` reads `minstret` around one `tk_snd_mbf()` and one
+`tk_rcv_mbf()`, which gives how long each keeps interrupts disabled. Both copy
+the message one byte at a time, so the time grows with the message.
+
+- A message of `PROMISED_MESSAGE` (256) bytes is sent and received in one
+  piece, with its 4-byte size split at the end of the ring, and with its body
+  split there. Each call is held to the budget `BUDGET_INSTRUCTIONS` of
+  `test/cost.h`.
+- A message of 1 byte and one of 256 bytes give the cost of a byte, and the
+  larger must cost more.
+- Before each measured send the case checks where the ring's next write is,
+  and afterwards that the size went there; after the receive it checks the
+  bytes.
+
+See [mbf-di-budget.md](mbf-di-budget.md) for the budget and the measurements.
 
 ### The timer-cost suite
 

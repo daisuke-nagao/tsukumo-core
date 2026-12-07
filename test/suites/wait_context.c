@@ -30,8 +30,23 @@ _Static_assert(LATE_CHILD_PRIORITY > TEST_CASE_PRIORITY,
 static ID s_sem;
 static ID s_flg;
 static ID s_mbx;
+static ID s_mbf;
 static T_MSG s_message;
 static T_MSG s_sentinel;
+
+enum { MBF_BYTES = 32, MBF_MAX_MESSAGE = 8, MBF_MESSAGE = 5, UNWRITTEN = 0xc3 };
+static UB s_mbf_ring[MBF_BYTES];
+static UB s_mbf_message[MBF_MAX_MESSAGE] = {1, 2, 3, 4, 5};
+static UB s_mbf_received[MBF_MAX_MESSAGE];
+
+// bufsz 0 makes every send and receive wait; otherwise the ring is empty.
+static void create_message_buffer(SZ bufsz) {
+  s_mbf = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                               .bufsz = bufsz,
+                               .maxmsz = MBF_MAX_MESSAGE,
+                               .bufptr = s_mbf_ring});
+  TEST_ASSERT_GREATER_THAN(0, s_mbf);
+}
 
 typedef struct {
   ER ercd;
@@ -91,6 +106,12 @@ static ER receive_message(void) {
   T_MSG *message = NULL;
   return tk_rcv_mbx(s_mbx, &message, WAIT_MS);
 }
+static ER send_to_buffer(void) {
+  return tk_snd_mbf(s_mbf, s_mbf_message, MBF_MESSAGE, WAIT_MS);
+}
+static ER receive_from_buffer(void) {
+  return tk_rcv_mbf(s_mbf, s_mbf_received, WAIT_MS);
+}
 
 static void tk_dly_tsk_with_interrupts_off_is_refused(void) {
   check_refused_with_interrupts_off(call_dly_tsk);
@@ -111,6 +132,18 @@ static void tk_wai_flg_with_interrupts_off_is_refused(void) {
   s_flg = tk_cre_flg(&(T_CFLG){.flgatr = TA_WSGL});
   TEST_ASSERT_GREATER_THAN(0, s_flg);
   check_refused_with_interrupts_off(wait_flag);
+}
+
+static void tk_snd_mbf_with_interrupts_off_is_refused(void) {
+  create_message_buffer(0);
+  check_refused_with_interrupts_off(send_to_buffer);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_mbf));
+}
+
+static void tk_rcv_mbf_with_interrupts_off_is_refused(void) {
+  create_message_buffer(MBF_BYTES);
+  check_refused_with_interrupts_off(receive_from_buffer);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_mbf));
 }
 
 static void tk_rcv_mbx_with_interrupts_off_is_refused(void) {
@@ -196,6 +229,42 @@ static void tk_rcv_mbx_refusal_keeps_message(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_mbx(s_mbx));
 }
 
+// The message stays in the buffer and the receiver's area is not written.
+static void tk_rcv_mbf_refusal_keeps_message(void) {
+  create_message_buffer(MBF_BYTES);
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_snd_mbf(s_mbf, s_mbf_message, MBF_MESSAGE, TMO_POL));
+  for (UINT i = 0; i < MBF_MAX_MESSAGE; ++i) {
+    s_mbf_received[i] = UNWRITTEN;
+  }
+  UINT intsts;
+  DI(intsts);
+  INT refused = tk_rcv_mbf(s_mbf, s_mbf_received, TMO_POL);
+  EI(intsts);
+  interrupts_on();
+  TEST_ASSERT_EQUAL(E_CTX, refused);
+  for (UINT i = 0; i < MBF_MAX_MESSAGE; ++i) {
+    TEST_ASSERT_EQUAL_HEX8(UNWRITTEN, s_mbf_received[i]);
+  }
+  TEST_ASSERT_EQUAL(MBF_MESSAGE, tk_rcv_mbf(s_mbf, s_mbf_received, TMO_POL));
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(s_mbf_message, s_mbf_received, MBF_MESSAGE);
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(s_mbf, s_mbf_received, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_mbf));
+}
+
+// A refused send puts nothing in the buffer.
+static void tk_snd_mbf_refusal_sends_nothing(void) {
+  create_message_buffer(MBF_BYTES);
+  UINT intsts;
+  DI(intsts);
+  ER refused = tk_snd_mbf(s_mbf, s_mbf_message, MBF_MESSAGE, TMO_POL);
+  EI(intsts);
+  interrupts_on();
+  TEST_ASSERT_EQUAL(E_CTX, refused);
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(s_mbf, s_mbf_received, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_mbf));
+}
+
 // tk_dly_tsk(0) is the wait that does not block. With interrupts on it returns
 // E_OK at once, and with them still on.
 static void tk_dly_tsk_zero_with_interrupts_on_returns_with_them_on(void) {
@@ -214,10 +283,14 @@ static const test_case_t s_cases[] = {
     CASE(tk_wai_sem_with_interrupts_off_is_refused),
     CASE(tk_wai_flg_with_interrupts_off_is_refused),
     CASE(tk_rcv_mbx_with_interrupts_off_is_refused),
+    CASE(tk_snd_mbf_with_interrupts_off_is_refused),
+    CASE(tk_rcv_mbf_with_interrupts_off_is_refused),
     CASE(tk_slp_tsk_refusal_keeps_wakeup_request),
     CASE(tk_wai_sem_refusal_keeps_unit),
     CASE(tk_wai_flg_refusal_keeps_pattern),
     CASE(tk_rcv_mbx_refusal_keeps_message),
+    CASE(tk_rcv_mbf_refusal_keeps_message),
+    CASE(tk_snd_mbf_refusal_sends_nothing),
     CASE(tk_dly_tsk_zero_with_interrupts_on_returns_with_them_on),
 };
 

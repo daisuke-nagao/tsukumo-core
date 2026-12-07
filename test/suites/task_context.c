@@ -83,8 +83,14 @@ static struct {
   UW msip;
 } snapshot;
 
-static ID semid, flgid, mbxid, gate;
+static ID semid, flgid, mbxid, mbfid, gate;
 static T_MSG message, sentinel;
+// The message buffer of the wait probes has room for a message and, once a
+// task runs, holds one, so a send and a receive could succeed at once.
+enum { WAIT_MBF_BYTES = 32, WAIT_MBF_MAX_MESSAGE = 8, WAIT_MBF_MESSAGE = 3 };
+static UB wait_mbf_ring[WAIT_MBF_BYTES], wait_mbf_ring_before[WAIT_MBF_BYTES];
+static UB wait_mbf_message[WAIT_MBF_MAX_MESSAGE];
+static UB wait_mbf_received[WAIT_MBF_MAX_MESSAGE];
 static volatile ID probe_task, probe_sem, probe_flag, probe_mbx,
     probe_deleted_mbx;
 // A message buffer the case creates, which the ISR fails to delete.
@@ -145,15 +151,32 @@ static void make_objects(void) {
   semid = tk_cre_sem(&(T_CSEM){.maxsem = 1, .isemcnt = 1});
   flgid = tk_cre_flg(&(T_CFLG){.flgatr = TA_WSGL, .iflgptn = 1});
   mbxid = tk_cre_mbx(&(T_CMBX){.mbxatr = TA_TFIFO});
-  if (semid <= 0 || flgid <= 0 || mbxid <= 0 ||
+  mbfid = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                               .bufsz = WAIT_MBF_BYTES,
+                               .maxmsz = WAIT_MBF_MAX_MESSAGE,
+                               .bufptr = wait_mbf_ring});
+  for (UINT i = 0; i < WAIT_MBF_MAX_MESSAGE; ++i) {
+    wait_mbf_message[i] = (UB)(0xa0 + i);
+  }
+  if (semid <= 0 || flgid <= 0 || mbxid <= 0 || mbfid <= 0 ||
       tk_snd_mbx(mbxid, &message) != E_OK) {
     fail("object setup");
+  }
+  // Before the first task runs tk_snd_mbf() refuses every call, so there the
+  // ring stays empty and only the send could succeed at once.
+  if (current != NULL &&
+      tk_snd_mbf(mbfid, wait_mbf_message, WAIT_MBF_MESSAGE, TMO_POL) != E_OK) {
+    fail("message buffer setup");
   }
 }
 
 static void delete_objects(void) {
   ER sem_deleted = tk_del_sem(semid);
   ER mbx_deleted = tk_del_mbx(mbxid);
+  ER mbf_deleted = tk_del_mbf(mbfid);
+  if (mbf_deleted != E_OK) {
+    fail("could not delete the fixture message buffer");
+  }
   if (sem_deleted != E_OK) {
     fail("could not delete the fixture semaphore");
   }
@@ -172,9 +195,14 @@ static void probe_waits(void) {
       EI(0);
     }
     for (UINT limit = 0; limit < 3; ++limit) {
-      for (UINT api = 0; api < 5; ++api) {
+      for (UINT api = 0; api < 7; ++api) {
         UINT pattern = SENTINEL;
         T_MSG *received = &sentinel;
+        for (UINT i = 0; i < WAIT_MBF_MAX_MESSAGE; ++i) {
+          wait_mbf_received[i] = (UB)SENTINEL;
+        }
+        test_copy_bytes(wait_mbf_ring_before, wait_mbf_ring,
+                        sizeof(wait_mbf_ring));
         capture();
         ER result;
         switch (api) {
@@ -191,12 +219,27 @@ static void probe_waits(void) {
           result =
               tk_wai_flg(flgid, 1, TWF_ORW | TWF_CLR, &pattern, limits[limit]);
           break;
-        default:
+        case 4:
           result = tk_rcv_mbx(mbxid, &received, limits[limit]);
           break;
+        case 5:
+          result = tk_snd_mbf(mbfid, wait_mbf_message, WAIT_MBF_MESSAGE,
+                              limits[limit]);
+          break;
+        default:
+          result = tk_rcv_mbf(mbfid, wait_mbf_received, limits[limit]);
+          break;
+        }
+        BOOL received_untouched = TRUE;
+        for (UINT i = 0; i < WAIT_MBF_MAX_MESSAGE; ++i) {
+          received_untouched &= wait_mbf_received[i] == (UB)SENTINEL;
         }
         if (result != E_CTX || test_irq_enabled() != (BOOL)irq ||
-            pattern != SENTINEL || received != &sentinel || !unchanged()) {
+            pattern != SENTINEL || received != &sentinel ||
+            !received_untouched ||
+            !test_equal_bytes(wait_mbf_ring_before, wait_mbf_ring,
+                              sizeof(wait_mbf_ring)) ||
+            !unchanged()) {
           fail("wait refusal changed state, output or interrupt status");
         }
       }

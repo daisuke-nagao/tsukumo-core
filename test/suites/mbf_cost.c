@@ -1,0 +1,198 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// How long a message buffer call keeps interrupts disabled. tk_snd_mbf() and
+// tk_rcv_mbf() copy the message one byte at a time with interrupts off, so
+// the section grows with the message. The kernel promises the budget
+// (BUDGET_INSTRUCTIONS, as for qemu-mailbox-cost and qemu-timer-cost) for
+// messages of up to PROMISED_MESSAGE bytes; a larger message keeps interrupts
+// off for longer. The guest's retired-instruction counter gives the length:
+// with interrupts disabled throughout, the count between two reads around a
+// call is the length of the section.
+//
+// Each call is measured where the message lies in the ring in one of three
+// ways: in one piece, with its 4-byte size split at the end of the ring, and
+// with its body split there. One message cannot have both split. Before the
+// measured send the case checks where the ring's next write is; after it,
+// that the size went there; after the measured receive, the bytes. A call
+// that took another path would otherwise pass for the wrong reason.
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "cost.h"
+#include "runner.h"
+
+enum {
+  // The longest message the budget is promised for. See
+  // docs/developer/notes/mbf-di-budget.md.
+  PROMISED_MESSAGE = 256,
+  RING_BYTES = 1024,
+  SIZE_BYTES = 4,
+  KEEPER = 1,
+  // Where the measured message starts in the ring.
+  START_IN_ONE_PIECE = 100,
+  START_SIZE_SPLIT = RING_BYTES - 2,
+  START_BODY_SPLIT = RING_BYTES - SIZE_BYTES - PROMISED_MESSAGE / 2,
+};
+
+static UB s_ring[RING_BYTES];
+static UB s_message[RING_BYTES];
+static UB s_received[RING_BYTES];
+
+// The ring starts filled with 0xff, which is no byte of any size the cases
+// check, so a size found in it was written by the case that looks for it.
+static ID create_ring(void) {
+  for (UINT i = 0; i < RING_BYTES; ++i) {
+    s_ring[i] = 0xff;
+  }
+  ID mbfid = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                  .bufsz = RING_BYTES,
+                                  .maxmsz = RING_BYTES - SIZE_BYTES,
+                                  .bufptr = s_ring});
+  TEST_ASSERT_GREATER_THAN(E_OK, mbfid);
+  return mbfid;
+}
+
+static UB size_byte(INT size, UINT i) { return (UB)((UINT)size >> (8 * i)); }
+
+static BOOL size_is_at(UINT position, INT size) {
+  for (UINT i = 0; i < SIZE_BYTES; ++i) {
+    if (s_ring[(position + i) % RING_BYTES] != size_byte(size, i)) {
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+// Leaves one message of KEEPER bytes in the ring, ending at start, so that the
+// next message is written at start. The ring is not empty afterwards, so an
+// implementation that moves its positions back to 0 when the ring empties
+// ends up at the same place.
+static void place_next_write_at(ID mbfid, UINT start) {
+  const UINT keeper_at =
+      (start + RING_BYTES - SIZE_BYTES - KEEPER) % RING_BYTES;
+  const INT filler = (INT)keeper_at - SIZE_BYTES;
+  if (keeper_at != 0) {
+    TEST_ASSERT_GREATER_THAN_INT(0, filler);
+    TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_message, filler, TMO_POL));
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_message, KEEPER, TMO_POL));
+  if (keeper_at != 0) {
+    TEST_ASSERT_EQUAL_INT(filler, tk_rcv_mbf(mbfid, s_received, TMO_POL));
+  }
+  TEST_ASSERT_TRUE_MESSAGE(size_is_at(keeper_at, KEEPER),
+                           "the keeper is not where the case put it");
+}
+
+// Waits for a tick edge, so that no tick handler runs inside the measurement
+// that follows: the next tick is 10 ms, far more than any call here, away.
+static void start_on_a_tick_edge(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(1));
+}
+
+typedef struct {
+  UW send;
+  UW receive;
+} cost_t;
+
+// The instructions of one send and one receive of a message of size bytes
+// written at start.
+static cost_t measure(UINT start, INT size) {
+  ID mbfid = create_ring();
+  place_next_write_at(mbfid, start);
+  for (INT i = 0; i < size; ++i) {
+    s_message[i] = (UB)(i * 7 + 3);
+  }
+
+  start_on_a_tick_edge();
+  UW before = test_instret();
+  ER sent = tk_snd_mbf(mbfid, s_message, size, TMO_POL);
+  cost_t cost = {.send = test_instret() - before};
+  TEST_ASSERT_EQUAL(E_OK, sent);
+  TEST_ASSERT_TRUE_MESSAGE(size_is_at(start, size),
+                           "the measured send wrote somewhere else");
+
+  TEST_ASSERT_EQUAL_INT(KEEPER, tk_rcv_mbf(mbfid, s_received, TMO_POL));
+  for (INT i = 0; i < size; ++i) {
+    s_received[i] = (UB)~s_message[i];
+  }
+  start_on_a_tick_edge();
+  before = test_instret();
+  INT received = tk_rcv_mbf(mbfid, s_received, TMO_POL);
+  cost.receive = test_instret() - before;
+  TEST_ASSERT_EQUAL_INT(size, received);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(s_message, s_received, size);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  return cost;
+}
+
+static void report(const char *label, const char *call, UW used) {
+  UnityPrint("mbf-cost: ");
+  UnityPrint(label);
+  UnityPrint(": ");
+  UnityPrint(call);
+  UnityPrint(" of ");
+  UnityPrintNumberUnsigned(PROMISED_MESSAGE);
+  UnityPrint(" bytes took ");
+  UnityPrintNumberUnsigned(used);
+  UnityPrint(" of ");
+  UnityPrintNumberUnsigned(BUDGET_INSTRUCTIONS);
+  UnityPrint(" budgeted instructions");
+  UNITY_PRINT_EOL();
+}
+
+static void check(const char *label, UINT start) {
+  cost_t cost = measure(start, PROMISED_MESSAGE);
+  report(label, "tk_snd_mbf", cost.send);
+  report(label, "tk_rcv_mbf", cost.receive);
+  TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(0, cost.send,
+                                        "minstret does not count");
+  TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(0, cost.receive,
+                                        "minstret does not count");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(BUDGET_INSTRUCTIONS, cost.send,
+                                         "the send is over the budget");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(BUDGET_INSTRUCTIONS, cost.receive,
+                                         "the receive is over the budget");
+}
+
+static void mbf_message_in_one_piece_stays_within_budget(void) {
+  check("in one piece", START_IN_ONE_PIECE);
+}
+
+static void mbf_message_with_split_size_stays_within_budget(void) {
+  check("size split", START_SIZE_SPLIT);
+}
+
+static void mbf_message_with_split_body_stays_within_budget(void) {
+  check("body split", START_BODY_SPLIT);
+}
+
+// The copy is what grows: a message of one byte and one of PROMISED_MESSAGE
+// bytes give the cost of a byte, which the report line shows. A copy that does
+// not grow with the message did not copy it.
+static void mbf_cost_grows_with_message_size(void) {
+  cost_t one = measure(START_IN_ONE_PIECE, 1);
+  cost_t full = measure(START_IN_ONE_PIECE, PROMISED_MESSAGE);
+  TEST_ASSERT_GREATER_THAN_UINT(one.send, full.send);
+  TEST_ASSERT_GREATER_THAN_UINT(one.receive, full.receive);
+  UnityPrint("mbf-cost: each byte took about ");
+  UnityPrintNumberUnsigned((full.send - one.send) / (PROMISED_MESSAGE - 1));
+  UnityPrint(" instructions to send and ");
+  UnityPrintNumberUnsigned((full.receive - one.receive) /
+                           (PROMISED_MESSAGE - 1));
+  UnityPrint(" to receive");
+  UNITY_PRINT_EOL();
+}
+
+static const test_case_t s_cases[] = {
+    CASE(mbf_message_in_one_piece_stays_within_budget),
+    CASE(mbf_message_with_split_size_stays_within_budget),
+    CASE(mbf_message_with_split_body_stays_within_budget),
+    CASE(mbf_cost_grows_with_message_size),
+};
+
+TEST_SUITE_MAIN("mbf-cost", s_cases, 20000)

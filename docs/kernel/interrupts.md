@@ -279,7 +279,6 @@ implements and applies the policy in the table to the others:
 The rules in this table are verified for calls from a single-level handler.
 For `tk_cre_mbf` and `tk_del_mbf` that check uses valid arguments; the PC tests
 check that the packet and ID are validated before `E_CTX`.
-For `tk_snd_mbf` and `tk_rcv_mbf` only the PC tests check the row so far.
 Calls from a nested handler need separate validation.
 This kernel has no quasi-task portion,
 another context that the API Notation section defines, so the specification's

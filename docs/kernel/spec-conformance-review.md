@@ -79,7 +79,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
   calls associated with `TK_SUPPORT_INTCTRL`.
 - Assembly task and external-interrupt entries use the documented
   [RV32 assembly contract](assembly-entry.md). The remaining evidence gaps
-  concern message buffer send and receive on the target, three or more
+  concern message buffer waits, three or more
   distinct active sources, handler stack use outside
   the measured fixture, real hardware and more than one hart. The
   [deep nesting record](../developer/notes/deep-interrupt-nesting-validation.md)
@@ -162,8 +162,8 @@ and the [extended synchronization and communication chapter](https://tron-forum.
 | `tk_rcv_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `mailbox`. Removal of the first message, polling, finite and endless waits, and the return paths for timeout, deletion and success. |
 | `tk_cre_mbf` | Checked / Defined choice | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `message-buffer`, `task-context-isr`. Caller-owned storage, attributes, packet validation, zero capacity, simulated interrupt context, and exhaustion. |
 | `tk_del_mbf` | Checked | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `message-buffer`, `task-context-isr`. ID validation, simulated interrupt context, object deletion, and ID reuse. |
-| `tk_snd_mbf` | Checked / Difference / Defined choice / Evidence gap | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait_context.c`. Copy into the ring at every start position, the fit rule, `msgsz > maxmsz` after `E_NOEXS`, the context check, and the provisional `E_NOSPT` for a send that would wait. |
-| `tk_rcv_mbf` | Checked / Difference / Defined choice / Evidence gap | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait_context.c`. FIFO order across the end of the ring, the returned size, the bytes written, the context check, and the provisional `E_NOSPT` for a receive that would wait. |
+| `tk_snd_mbf` | Checked / Difference / Defined choice / Evidence gap | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait_context.c`, `message-buffer`, `wait-context`, `task-context-isr`, `task-context-no-current-wait`, `mbf-cost`. Copy into the ring at every start position, the fit rule, `msgsz > maxmsz` after `E_NOEXS`, the context check, and the provisional `E_NOSPT` for a send that would wait. |
+| `tk_rcv_mbf` | Checked / Difference / Defined choice / Evidence gap | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait_context.c`, `message-buffer`, `wait-context`, `task-context-isr`, `task-context-no-current-wait`, `mbf-cost`. FIFO order across the end of the ring, the returned size, the bytes written, the context check, and the provisional `E_NOSPT` for a receive that would wait. |
 
 Supplemental probes passed for a semaphore count of 32767, mailbox priority
 `INT_MAX`, equal message priorities, event-flag bit 31 and the pattern
@@ -290,10 +290,11 @@ follows the largest value.
 
 ## Evidence gaps
 
-### Message buffer send and receive
+### Message buffer waits
 
-Host tests cover `tk_snd_mbf` and `tk_rcv_mbf` without waits. QEMU coverage,
-instruction counts and the waits are pending.
+Host tests and QEMU suites cover `tk_snd_mbf` and `tk_rcv_mbf` without waits,
+and `mbf-cost` holds a send and a receive of up to 256 bytes to the
+instruction budget. The waits are pending.
 
 ### Interrupt nesting beyond two levels
 
@@ -334,11 +335,12 @@ presets and test commands in more detail.
 
 3. For focused target checks, run only the suites the inventory names:
    `task-create`, `task-restart`, `task-timer`, `wakeup-context`, `semaphore`,
-   `event-flag`, `mailbox`, `interrupt`, `task-context`, `wait-context` and
-   `system-time`.
+   `event-flag`, `mailbox`, `message-buffer`, `interrupt`, `task-context`,
+   `wait-context`, `system-time` and `mbf-cost`.
    Pass `ctest -R` a regular expression that matches their CTest names
-   (`qemu-<name>`). With the default instruction-count clock, each suite also
-   has a `qemu-<name>-hostclock` test, which the same expression matches.
+   (`qemu-<name>`). With the default instruction-count clock, each suite but
+   `mbf-cost`, which counts instructions, also has a `qemu-<name>-hostclock`
+   test, which the same expression matches.
 
 ### Compile the consumer snippets
 

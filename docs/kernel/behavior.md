@@ -161,8 +161,7 @@ disabled. The `task-context-*` QEMU suites call them from a real timer
 interrupt and before the first task starts, when there is no current task. In
 the timer handler they also clear every enable bit in `mie`, turn `MIE` on, and
 check that each wait call still returns `E_CTX` and changes nothing. The PC
-unit tests cover the same contexts. `tk_snd_mbf` and `tk_rcv_mbf` are so far
-covered by the PC unit tests only; the QEMU suites do not call them yet.
+unit tests cover the same contexts.
 
 ## Waiting for event flags
 
