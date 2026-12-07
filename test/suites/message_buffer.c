@@ -6,11 +6,11 @@
 
 // Tests of message buffers from a task: creating and deleting them (tk_cre_mbf,
 // tk_del_mbf), sending and receiving without waits (tk_snd_mbf, tk_rcv_mbf),
-// and receive waits. The PC unit tests check every refusal and the queues;
-// these cases check that the calls work on the target: 32-bit addresses, a
-// ring at an odd address, and the size, bytes and causes a receiving task
-// sees. Calls from a real interrupt handler are checked by the
-// task-context-isr suite.
+// and receive and send waits. The PC unit tests check every refusal and the
+// queues; these cases check that the calls work on the target: 32-bit
+// addresses, a ring at an odd address, and the size, bytes and causes a
+// receiving or sending task sees. Calls from a real interrupt handler are
+// checked by the task-context-isr suite.
 //
 // Every case deletes the buffers it creates. A case that stops at a failed
 // assert leaves them behind, and the kernel has CFN_MAX_MBFID.
@@ -345,6 +345,137 @@ static void message_buffer_receive_wait_ends_without_message(void) {
   }
 }
 
+// Send waits. A sender of a higher priority than the case starts at once and
+// waits; whatever ends its wait lets it run before the call that ended it
+// returns to the case. It sends from its own buffer, which the kernel reads
+// only when it passes the message on, and records what tk_snd_mbf() returned.
+enum {
+  WAITING_SENDER_PRIORITY = TEST_CASE_PRIORITY - 1,
+  // A message that, with its size, fills wait_ring.
+  FILLING_MESSAGE = sizeof(wait_ring) - 4,
+  SEND_LIMIT_MS = 30,
+};
+_Static_assert(WAITING_SENDER_PRIORITY < TEST_CASE_PRIORITY,
+               "the sender must start, and resume, before the case goes on");
+
+typedef struct {
+  ID mbfid;
+  INT msgsz;
+  volatile ER result;
+  UB bytes[WAIT_MAX_MESSAGE];
+} sender_t;
+
+static void waiting_sender(void *arg) {
+  sender_t *s = arg;
+  s->result = tk_snd_mbf(s->mbfid, s->bytes, s->msgsz, TMO_FEVR);
+  test_checkpoint();
+}
+
+static UB sent_byte(UINT seed, INT i) {
+  return (UB)(seed * 29U + (UINT)i * 3U + 1U);
+}
+
+// Starts a sender of msgsz bytes of the message of seed on mbfid, and checks
+// that it waits.
+static ID start_sender(sender_t *s, ID mbfid, INT msgsz, UINT seed) {
+  s->mbfid = mbfid;
+  s->msgsz = msgsz;
+  s->result = NOT_RETURNED;
+  for (INT i = 0; i < msgsz; ++i) {
+    s->bytes[i] = sent_byte(seed, i);
+  }
+  ID tskid = test_spawn(waiting_sender, WAITING_SENDER_PRIORITY, s);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(tskid));
+  TEST_ASSERT_EQUAL_INT(NOT_RETURNED, s->result);
+  return tskid;
+}
+
+// Receives a message with TMO_POL and checks that it is msgsz bytes of the
+// message of seed.
+static void receive_message_of(ID mbfid, UINT seed, INT msgsz) {
+  UB got[RECEIVED_BYTES];
+  TEST_ASSERT_EQUAL_INT(msgsz, tk_rcv_mbf(mbfid, got, TMO_POL));
+  for (INT i = 0; i < msgsz; ++i) {
+    TEST_ASSERT_EQUAL_HEX8(sent_byte(seed, i), got[i]);
+  }
+}
+
+// A task that waits to send returns E_OK once a receive takes its message:
+// into a full ring, which a receive frees; and straight from the sender, in a
+// ring of size 0 (the send comes first, the receive takes it over) and for a
+// message larger than the ring. The receives are polls, which succeed because
+// the sender waits, and the message arrives whole.
+static void
+message_buffer_waiting_sender_returns_once_its_message_is_taken(void) {
+  static const struct {
+    SZ bufsz;
+    BOOL full; // The ring holds a message of FILLING_MESSAGE bytes first.
+    INT msgsz;
+  } rows[] = {
+      {sizeof(wait_ring), TRUE, 5},
+      {0, FALSE, WAIT_MAX_MESSAGE},
+      {sizeof(wait_ring) / 2, FALSE, WAIT_MAX_MESSAGE},
+  };
+  for (UINT row = 0; row < sizeof(rows) / sizeof(rows[0]); ++row) {
+    static sender_t s;
+    ID mbfid = create_wait_buffer(rows[row].bufsz);
+    if (rows[row].full) {
+      UB filling[FILLING_MESSAGE];
+      for (INT i = 0; i < FILLING_MESSAGE; ++i) {
+        filling[i] = sent_byte(0, i);
+      }
+      TEST_ASSERT_EQUAL(E_OK,
+                        tk_snd_mbf(mbfid, filling, FILLING_MESSAGE, TMO_POL));
+    }
+    start_sender(&s, mbfid, rows[row].msgsz, row + 1);
+
+    if (rows[row].full) {
+      receive_message_of(mbfid, 0, FILLING_MESSAGE);
+      test_join_expect(row + 1);
+      TEST_ASSERT_EQUAL_INT(E_OK, s.result);
+      receive_message_of(mbfid, row + 1, rows[row].msgsz);
+    } else {
+      receive_message_of(mbfid, row + 1, rows[row].msgsz);
+      test_join_expect(row + 1);
+      TEST_ASSERT_EQUAL_INT(E_OK, s.result);
+    }
+    UB none[WAIT_MAX_MESSAGE];
+    TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(mbfid, none, TMO_POL));
+    TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  }
+}
+
+// A send wait that ends without the message sent returns why, and the message
+// never reaches the ring: E_TMOUT when its limit runs out, E_RLWAI after
+// tk_rel_wai(), E_DLT when the buffer is deleted.
+static void message_buffer_send_wait_ends_without_sending(void) {
+  UB filling[FILLING_MESSAGE];
+  for (INT i = 0; i < FILLING_MESSAGE; ++i) {
+    filling[i] = sent_byte(0, i);
+  }
+  ID mbfid = create_wait_buffer(sizeof(wait_ring));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, filling, FILLING_MESSAGE, TMO_POL));
+  UB late = sent_byte(9, 0);
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_snd_mbf(mbfid, &late, 1, SEND_LIMIT_MS));
+
+  static sender_t released;
+  ID tskid = start_sender(&released, mbfid, 1, 1);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(tskid));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(E_RLWAI, released.result);
+
+  receive_message_of(mbfid, 0, FILLING_MESSAGE);
+  UB none[WAIT_MAX_MESSAGE];
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(mbfid, none, TMO_POL));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, filling, FILLING_MESSAGE, TMO_POL));
+  static sender_t deleted;
+  start_sender(&deleted, mbfid, 1, 2);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(mbfid));
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL_INT(E_DLT, deleted.result);
+}
+
 static const test_case_t cases[] = {
     CASE(message_buffer_deleted_id_reports_no_object),
     CASE(message_buffer_slots_run_out_and_come_back_on_delete),
@@ -353,5 +484,7 @@ static const test_case_t cases[] = {
     CASE(message_buffer_passes_messages_of_odd_sizes_between_tasks),
     CASE(message_buffer_waiting_receiver_gets_message_a_send_copies),
     CASE(message_buffer_receive_wait_ends_without_message),
+    CASE(message_buffer_waiting_sender_returns_once_its_message_is_taken),
+    CASE(message_buffer_send_wait_ends_without_sending),
 };
 TEST_SUITE_MAIN("message-buffer", cases, 5000)

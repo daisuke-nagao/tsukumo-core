@@ -138,7 +138,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_sig_tev` - Send task event
 * [x] `tk_slp_tsk` - Transition self-task to wakeup wait state
 * [ ] `tk_slp_tsk_u` - Transition self-task to wakeup wait state (microsecond unit)
-* [x] `tk_snd_mbf` - Send to message buffer (no send wait yet; see [message buffer send and receive](#message-buffer-send-and-receive))
+* [x] `tk_snd_mbf` - Send to message buffer (provisional: see [message buffer send and receive](#message-buffer-send-and-receive))
 * [ ] `tk_snd_mbf_u` - Send to message buffer (microsecond unit)
 * [x] `tk_snd_mbx` - Send to mailbox
 * [ ] `tk_sta_alm` - Start alarm handler
@@ -319,20 +319,42 @@ Both are wait calls (see
 an ISR, from a task with interrupts disabled, or with no current task they
 return `E_CTX`, even for `TMO_POL`.
 
-A receive from an empty ring returns `E_TMOUT` for `TMO_POL`; with any other
-`tmout` the task waits. Receivers wait in the order they began, under `TA_TPRI`
-too, which orders senders only. A send to a buffer with a waiting receiver
-copies the message straight into the first receiver's `msg`, not through the
-ring, and succeeds even for `TMO_POL`. That is how a ring of size 0 passes a
-message, and how a message larger than the ring passes. A receive wait ends
-with `E_TMOUT` when `tmout` runs out, `E_RLWAI` after `tk_rel_wai`, and `E_DLT`
-when the buffer is deleted; then nothing is written to `msg`.
+A receive that finds no message, in the ring or from a waiting sender (see
+below), returns `E_TMOUT` for `TMO_POL`; with any other `tmout` the task waits.
+Receivers wait in the order they began, under `TA_TPRI` too, which orders
+senders only. A send to a buffer with a waiting receiver copies the message
+straight into the first receiver's `msg`, not through the ring, and succeeds
+even for `TMO_POL`. That is how a ring of size 0 passes a message, and how a
+message larger than the ring passes. A receive wait ends with `E_TMOUT` when
+`tmout` runs out, `E_RLWAI` after `tk_rel_wai`, and `E_DLT` when the buffer is
+deleted; then nothing is written to `msg`.
 
-Sending does not wait yet. A send that does not fit, with no receiver waiting,
-returns `E_TMOUT` for `TMO_POL` and `E_NOSPT` for any other `tmout`, and
-changes nothing. This is provisional: send waits will replace the `E_NOSPT`.
-Until then a send to a ring of size 0 succeeds only when a receiver waits. A
-call that needs no wait succeeds whatever its `tmout`.
+With no receiver waiting, a send goes into the ring at once only when it fits
+and no sender waits before it: none waits, or the buffer is `TA_TPRI` and the
+send has a higher priority than the first sender. Otherwise it returns
+`E_TMOUT` for `TMO_POL`, changing nothing, and with any other `tmout` the task
+waits. Senders wait in the order they began under `TA_TFIFO`, and under
+`TA_TPRI` by priority, then in the order they began. `msg` must stay valid
+while the sender waits: the kernel copies it when the message goes on, not
+when the send begins.
+
+A receive sends the messages of the waiting senders into the ring, first sender
+first, as long as they fit, and stops at the first that does not: a later,
+shorter message does not go ahead of it. A receive that finds the ring empty
+while a sender waits takes the message straight from the first sender, and
+succeeds even for `TMO_POL`. That is how a ring of size 0 passes a message when
+the send comes first, and how a message larger than the ring passes then. A
+send wait ends with `E_TMOUT` when `tmout` runs out, `E_RLWAI` after
+`tk_rel_wai`, and `E_DLT` when the buffer is deleted; then the message is not
+sent. A call that needs no wait succeeds whatever its `tmout`.
+
+When the first sender leaves its wait without its message sent (`E_TMOUT` or
+`E_RLWAI`), the senders behind it do not move on at once. They wait for the
+next receive, which sends them as above, even when their messages would fit
+before it. Until then a new send that would fit waits too, unless under
+`TA_TPRI` it outranks the first of them. This is provisional, and may differ from the specification's rule that the waiting
+messages go on in queue order whenever there is room: a later change will let
+the senders behind go when the first one leaves.
 
 ## TSK_SELF
 

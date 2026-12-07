@@ -1,8 +1,8 @@
 # Interrupt-disabled time of a message buffer send and receive
 
 This note records the instruction budget for `tk_snd_mbf()` and `tk_rcv_mbf()`,
-the message size the kernel promises it for, and the counts in each build. Read
-it before you change the copy in
+the conditions the kernel promises it for, and the counts in each build. Read
+it before you change the copy or the handling of waiting senders in
 [message_buffer.c](../../../kernel/message_buffer.c), or when you need to know
 how long a message buffer call keeps interrupts disabled.
 
@@ -11,24 +11,61 @@ how long a message buffer call keeps interrupts disabled.
 - `tk_snd_mbf()` and `tk_rcv_mbf()` copy the message one byte at a time with
   interrupts disabled, so the time grows with the message: about 23
   instructions per byte in `debug` and about 11 in the optimized presets.
+- A receive that frees room in the ring also sends the messages of the waiting
+  senders into it, as many as fit, so its time also grows with the number of
+  senders it sends: about 500 instructions per sender of 5 bytes in `debug`,
+  and 129 to 168 in the optimized presets.
 - The budget is 31250 instructions for one call, the budget of the timer
   handler in [timer-delay-budget.md](timer-delay-budget.md) and of the mailbox
   send in [mailbox-di-budget.md](mailbox-di-budget.md).
 - The kernel promises the budget for messages of up to 256 bytes
-  (`PROMISED_MESSAGE` in `test/suites/mbf_cost.c`). A message of 256 bytes
-  took at most 6262 instructions (20% of the budget) in `debug` and at most
-  2931 (9.4%) in `minsizerel`.
-- A send to a task that waits to receive copies the message straight into the
-  task's buffer, which costs less than a copy into the ring: 4617
-  instructions for 256 bytes in `debug`, 1396 in `minsizerel`. A ring of size
-  0 costs the same.
+  (`PROMISED_MESSAGE` in `test/suites/mbf_cost.c`): for a send, for a receive
+  that sends no waiting message into the ring after it, as in a ring of size 0
+  or one too small for the next waiting message, and for the receive that
+  sends waiting messages in the case below. A send or receive of 256 bytes
+  through the ring took at most 6312 instructions (20% of the budget) in
+  `debug` and at most 2946 (9.4%) in `minsizerel`.
+- For a receive that sends waiting messages, the kernel promises the budget in
+  the case below: a receive of 256 bytes that then sends the messages of 29
+  waiting senders, 5 bytes each. It took 20994 instructions (67%) in `debug`
+  and 7843 (25%) in `minsizerel`.
+- A send to a task that waits to receive, and a receive from a task that waits
+  to send, copy the message straight between the tasks, which costs less than
+  a copy through the ring: 4618 and 4656 instructions for 256 bytes in
+  `debug`, 1397 and 1415 in `minsizerel`. A ring of size 0 costs the same.
 - Where the message lies in the ring makes almost no difference: a split of
   the 4-byte size or of the body at the end of the ring adds at most 4
   instructions.
-- The kernel does not limit the message size beyond `maxmsz`. A larger message
+- The kernel does not limit the message size beyond `maxmsz`, nor the room a
+  receive leaves for waiting senders beyond `bufsz`. A larger message or ring
   is not refused; only the promise ends.
 - These are QEMU instruction counts. Hardware latency requires
   target-specific measurement.
+
+## What is promised for waiting senders
+
+A receive sends waiting messages into the room the ring has after it, so the
+copy grows with that room and the number of senders that fit in it. The case
+`mbf_receive_sending_most_waiting_senders_stays_within_budget` fixes both. Its
+named constants are the conditions of the promise:
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `PROMISED_MESSAGE` | 256 | The message the receive takes from the ring. |
+| `CHAIN_MAXMSZ` | 256 | `maxmsz` of the buffer. |
+| `CHAIN_SENDERS` | 29 | The senders that wait, all of which the receive sends. |
+| `CHAIN_MESSAGE` | 5 | The message of each sender. |
+| `CHAIN_RING_BYTES` | 261 | `bufsz`: room for the 256-byte message, and for exactly 29 messages of 5 bytes once it is gone. |
+
+At first the ring holds only the 256-byte message, and no sender fits beside
+it. The receive empties the ring and fills it again with all 29 messages.
+`CHAIN_MESSAGE` is the longest message for which all 29 fit after a receive of
+256 bytes in any ring where none of them fits before it.
+
+The kernel lets 30 tasks wait to send while a task receives (`CFN_MAX_TSKID`
+less the idle task and the receiver). The suite measures 29, one fewer,
+because its runner takes a task too. One more sender adds the per-sender count
+of the table below.
 
 ## What is measured
 
@@ -36,7 +73,7 @@ how long a message buffer call keeps interrupts disabled.
 one call made by a task, with no tick handler in between. None of the measured
 calls waits, and each keeps interrupts disabled from after its argument checks
 to its return, so the count covers that section and the few instructions
-around it. (A receive that waits enables interrupts while it waits.)
+around it. (A call that waits enables interrupts while it waits.)
 
 Each send and receive of a 256-byte message is measured in a 1024-byte ring
 where the message lies in one piece, with its size split at the end of the
@@ -53,28 +90,61 @@ instructions, before interrupts are enabled again. After the send the case
 checks that the ring is untouched, and after the receiver ran, the size and
 bytes it got.
 
+A receive of 256 bytes from a waiting sender is measured in a 16-byte ring,
+too small for the message, and in a ring of size 0, where the send came first.
+The sender has a lower priority, as the receiver above. The case checks that
+the ring is untouched and that the sender got `E_OK`.
+
+The receive that sends waiting messages is measured with 1, 2 and 29 senders in
+the ring of the promise. Before the receive the case walks the send queue to
+check that the senders wait in the order they began; after it, that every
+sender got `E_OK`, woke in that order, and that the ring holds their messages
+in it. The senders after the second may cost on average no more than the
+second did and 8 instructions, so a cost per sender that grows with the
+senders waiting fails even where the budget would still hold.
+
 ## Results
 
 Measured on 2026-12-07 (JST) with QEMU 11.1.0, `-icount shift=5`, the default
 of the presets. The counts are the same in every run of a build.
 
-| Preset | Send, in one piece | Send, size split | Send, body split | Receive, in one piece | Receive, size split | Receive, body split | Per byte | Send to a waiting receiver |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `debug` | 6258 | 6262 | 6262 | 6218 | 6222 | 6222 | 23 | 4617 |
-| `debug-lto` | 6245 | 6248 | 6248 | 6206 | 6209 | 6209 | 23 | 4603 |
-| `release` | 2913 | 2913 | 2913 | 2905 | 2905 | 2905 | 11 | 1389 |
-| `release-lto` | 2913 | 2913 | 2913 | 2905 | 2905 | 2905 | 11 | 1389 |
-| `relwithdebinfo` | 2913 | 2913 | 2913 | 2905 | 2905 | 2905 | 11 | 1389 |
-| `relwithdebinfo-lto` | 2913 | 2913 | 2913 | 2905 | 2905 | 2905 | 11 | 1389 |
-| `minsizerel` | 2931 | 2931 | 2931 | 2923 | 2923 | 2923 | 11 | 1396 |
-| `minsizerel-lto` | 2931 | 2931 | 2931 | 2923 | 2923 | 2923 | 11 | 1394 |
+Through the ring, 256 bytes:
 
-The send to a waiting receiver took the same count in the ring of size 0 as in
-the 1024-byte ring, in every preset.
+| Preset | Send, in one piece | Send, size split | Send, body split | Receive, in one piece | Receive, size split | Receive, body split | Per byte |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `debug` | 6308 | 6312 | 6312 | 6273 | 6277 | 6277 | 23 |
+| `debug-lto` | 6297 | 6300 | 6300 | 6260 | 6263 | 6263 | 23 |
+| `release` | 2917 | 2917 | 2917 | 2928 | 2928 | 2928 | 11 |
+| `release-lto` | 2917 | 2917 | 2917 | 2923 | 2923 | 2923 | 11 |
+| `relwithdebinfo` | 2917 | 2917 | 2917 | 2928 | 2928 | 2928 | 11 |
+| `relwithdebinfo-lto` | 2917 | 2917 | 2917 | 2923 | 2923 | 2923 | 11 |
+| `minsizerel` | 2943 | 2943 | 2943 | 2946 | 2946 | 2946 | 11 |
+| `minsizerel-lto` | 2943 | 2943 | 2943 | 2946 | 2946 | 2946 | 11 |
 
-At 23 instructions per byte, `debug` would reach the budget near 1350 bytes.
-The promise stays at 256 bytes, which leaves room for the waits that later
-changes add to the same calls.
+Straight between tasks, and a receive that sends waiting messages:
+
+| Preset | Send to a waiting receiver | Receive from a waiting sender | Receive, 1 sender | Receive, 29 senders | Per sender |
+| --- | --- | --- | --- | --- | --- |
+| `debug` | 4618 | 4656 | 6938 | 20994 | 502 |
+| `debug-lto` | 4606 | 4644 | 6923 | 20895 | 499 |
+| `release` | 1390 | 1413 | 3093 | 7153 | 145 |
+| `release-lto` | 1390 | 1409 | 3081 | 6693 | 129 |
+| `relwithdebinfo` | 1390 | 1413 | 3093 | 7153 | 145 |
+| `relwithdebinfo-lto` | 1390 | 1409 | 3081 | 6693 | 129 |
+| `minsizerel` | 1397 | 1415 | 3139 | 7843 | 168 |
+| `minsizerel-lto` | 1395 | 1413 | 3137 | 7841 | 168 |
+
+The copies straight between tasks took the same count in a ring of size 0 as
+in the other ring, in every preset. In every preset the second sender cost the
+same count as the later senders did on average.
+
+At 23 instructions per byte, `debug` would reach the budget with a single
+message near 1350 bytes; at about 500 instructions per sender it would reach it
+near 50 senders in the case above, more than the kernel has tasks. A larger
+`bufsz` lets a receive send more bytes of waiting messages into the ring, at
+the cost per byte above, up to the room the receive leaves in it. A larger
+`maxmsz` lets the message a receive takes itself, from the ring or straight
+from a waiting sender, be longer.
 
 ## How to reproduce the counts
 

@@ -9,9 +9,11 @@
 // the section grows with the message. The kernel promises the budget
 // (BUDGET_INSTRUCTIONS, as for qemu-mailbox-cost and qemu-timer-cost) for
 // messages of up to PROMISED_MESSAGE bytes; a larger message keeps interrupts
-// off for longer. The guest's retired-instruction counter gives the length:
-// with interrupts disabled throughout, the count between two reads around a
-// call is the length of the section.
+// off for longer. A receive that also sends the messages of waiting senders is
+// promised it under the conditions of the last case. The guest's
+// retired-instruction counter gives the length: with interrupts disabled
+// throughout, the count between two reads around a call is the length of the
+// section.
 //
 // Each call is measured where the message lies in the ring in one of three
 // ways: in one piece, with its 4-byte size split at the end of the ring, and
@@ -24,7 +26,9 @@
 #include <unity.h>
 
 #include "cost.h"
+#include "message_buffer.h"
 #include "runner.h"
+#include "task.h"
 
 enum {
   // The longest message the budget is promised for. See
@@ -262,6 +266,223 @@ static void mbf_handover_in_buffer_of_size_0_stays_within_budget(void) {
   check_send_to_receiver("to a waiting receiver, size 0", 0);
 }
 
+// A receive from a buffer whose ring is empty while a task waits to send takes
+// the message straight from the sender: in a ring too small for the message,
+// and in one of size 0, where the send came first. The sender has a lower
+// priority than the case and waits before the measurement; the receive makes
+// it ready without switching to it. The ring is checked to be untouched, and
+// the sender's result after it ran.
+enum {
+  SENDER_PRIORITY = TEST_CASE_PRIORITY + 1,
+  SMALL_RING_BYTES = 16,
+};
+_Static_assert(SENDER_PRIORITY > TEST_CASE_PRIORITY,
+               "the receive must not switch to a sender");
+_Static_assert(PROMISED_MESSAGE > SMALL_RING_BYTES - SIZE_BYTES,
+               "the message must not fit the small ring");
+
+static void sender(void *arg) {
+  (void)arg;
+  s_waiting_result =
+      tk_snd_mbf(s_waiting_mbf, s_message, PROMISED_MESSAGE, TMO_FEVR);
+  test_checkpoint();
+}
+
+static UW measure_receive_from_sender(SZ bufsz) {
+  for (UINT i = 0; i < RING_BYTES; ++i) {
+    s_ring[i] = RING_FILL;
+  }
+  s_waiting_mbf = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                       .bufsz = bufsz,
+                                       .maxmsz = RING_BYTES - SIZE_BYTES,
+                                       .bufptr = s_ring});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_waiting_mbf);
+  for (INT i = 0; i < PROMISED_MESSAGE; ++i) {
+    s_message[i] = (UB)(i * 7 + 3);
+    s_received[i] = (UB)~s_message[i];
+  }
+  s_waiting_result = NOT_RETURNED;
+  ID tskid = test_spawn(sender, SENDER_PRIORITY, NULL);
+
+  start_on_a_tick_edge();
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, test_task_state(tskid),
+                                 "the sender does not wait");
+  UW before = test_instret();
+  INT received = tk_rcv_mbf(s_waiting_mbf, s_received, TMO_POL);
+  UW used = test_instret() - before;
+  TEST_ASSERT_EQUAL_INT(PROMISED_MESSAGE, received);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(s_message, s_received, PROMISED_MESSAGE);
+  for (UINT i = 0; i < RING_BYTES; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(
+        RING_FILL, s_ring[i], "the measured receive went through the ring");
+  }
+
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(E_OK, s_waiting_result);
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(s_waiting_mbf, s_received, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_waiting_mbf));
+  return used;
+}
+
+static void check_receive_from_sender(const char *label, SZ bufsz) {
+  UW used = measure_receive_from_sender(bufsz);
+  report(label, "tk_rcv_mbf", used);
+  TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(0, used, "minstret does not count");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(BUDGET_INSTRUCTIONS, used,
+                                         "the receive is over the budget");
+}
+
+static void mbf_receive_from_waiting_sender_stays_within_budget(void) {
+  check_receive_from_sender("from a waiting sender", SMALL_RING_BYTES);
+}
+
+static void
+mbf_handover_from_sender_in_buffer_of_size_0_stays_within_budget(void) {
+  check_receive_from_sender("from a waiting sender, size 0", 0);
+}
+
+// A receive that frees room in the ring then sends the messages of the waiting
+// senders into it, as many as fit, so its section grows with the number of
+// senders it sends. The budget is promised for this case: a receive of
+// PROMISED_MESSAGE bytes from a ring of CHAIN_RING_BYTES (maxmsz
+// CHAIN_MAXMSZ) that holds only that message, while CHAIN_SENDERS tasks wait
+// to send CHAIN_MESSAGE bytes each. None fits beside the long message, and all
+// of them fit the ring the receive empties: CHAIN_MESSAGE is the longest
+// message for which they do. See docs/developer/notes/mbf-di-budget.md.
+//
+// The kernel lets CFN_MAX_TSKID - 2 tasks wait to send while a task receives:
+// all but the idle task and the receiver. CHAIN_SENDERS is one fewer, as the
+// runner of this suite takes a task too; the per-sender count that the case
+// reports gives the cost of the one more.
+//
+// Each sender costs the same: the case measures the receive with 1 sender,
+// with 2 and with CHAIN_SENDERS, and requires the senders after the second to
+// cost on average no more than the second did and SLACK_PER_SENDER, so that a
+// walk over the queue for each sender (a cost that grows with the square of
+// the senders) fails. One case takes 1 + 2 + CHAIN_SENDERS tasks, as many as
+// the runner keeps for a case.
+enum {
+  CHAIN_SENDERS = CFN_MAX_TSKID - 3,
+  CHAIN_MESSAGE = 5,
+  CHAIN_RING_BYTES = CHAIN_SENDERS * (SIZE_BYTES + CHAIN_MESSAGE),
+  CHAIN_MAXMSZ = PROMISED_MESSAGE,
+  // A sender that wraps at the end of the ring costs a few instructions more.
+  SLACK_PER_SENDER = 8,
+  NOT_WOKEN = 0xffffffffu,
+};
+_Static_assert(CHAIN_RING_BYTES >= SIZE_BYTES + PROMISED_MESSAGE,
+               "the ring must hold the long message");
+_Static_assert(CHAIN_RING_BYTES - (SIZE_BYTES + PROMISED_MESSAGE) <
+                   SIZE_BYTES + CHAIN_MESSAGE,
+               "no sender may fit beside the long message");
+// Senders of one byte more would need more than the largest ring in which none
+// of them fits beside the long message.
+_Static_assert(CHAIN_SENDERS *(SIZE_BYTES + CHAIN_MESSAGE + 1) >
+                   2 * SIZE_BYTES + PROMISED_MESSAGE + CHAIN_MESSAGE,
+               "CHAIN_MESSAGE must be the longest message all senders send");
+
+typedef struct {
+  UB bytes[CHAIN_MESSAGE];
+  volatile ER result;
+  volatile UINT woke_as;
+} chain_sender_t;
+
+static UB s_chain_ring[CHAIN_RING_BYTES];
+static chain_sender_t s_chain[CHAIN_SENDERS];
+static volatile UINT s_woken;
+
+static void chain_sender(void *arg) {
+  chain_sender_t *s = arg;
+  s->result = tk_snd_mbf(s_waiting_mbf, s->bytes, CHAIN_MESSAGE, TMO_FEVR);
+  s->woke_as = s_woken++;
+  test_checkpoint();
+}
+
+// Lets senders wait behind the long message, checks that they wait in the
+// order they began, measures the receive, and then checks that it sent every
+// sender's message, in that order, and woke them in it. The case reached
+// checkpoints before this call.
+static UW measure_receive_sending(UINT senders, UINT checkpoints) {
+  s_waiting_mbf = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                       .bufsz = CHAIN_RING_BYTES,
+                                       .maxmsz = CHAIN_MAXMSZ,
+                                       .bufptr = s_chain_ring});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_waiting_mbf);
+  for (INT i = 0; i < PROMISED_MESSAGE; ++i) {
+    s_message[i] = (UB)(i * 7 + 3);
+    s_received[i] = (UB)~s_message[i];
+  }
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_snd_mbf(s_waiting_mbf, s_message, PROMISED_MESSAGE, TMO_POL));
+  s_woken = 0;
+  ID ids[CHAIN_SENDERS];
+  for (UINT i = 0; i < senders; ++i) {
+    for (UINT b = 0; b < CHAIN_MESSAGE; ++b) {
+      s_chain[i].bytes[b] = (UB)(i * 13U + b + 1U);
+    }
+    s_chain[i].result = NOT_RETURNED;
+    s_chain[i].woke_as = NOT_WOKEN;
+    ids[i] = test_spawn(chain_sender, SENDER_PRIORITY, &s_chain[i]);
+  }
+
+  // The senders run while the case sleeps, and wait.
+  start_on_a_tick_edge();
+  tkmc_list_head *queue = &tkmc_mbfcbs[s_waiting_mbf - 1].send_queue;
+  tkmc_list_head *pos = queue->next;
+  for (UINT i = 0; i < senders; ++i, pos = pos->next) {
+    TEST_ASSERT_TRUE_MESSAGE(pos != queue, "a sender does not wait");
+    TEST_ASSERT_EQUAL_MESSAGE(
+        ids[i], tkmc_list_entry(pos, TCB, winfo.wait_queue)->tskid,
+        "the senders wait out of order");
+  }
+  TEST_ASSERT_TRUE_MESSAGE(pos == queue, "a task the case did not make waits");
+
+  UW before = test_instret();
+  INT received = tk_rcv_mbf(s_waiting_mbf, s_received, TMO_POL);
+  UW used = test_instret() - before;
+  TEST_ASSERT_EQUAL_INT(PROMISED_MESSAGE, received);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(s_message, s_received, PROMISED_MESSAGE);
+
+  test_join_expect(checkpoints + senders);
+  for (UINT i = 0; i < senders; ++i) {
+    TEST_ASSERT_EQUAL_INT(E_OK, s_chain[i].result);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(i, s_chain[i].woke_as,
+                                   "the senders woke out of order");
+    TEST_ASSERT_EQUAL_INT(CHAIN_MESSAGE,
+                          tk_rcv_mbf(s_waiting_mbf, s_received, TMO_POL));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(s_chain[i].bytes, s_received, CHAIN_MESSAGE);
+  }
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_rcv_mbf(s_waiting_mbf, s_received, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_waiting_mbf));
+  return used;
+}
+
+static void report_per_sender(const char *which, UW used) {
+  UnityPrint("mbf-cost: ");
+  UnityPrint(which);
+  UnityPrint(" took about ");
+  UnityPrintNumberUnsigned(used);
+  UnityPrint(" instructions");
+  UNITY_PRINT_EOL();
+}
+
+static void mbf_receive_sending_most_waiting_senders_stays_within_budget(void) {
+  UW one = measure_receive_sending(1, 0);
+  UW two = measure_receive_sending(2, 1);
+  UW most = measure_receive_sending(CHAIN_SENDERS, 1 + 2);
+  report("to 1 waiting sender", "tk_rcv_mbf", one);
+  report("to the most waiting senders", "tk_rcv_mbf", most);
+  TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(one, two, "a sender costs nothing");
+  const UW second = two - one;
+  report_per_sender("the second sender", second);
+  report_per_sender("each later sender", (most - two) / (CHAIN_SENDERS - 2));
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(
+      (CHAIN_SENDERS - 2) * (second + SLACK_PER_SENDER), most - two,
+      "a sender costs more the more senders wait");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(BUDGET_INSTRUCTIONS, most,
+                                         "the receive is over the budget");
+}
+
 static const test_case_t s_cases[] = {
     CASE(mbf_message_in_one_piece_stays_within_budget),
     CASE(mbf_message_with_split_size_stays_within_budget),
@@ -269,6 +490,9 @@ static const test_case_t s_cases[] = {
     CASE(mbf_cost_grows_with_message_size),
     CASE(mbf_send_to_waiting_receiver_stays_within_budget),
     CASE(mbf_handover_in_buffer_of_size_0_stays_within_budget),
+    CASE(mbf_receive_from_waiting_sender_stays_within_budget),
+    CASE(mbf_handover_from_sender_in_buffer_of_size_0_stays_within_budget),
+    CASE(mbf_receive_sending_most_waiting_senders_stays_within_budget),
 };
 
 TEST_SUITE_MAIN("mbf-cost", s_cases, 20000)

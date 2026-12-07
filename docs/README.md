@@ -40,7 +40,7 @@ the results and the limits.
 | --- | --- |
 | [Timer handler cost](developer/notes/timer-handler-cost.md) | How many instructions does the timer handler take when many waits end in one tick? |
 | [Timer handler budget](developer/notes/timer-delay-budget.md) | What is the timer handler's instruction budget, and does its worst case stay inside it? |
-| [Message buffer interrupt-disabled time](developer/notes/mbf-di-budget.md) | How long does a message buffer send or receive keep interrupts disabled, and for which message sizes does the budget hold? |
+| [Message buffer interrupt-disabled time](developer/notes/mbf-di-budget.md) | How long does a message buffer send or receive keep interrupts disabled, and for which message sizes and waiting senders does the budget hold? |
 | [Mailbox interrupt-disabled time](developer/notes/mailbox-di-budget.md) | How long does a mailbox send into a long queue keep interrupts disabled, and for how many messages does the budget hold? |
 | [Optimization and LTO validation](developer/notes/optimization-lto-validation.md) | Do the memory copy routines and mailbox links stay correct at every optimization level, with and without link-time optimization? |
 | [Semaphore order checks](developer/notes/semaphore-order-mutation.md) | Which wrong versions of the semaphore request-order rule do the tests catch? |
