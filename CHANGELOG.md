@@ -11,13 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `tk_cre_mbf`, `tk_del_mbf` and `T_CMBF` for caller-owned message buffers.
 - Add QEMU tests of `tk_cre_mbf` and `tk_del_mbf` from a task, and of their `E_CTX` refusal in the real timer trap.
-- Add `tk_snd_mbf` and `tk_rcv_mbf` for calls that need no wait; a call that
+- Add `tk_snd_mbf` and `tk_rcv_mbf` for calls that need no wait; a send that
   would wait returns `E_TMOUT` for `TMO_POL` and, for now, `E_NOSPT` otherwise
   (see [message buffer send and receive](docs/kernel/API_Support_Status.md#message-buffer-send-and-receive)).
 - Add QEMU tests of `tk_snd_mbf` and `tk_rcv_mbf` between tasks and in the real
   timer trap, and the `mbf-cost` suite, which holds a send and a receive of up
   to 256 bytes to the instruction budget
   (see [mbf-di-budget.md](docs/developer/notes/mbf-di-budget.md)).
+- Add receive waits to `tk_rcv_mbf`: a receive from an empty message buffer
+  waits in FIFO order unless it polls (`E_TMOUT`), a send copies straight into
+  the first waiting receiver (also with a ring of size 0, and for `TMO_POL`),
+  and a wait ends with `E_TMOUT`, `E_RLWAI`, or `E_DLT` from `tk_del_mbf`. A
+  send that would wait still returns `E_NOSPT`
+  (see [message buffer send and receive](docs/kernel/API_Support_Status.md#message-buffer-send-and-receive)).
+  QEMU tests cover the receiver's results, and `mbf-cost` holds a send of 256
+  bytes to a waiting receiver to the instruction budget.
 
 - Add the public `TA_SSTKSZ` and `TA_USERSTACK` task attribute macros with the specification's values
 - Add the public `TSK_SELF` constant (value 0); an API accepts it only where

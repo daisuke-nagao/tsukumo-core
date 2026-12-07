@@ -188,11 +188,87 @@ static void mbf_cost_grows_with_message_size(void) {
   UNITY_PRINT_EOL();
 }
 
+// A send to a task that waits to receive copies the message straight into the
+// task's buffer, in a ring with room and in one of size 0 alike. The receiver
+// has a lower priority than the case, so the send makes it ready without
+// switching to it, and the count is the send alone. The ring is checked to be
+// untouched after the send, and the receiver's size and bytes after it ran, so
+// a send that went through the ring fails.
+enum {
+  RECEIVER_PRIORITY = TEST_CASE_PRIORITY + 1,
+  RING_FILL = 0xff,
+  NOT_RETURNED = -999,
+};
+_Static_assert(RECEIVER_PRIORITY > TEST_CASE_PRIORITY,
+               "the send must not switch to the receiver");
+
+static ID s_waiting_mbf;
+static volatile INT s_waiting_result;
+
+static void receiver(void *arg) {
+  (void)arg;
+  s_waiting_result = tk_rcv_mbf(s_waiting_mbf, s_received, TMO_FEVR);
+  test_checkpoint();
+}
+
+static UW measure_send_to_receiver(SZ bufsz) {
+  for (UINT i = 0; i < RING_BYTES; ++i) {
+    s_ring[i] = RING_FILL;
+  }
+  s_waiting_mbf = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                       .bufsz = bufsz,
+                                       .maxmsz = RING_BYTES - SIZE_BYTES,
+                                       .bufptr = s_ring});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_waiting_mbf);
+  for (INT i = 0; i < PROMISED_MESSAGE; ++i) {
+    s_message[i] = (UB)(i * 7 + 3);
+    s_received[i] = (UB)~s_message[i];
+  }
+  s_waiting_result = NOT_RETURNED;
+  ID tskid = test_spawn(receiver, RECEIVER_PRIORITY, NULL);
+
+  start_on_a_tick_edge();
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, test_task_state(tskid),
+                                 "the receiver does not wait");
+  UW before = test_instret();
+  ER sent = tk_snd_mbf(s_waiting_mbf, s_message, PROMISED_MESSAGE, TMO_POL);
+  UW used = test_instret() - before;
+  TEST_ASSERT_EQUAL(E_OK, sent);
+  for (UINT i = 0; i < RING_BYTES; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(RING_FILL, s_ring[i],
+                                   "the measured send wrote to the ring");
+  }
+
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(PROMISED_MESSAGE, s_waiting_result);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(s_message, s_received, PROMISED_MESSAGE);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_waiting_mbf));
+  return used;
+}
+
+static void check_send_to_receiver(const char *label, SZ bufsz) {
+  UW used = measure_send_to_receiver(bufsz);
+  report(label, "tk_snd_mbf", used);
+  TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(0, used, "minstret does not count");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(BUDGET_INSTRUCTIONS, used,
+                                         "the send is over the budget");
+}
+
+static void mbf_send_to_waiting_receiver_stays_within_budget(void) {
+  check_send_to_receiver("to a waiting receiver", RING_BYTES);
+}
+
+static void mbf_handover_in_buffer_of_size_0_stays_within_budget(void) {
+  check_send_to_receiver("to a waiting receiver, size 0", 0);
+}
+
 static const test_case_t s_cases[] = {
     CASE(mbf_message_in_one_piece_stays_within_budget),
     CASE(mbf_message_with_split_size_stays_within_budget),
     CASE(mbf_message_with_split_body_stays_within_budget),
     CASE(mbf_cost_grows_with_message_size),
+    CASE(mbf_send_to_waiting_receiver_stays_within_budget),
+    CASE(mbf_handover_in_buffer_of_size_0_stays_within_budget),
 };
 
 TEST_SUITE_MAIN("mbf-cost", s_cases, 20000)

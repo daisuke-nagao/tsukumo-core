@@ -332,6 +332,16 @@ void host_check_kernel_queues(void) {
       check_wait_queue(&tkmc_mbxcbs[i].wait_queue, TTW_MBX);
     }
   }
+  for (UINT i = 0; i < CFN_MAX_MBFID; ++i) {
+    const MBFCB *mbfcb = &tkmc_mbfcbs[i];
+    if ((mbfcb->mbfid & OBJECT_NOEXS) == 0) {
+      check_wait_queue(&mbfcb->recv_queue, TTW_RMBF);
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&mbfcb->recv_queue) ||
+                                   mbfcb->frbufsz == mbfcb->bufsz,
+                               "a task waits to receive from a message "
+                               "buffer that holds a message");
+    }
+  }
 
   for (UINT i = 0; i < CFN_MAX_TSKID; ++i) {
     const TCB *tcb = &tkmc_tcbs[i];
@@ -353,6 +363,10 @@ void host_check_kernel_queues(void) {
       TEST_ASSERT_EQUAL_UINT_MESSAGE(
           0, tcb->delay_ticks + tcb->tskwait,
           "a ready task still has a time limit or something it waits for");
+      // A send or a signal finds its waiter through this link: a ready task
+      // still linked would be served again.
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&tcb->winfo.wait_queue),
+                               "a ready task is still on a wait queue");
     } else if (tcb->tskstat == TTS_WAI) {
       TEST_ASSERT_EQUAL_UINT_MESSAGE(0, on_ready,
                                      "a waiting task is on a ready queue");

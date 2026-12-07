@@ -534,6 +534,8 @@ static host_objects_t s_wake;
 static UINT s_wake_flgptn;
 static T_MSG *s_wake_msg;
 static T_MSG s_wake_message;
+static ID s_wake_mbfid;
+static UB s_wake_bytes[1];
 
 static void wait_sleep(void) { tk_slp_tsk(TMO_FEVR); }
 static void wait_flag(void) {
@@ -543,6 +545,15 @@ static void wait_mailbox(void) {
   tk_rcv_mbx(s_wake.mbxid, &s_wake_msg, TMO_FEVR);
 }
 static void wait_semaphore(void) { tk_wai_sem(s_wake.semid, 1, TMO_FEVR); }
+// Makes a message buffer of size 0, so that only a receiver waiting takes a
+// message, and waits to receive from it.
+static void wait_message_buffer(void) {
+  s_wake_mbfid = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                      .bufsz = 0,
+                                      .maxmsz = sizeof(s_wake_bytes)});
+  TEST_ASSERT_GREATER_THAN(0, s_wake_mbfid);
+  tk_rcv_mbf(s_wake_mbfid, s_wake_bytes, TMO_FEVR);
+}
 static void wait_semaphore_2_ticks(void) { tk_wai_sem(s_wake.semid, 1, 10); }
 static ER wake_wup(ID tskid) { return tk_wup_tsk(tskid); }
 static ER wake_rel_wai(ID tskid) { return tk_rel_wai(tskid); }
@@ -557,6 +568,14 @@ static ER wake_snd_mbx(ID tskid) {
 static ER wake_del_mbx(ID tskid) {
   (void)tskid;
   return tk_del_mbx(s_wake.mbxid);
+}
+static ER wake_snd_mbf(ID tskid) {
+  (void)tskid;
+  return tk_snd_mbf(s_wake_mbfid, s_wake_bytes, sizeof(s_wake_bytes), TMO_POL);
+}
+static ER wake_del_mbf(ID tskid) {
+  (void)tskid;
+  return tk_del_mbf(s_wake_mbfid);
 }
 static ER wake_sig_sem(ID tskid) {
   (void)tskid;
@@ -585,6 +604,8 @@ static const wake_call_t s_wake_calls[] = {
     {"tk_set_flg", wait_flag, wake_set_flg, E_OK},
     {"tk_snd_mbx", wait_mailbox, wake_snd_mbx, E_OK},
     {"tk_del_mbx", wait_mailbox, wake_del_mbx, E_DLT},
+    {"tk_snd_mbf", wait_message_buffer, wake_snd_mbf, E_OK},
+    {"tk_del_mbf", wait_message_buffer, wake_del_mbf, E_DLT},
     {"tk_sig_sem", wait_semaphore, wake_sig_sem, E_OK},
     {"tk_del_sem", wait_semaphore, wake_del_sem, E_DLT},
     {"time-out", wait_semaphore_2_ticks, wake_time_out, E_TMOUT},

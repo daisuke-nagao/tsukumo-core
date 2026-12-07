@@ -100,7 +100,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_loc_mtx` - Lock mutex
 * [ ] `tk_loc_mtx_u` - Lock mutex (microsecond unit)
 * [ ] `tk_ras_tex` - Raise task exception
-* [x] `tk_rcv_mbf` - Receive from message buffer (no wait yet; see [message buffer send and receive](#message-buffer-send-and-receive))
+* [x] `tk_rcv_mbf` - Receive from message buffer
 * [ ] `tk_rcv_mbf_u` - Receive from message buffer (microsecond unit)
 * [x] `tk_rcv_mbx` - Receive from mailbox
 * [ ] `tk_rcv_mbx_u` - Receive from mailbox (microsecond unit)
@@ -138,7 +138,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_sig_tev` - Send task event
 * [x] `tk_slp_tsk` - Transition self-task to wakeup wait state
 * [ ] `tk_slp_tsk_u` - Transition self-task to wakeup wait state (microsecond unit)
-* [x] `tk_snd_mbf` - Send to message buffer (no wait yet; see [message buffer send and receive](#message-buffer-send-and-receive))
+* [x] `tk_snd_mbf` - Send to message buffer (no send wait yet; see [message buffer send and receive](#message-buffer-send-and-receive))
 * [ ] `tk_snd_mbf_u` - Send to message buffer (microsecond unit)
 * [x] `tk_snd_mbx` - Send to mailbox
 * [ ] `tk_sta_alm` - Start alarm handler
@@ -319,12 +319,20 @@ Both are wait calls (see
 an ISR, from a task with interrupts disabled, or with no current task they
 return `E_CTX`, even for `TMO_POL`.
 
-Waiting is not implemented yet. A send that does not fit, and a receive from
-an empty ring, return `E_TMOUT` for `TMO_POL`. For any other `tmout` they
-return `E_NOSPT` and change nothing. This is provisional: the waits will
-replace the `E_NOSPT`. A ring of size 0 holds no message, so until then every
-otherwise valid send and receive on it returns one of these two errors. A call that needs no
-wait succeeds whatever its `tmout`.
+A receive from an empty ring returns `E_TMOUT` for `TMO_POL`; with any other
+`tmout` the task waits. Receivers wait in the order they began, under `TA_TPRI`
+too, which orders senders only. A send to a buffer with a waiting receiver
+copies the message straight into the first receiver's `msg`, not through the
+ring, and succeeds even for `TMO_POL`. That is how a ring of size 0 passes a
+message, and how a message larger than the ring passes. A receive wait ends
+with `E_TMOUT` when `tmout` runs out, `E_RLWAI` after `tk_rel_wai`, and `E_DLT`
+when the buffer is deleted; then nothing is written to `msg`.
+
+Sending does not wait yet. A send that does not fit, with no receiver waiting,
+returns `E_TMOUT` for `TMO_POL` and `E_NOSPT` for any other `tmout`, and
+changes nothing. This is provisional: send waits will replace the `E_NOSPT`.
+Until then a send to a ring of size 0 succeeds only when a receiver waits. A
+call that needs no wait succeeds whatever its `tmout`.
 
 ## TSK_SELF
 
