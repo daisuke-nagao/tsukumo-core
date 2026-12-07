@@ -142,7 +142,13 @@ static void tk_snd_mbf_with_interrupts_off_is_refused(void) {
 
 static void tk_rcv_mbf_with_interrupts_off_is_refused(void) {
   create_message_buffer(MBF_BYTES);
+  for (UINT i = 0; i < MBF_MAX_MESSAGE; ++i) {
+    s_mbf_received[i] = UNWRITTEN;
+  }
   check_refused_with_interrupts_off(receive_from_buffer);
+  for (UINT i = 0; i < MBF_MAX_MESSAGE; ++i) {
+    TEST_ASSERT_EQUAL_HEX8(UNWRITTEN, s_mbf_received[i]);
+  }
   TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_mbf));
 }
 
