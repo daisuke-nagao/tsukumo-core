@@ -230,21 +230,40 @@ test_tk_wai_flg_clear_by_one_waiter_reaches_waiters_behind_it(void) {
   host_check_kernel_queues();
 }
 
+// Three waiters arrive low, high, low. A TA_TPRI flag queues them by priority
+// and then by arrival; a TA_TFIFO flag by arrival alone, which a priority queue
+// would change.
 static void
-test_event_flag_priority_waiters_queue_by_priority_then_arrival(void) {
-  ID flgid = create_flag(TA_TPRI | TA_WMUL, 0);
-  UINT ptn = SENTINEL;
-  ID low1 = make_waiter(flgid, HOST_LOW_PRIORITY, 0x1, TWF_ORW, &ptn);
-  ID high = make_waiter(flgid, HOST_HIGH_PRIORITY, 0x1, TWF_ORW, &ptn);
-  ID low2 = make_waiter(flgid, HOST_LOW_PRIORITY, 0x1, TWF_ORW, &ptn);
+test_tk_wai_flg_queues_waiters_by_priority_under_tpri_by_arrival_under_tfifo(
+    void) {
+  enum { WAITERS = 3 };
+  static const struct {
+    const char *name;
+    ATR flgatr;
+    UINT queued[WAITERS]; // The arrival of the waiter at each place.
+  } rows[] = {
+      {"TA_TPRI", TA_TPRI | TA_WMUL, {1, 0, 2}},
+      {"TA_TFIFO", TA_TFIFO | TA_WMUL, {0, 1, 2}},
+  };
+  const PRI prios[WAITERS] = {HOST_LOW_PRIORITY, HOST_HIGH_PRIORITY,
+                              HOST_LOW_PRIORITY};
+  for (UINT r = 0; r < sizeof rows / sizeof rows[0]; ++r) {
+    ID flgid = create_flag(rows[r].flgatr, 0);
+    UINT ptn = SENTINEL;
+    ID waiter[WAITERS];
+    for (UINT i = 0; i < WAITERS; ++i) {
+      waiter[i] = make_waiter(flgid, prios[i], 0x1, TWF_ORW, &ptn);
+    }
 
-  const ID expected[] = {high, low1, low2};
-  const tkmc_list_head *queue = &tkmc_flgcbs[flgid - 1].wait_queue;
-  const tkmc_list_head *pos = queue->next;
-  for (UINT i = 0; i < 3; ++i, pos = pos->next) {
-    TEST_ASSERT_EQUAL_PTR(&host_tcb(expected[i])->winfo.wait_queue, pos);
+    const tkmc_list_head *queue = &tkmc_flgcbs[flgid - 1].wait_queue;
+    const tkmc_list_head *pos = queue->next;
+    for (UINT i = 0; i < WAITERS; ++i, pos = pos->next) {
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(
+          &host_tcb(waiter[rows[r].queued[i]])->winfo.wait_queue, pos,
+          rows[r].name);
+    }
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(queue, pos, rows[r].name);
   }
-  TEST_ASSERT_EQUAL_PTR(queue, pos);
   host_check_kernel_state();
 }
 
@@ -390,7 +409,8 @@ void run_event_flag_tests(void) {
   RUN_TEST(test_tk_wai_flg_refuses_second_waiter_before_pattern_check);
   RUN_TEST(test_tk_set_flg_wakes_every_satisfied_waiter_of_multi_waiter_flag);
   RUN_TEST(test_tk_wai_flg_clear_by_one_waiter_reaches_waiters_behind_it);
-  RUN_TEST(test_event_flag_priority_waiters_queue_by_priority_then_arrival);
+  RUN_TEST(
+      test_tk_wai_flg_queues_waiters_by_priority_under_tpri_by_arrival_under_tfifo);
   RUN_TEST(test_tk_cre_flg_refuses_null_packet_and_keeps_free_slots);
   RUN_TEST(test_tk_wai_flg_null_output_neither_clears_nor_waits);
   RUN_TEST(test_tk_wai_flg_checks_null_output_after_id_before_existence);

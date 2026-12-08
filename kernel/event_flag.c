@@ -204,27 +204,7 @@ ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
 
   tkmc_init_list_head(&tcb->winfo.wait_queue); // For safety
 
-  // Insert into wait queue based on priority or FIFO
-  if (flgcb->flgatr & TA_TPRI) {
-    if (tkmc_list_empty(&flgcb->wait_queue) != FALSE) {
-      tkmc_list_add_tail(&tcb->winfo.wait_queue, &flgcb->wait_queue);
-    } else {
-      BOOL inserted = FALSE;
-      TCB *pos;
-      tkmc_list_for_each_entry(pos, &flgcb->wait_queue, winfo.wait_queue) {
-        if (tcb->itskpri < pos->itskpri) {
-          tkmc_list_add(&tcb->winfo.wait_queue, pos->winfo.wait_queue.prev);
-          inserted = TRUE;
-          break;
-        }
-      }
-      if (inserted == FALSE) {
-        tkmc_list_add_tail(&tcb->winfo.wait_queue, &flgcb->wait_queue);
-      }
-    }
-  } else {
-    tkmc_list_add_tail(&tcb->winfo.wait_queue, &flgcb->wait_queue);
-  }
+  tkmc_insert_waiter(&flgcb->wait_queue, tcb, (flgcb->flgatr & TA_TPRI) != 0);
 
   tkmc_start_wait(tmout, TTW_FLG);
 

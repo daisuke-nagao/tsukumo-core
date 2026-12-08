@@ -77,26 +77,6 @@ static void insert_msg_pri(MBXCB *mbxcb, T_MSG_PRI *msg) {
   tkmc_list_add_tail(new_link, &mbxcb->mbx_queue);
 }
 
-static void insert_waiter(MBXCB *mbxcb, TCB *tcb) {
-  tkmc_list_head *wait_link = &tcb->winfo.wait_queue;
-
-  if ((mbxcb->mbxatr & TA_TPRI) != 0) {
-    tkmc_list_head *pos = mbxcb->wait_queue.next;
-
-    while (pos != &mbxcb->wait_queue) {
-      TCB *queued = tkmc_list_entry(pos, TCB, winfo.wait_queue);
-
-      if (tcb->itskpri < queued->itskpri) {
-        tkmc_list_add(wait_link, pos->prev);
-        return;
-      }
-      pos = pos->next;
-    }
-  }
-
-  tkmc_list_add_tail(wait_link, &mbxcb->wait_queue);
-}
-
 static TCB *pop_waiting_receiver(MBXCB *mbxcb) {
   while (!tkmc_list_empty(&mbxcb->wait_queue)) {
     TCB *tcb = tkmc_list_first_entry(&mbxcb->wait_queue, TCB, winfo.wait_queue);
@@ -397,7 +377,7 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
   TCB *tcb = current;
   tcb->winfo.mailbox.msg = NULL;
   tkmc_init_list_head(&tcb->winfo.wait_queue);
-  insert_waiter(mbxcb, tcb);
+  tkmc_insert_waiter(&mbxcb->wait_queue, tcb, (mbxcb->mbxatr & TA_TPRI) != 0);
 
   tkmc_start_wait(tmout, TTW_MBX);
 

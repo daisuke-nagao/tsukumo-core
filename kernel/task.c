@@ -238,6 +238,22 @@ TCB *tkmc_get_highest_priority_task(void) {
   return NULL; // No tasks are ready
 }
 
+// See task.h. Not inline: no cost suite measures a wait entry, so one copy of
+// the walk beats a copy at each caller.
+void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb, BOOL by_priority) {
+  tkmc_list_head *before = queue;
+  if (by_priority) {
+    TCB *pos;
+    tkmc_list_for_each_entry(pos, queue, winfo.wait_queue) {
+      if (tcb->itskpri < pos->itskpri) {
+        before = &pos->winfo.wait_queue;
+        break;
+      }
+    }
+  }
+  tkmc_list_add_tail(&tcb->winfo.wait_queue, before);
+}
+
 /*
  * End the wait of a task and make it ready (see task.h).
  *
