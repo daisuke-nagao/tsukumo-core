@@ -14,7 +14,7 @@ or when you need to know how long a mailbox call keeps interrupts disabled.
   instruction counts as 32 ns of guest time.
 - The worst send is a message to a `TA_MPRI` mailbox (one that queues messages
   in priority order) that goes just before the last of 256 queued messages. It
-  took 7167 instructions (23% of the budget) in the `debug` preset and 1088
+  took 7167 instructions (23% of the budget) in the `debug` preset and 1079
   (3.5%) in `minsizerel`. (`debug` and `minsizerel` are CMake presets in
   `CMakePresets.json` with the Debug and MinSizeRel build types.)
 - The checked-in regression still tests and promises the budget for 256
@@ -117,6 +117,15 @@ The checked-in `qemu-mailbox-cost` checks passed in all six presets under QEMU
 extended suite also passed in all six presets. The checked-in 256-message
 budget checks remain the guarantee; the values below describe these measured
 binaries and fixture only.
+
+Since 2026-12-08 the mailbox no longer checks the state of the receiver it
+picks: every end of a wait takes the task off the wait queue, so a task on it
+is always waiting for the mailbox. The table and the fits below keep the counts
+from before, which the summary above does not: the stock sends into the middle
+and before the last message are 2 instructions lower in `relwithdebinfo` and
+`relwithdebinfo-lto`, 9 lower in `minsizerel` and 14 lower in `minsizerel-lto`
+(1079 and 1074 before the last of 256 messages) than they show, and the `debug`
+builds did not change. The boundaries `N` were not measured again.
 
 The isolated sweep measured adjacent points `N` within the 31250 instruction
 budget and `N+1` above it. Each endpoint was measured five times with a fresh
@@ -248,6 +257,8 @@ The original two-preset counts were rechecked on 2026-11-09 (JST) with QEMU
 `-icount shift=5` in `debug` and `minsizerel`, after `EI()` was changed to
 restore the interrupt state that `DI()` saved (see
 [What EI restores](../../kernel/interrupts.md#what-ei-restores)). The isolated
-six-preset sweep was run on 2026-11-21 (JST). These QEMU instruction counts do
+six-preset sweep was run on 2026-11-21 (JST). The stock counts of the nine
+RV32 presets were measured again on 2026-12-08 (JST), with the same QEMU
+options, after the change to the receiver pick (see [Results](#results)). These QEMU instruction counts do
 not depend on host timing in this setup, but compiler, build options, QEMU
 behavior, and target hardware can change the result.

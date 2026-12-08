@@ -158,6 +158,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove `kernel/asm/rv32/launch_task.S`, an old copy of `__launch_task` that no build compiled
 - Remove six `PROVIDE` symbols from `linker.ld` that nothing referenced, so the linker never defined them
 - Remove the C++ compiler and flags from `toolchain.cmake`; the project builds only C and assembly
+- Remove two pieces of mailbox code that the end of every wait makes redundant: the state check when a message or a
+  deletion picks a receiver (a task on the wait queue is always waiting for the mailbox), and the unlinking and
+  clearing in `tk_rcv_mbx` after the task wakes. A PC test now checks that a mailbox wait ended by `tk_snd_mbx`,
+  `tk_del_mbx` or `tk_rel_wai` before its time limit leaves no time limit behind
 
 ### Fixed
 
