@@ -145,7 +145,8 @@ void tkmc_timer_handler(void) {
    * shortcut: these scans are O(n^2) in the waits one call ends, bounded by
    * CFN_MAX_TSKID (32), and not merged or replaced by a sorted queue: the
    * qemu-timer-cost suites hold the handler to its instruction budget, up to
-   * the 31 waits the kernel allows (see
+   * the 31 waits the kernel allows, including time-outs on TA_FIRST
+   * semaphores that walk the wait queue (see
    * docs/developer/notes/timer-delay-budget.md), so revisit when that fails.
    * A time-out of the first sender of a message buffer also copies the
    * messages behind it into the ring, so the call grows with those bytes too,

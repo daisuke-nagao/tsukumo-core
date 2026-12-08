@@ -146,7 +146,7 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 | `mailbox-cost` | How long mailbox calls keep interrupts disabled. | See [The mailbox-cost suite](#the-mailbox-cost-suite). |
 | `mbf-cost` | How long a message buffer send and receive keep interrupts disabled, and how long the timer handler runs when time-outs of the first senders let the others send. | See [The mbf-cost suite](#the-mbf-cost-suite). |
 | `timer-cost` | How long the timer interrupt handler runs when many timed waits end in one tick. | See [The timer-cost suite](#the-timer-cost-suite). |
-| `timer-cost-max` | The worst cases of `timer-cost` again, and time-outs of message buffer senders, at the kernel's limit of 31 waits. | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
+| `timer-cost-max` | The worst cases of `timer-cost` again, time-outs of message buffer senders, and time-outs on a `TA_FIRST` semaphore (which may serve the waits behind them), at the kernel's limit of 31 waits. | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
 
 ### Startup and fatal-stop suites
 
@@ -360,15 +360,21 @@ waits cost much more than the same delays (the semaphore margin). See
 `qemu-timer-cost-max` measures the two late cases with limits one tick apart,
 `tk_dly_tsk()` waits and time-outs on a `TA_CNT` semaphore, and time-outs of
 senders whose messages never fit the ring of a message buffer, with their
-limits longest first and shortest first, at the kernel's limit of 31 waits
+limits longest first and shortest first, and time-outs on a `TA_FIRST`
+semaphore, where each time-out may serve the waits behind it (three cases:
+all waits time out, the time-outs serve the odd waits with limits shortest
+first, and the same with one limit), at the kernel's limit of 31 waits
 (every task but the idle task). `qemu-timer-cost` cannot
 reach that limit because its runner and case task take two tasks.
 
 - It has no runner. `usermain()` creates 30 tasks and waits itself.
 - The link-time wrap of the handler makes the call 31 ticks late, inside the
   trap, by spinning with interrupts disabled.
-- It checks the budget, the semaphore margin, that the timer queue lists the
-  waits in the planned order and that they began in one tick, and that the call found
-  32 tick edges and ended 31 waits.
+- It checks the budget, the semaphore margin, that the waits began in one tick
+  (and, where their limits differ, in the planned order), that the call found 32
+  tick edges and ended 31 waits, each with the result planned for it, and that
+  the children leave their waits in the order of the deadlines, equal ones in
+  the order of the queue, each wait that a time-out serves right after that
+  time-out.
 - It prints its counts on lines that start with `timer-cost-max:` and passes
   only when it prints the [required marker](../testing.md#how-ctest-decides-a-result).

@@ -32,6 +32,11 @@ suites count instructions, for this note and the other measurement notes.
   is 27736 instructions (89%), in `debug`, ending 31 send waits 31 ticks
   late; the budget holds for short messages behind the first sender only (see
   [message buffer senders](#message-buffer-senders)).
+- A time-out on a `TA_FIRST` semaphore (`TA_TFIFO` without `TA_CNT`) makes the
+  handler walk the wait queue of the semaphore, which may serve the waiters
+  behind it. The largest call measured with those is 28743 instructions (92%),
+  in `debug`, ending 31 such waits 31 ticks late (see
+  [semaphore waits under TA_FIRST](#semaphore-waits-under-ta_first)).
 
 ## The budget
 
@@ -99,20 +104,27 @@ idle task: 31 waits.
 ### Cases of qemu-timer-cost-max
 
 The `qemu-timer-cost-max` suite has no runner, and measures the two late cases
-with distinct limits at the kernel's limit, and two more with time-outs of
+with distinct limits at the kernel's limit, two more with time-outs of
 message buffer senders (see
-[message buffer senders](#message-buffer-senders)). `usermain` (the function
+[message buffer senders](#message-buffer-senders)), and three with waits on a
+`TA_FIRST` semaphore (see
+[semaphore waits under TA_FIRST](#semaphore-waits-under-ta_first)).
+`usermain` (the function
 the kernel's initial task calls) makes 30 tasks and waits itself. All 31 waits
-begin in one tick, the longest first (32 ticks down to 2), or in the last case
-the shortest first (2 ticks up to 32), and one call 31 ticks late ends them
-all. No task is left to hold interrupts off, so the
+begin in one tick, the longest first (32 ticks down to 2), or in some cases
+the shortest first (2 ticks up to 32) or all with one limit (32 ticks), and
+one call 31 ticks late ends them all. No task is left to hold interrupts off, so the
 suite's wrapper of the handler makes the call late, inside the trap.
 
 The suite checks the same budget and the same semaphore margin as
 `qemu-timer-cost`. It also checks that the call found 32 edges and ended 31
-waits, and that the timer queue lists the waits in the planned order, each a
-tick from the one before (longest first, or shortest first in the last case),
-which also shows that they began in one tick.
+waits, that each wait ends with the result planned for it, and that the
+timer queue lists the waits with the ticks of their limits, `usermain`'s first,
+which also shows that they began in one tick. With distinct limits that is a
+tick from one to the next, so it also shows the order of the queue; with one
+limit it does not. The suite also checks the order in which the children
+leave their waits: the order of the deadlines, equal ones in the order of the
+queue, with each wait that a time-out serves right after that time-out.
 
 The order matters. The scan for the earliest deadline costs most when the
 queue lists the waits latest first, and it costs about 1740 instructions less
@@ -253,11 +265,14 @@ the maximum lateness the original handler could handle within its budget.
   than these counts, which leave out the trap entry, `schedule()` and the
   switches.
 - The wrapper adds a few instructions of its own, the same for every case.
-- Only `tk_dly_tsk()` waits, `TA_TFIFO | TA_CNT` semaphore waits and message
-  buffer send waits were measured. After a time-out, `tkmc_complete_wait()`
-  walks a queue only for a semaphore wait or the first sender of a message
-  buffer, so the waits on flags and mailboxes should cost as `tk_dly_tsk()`
-  does, but they were not run.
+- Only `tk_dly_tsk()` waits, semaphore waits (`TA_TFIFO | TA_CNT`, and
+  `TA_TFIFO` under `TA_FIRST`) and message buffer send waits were measured. After
+  a time-out, `tkmc_complete_wait()` walks a queue only for a semaphore wait
+  without `TA_CNT` or the first sender of a message buffer, so the waits on
+  flags and mailboxes should cost as `tk_dly_tsk()` does, but they were not run.
+- The `TA_FIRST` cases have one semaphore, and a walk that serves at most one
+  waiter. A count that covers many requests behind a time-out would serve them
+  all in that one walk, and was not run. `TA_TPRI` semaphores were not run.
 - The semaphore case has one wait queue. Waiters of several semaphores that
   end in one call add no scan of their own, but were not run.
 - The longest lateness measured is 200 ticks. The limits in the lateness table
@@ -396,7 +411,8 @@ time-out is of the first sender and looks for messages, about 87 instructions
 a wait in all.
 
 The largest call is 27736 instructions (89% of the budget), in `debug`,
-ending 31 send waits, shortest first.
+ending 31 send waits, shortest first. The first of the `TA_FIRST` semaphore
+cases below exceeds it.
 
 These counts hold for messages that never fit, and for the 5-byte messages
 behind them. The handler copies the messages behind a first sender at about
@@ -406,6 +422,52 @@ fit in the room of the ring, which only `bufsz` bounds. So the budget is not
 promised for a time-out that lets longer messages go: in `debug`, about 255
 bytes more behind the 28 time-outs above would reach it. A `tk_rel_wai()` of
 the first sender from a handler copies them in that handler in the same way.
+
+## Semaphore waits under TA_FIRST
+
+On a `TA_CNT` semaphore the handler skips the walk of the wait queue after a
+time-out (see
+[Appendix: why semaphore time-outs skip the wait-queue walk](#appendix-why-semaphore-time-outs-skip-the-wait-queue-walk)).
+Under `TA_FIRST` the first waiter holds back the ones behind it, so each
+time-out calls `tkmc_sem_serve_waiters()`, which serves the waiters the count
+covers, from the head of the queue, and stops at the first one it does not
+cover. `qemu-timer-cost-max` measures that with a fresh `TA_TFIFO` semaphore
+for each case, at the kernel's limit of 31 waits, 31 ticks late:
+
+| Case | Limits | Requests | What each time-out does |
+| --- | --- | --- | --- |
+| `TA_FIRST` semaphore | Longest first | 1 unit each, count 0 | All 31 time out, in the order of their deadlines. No walk serves anybody: each stops at the head, which the count does not cover, or finds the queue empty. |
+| `TA_FIRST` serving | Shortest first | Even places 31 units, odd places 1 unit, count 15 | Every even place times out, and the walk of each but the last serves the odd place behind it, which leaves the timer queue too. The waits end in the order of the places. |
+| `TA_FIRST` serving, one limit | All 32 ticks | As the serving case | As the serving case, but every deadline is equal, so the order of the places is the order of the queue alone. |
+
+A place is the position in the queue: place 0 is `usermain`, and the child
+made i-th is at place i. In the first case every wait ends with `E_TMOUT`;
+in the serving cases the even places end with `E_TMOUT` and the odd places with
+`E_OK`. As in the other cases, the suite checks the order in which the
+children leave their waits. `usermain` outranks the children, so it runs first
+once the call has ended its wait, wherever that wait came in the call, and its
+order is not checked. Measured on 2026-12-08 (JST) with
+QEMU `-icount shift=5`:
+
+| Preset | 31 `TA_FIRST` waits, longest first | 31 serving, shortest first | 31 serving, one limit |
+| --- | ---: | ---: | ---: |
+| `debug` | 28743 | 17933 | 17918 |
+| `debug-lto` | 28486 | 17691 | 17676 |
+| `release` | 9152 | 5798 | 5813 |
+| `release-lto` | 8469 | 5060 | 5075 |
+| `relwithdebinfo` | 9184 | 5830 | 5845 |
+| `relwithdebinfo-lto` | 8501 | 5092 | 5107 |
+| `minsizerel` | 9133 | 5553 | 5568 |
+| `minsizerel-lto` | 9029 | 5481 | 5496 |
+
+Compared with the `TA_CNT` semaphore waits of the table above (27487 in
+`debug`, 8398 in `minsizerel`), the walk that stops at the head adds 1256
+instructions in `debug` and 735 in `minsizerel`, about 41 and 24 for each of the
+31 time-outs. The serving cases are cheaper: the odd waits end inside the walk
+of the wait before them, so the handler scans the timer queue for half as many
+waits. The largest call of all is 28743 instructions (92% of the budget), in
+`debug`, the `TA_FIRST` case with every wait timing out, with 2507 instructions
+to spare.
 
 ## Appendix: why semaphore time-outs skip the wait-queue walk
 
