@@ -50,9 +50,10 @@ priorities.
 | `tk_snd_mbx`, priority mailbox | Inserts by message priority | No | A scan of the messages ahead of the new one; the kernel does not limit the queue length | From a task: 7167 instructions at `debug`, 1088 at `minsizerel`, for an insert before the last of 256 | Priority order (PC) |
 | `tk_snd_mbx`, a receiver waits | Hands the message to the first receiver | Yes, one | Constant, then a scan of 16 ready queues; the queue is empty when a receiver waits | No | Wake, message and deferred switch (PC); a receiver woken by an external interrupt handler (QEMU) |
 
-The tests named in the last column are `probe_compatible_calls` in
-[test/suites/task_context.c](../../../test/suites/task_context.c) (calls from
-the real timer trap), the external interrupt handlers of
+The tests named in the last column are `isr_probes_compatible_calls` in
+[test/isr_probes.h](../../../test/isr_probes.h), which
+[test/suites/task_context.c](../../../test/suites/task_context.c) runs from
+the real timer trap, the external interrupt handlers of
 [test/suites/interrupt.c](../../../test/suites/interrupt.c)
 (`restarting_handler`, `mailbox_handler`) and
 [test/host/test_isr_context.c](../../../test/host/test_isr_context.c) (PC
@@ -94,8 +95,12 @@ interleaving.
 
 * Calls from a nested handler. A handler with interrupts enabled can be
   interrupted only between kernel calls, as above, and the switch still waits
-  for the outermost exit. The tests cover single-level handlers only; the
-  ticket "ネストした割込みハンドラからのAPI呼出しを検証する" checks nested ones.
+  for the outermost exit. Since this evaluation, the `interrupt-depth-<n>`
+  suites run the eight calls from the inner handler of a nest of two levels,
+  as the timer trap runs them: `tk_snd_mbx` to a FIFO mailbox with no receiver,
+  and the deletions with no waiter. See
+  [Calls from a handler](../../kernel/interrupts.md#calls-from-a-handler).
+  Deeper nests are not tested.
 * Deletion with waiters from a handler is not tested. That is a gap in the
   tests, not a reason for a restriction.
 * The cost on hardware. The numbers above are QEMU instruction counts measured

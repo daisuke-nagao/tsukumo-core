@@ -29,6 +29,7 @@
 #include "asm/rv32/address.h"
 #include "dispatch.h"
 #include "intctl.h"
+#include "isr_probes.h"
 #include "isr_stack.h"
 #include "putstring.h"
 #include "qemu_virt.h"
@@ -65,7 +66,10 @@ enum {
   TASK_STACK_SIZE = TEST_STACK_WORDS * sizeof(UW),
   SPIN_TIMED_OUT = 0x80000000u,
   // The level between the outermost and the deepest one that wakes the task.
-  MIDDLE_LEVEL = (NEST_DEPTH + 1) / 2
+  MIDDLE_LEVEL = (NEST_DEPTH + 1) / 2,
+  // The depth of the chain that runs the handler probes (isr_probes.h): the
+  // smallest nest, one inner handler inside an outer one.
+  PROBE_LEVELS = 2
 };
 _Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
                "the woken task outranks the case");
@@ -130,7 +134,8 @@ raise_and_wait(UINT src, volatile UW *flag) {
 }
 
 // What one level of the chain saw. order counts the entries and exits of the
-// chain levels together: level k enters at k and leaves at 2*NEST_DEPTH+1-k.
+// chain levels together: level k enters at k and leaves at 2*last+1-k, with
+// last the deepest level (NEST_DEPTH unless the case says otherwise).
 typedef struct {
   UINT entry_order, exit_order;
   UINT intno, depth;
@@ -157,11 +162,23 @@ typedef struct {
 // How a case runs. late_priority is 0 for a plain chain.
 typedef struct {
   UINT late_priority;
+  // How many levels the chain has; 0 for NEST_DEPTH.
+  UINT levels;
+  // The deepest level calls the probes of isr_probes.h.
+  BOOL probes;
   // Bit k set: an ASM level k leaves by the direct return, clear: tk_ret_int.
   UW direct_levels;
 } chain_case_t;
 
 static level_t s_levels[NEST_DEPTH + 2];
+// The deepest level of the running case, and the reason that its probes failed.
+static UINT s_last_level;
+static const char *s_probe_failure;
+// By level, in the case with probes: the tasks that had run when the level got
+// back from the one it started, and at index 0 when the case got back from the
+// chain. Not a field of level_t: that struct is copied on the task stack by
+// run_chain, whose frame the task-stack figures of every case measure.
+static UINT s_ran_after_child[NEST_DEPTH + 2];
 static late_t s_late;
 static const chain_case_t *s_case;
 static volatile UINT s_next_level;
@@ -180,6 +197,10 @@ static volatile UINT s_child_depth[WOKEN_TASKS];
 static volatile UW s_child_cause[WOKEN_TASKS];
 static volatile ER s_child_er[WOKEN_TASKS];
 static volatile UINT s_children_ran;
+
+// The level that wakes the first of the two tasks: between the outermost and
+// the deepest one, or the outermost one in a chain of two levels.
+static UINT middle_level(void) { return (s_last_level + 1) / 2; }
 
 static BOOL in_isr_stack(UW address, UW size) {
   return address >= (UW)_isr_stack_start &&
@@ -242,79 +263,120 @@ static void raise_a_request_that_must_wait(UINT own) {
   s_late.entered_while_waiting = s_late.done != 0;
 }
 
-// The body of every level of the chain. It is inlined into the TA_HLNG handler
-// and into the callback of the TA_ASM entry, so that each level takes one C
-// frame whatever its kind: the stack figures are of the kernel's entries and
-// one handler frame, not of the fixture's call chain.
-static inline __attribute__((always_inline)) void level_body(UINT intno) {
-  UINT depth = tkmc_isr_depth;
-  quiet(intno);
-  if (s_late_armed || depth != s_next_level || intno != source_of(depth)) {
-    late_entry(intno, depth);
-    return;
-  }
-  level_t *level = &s_levels[depth];
-  level->entry_order = ++s_order;
-  level->intno = intno;
-  level->depth = depth;
-  level->sp_entry = test_read_sp();
-  level->mstatus_entry = test_read_mstatus();
-  level->mie_entry = test_read_mie();
-  level->threshold_entry = threshold();
-  level->ctx = tkmc_active_interrupt_context;
-  level->ctx_previous = level->ctx->previous;
-  level->ctx_frame = level->ctx->frame;
-  level->ctx_depth = level->ctx->depth;
-  level->ctx_intno = level->ctx->intno;
-  s_next_level = depth + 1;
-  if (!stack_boundary_ok()) {
-    s_abort = TRUE;
-  }
-  if (!s_abort && (depth == MIDDLE_LEVEL || depth == NEST_DEPTH)) {
-    wake_the_task(level);
-  }
-
-  if (depth < NEST_DEPTH && !s_abort) {
-    UINT next = source_of(depth + 1);
-    level->sp_before_child = test_read_sp();
-    if (depth >= 2) {
-      EndOfInt(next); // The claim of level depth-1, on the source reused next.
-    }
-    EnableInt(next, (INT)(depth + 1));
-    if (!stack_boundary_ok()) {
-      s_abort = TRUE;
-      quiet(next);
-      DisableInt(next);
-    } else {
-      EI(0);
-      level->probe = raise_and_wait(next, &s_levels[depth + 1].done);
-      level->threshold_after_child = threshold();
-      level->mstatus_after_child = test_read_mstatus();
-      level->mie_after_child = test_read_mie();
-      level->sp_after_child = test_read_sp();
-      UINT intsts;
-      DI(intsts);
-      if (!stack_boundary_ok()) {
-        s_abort = TRUE;
-        quiet(next);
-        DisableInt(next);
-      }
-      if (level->probe & SPIN_TIMED_OUT) {
-        s_abort = TRUE;
-        quiet(next);
-        DisableInt(next);
-      }
-    }
-  } else if (depth == NEST_DEPTH && s_case->late_priority != 0 && !s_abort) {
-    raise_a_request_that_must_wait(intno);
-  }
-
-  level->sp_exit = test_read_sp();
-  level->exit_order = ++s_order;
-  level->done = 1;
+// Runs the probes of isr_probes.h. Not inlined into LEVEL_BODY, and called
+// only by the case that has them: the stack figures are of the kernel's entries
+// and one handler frame, so no other case may carry its locals.
+static __attribute__((noinline)) void run_the_probes(void) {
+  s_probe_failure = isr_probes_run_handler_calls();
 }
 
-static void level_handler(UINT intno) { level_body(intno); }
+static __attribute__((noinline)) void note_tasks_that_ran(level_t *level) {
+  s_ran_after_child[level - s_levels] = s_children_ran + isr_probes_woken_ran();
+}
+
+// The body of every level of the chain. It is expanded into the TA_HLNG
+// handler and into the callback of the TA_ASM entry, so that each level takes
+// one C frame whatever its kind: the stack figures are of the kernel's entries
+// and one handler frame, not of the fixture's call chain.
+// src is the source that entered, last the deepest level, middle the level that
+// wakes the first task, and probes whether the deepest level runs the probes. A
+// macro, not a function: the arguments are constants, and at -O0 a function
+// would keep them in stack slots, which would grow the frame of every level of
+// every case, the cases without probes included. Here the dead branches fold
+// away at any level of optimization and those cases keep the frame they always
+// had.
+#define LEVEL_BODY(src, last, middle, probes)                                  \
+  do {                                                                         \
+    UINT depth = tkmc_isr_depth;                                               \
+    quiet(src);                                                                \
+    if (s_late_armed || depth != s_next_level || src != source_of(depth)) {    \
+      late_entry(src, depth);                                                  \
+      break;                                                                   \
+    }                                                                          \
+    level_t *level = &s_levels[depth];                                         \
+    level->entry_order = ++s_order;                                            \
+    level->intno = src;                                                        \
+    level->depth = depth;                                                      \
+    level->sp_entry = test_read_sp();                                          \
+    level->mstatus_entry = test_read_mstatus();                                \
+    level->mie_entry = test_read_mie();                                        \
+    level->threshold_entry = threshold();                                      \
+    level->ctx = tkmc_active_interrupt_context;                                \
+    level->ctx_previous = level->ctx->previous;                                \
+    level->ctx_frame = level->ctx->frame;                                      \
+    level->ctx_depth = level->ctx->depth;                                      \
+    level->ctx_intno = level->ctx->intno;                                      \
+    s_next_level = depth + 1;                                                  \
+    if (!stack_boundary_ok()) {                                                \
+      s_abort = TRUE;                                                          \
+    }                                                                          \
+    if (!s_abort && (depth == middle || depth == last)) {                      \
+      wake_the_task(level);                                                    \
+    }                                                                          \
+    if (probes && !s_abort && depth == last) {                                 \
+      run_the_probes();                                                        \
+    }                                                                          \
+    if (depth < last && !s_abort) {                                            \
+      UINT next = source_of(depth + 1);                                        \
+      level->sp_before_child = test_read_sp();                                 \
+      if (depth >= 2) {                                                        \
+        EndOfInt(next); /* The claim of level depth-1, on the source reused    \
+                           next. */                                            \
+      }                                                                        \
+      EnableInt(next, (INT)(depth + 1));                                       \
+      if (!stack_boundary_ok()) {                                              \
+        s_abort = TRUE;                                                        \
+        quiet(next);                                                           \
+        DisableInt(next);                                                      \
+      } else {                                                                 \
+        EI(0);                                                                 \
+        level->probe = raise_and_wait(next, &s_levels[depth + 1].done);        \
+        if (probes) {                                                          \
+          note_tasks_that_ran(level);                                          \
+        }                                                                      \
+        level->threshold_after_child = threshold();                            \
+        level->mstatus_after_child = test_read_mstatus();                      \
+        level->mie_after_child = test_read_mie();                              \
+        level->sp_after_child = test_read_sp();                                \
+        UINT intsts;                                                           \
+        DI(intsts);                                                            \
+        if (!stack_boundary_ok()) {                                            \
+          s_abort = TRUE;                                                      \
+          quiet(next);                                                         \
+          DisableInt(next);                                                    \
+        }                                                                      \
+        if (level->probe & SPIN_TIMED_OUT) {                                   \
+          s_abort = TRUE;                                                      \
+          quiet(next);                                                         \
+          DisableInt(next);                                                    \
+        }                                                                      \
+      }                                                                        \
+    } else if (depth == last && s_case->late_priority != 0 && !s_abort) {      \
+      raise_a_request_that_must_wait(src);                                     \
+    }                                                                          \
+    level->sp_exit = test_read_sp();                                           \
+    level->exit_order = ++s_order;                                             \
+    level->done = 1;                                                           \
+  } while (0)
+
+// The level of every chain without probes. A function around the macro, as
+// the body always was, so that its frame keeps the slot of the parameter.
+static inline __attribute__((always_inline)) void level_body(UINT intno) {
+  LEVEL_BODY(intno, NEST_DEPTH, MIDDLE_LEVEL, 0);
+}
+
+// The handler of the case with probes: a chain of PROBE_LEVELS levels.
+static __attribute__((noinline)) void probe_level_handler(UINT intno) {
+  LEVEL_BODY(intno, PROBE_LEVELS, (PROBE_LEVELS + 1) / 2, 1);
+}
+
+static void level_handler(UINT intno) {
+  if (s_case->probes) {
+    probe_level_handler(intno);
+    return;
+  }
+  level_body(intno);
+}
 
 // Called by depth_asm_entry (test/interrupt_depth_entries.S).
 UINT depth_asm_callback(UINT intno, void *frame) {
@@ -395,10 +457,33 @@ static void measure_task_stack(task_view_t *view) {
   view->task_used = view->task_top - view->task_min_sp;
 }
 
+// Seeds the probe results with values that pass no check, so that a level or a
+// case that never records them fails.
+static __attribute__((noinline)) void
+set_chain_depth(const chain_case_t *chain) {
+  s_last_level = chain->levels ? chain->levels : NEST_DEPTH;
+  s_probe_failure = "the probes did not run";
+  for (UINT i = 0; i < NEST_DEPTH + 2; ++i) {
+    s_ran_after_child[i] = ~0u;
+  }
+}
+
+// Not inlined, for the same reason as run_the_probes(): run_chain runs on the
+// task stack that the figures of every case measure, and so does
+// set_chain_depth().
+static __attribute__((noinline)) void prepare_the_probes(void) {
+  const char *failure = isr_probes_make_objects();
+  if (!failure) {
+    failure = isr_probes_prepare(CHILD_PRIORITY);
+  }
+  TEST_ASSERT_NULL_MESSAGE(failure, failure);
+}
+
 static void run_chain(const chain_case_t *chain, CONST T_DINT *uart,
                       CONST T_DINT *rtc, task_view_t *view) {
   view->mie_chain_entry = test_read_mie();
   s_case = chain;
+  set_chain_depth(chain);
   for (UINT i = 0; i < NEST_DEPTH + 2; ++i) {
     s_levels[i] = (level_t){.wake_er = E_SYS};
   }
@@ -419,6 +504,9 @@ static void run_chain(const chain_case_t *chain, CONST T_DINT *uart,
   TEST_ASSERT_GREATER_THAN(E_OK, s_sem);
   for (UINT i = 0; i < WOKEN_TASKS; ++i) {
     test_spawn(woken_task, CHILD_PRIORITY, (void *)(UW)i);
+  }
+  if (chain->probes) {
+    prepare_the_probes();
   }
 
   view->defined_uart = tk_def_int(UART_IRQ, uart);
@@ -452,6 +540,9 @@ static void run_chain(const chain_case_t *chain, CONST T_DINT *uart,
     view->probe = SPIN_TIMED_OUT;
   }
   view->children_ran_at_resume = s_children_ran;
+  if (chain->probes) {
+    note_tasks_that_ran(&s_levels[0]);
+  }
   view->mie_after = test_read_mie();
   view->threshold_after = threshold();
   view->depth_after = tkmc_isr_depth;
@@ -500,14 +591,14 @@ static void run_chain(const chain_case_t *chain, CONST T_DINT *uart,
   putstring(",");
   puthex(view->mie_after);
   putstring(" level_sp=");
-  for (UINT k = 1; k <= NEST_DEPTH; ++k) {
+  for (UINT k = 1; k <= s_last_level; ++k) {
     puthex((UW)_isr_stack_end - s_levels[k].sp_entry);
-    putstring(k < NEST_DEPTH ? "," : " ");
+    putstring(k < s_last_level ? "," : " ");
   }
   putstring("ctx_sp=");
-  for (UINT k = 1; k <= NEST_DEPTH; ++k) {
+  for (UINT k = 1; k <= s_last_level; ++k) {
     puthex((UW)_isr_stack_end - (UW)s_levels[k].ctx);
-    putstring(k < NEST_DEPTH ? "," : "\n");
+    putstring(k < s_last_level ? "," : "\n");
   }
 }
 
@@ -538,10 +629,10 @@ static void assert_the_chain(const task_view_t *view) {
                                      "no room left on the task stack");
   TEST_ASSERT_EQUAL_HEX32_MESSAGE(0, view->probe,
                                   "the task's registers changed");
-  for (UINT k = 1; k <= NEST_DEPTH; ++k) {
+  for (UINT k = 1; k <= s_last_level; ++k) {
     const level_t *level = &s_levels[k];
     TEST_ASSERT_EQUAL_UINT_MESSAGE(k, level->entry_order, "entry order");
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(2 * NEST_DEPTH + 1 - k, level->exit_order,
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(2 * s_last_level + 1 - k, level->exit_order,
                                    "exit order");
     TEST_ASSERT_EQUAL_UINT(source_of(k), level->intno);
     TEST_ASSERT_EQUAL_UINT(k, level->depth);
@@ -570,7 +661,7 @@ static void assert_the_chain(const task_view_t *view) {
     TEST_ASSERT_TRUE(in_isr_stack(level->sp_entry, 0));
     TEST_ASSERT_EQUAL_HEX32(0, level->sp_entry % 16);
     TEST_ASSERT_EQUAL_HEX32(level->sp_entry, level->sp_exit);
-    if (k < NEST_DEPTH) {
+    if (k < s_last_level) {
       TEST_ASSERT_EQUAL_HEX32_MESSAGE(0, level->probe,
                                       "a level's registers changed");
       TEST_ASSERT_EQUAL_UINT_MESSAGE(k, level->threshold_after_child,
@@ -602,11 +693,11 @@ static void assert_the_task_ran_after_the_chain(const task_view_t *view,
                                                 UW cause) {
   TEST_ASSERT_EQUAL_UINT_MESSAGE(WOKEN_TASKS, view->children_ran_at_resume,
                                  "the woken tasks did not run at the exit");
-  TEST_ASSERT_EQUAL(E_OK, s_levels[MIDDLE_LEVEL].wake_er);
-  TEST_ASSERT_EQUAL(E_OK, s_levels[NEST_DEPTH].wake_er);
+  TEST_ASSERT_EQUAL(E_OK, s_levels[middle_level()].wake_er);
+  TEST_ASSERT_EQUAL(E_OK, s_levels[s_last_level].wake_er);
   for (UINT i = 0; i < WOKEN_TASKS; ++i) {
     TEST_ASSERT_EQUAL(E_OK, s_child_er[i]);
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(2 * NEST_DEPTH, s_child_order[i],
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(2 * s_last_level, s_child_order[i],
                                    "a woken task ran inside the chain");
     TEST_ASSERT_EQUAL_UINT(0, s_child_depth[i]);
     TEST_ASSERT_EQUAL_HEX32(cause, s_child_cause[i]);
@@ -679,6 +770,29 @@ static void nested_interrupt_asm_odd_c_even_levels_with_direct_return(void) {
   run_software_case(&chain, &s_asm, &s_hlng);
 }
 
+// The probes of isr_probes.h run in the inner handler of a nest of two levels,
+// the single-level handler's table of calls: the refused calls return E_CTX and
+// change nothing, the served ones give the results that task_context.c asserts
+// for a handler of the timer trap. The tasks that the probes and the two levels
+// made ready wait for the outermost exit, also after the inner handler returned
+// to the outer one, and have all run when the case gets back from the chain.
+// The two event flags of the probes stay: the kernel has no tk_del_flg().
+static void
+nested_interrupt_c_handler_calls_match_single_level_and_defer_dispatch(void) {
+  static const chain_case_t chain = {.levels = PROBE_LEVELS, .probes = TRUE};
+  run_external_case(&chain, &s_hlng, &s_hlng);
+  TEST_ASSERT_NULL_MESSAGE(s_probe_failure, s_probe_failure);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(
+      0, s_ran_after_child[1],
+      "a task ran when the inner handler returned to the outer one");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(
+      WOKEN_TASKS + PROBE_READIED_TASKS, s_ran_after_child[0],
+      "a task the probes made ready did not run at the outermost exit");
+  isr_probes_assert_effects();
+  const char *deleted = isr_probes_delete_objects();
+  TEST_ASSERT_NULL_MESSAGE(deleted, deleted);
+}
+
 static void assert_the_late_request_waited(void) {
   TEST_ASSERT_TRUE_MESSAGE(s_late.pending_before,
                            "the late request was never pending");
@@ -716,6 +830,8 @@ static const test_case_t s_cases[] = {
     CASE(nested_interrupt_c_odd_asm_even_levels_with_direct_return),
     CASE(nested_interrupt_asm_odd_c_even_levels_with_tk_ret_int),
     CASE(nested_interrupt_asm_odd_c_even_levels_with_direct_return),
+    CASE(
+        nested_interrupt_c_handler_calls_match_single_level_and_defer_dispatch),
     CASE(nested_interrupt_same_priority_request_waits_for_deepest_level),
     CASE(nested_interrupt_lower_priority_request_waits_for_whole_chain),
 };

@@ -53,6 +53,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the interrupt stack against the boot stack below it
   (see [deep nesting validation](docs/developer/notes/deep-interrupt-nesting-validation.md))
 
+- Add QEMU tests that run the calls of a handler (`tk_sta_tsk`, `tk_wup_tsk`,
+  `tk_rel_wai`, the refused waits and the message buffer refusals) from the
+  inner handler of a nest of two levels, with the same results as from the timer
+  trap, and the dispatch of the tasks they make ready deferred to the outermost exit
+  (see [Calls from a handler](docs/kernel/interrupts.md#calls-from-a-handler))
+
 - Add `ClearInt` to discard one selected PLIC pending request while preserving
   other sources, controller settings and active interrupt contexts
   (see [pending clear](docs/kernel/interrupts.md#clearing-a-pending-request))

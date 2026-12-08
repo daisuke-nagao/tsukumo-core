@@ -13,7 +13,9 @@ to 7, the 32-byte external-entry record and the 2048-byte interrupt stack.
 
 Level k of a chain is served at priority k, so seven levels is the deepest
 chain whose priorities rise by one per level. A chain of exactly `NEST_DEPTH`
-levels was built for each depth from 3 to 7.
+levels was built for each depth from 3 to 7. One more case at each depth
+builds a chain of two levels whose inner handler runs the calls of a handler
+(see [the case with handler probes](#the-case-with-handler-probes)).
 
 The results apply to the handlers in `test/suites/interrupt_depth.c`. They do
 not guarantee the stack use of an arbitrary handler, or of any handler after
@@ -49,8 +51,8 @@ STACK used=<hex> task_frame_bytes=<hex> task_painted_used=<hex> task_frame_used=
 ```
 
 - `used` is the high-water mark of the interrupt stack.
-- `level_sp` gives, for each level, the distance from the top of the interrupt
-  stack to the level's stack pointer.
+- `level_sp` gives, for each level of the case's chain, the distance from the
+  top of the interrupt stack to the level's stack pointer.
 - `ctx_sp` gives the distance from the interrupt-stack top to each context
   record. It supplies the base for the reservation calculation below.
 - `task_frame_bytes` is the distance from the task SP sampled during paint
@@ -83,7 +85,7 @@ Each level runs these steps:
 The deepest level starts nothing.
 
 Handler kind is fixed per source, because `tk_def_int` cannot be called from
-an ISR. Each depth runs nine cases:
+an ISR. Each depth runs ten cases:
 
 | Case | Odd levels | Even levels | Outermost exit |
 | --- | --- | --- | --- |
@@ -94,6 +96,7 @@ an ISR. Each depth runs nine cases:
 | `nested_interrupt_c_odd_asm_even_levels_with_direct_return` | C | ASM (direct) | C return |
 | `nested_interrupt_asm_odd_c_even_levels_with_tk_ret_int` | ASM (`tk_ret_int`) | C | `tk_ret_int` |
 | `nested_interrupt_asm_odd_c_even_levels_with_direct_return` | ASM (direct) | C | direct return |
+| `nested_interrupt_c_handler_calls_match_single_level_and_defer_dispatch` | C | C | C return; two levels only |
 | `nested_interrupt_same_priority_request_waits_for_deepest_level` | C | C | C return |
 | `nested_interrupt_lower_priority_request_waits_for_whole_chain` | C | C | C return |
 
@@ -110,13 +113,26 @@ The same-priority request is taken at depth `NEST_DEPTH` inside the level
 above, after the deepest level returns. The lower-priority request is taken
 after the outermost exit.
 
+### The case with handler probes
+
+`nested_interrupt_c_handler_calls_match_single_level_and_defer_dispatch`
+builds a chain of two levels at every depth. Its inner handler runs the calls
+of `test/isr_probes.h`, which `task-context-isr` runs from the timer trap, and
+must get the same results
+(see [Calls from a handler](../../kernel/interrupts.md#calls-from-a-handler)).
+The case also checks that no task those calls make ready has run when the
+inner handler returns to the outer one, and that all of them have run when
+the case gets back from the chain. Its `STACK` line lists two levels. On
+2026-12-08 it used at most 720 bytes of the interrupt stack, in `debug` and
+`debug-lto`, at every depth.
+
 ## What each case checks
 
 Handlers record into per-level arrays and print nothing. The case checks the
 records after it has put the devices, sources and handlers back.
 
 - **Order.** Level k enters k-th and leaves (2·N+1−k)-th of the chain's 2·N
-  entries and exits.
+  entries and exits, where N is the depth of the chain.
 - **Kernel state at entry:**
   - the depth;
   - the source and depth in the active context record;
@@ -212,7 +228,8 @@ reporting and assertions, after the interrupted task resumes from dispatch.
 ### Reserved stack space
 
 The final ELF disassembly was analyzed by hand, once, for all five depths in
-all six cross presets. No CTest repeats this analysis. Starting at each
+all six cross presets, before the case with handler probes existed; its call
+chain is not part of the analysis. No CTest repeats this analysis. Starting at each
 recorded `ctx_sp`, add the largest fixed stack-frame chain among handler
 execution, prepare, finish and `tk_ret_int`. The outermost schedule wrapper
 is included too. The recorded context bases already include suspended
@@ -252,6 +269,9 @@ Check the source condition on each excluded error or timeout edge. Repeat
 after compiler, build-option or handler changes.
 
 ## Environment and results
+
+These runs predate the case with handler probes, so the figures and the
+fault table below cover the other nine cases.
 
 The runs were recorded on 2026-11-18 with Clang 21.1.8 and a QEMU 9.2.50
 development build (`rv32imac`, `ilp32`).
