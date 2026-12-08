@@ -276,11 +276,21 @@ implements and applies the policy in the table to the others:
 | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 
-The rules in this table are verified for calls from a single-level handler.
+Every rule in this table is verified for calls from a single-level handler.
+The calls of the first, second and fourth rows, and the waits of the third
+row, are also verified from the inner handler of a nest of two levels, a
+`TA_HLNG` handler of an external interrupt that interrupts another one. That
+handler runs the same check as the timer trap and must get the same results.
+The check shows that `tk_sta_tsk`, `tk_rel_wai` and `tk_wup_tsk` each request a
+dispatch, and that the tasks they make ready do not run before the outermost
+handler returns, even when the inner handler has returned to the outer one. In
+the nest, all of those tasks have run by the time the interrupted task resumes.
 For `tk_cre_mbf`, `tk_del_mbf` and `tk_ref_mbf` that check uses valid
 arguments; the PC tests check that the packets and IDs are validated before
 `E_CTX`.
-Calls from a nested handler need separate validation.
+`tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_ext_tsk` and `tk_exd_tsk` are
+verified only from a single-level handler. Calls from a handler nested more
+deeply, or from a `TA_ASM` handler, also need separate validation.
 This kernel has no quasi-task portion,
 another context that the API Notation section defines, so the specification's
 rules for that context do not apply.

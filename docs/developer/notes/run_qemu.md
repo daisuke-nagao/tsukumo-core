@@ -124,7 +124,7 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 | `wakeup-context` | `tk_wup_tsk()` called from the real timer trap: the ISR that interrupted a task may queue a wake-up request for that task, while the task itself may not. | Uses a link-time wrap of `tkmc_timer_handler()`. See [wakeup-context-mutation.md](wakeup-context-mutation.md). |
 | `interrupt` | External interrupts through the PLIC, the interrupt stack and nested handlers. | See [The interrupt suite](#the-interrupt-suite). |
 | `asm-task` | `TA_ASM` tasks: the start code, `exinf` and stack pointer a task entered in assembly gets, its end by returning, by `tk_ext_tsk()` and by `tk_exd_tsk()`, a restart, and a TCB that `tk_exd_tsk()` freed reused by a new task. | Its `-trace` test checks that no PLIC completion happens while the tasks run. |
-| `interrupt-depth-<n>` | Five ELFs, `n` from 3 to 7: external interrupts nested `n` levels deep with high-level and assembly handlers, the state each level sees, deferred dispatch, and the interrupt stack checked against the boot stack below it. Each also has a `-trace` test of the PLIC completion order. | Uses a link-time wrap of `schedule()`. See [deep-interrupt-nesting-validation.md](deep-interrupt-nesting-validation.md). |
+| `interrupt-depth-<n>` | Five ELFs, `n` from 3 to 7: external interrupts nested `n` levels deep with high-level and assembly handlers, the state each level sees, deferred dispatch, and the interrupt stack checked against the boot stack below it; and a nest of two levels whose inner high-level handler runs the calls of `test/isr_probes.h`, the same as `task-context-isr`, with the dispatch of the tasks they make ready deferred to the outermost exit. Each also has a `-trace` test of the PLIC completion order. | Uses a link-time wrap of `schedule()`. See [deep-interrupt-nesting-validation.md](deep-interrupt-nesting-validation.md). |
 
 ### Timer suites
 
@@ -189,9 +189,12 @@ passes when QEMU fails to start or the ELF is missing. The pairs have no
 Each `task-context-<case>` suite is one ELF built from
 `test/suites/task_context.c` with one case:
 
-- `isr`: calls that an ISR may make, from the real timer trap, and the task
-  switch that follows; also `tk_cre_mbf()`, `tk_del_mbf()` and `tk_ref_mbf()`,
-  which it must refuse with `E_CTX` and no change. It uses the runner.
+- `isr`: calls that an ISR may make, from the real timer trap, among them
+  `tk_sta_tsk()`, `tk_wup_tsk()`, `tk_rel_wai()` and `tk_set_flg()`, and the
+  task switch that follows; also `tk_cre_mbf()`, `tk_del_mbf()` and
+  `tk_ref_mbf()`, which it must refuse with `E_CTX` and no change. It uses the
+  runner. The calls and their checks are in `test/isr_probes.h`, which
+  `interrupt-depth-<n>` also runs from a nested handler.
 - `no-current-wait`: wait calls made before any task runs.
 - `di-ext`, `di-exd`, `isr-ext`, `isr-exd`, `no-current-ext` and
   `no-current-exd`: `tk_ext_tsk()` or `tk_exd_tsk()` called with interrupts

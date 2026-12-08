@@ -84,6 +84,8 @@ def _depth_expected(depth):
     late = outer + [_source(depth - 1), _source(depth), _source(depth - 1)]
     cases = dict.fromkeys(DEPTH_CHAIN_CASES, chain)
     cases.update(dict.fromkeys(DEPTH_LATE_CASES, late))
+    # A chain of two levels, whatever the depth the suite is built for.
+    cases.update(dict.fromkeys(DEPTH_TWO_LEVEL_CASES, [_source(2), _source(1)]))
     return cases
 
 
@@ -95,6 +97,9 @@ DEPTH_CHAIN_CASES = (
     "nested_interrupt_c_odd_asm_even_levels_with_direct_return",
     "nested_interrupt_asm_odd_c_even_levels_with_tk_ret_int",
     "nested_interrupt_asm_odd_c_even_levels_with_direct_return",
+)
+DEPTH_TWO_LEVEL_CASES = (
+    "nested_interrupt_c_handler_calls_match_single_level_and_defer_dispatch",
 )
 DEPTH_LATE_CASES = (
     "nested_interrupt_same_priority_request_waits_for_deepest_level",
@@ -232,7 +237,8 @@ def self_test():
     }
     for depth, (chain, late) in expected_depths.items():
         cases = EXPECTED_SETS[f"interrupt-depth-{depth}"]
-        assert set(cases) == set(DEPTH_CHAIN_CASES + DEPTH_LATE_CASES)
+        assert set(cases) == set(DEPTH_CHAIN_CASES + DEPTH_LATE_CASES + DEPTH_TWO_LEVEL_CASES)
+        assert all(cases[name] == [11, 10] for name in DEPTH_TWO_LEVEL_CASES)
         assert all(cases[name] == chain for name in DEPTH_CHAIN_CASES)
         assert all(cases[name] == late for name in DEPTH_LATE_CASES)
     for argv in (["--expect=interrupt"], ["--expect=interrupt", "qemu"], ["--expect=interrupt-depth-3"]):
