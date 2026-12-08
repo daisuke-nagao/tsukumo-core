@@ -85,6 +85,14 @@
       }
     },
     {
+      "name": "debug-isr-stack-check-off",
+      "inherits": "debug",
+      "displayName": "Debug Build with TKERNEL_CHECK_ISR_STACK off",
+      "cacheVariables": {
+        "TKERNEL_CHECK_ISR_STACK": "OFF"
+      }
+    },
+    {
       "name": "host",
       "displayName": "PC unit tests (host clang, no RISC-V toolchain)",
       "generator": "Ninja",
@@ -132,6 +140,10 @@
     {
       "name": "debug-const-off",
       "configurePreset": "debug-const-off"
+    },
+    {
+      "name": "debug-isr-stack-check-off",
+      "configurePreset": "debug-isr-stack-check-off"
     },
     {
       "name": "host",

@@ -59,6 +59,7 @@ jobs:
           - minsizerel
           - minsizerel-lto
           - debug-const-off
+          - debug-isr-stack-check-off
     steps:
       - uses: actions/checkout@v5
         with:
@@ -113,6 +114,23 @@ jobs:
               "qemu-system-time-hostclock",
               "qemu-interrupt-completion-trace",
           }
+          # These suites break the guard below the interrupt stack and pass only
+          # if TKERNEL_CHECK_ISR_STACK stops the system.
+          guard_suites = {
+              "qemu-panic-isr-stack-timer",
+              "qemu-panic-isr-stack-timer-hostclock",
+              "qemu-panic-isr-stack-software",
+              "qemu-panic-isr-stack-software-hostclock",
+              "qemu-panic-isr-stack-asm",
+              "qemu-panic-isr-stack-asm-hostclock",
+              "qemu-panic-isr-stack-asm-trace",
+          }
+          if os.environ["PRESET"] == "debug-isr-stack-check-off":
+              present = guard_suites & names
+              if present:
+                  sys.exit(f"Registered without TKERNEL_CHECK_ISR_STACK: {', '.join(sorted(present))}")
+          else:
+              required |= guard_suites
           missing = required - names
           if missing:
               sys.exit(f"Missing required QEMU CTest registrations: {', '.join(sorted(missing))}")
