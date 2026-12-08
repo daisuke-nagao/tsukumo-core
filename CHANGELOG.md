@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add three cases to the `timer-cost-max` suite: 31 waits on a `TA_FIRST`
+  semaphore that all time out, and 31 where 16 time out and each of the first
+  15 time-outs serves the wait behind it, with limits shortest first and with
+  one limit. The suite checks the results of the waits in every case and the
+  order in which the children leave them, and holds the timer handler to the
+  instruction budget (see
+  [timer-delay-budget.md](docs/developer/notes/timer-delay-budget.md)).
 - Add `tk_cre_mbf`, `tk_del_mbf` and `T_CMBF` for caller-owned message buffers.
 - Add QEMU tests of `tk_cre_mbf` and `tk_del_mbf` from a task, and of their `E_CTX` refusal in the real timer trap.
 - Add `tk_snd_mbf` and `tk_rcv_mbf` for calls that need no wait
