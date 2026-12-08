@@ -225,7 +225,9 @@ static void endint_hlng_handler(UINT intno) {
 #define WAIT_UNTIL(cond) TEST_WAIT_UNTIL(cond, WAIT_MS)
 
 // Puts the interrupt back as the next case expects it: nothing raised, nothing
-// enabled, no handler. The order matters: the source goes quiet first.
+// enabled, no handler. The order matters: the source goes quiet first. It
+// handles the UART only and leaves a request the PLIC still holds; the cases
+// that can leave a request held in the PLIC use clear_int_cleanup() instead.
 static void clean_up(void) {
   out_b(UART_IER, 0);
   DisableInt(UART_IRQ);
@@ -868,6 +870,12 @@ static BOOL wait_for_pending_without_switch(UINT intno) {
   return source_is_pending(intno);
 }
 
+// Puts the UART and the RTC back after a ClearInt case. As in clean_up(), the
+// sources go quiet first; then both are disabled, and only then is a request
+// the PLIC still holds dropped with ClearInt(), so that a source that was still
+// asserting cannot raise it again. Kept apart from clean_up(), which has none
+// of the RTC or ClearInt() steps, so that a request another case leaves held
+// by mistake is not dropped there but reaches the next case.
 static void clear_int_cleanup(void) {
   out_b(UART_IER, 0);
   rtc_quiet();
@@ -1269,6 +1277,55 @@ static UW read_mip(void) {
   return mip;
 }
 
+// What an inner handler records, the C one and the RTC branch of
+// asm_irq_callback() alike, but its stack pointer: each handler reads that in
+// its own body, because the case checks the frame the handler runs in, and a
+// read in here would see this function's frame. When the inner handler wakes
+// the child, the result of tk_sig_sem() goes to *sig_result unless that is
+// NULL.
+static void record_inner(volatile ER *sig_result) {
+  if (s_endint_outer_on_inner) {
+    EndOfInt(UART_IRQ);
+  }
+  event(EV_INNER);
+  s_inner_depth = tkmc_isr_depth;
+  s_inner_threshold = in_w(PLIC_THRESHOLD_REG);
+  s_inner_ran = TRUE;
+  if (s_inner_wakes) {
+    ER er = tk_sig_sem(s_sem, 1);
+    if (sig_result != NULL) {
+      *sig_result = er;
+    }
+  }
+}
+
+// The second half of an outer handler, the C one and the s_asm_nested_outer
+// branch of asm_irq_callback() alike: with interrupts on, it raises the RTC at
+// s_rtc_level and waits, recording what it sees, then turns interrupts off
+// again. With wait_for_inner it waits until the inner handler has run, for at
+// most WAIT_MS; without, for spin_ms.
+static void raise_inner_and_wait(BOOL wait_for_inner, UINT spin_ms) {
+  EI(0);
+  s_timer_calls_in = s_timer_handler_calls;
+  // A call that writes the threshold, from a handler that has interrupts on.
+  EnableInt(RTC_IRQ, s_rtc_level);
+  rtc_raise();
+  UW start = test_mtime();
+  UW limit = (wait_for_inner ? WAIT_MS : spin_ms) * TEST_MTIME_PER_MS;
+  while ((UW)(test_mtime() - start) < limit &&
+         !(wait_for_inner && s_inner_ran)) {
+    if (source_is_pending(RTC_IRQ)) {
+      s_rtc_pending_seen = TRUE;
+    }
+  }
+  s_timer_pending_at_end = (read_mip() & MIP_TIMER) != 0;
+  s_timer_calls_out = s_timer_handler_calls;
+  UINT intsts;
+  DI(intsts);
+  event(EV_OUTER_END);
+  s_flag = 1;
+}
+
 static void nested_inner_handler(UINT intno) {
   (void)intno;
   rtc_quiet();
@@ -1279,17 +1336,8 @@ static void nested_inner_handler(UINT intno) {
     s_clear_outer_pending_after = CheckInt(UART_IRQ);
     s_clear_outer_threshold = in_w(PLIC_THRESHOLD_REG);
   }
-  if (s_endint_outer_on_inner) {
-    EndOfInt(UART_IRQ);
-  }
-  event(EV_INNER);
-  s_inner_depth = tkmc_isr_depth;
   s_inner_sp = test_read_sp();
-  s_inner_threshold = in_w(PLIC_THRESHOLD_REG);
-  s_inner_ran = TRUE;
-  if (s_inner_wakes) {
-    tk_sig_sem(s_sem, 1);
-  }
+  record_inner(NULL);
 }
 
 static void nested_outer_handler(UINT intno) {
@@ -1312,25 +1360,7 @@ static void nested_outer_handler(UINT intno) {
     s_flag = 1;
     return;
   }
-  EI(0);
-  s_timer_calls_in = s_timer_handler_calls;
-  // A call that writes the threshold, from a handler that has interrupts on.
-  EnableInt(RTC_IRQ, s_rtc_level);
-  rtc_raise();
-  UW start = test_mtime();
-  UW limit = (s_wait_for_inner ? WAIT_MS : s_spin_ms) * TEST_MTIME_PER_MS;
-  while ((UW)(test_mtime() - start) < limit &&
-         !(s_wait_for_inner && s_inner_ran)) {
-    if (source_is_pending(RTC_IRQ)) {
-      s_rtc_pending_seen = TRUE;
-    }
-  }
-  s_timer_pending_at_end = (read_mip() & MIP_TIMER) != 0;
-  s_timer_calls_out = s_timer_handler_calls;
-  UINT intsts;
-  DI(intsts);
-  event(EV_OUTER_END);
-  s_flag = 1;
+  raise_inner_and_wait(s_wait_for_inner, s_spin_ms);
 }
 
 static void nested_child(void *arg) {
@@ -1603,17 +1633,8 @@ void asm_irq_callback(UINT intno, void *frame) {
   ++s_asm_irq_hits;
   if (intno == RTC_IRQ) {
     rtc_quiet();
-    if (s_endint_outer_on_inner) {
-      EndOfInt(UART_IRQ);
-    }
-    event(EV_INNER);
-    s_inner_depth = tkmc_isr_depth;
     s_inner_sp = test_read_sp();
-    s_inner_threshold = in_w(PLIC_THRESHOLD_REG);
-    s_inner_ran = TRUE;
-    if (s_inner_wakes) {
-      s_asm_irq_sig_er = tk_sig_sem(s_sem, 1);
-    }
+    record_inner(&s_asm_irq_sig_er);
     return;
   }
 
@@ -1631,23 +1652,7 @@ void asm_irq_callback(UINT intno, void *frame) {
     s_outer_sp = test_read_sp();
     s_outer_threshold = in_w(PLIC_THRESHOLD_REG);
     s_outer_mie = test_read_mie();
-    EI(0);
-    s_timer_calls_in = s_timer_handler_calls;
-    EnableInt(RTC_IRQ, s_rtc_level);
-    rtc_raise();
-    UW start = test_mtime();
-    while (!s_inner_ran &&
-           (UW)(test_mtime() - start) < WAIT_MS * TEST_MTIME_PER_MS) {
-      if (source_is_pending(RTC_IRQ)) {
-        s_rtc_pending_seen = TRUE;
-      }
-    }
-    s_timer_pending_at_end = (read_mip() & MIP_TIMER) != 0;
-    s_timer_calls_out = s_timer_handler_calls;
-    UINT intsts;
-    DI(intsts);
-    event(EV_OUTER_END);
-    s_flag = 1;
+    raise_inner_and_wait(TRUE, 0);
     return;
   }
 
@@ -1829,6 +1834,10 @@ static void run_mixed_nested_entries(BOOL asm_outer, BOOL direct_asm_inner) {
       "the outer external trap must dispatch exactly once");
   TEST_ASSERT_TRUE_MESSAGE(external_schedule_ok,
                            "schedule() ran at the wrong stack or depth");
+  if (!asm_outer) {
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, s_asm_irq_sig_er,
+                              "the ASM inner handler's tk_sig_sem() failed");
+  }
   if (!asm_outer && direct_asm_inner) {
     // The nested direct return cannot schedule while the outer handler is
     // active; the outer external exit services the pending request.
