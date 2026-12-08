@@ -114,10 +114,24 @@ inclusion and retain any required attribution, copyright and license notices.
 Retaining notices alone does not grant permission; submitting a contribution
 does not automatically relicense third-party material or transfer its copyright.
 
-To write the license list of the repository as an SPDX document, run
-`uv run --with "reuse[charset-normalizer]" reuse spdx -o <file>`. Only this
-command needs [uv](https://docs.astral.sh/uv/). The check in `git commit` runs
-in the environment that pre-commit builds.
+Kernel CI writes an SPDX document of the repository files and the Unity test
+dependency. It keeps the document as the `spdx-document` artifact of each run.
+To write it yourself, run these commands with [uv](https://docs.astral.sh/uv/):
+
+```sh
+mkdir -p ../build/spdx
+uv run --no-project --with "reuse[charset-normalizer]==6.2.0" reuse spdx -o ../build/spdx/reuse.spdx
+uv run --no-project python test/spdx_document.py write ../build/spdx/reuse.spdx CMakeLists.txt ../build/spdx/tsukumo-core.spdx
+uv run --no-project --with "spdx-tools==0.8.5" pyspdxtools -i ../build/spdx/tsukumo-core.spdx
+uv run --no-project python test/spdx_document.py check ../build/spdx/tsukumo-core.spdx CMakeLists.txt
+```
+
+The documents go to `../build/spdx`, outside the repository, so that they are
+never committed. When you change `GIT_TAG` of Unity in `CMakeLists.txt`, read
+the license of that release and add it to `REVIEWED_UNITY_LICENSES` in
+`test/spdx_document.py`; until then `write`, `check` and the CI job fail.
+Only the SPDX document needs uv. The check in `git commit` runs in the
+environment that pre-commit builds.
 
 ## Commit messages
 

@@ -76,6 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add PC tests of `TWF_ANDW`, `TWF_BITCLR`, a refused message priority of 0 and `TA_TFIFO` receiver order
 - Add the `debug-const-off` preset and CI job, which build and run the QEMU tests with `TKERNEL_CHECK_CONST` off
   and warnings as errors (see [docs/developer/testing.md](docs/developer/testing.md#building-with-tkernel_check_const-off))
+- Add the Kernel CI job `spdx`, which writes an SPDX 2.3 document of the repository files and the Unity test dependency,
+  validates it with `pyspdxtools` and a content check, and keeps it as the `spdx-document` artifact
 
 ### Changed
 

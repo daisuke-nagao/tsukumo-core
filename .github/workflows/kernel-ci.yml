@@ -139,3 +139,34 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run pre-commit on all tracked files
         run: pre-commit run --all-files
+
+  spdx:
+    name: SPDX document
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install reuse and spdx-tools
+        run: python -m pip install "reuse[charset-normalizer]==6.2.0" "spdx-tools==0.8.5"
+      - name: Show tool versions
+        run: |
+          python --version
+          reuse --version | sed -n 1p
+          python -m pip show spdx-tools
+      - name: Write the SPDX document
+        run: |
+          reuse spdx -o "$RUNNER_TEMP/reuse.spdx"
+          python test/spdx_document.py write "$RUNNER_TEMP/reuse.spdx" CMakeLists.txt tsukumo-core.spdx
+      - name: Validate the syntax
+        run: pyspdxtools -i tsukumo-core.spdx
+      - name: Check the content
+        run: python test/spdx_document.py check tsukumo-core.spdx CMakeLists.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spdx-document
+          path: tsukumo-core.spdx
+          if-no-files-found: error
