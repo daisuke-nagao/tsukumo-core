@@ -77,19 +77,17 @@ static void insert_msg_pri(MBXCB *mbxcb, T_MSG_PRI *msg) {
   tkmc_list_add_tail(new_link, &mbxcb->mbx_queue);
 }
 
+// The first task on the wait queue needs no check of its state: every end of a
+// wait takes the task off the queue (tkmc_complete_wait()).
 static TCB *pop_waiting_receiver(MBXCB *mbxcb) {
-  while (!tkmc_list_empty(&mbxcb->wait_queue)) {
-    TCB *tcb = tkmc_list_first_entry(&mbxcb->wait_queue, TCB, winfo.wait_queue);
-
-    tkmc_list_del(&tcb->winfo.wait_queue);
-    tkmc_init_list_head(&tcb->winfo.wait_queue);
-
-    if (tcb->tskstat == TTS_WAI && tcb->tskwait == TTW_MBX) {
-      return tcb;
-    }
+  if (tkmc_list_empty(&mbxcb->wait_queue)) {
+    return NULL;
   }
+  TCB *tcb = tkmc_list_first_entry(&mbxcb->wait_queue, TCB, winfo.wait_queue);
 
-  return NULL;
+  tkmc_list_del(&tcb->winfo.wait_queue);
+  tkmc_init_list_head(&tcb->winfo.wait_queue);
+  return tcb;
 }
 
 static void make_waiter_ready(TCB *tcb, ER cause, T_MSG *msg) {
@@ -374,12 +372,9 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
 
   DI(intsts);
 
+  // The call that ended the wait took the task off the wait queue and the
+  // timer queue and cleared its wait (tkmc_complete_wait()).
   ER ercd = ((volatile TCB *)current)->wupcause;
-
-  if (!tkmc_list_empty(&current->winfo.wait_queue)) {
-    tkmc_list_del(&current->winfo.wait_queue);
-    tkmc_init_list_head(&current->winfo.wait_queue);
-  }
 
   if (ercd == E_OK) {
     *ppk_msg = current->winfo.mailbox.msg;
@@ -387,8 +382,6 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
 
   current->winfo.mailbox.msg = NULL;
   current->wupcause = E_OK;
-  current->delay_ticks = 0;
-  current->tskwait = 0;
 
   EI(intsts);
 

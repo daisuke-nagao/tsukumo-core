@@ -47,7 +47,7 @@ priorities.
 | `tk_del_mbx` | Ends every wait with `E_DLT`; returns the block to the free list; does not walk the messages | Yes, all waiters | As `tk_del_sem`; independent of the queued messages | From a task, with no waiter: within 100 instructions of each other with 0 and 256 queued messages | Deleting a mailbox with no waiter (timer trap, PC) |
 | `tk_clr_flg` | One word of the flag pattern | No | Constant | No | The cleared pattern, read back by a poll (timer trap, PC) |
 | `tk_snd_mbx`, FIFO mailbox | Appends to the message queue | No | Constant | Not as a case of its own | Queued message received afterwards (timer trap); order (PC) |
-| `tk_snd_mbx`, priority mailbox | Inserts by message priority | No | A scan of the messages ahead of the new one; the kernel does not limit the queue length | From a task: 7167 instructions at `debug`, 1088 at `minsizerel`, for an insert before the last of 256 | Priority order (PC) |
+| `tk_snd_mbx`, priority mailbox | Inserts by message priority | No | A scan of the messages ahead of the new one; the kernel does not limit the queue length | From a task: 7167 instructions at `debug`, 1079 at `minsizerel`, for an insert before the last of 256 | Priority order (PC) |
 | `tk_snd_mbx`, a receiver waits | Hands the message to the first receiver | Yes, one | Constant, then a scan of 16 ready queues; the queue is empty when a receiver waits | No | Wake, message and deferred switch (PC); a receiver woken by an external interrupt handler (QEMU) |
 
 The tests named in the last column are `isr_probes_compatible_calls` in
