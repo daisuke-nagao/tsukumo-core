@@ -144,6 +144,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the case
 - Take the include directories and definitions of the `word-access-tbaa` check from the kernel library, so that a
   setting added to the library reaches the check
+- Begin the wait of `tk_slp_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf` and `tk_rcv_mbf` through one
+  kernel function, `tkmc_start_wait()`, in place of a copy in each call
 
 ### Removed
 

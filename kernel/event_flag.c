@@ -226,19 +226,7 @@ ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
     tkmc_list_add_tail(&tcb->winfo.wait_queue, &flgcb->wait_queue);
   }
 
-  if (tmout > 0) {
-    // Start timer if timeout is specified
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), TTW_FLG);
-  } else {
-    // Infinite wait
-    tcb->tskstat = TTS_WAI;
-    tcb->tskwait = TTW_FLG;
-    tcb->delay_ticks = 0;
-    tkmc_list_del(&tcb->head);
-    tkmc_init_list_head(&tcb->head);
-    next = tkmc_get_highest_priority_task();
-    dispatch(); // Perform task switch
-  }
+  tkmc_start_wait(tmout, TTW_FLG);
 
   EI(intsts);
 

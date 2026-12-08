@@ -399,17 +399,7 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
   tkmc_init_list_head(&tcb->winfo.wait_queue);
   insert_waiter(mbxcb, tcb);
 
-  if (tmout > 0) {
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), TTW_MBX);
-  } else {
-    tcb->tskstat = TTS_WAI;
-    tcb->tskwait = TTW_MBX;
-    tcb->delay_ticks = 0;
-    tkmc_list_del(&tcb->head);
-    tkmc_init_list_head(&tcb->head);
-    next = tkmc_get_highest_priority_task();
-    dispatch();
-  }
+  tkmc_start_wait(tmout, TTW_MBX);
 
   EI(intsts);
 
