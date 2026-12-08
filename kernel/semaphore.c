@@ -212,35 +212,7 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
   // Reset the task's wait queue link for safety.
   tkmc_init_list_head(&tcb->winfo.wait_queue); // safety
 
-  // Insert the task into the semaphore's wait queue.
-  // Use priority-based insertion if the semaphore attribute TA_TPRI is set;
-  // otherwise, use FIFO.
-  if (semcb->sematr & TA_TPRI) {
-    if (tkmc_list_empty(&semcb->wait_queue) != FALSE) {
-      // Queue is empty: simply add to the tail.
-      tkmc_list_add_tail(&tcb->winfo.wait_queue, &semcb->wait_queue);
-    } else {
-      BOOL inserted = FALSE;
-      TCB *pos, *n;
-      // Traverse the wait queue safely to find the correct insertion point.
-      tkmc_list_for_each_entry_safe(pos, n, &semcb->wait_queue,
-                                    winfo.wait_queue) {
-        // Insert before the first task with a lower priority.
-        if (tcb->itskpri < pos->itskpri) {
-          tkmc_list_add(&tcb->winfo.wait_queue, pos->winfo.wait_queue.prev);
-          inserted = TRUE;
-          break;
-        }
-      }
-      // If no higher-priority task is found, add to tail.
-      if (inserted == FALSE) {
-        tkmc_list_add_tail(&tcb->winfo.wait_queue, &semcb->wait_queue);
-      }
-    }
-  } else {
-    // FIFO insertion if priority scheduling is not required.
-    tkmc_list_add_tail(&tcb->winfo.wait_queue, &semcb->wait_queue);
-  }
+  tkmc_insert_waiter(&semcb->wait_queue, tcb, (semcb->sematr & TA_TPRI) != 0);
 
   tkmc_start_wait(tmout, TTW_SEM);
 

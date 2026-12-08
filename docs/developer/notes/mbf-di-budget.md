@@ -112,7 +112,8 @@ senders waiting fails even where the budget would still hold.
 ## Results
 
 Measured on 2026-12-07 (JST) with QEMU 11.1.0, `-icount shift=5`, the default
-of the presets. The counts are the same in every run of a build.
+of the presets; the sends of `minsizerel-lto` again on 2026-12-08. The counts
+are the same in every run of a build.
 
 Through the ring, 256 bytes:
 
@@ -125,7 +126,7 @@ Through the ring, 256 bytes:
 | `relwithdebinfo` | 2919 | 2919 | 2919 | 2936 | 2936 | 2936 | 11 |
 | `relwithdebinfo-lto` | 2919 | 2919 | 2919 | 2927 | 2927 | 2927 | 11 |
 | `minsizerel` | 2945 | 2945 | 2945 | 2953 | 2953 | 2953 | 11 |
-| `minsizerel-lto` | 2945 | 2945 | 2945 | 2953 | 2953 | 2953 | 11 |
+| `minsizerel-lto` | 2944 | 2944 | 2944 | 2953 | 2953 | 2953 | 11 |
 
 Straight between tasks, and a receive that sends waiting messages:
 
@@ -138,7 +139,7 @@ Straight between tasks, and a receive that sends waiting messages:
 | `relwithdebinfo` | 1400 | 1426 | 3110 | 7450 | 155 |
 | `relwithdebinfo-lto` | 1395 | 1412 | 3082 | 6722 | 130 |
 | `minsizerel` | 1407 | 1432 | 3157 | 8197 | 180 |
-| `minsizerel-lto` | 1405 | 1430 | 3155 | 8195 | 180 |
+| `minsizerel-lto` | 1404 | 1430 | 3155 | 8195 | 180 |
 
 The copies straight between tasks took the same count in a ring of size 0 as
 in the other ring, in every preset. In every preset the second sender cost the

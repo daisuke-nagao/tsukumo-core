@@ -251,23 +251,6 @@ static BOOL may_send_at_once(CONST MBFCB *mbfcb, INT msgsz) {
   return fits(mbfcb, msgsz);
 }
 
-// Puts the running task on the send queue: at the end, or under TA_TPRI before
-// the first sender of a lower priority.
-static void queue_sender(MBFCB *mbfcb) {
-  TCB *tcb = current;
-  tkmc_list_head *before = &mbfcb->send_queue;
-  if ((mbfcb->mbfatr & TA_TPRI) != 0) {
-    TCB *pos;
-    tkmc_list_for_each_entry(pos, &mbfcb->send_queue, winfo.wait_queue) {
-      if (tcb->itskpri < pos->itskpri) {
-        before = &pos->winfo.wait_queue;
-        break;
-      }
-    }
-  }
-  tkmc_list_add_tail(&tcb->winfo.wait_queue, before);
-}
-
 /**
  * @brief Send a message to a message buffer.
  *
@@ -337,7 +320,8 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
   current->winfo.message_buffer.mbfcb = mbfcb;
   current->winfo.message_buffer.sndmsg = msg;
   current->winfo.message_buffer.msgsz = msgsz;
-  queue_sender(mbfcb);
+  tkmc_insert_waiter(&mbfcb->send_queue, current,
+                     (mbfcb->mbfatr & TA_TPRI) != 0);
   tkmc_start_wait(tmout, TTW_SMBF);
   EI(intsts);
 

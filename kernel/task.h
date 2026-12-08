@@ -87,6 +87,22 @@ extern __attribute__((__noreturn__)) void __launch_task(void **sp);
 extern __attribute__((__noreturn__)) void tkmc_force_dispatch(void);
 extern TCB *tkmc_get_highest_priority_task(void);
 
+/**
+ * @brief Put a task on the wait queue of an object: at the end, or by priority
+ * before the first task of a lower priority (a greater itskpri), so that tasks
+ * of one priority stay in the order they began to wait.
+ *
+ * The caller decides the order from the attribute of the object (TA_TPRI).
+ * Interrupts must be disabled.
+ *
+ * @param queue The wait queue, linked through winfo.wait_queue.
+ * @param tcb The task, on no wait queue.
+ * @param by_priority TRUE for the order of priority, FALSE for the order the
+ *        tasks began to wait.
+ */
+extern void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb,
+                               BOOL by_priority);
+
 // Ends the wait of a task and makes it ready, with the given wake-up cause. It
 // takes the task off the timer queue and off the wait queue of the object it
 // waited for, clears what it waited for and its time limit, and puts it on its
