@@ -45,7 +45,9 @@ probe's own trap handler, which exits through the finisher with 0x40 plus
 ## Environment
 
 * QEMU 11.1.0 (`v11.1.0-12130-ge470268ff4`) on Windows, the `.tools/qemu`
-  build used for the local test runs.
+  build used for the recorded run.
+* A second Windows run with QEMU 9.2.50 reproduced all five exit results
+  with semihosting and the breakpoint result without it.
 * clang 20.1.7 with `ld.lld`, `-target riscv32-unknown-none-elf
   -march=rv32imac -mabi=ilp32`.
 * Not tried: the Ubuntu 26.04 QEMU package that Kernel CI installs
@@ -78,7 +80,7 @@ paths should wait until a board and a debugger are available.
 ## Reproduce
 
 Save the two files below in one directory and run `run.sh` from Git Bash.
-Change `Q` to the QEMU you use.
+Set `QEMU_EXECUTABLE` if your QEMU is outside `PATH`.
 
 `semihost.S`:
 
@@ -197,7 +199,7 @@ stack_top:
 ```bash
 #!/bin/bash
 # Builds semihost.S for each MODE and runs it with and without semihosting.
-Q=D:/nagao/dev/tsukumo-core/.tools/qemu/qemu-system-riscv32.exe
+Q=${QEMU_EXECUTABLE:-qemu-system-riscv32}
 cd "$(dirname "$0")" || exit 1
 "$Q" --version | head -1
 clang --version | head -1
