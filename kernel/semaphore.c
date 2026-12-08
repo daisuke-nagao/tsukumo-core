@@ -280,11 +280,7 @@ ER tk_sig_sem(ID semid, INT cnt) {
   semcb->semcnt += cnt;
   tkmc_sem_serve_waiters(semcb);
 
-  // Check if a higher-priority task is now ready for execution.
-  next = tkmc_get_highest_priority_task();
-  if (next != current) {
-    dispatch(); // Request a context switch if necessary.
-  }
+  tkmc_dispatch_if_needed();
   EI(intsts);
 
   return E_OK;
@@ -380,10 +376,7 @@ ER tk_del_sem(ID semid) {
 
   // The released tasks may outrank the one that deleted the semaphore.
   if (released) {
-    next = tkmc_get_highest_priority_task();
-    if (next != current) {
-      dispatch();
-    }
+    tkmc_dispatch_if_needed();
   }
 
   EI(intsts);

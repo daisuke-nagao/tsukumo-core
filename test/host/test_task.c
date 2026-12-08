@@ -111,6 +111,24 @@ static void check_start_refused(ID id) {
   host_check_kernel_queues();
 }
 
+// Before the first task the start-up code starts the tasks, and then picks the
+// first one and switches to it: tk_sta_tsk() picks no next task and asks for no
+// switch.
+static void
+test_tk_sta_tsk_without_current_task_picks_no_next_and_requests_no_switch(
+    void) {
+  // A choice the kernel never makes while a task is ready.
+  next = NULL;
+  UINT before = host_write_count(HOST_MSIP);
+
+  ID tskid = host_make_task(HOST_HIGH_PRIORITY);
+
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, host_tcb(tskid)->tskstat);
+  TEST_ASSERT_EQUAL_UINT(before, host_write_count(HOST_MSIP));
+  TEST_ASSERT_NULL(next);
+  host_check_kernel_state();
+}
+
 static void test_tk_sta_tsk_leaves_non_dormant_task_unchanged(void) {
   ID id = create_task();
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
@@ -637,6 +655,8 @@ void run_task_tests(void) {
   RUN_TEST(test_tk_sta_tsk_rebuilds_damaged_frame);
   RUN_TEST(test_tk_sta_tsk_clears_previous_wakeup_and_wait_state);
   RUN_TEST(test_tk_sta_tsk_leaves_non_dormant_task_unchanged);
+  RUN_TEST(
+      test_tk_sta_tsk_without_current_task_picks_no_next_and_requests_no_switch);
   RUN_TEST(test_tk_cre_tsk_accepts_highest_and_lowest_priority);
   RUN_TEST(test_tk_cre_tsk_accepts_smallest_stack_that_keeps_frame_inside);
   RUN_TEST(test_tk_cre_tsk_accepts_stack_one_byte_above_frame);

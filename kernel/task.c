@@ -377,13 +377,7 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   tkmc_init_list_head(&tcb->head);
   tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[itskpri - 1]);
 
-  /* Update the next task to be scheduled */
-  if (current != NULL) {
-    next = tkmc_get_highest_priority_task();
-    if (next != current) {
-      dispatch();
-    }
-  }
+  tkmc_dispatch_if_needed();
   EI(intsts);
   return E_OK;
 }
@@ -410,11 +404,7 @@ void tkmc_yield(void) {
   tkmc_list_del(&tmp->head);
   tkmc_list_add_tail(&tmp->head, &tkmc_ready_queue[itskpri - 1]);
 
-  /* Update the next task to be scheduled */
-  next = tkmc_get_highest_priority_task();
-  if (tmp != next) {
-    dispatch();
-  }
+  tkmc_dispatch_if_needed();
   EI(intsts);
 }
 
@@ -539,11 +529,7 @@ ER tk_rel_wai(ID tskid) {
   if (ercd == E_OK) {
     tkmc_complete_wait(tcb, E_RLWAI);
 
-    // Check if a higher-priority task needs to run
-    next = tkmc_get_highest_priority_task();
-    if (current != next) {
-      dispatch(); // Perform a context switch
-    }
+    tkmc_dispatch_if_needed();
   }
 
   // Re-enable interrupts after making changes
@@ -600,11 +586,7 @@ ER tk_wup_tsk(ID tskid) {
     // If the task is waiting to sleep, make it ready (normal wake-up)
     tkmc_complete_wait(tcb, E_OK);
 
-    // Check if a higher-priority task needs to run
-    next = tkmc_get_highest_priority_task();
-    if (current != next) {
-      dispatch(); // Perform a context switch
-    }
+    tkmc_dispatch_if_needed();
   } else if (tskstat == TTS_RDY || tskstat == TTS_RUN || tskstat == TTS_WAI) {
     // Queue a wake-up for ready, running, or non-sleep waiting tasks
     if (tcb->wupcnt < TK_WAKEUP_MAXCNT) {

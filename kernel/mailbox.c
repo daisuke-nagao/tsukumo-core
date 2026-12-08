@@ -97,17 +97,6 @@ static void make_waiter_ready(TCB *tcb, ER cause, T_MSG *msg) {
   tkmc_complete_wait(tcb, cause);
 }
 
-static void dispatch_if_needed(void) {
-  if (current == NULL) {
-    return;
-  }
-
-  next = tkmc_get_highest_priority_task();
-  if (next != current) {
-    dispatch();
-  }
-}
-
 /**
  * @brief Initialize the mailbox control block (MBXCB) system.
  *
@@ -246,7 +235,7 @@ ER tk_del_mbx(ID mbxid) {
   tkmc_init_list_head(&mbxcb->mbx_queue);
   tkmc_list_add_tail(&mbxcb->wait_queue, &tkmc_free_mbxcb);
 
-  dispatch_if_needed();
+  tkmc_dispatch_if_needed();
 
   EI(intsts);
   return E_OK;
@@ -312,7 +301,7 @@ ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg) {
   TCB *tcb = pop_waiting_receiver(mbxcb);
   if (tcb != NULL) {
     make_waiter_ready(tcb, E_OK, pk_msg);
-    dispatch_if_needed();
+    tkmc_dispatch_if_needed();
   } else {
     // No tasks are waiting; add the message to the mailbox queue.
     if (mbxcb->mbxatr & TA_MPRI) {

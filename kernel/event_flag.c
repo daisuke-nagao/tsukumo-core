@@ -265,11 +265,7 @@ ER tk_set_flg(ID flgid, UINT setptn) {
       }
     }
 
-    // Trigger context switch if a higher-priority task became ready
-    next = tkmc_get_highest_priority_task();
-    if (next != current) {
-      dispatch();
-    }
+    tkmc_dispatch_if_needed();
   }
 
   EI(intsts);

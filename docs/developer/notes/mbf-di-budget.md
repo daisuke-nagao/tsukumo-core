@@ -30,15 +30,15 @@ how long a message buffer call keeps interrupts disabled.
   or one too small for the next waiting message, and for the receive that
   sends waiting messages in the case below. A send or receive of 256 bytes
   through the ring took at most 6312 instructions (20% of the budget) in
-  `debug` and at most 2953 (9.4%) in `minsizerel`.
+  `debug` and at most 2956 (9.5%) in `minsizerel`.
 - For a receive that sends waiting messages, the kernel promises the budget in
   the case below: a receive of 256 bytes that then sends the messages of 29
-  waiting senders, 5 bytes each. It took 21429 instructions (69%) in `debug`
-  and 8197 (26%) in `minsizerel`.
+  waiting senders, 5 bytes each. It took 21433 instructions (69%) in `debug`
+  and 8202 (26%) in `minsizerel`.
 - A send to a task that waits to receive, and a receive from a task that waits
   to send, copy the message straight between the tasks, which costs less than
-  a copy through the ring: 4625 and 4671 instructions for 256 bytes in
-  `debug`, 1407 and 1432 in `minsizerel`. A ring of size 0 costs the same.
+  a copy through the ring: 4629 and 4675 instructions for 256 bytes in
+  `debug`, 1409 and 1438 in `minsizerel`. A ring of size 0 costs the same.
 - Where the message lies in the ring makes almost no difference: a split of
   the 4-byte size or of the body at the end of the ring adds at most 4
   instructions.
@@ -113,7 +113,15 @@ senders waiting fails even where the budget would still hold.
 
 Measured on 2026-12-07 (JST) with QEMU 11.1.0, `-icount shift=5`, the default
 of the presets; the sends of `minsizerel-lto` again on 2026-12-08. The counts
-are the same in every run of a build.
+are the same in every run of a build. Since 2026-12-08 a send or receive that
+makes a task ready checks that a task is running before it picks the next
+task (`tkmc_dispatch_if_needed()`). The tables keep the counts from before,
+which the summary above does not: the four calls of the second table are 4
+instructions higher in `debug` and `debug-lto` and 1 to 6 higher in the other
+presets than it shows, and the cost per sender did not change. Through the
+ring, where no task is made ready, the sends did not change, and the receives
+are 3 higher in the presets other than `debug` and `debug-lto`, an effect of
+how the compiler laid out the code.
 
 Through the ring, 256 bytes:
 
