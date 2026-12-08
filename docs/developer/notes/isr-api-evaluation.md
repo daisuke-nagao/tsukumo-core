@@ -1,0 +1,120 @@
+# Implementation-dependent calls from an interrupt handler
+
+The specification makes eight of this kernel's calls implementation-dependent
+in an interrupt handler, and the kernel allows them there
+([Calls from a handler](../../kernel/interrupts.md#calls-from-a-handler)):
+`tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`,
+`tk_del_mbx`, `tk_clr_flg` and `tk_snd_mbx`. This note asks, call by call,
+whether any of them needs a restriction in a handler.
+
+A restriction would need a reason of its own: a defect that a handler call
+causes, or a cost in a handler that cannot be accepted. That the specification
+leaves the choice to the implementation is not such a reason, and refusing a
+call that works today breaks the code that uses it.
+
+## Decision
+
+None of the eight calls needs a restriction. The table in
+[interrupts.md](../../kernel/interrupts.md#calls-from-a-handler) stays as it
+is, and no follow-up ticket is needed for a restriction.
+
+* No call can corrupt kernel state in a handler. Every one runs its whole body
+  between `DI()` and `EI()`, and in a handler `EI()` restores the interrupts
+  off state it found. A handler call therefore never runs inside another
+  kernel call, and another handler can only run between calls.
+* No call costs more in a handler than in a task. A task may make the same
+  calls with interrupts disabled, so the longest interrupts-off stretch they
+  add is the same in both contexts. Refusing them in a handler would not
+  shorten it.
+* The one long path, `tk_snd_mbx` inserting by priority into a long queue,
+  has the same bound in a task, and the budget for it is already stated for
+  256 queued messages (see [mailbox-di-budget.md](mailbox-di-budget.md)).
+
+## The calls
+
+"Interrupts off" is the code between `DI()` and `EI()`; all of it runs with
+interrupts disabled. The limits are those of
+[include/sys/config.h](../../../include/sys/config.h): 32 tasks, 16
+priorities.
+
+| Call | What it changes | Wakes a task | Longest work with interrupts off | Measured | Tested from a handler |
+| --- | --- | --- | --- | --- | --- |
+| `tk_cre_tsk` | Takes a TCB from the free list and fills it (state DORMANT) | No | Constant: no loop; one `memset` of the TCB's wait information | No | Return value and the new task (timer trap); the TCB reused after `tk_exd_tsk` (external interrupt); state on the PC |
+| `tk_cre_sem` | Takes a semaphore control block from the free list | No | Constant | No | Return value (timer trap); the semaphore on the PC |
+| `tk_cre_flg` | Takes an event flag control block from the free list | No | Constant | No | Return value (timer trap); the flag on the PC |
+| `tk_cre_mbx` | Takes a mailbox control block from the free list; empty queues | No | Constant | No | Return value (timer trap); the mailbox on the PC |
+| `tk_del_sem` | Ends every wait with `E_DLT`; returns the block to the free list | Yes, all waiters | One `tkmc_complete_wait` per waiter (up to 32), then a scan of 16 ready queues | No | Deleting a semaphore with no waiter (timer trap, PC) |
+| `tk_del_mbx` | Ends every wait with `E_DLT`; returns the block to the free list; does not walk the messages | Yes, all waiters | As `tk_del_sem`; independent of the queued messages | From a task, with no waiter: within 100 instructions of each other with 0 and 256 queued messages | Deleting a mailbox with no waiter (timer trap, PC) |
+| `tk_clr_flg` | One word of the flag pattern | No | Constant | No | The cleared pattern, read back by a poll (timer trap, PC) |
+| `tk_snd_mbx`, FIFO mailbox | Appends to the message queue | No | Constant | Not as a case of its own | Queued message received afterwards (timer trap); order (PC) |
+| `tk_snd_mbx`, priority mailbox | Inserts by message priority | No | A scan of the messages ahead of the new one; the kernel does not limit the queue length | From a task: 7167 instructions at `debug`, 1088 at `minsizerel`, for an insert before the last of 256 | Priority order (PC) |
+| `tk_snd_mbx`, a receiver waits | Hands the message to the first receiver | Yes, one | Constant, then a scan of 16 ready queues; the queue is empty when a receiver waits | No | Wake, message and deferred switch (PC); a receiver woken by an external interrupt handler (QEMU) |
+
+The tests named in the last column are `probe_compatible_calls` in
+[test/suites/task_context.c](../../../test/suites/task_context.c) (calls from
+the real timer trap), the external interrupt handlers of
+[test/suites/interrupt.c](../../../test/suites/interrupt.c)
+(`restarting_handler`, `mailbox_handler`) and
+[test/host/test_isr_context.c](../../../test/host/test_isr_context.c) (PC
+tests in interrupt context). The measured values come from
+[mailbox-di-budget.md](mailbox-di-budget.md) and the `mailbox-cost` suite.
+
+### Calls that wake tasks
+
+`tk_del_sem`, `tk_del_mbx` and `tk_snd_mbx` to a waiting receiver end waits
+through `tkmc_complete_wait()`. In a handler, the switch to a woken task waits
+for the outermost trap exit: the call raises the software interrupt
+(`dispatch()`), which is not taken while a trap runs (a nested external
+interrupt masks it until the outermost exit), and the outermost exit then
+switches. This is the same deferred switch as for
+`tk_sig_sem` and `tk_set_flg`, which the specification requires in a handler.
+
+`tkmc_complete_wait()` runs in constant time for these calls. Only a
+semaphore wait that ends with `E_TMOUT` or `E_RLWAI` walks the other waiters,
+and deletion ends waits with `E_DLT`.
+
+The cost of a deletion with waiters is not measured. By its code it does less
+work for each released wait than the timer handler, which also scans the timer
+queue for each wait it ends; the timer handler's worst case of 31 ended waits
+is measured within the budget in
+[timer-delay-budget.md](timer-delay-budget.md). This is an inference from the
+code, not a measurement.
+
+### A handler that runs while a task enters a wait
+
+`tk_rcv_mbx` and `tk_wai_sem` put the calling task on the wait queue and raise
+the software interrupt with interrupts disabled, then enable them before the
+switch happens. An external interrupt taken in that gap may call `tk_snd_mbx`,
+`tk_del_mbx` or `tk_del_sem` on the same object. The call finds the task on
+the wait queue and makes it ready, and the task reads the result of its wait
+when it runs again. The code handles this order; no test makes this exact
+interleaving.
+
+## Not covered here
+
+* Calls from a nested handler. A handler with interrupts enabled can be
+  interrupted only between kernel calls, as above, and the switch still waits
+  for the outermost exit. The tests cover single-level handlers only; the
+  ticket "ネストした割込みハンドラからのAPI呼出しを検証する" checks nested ones.
+* Deletion with waiters from a handler is not tested. That is a gap in the
+  tests, not a reason for a restriction.
+* The cost on hardware. The numbers above are QEMU instruction counts measured
+  from a task.
+
+## Sources
+
+The census behind the table cites these places in the code:
+
+* `DI()` and `EI()`: [include/sys/interrupt.h](../../../include/sys/interrupt.h).
+* Bodies: `tk_cre_tsk` in [kernel/task.c](../../../kernel/task.c);
+  `tk_cre_sem` and `tk_del_sem` in
+  [kernel/semaphore.c](../../../kernel/semaphore.c); `tk_cre_flg` and
+  `tk_clr_flg` in [kernel/event_flag.c](../../../kernel/event_flag.c);
+  `tk_cre_mbx`, `tk_del_mbx`, `tk_snd_mbx`, `insert_msg_pri` and
+  `pop_waiting_receiver` in [kernel/mailbox.c](../../../kernel/mailbox.c).
+* `tkmc_complete_wait()` and `tkmc_get_highest_priority_task()`:
+  [kernel/task.c](../../../kernel/task.c). `dispatch()`:
+  [kernel/dispatch.h](../../../kernel/dispatch.h).
+* The deferred switch at the outermost trap exit:
+  [kernel/asm/rv32/start.S](../../../kernel/asm/rv32/start.S) and
+  [interrupts.md](../../kernel/interrupts.md).
