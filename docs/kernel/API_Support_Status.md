@@ -394,12 +394,12 @@ microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 
 `<tk/tkernel.h>` defines `TSK_SELF` as 0. Only APIs that explicitly support
 the alias can use it to identify the calling task. No API currently provided
-by tsukumo-core accepts the alias. Semaphore, event flag and mailbox IDs of
-0 also return `E_ID`.
+by tsukumo-core accepts the alias. Semaphore, event flag, mailbox and message
+buffer IDs of 0 return `E_ID`.
 
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |
-| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai` | yes | The specification does not define `TSK_SELF` for them. 0 is an invalid ID and returns `E_ID`; nothing changes. |
+| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 
 When a running task calls `tk_wup_tsk` or `tk_rel_wai` with its own real ID,
 the call returns `E_OBJ`. An ISR can use the interrupted task's real ID

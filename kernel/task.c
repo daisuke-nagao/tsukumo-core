@@ -46,6 +46,18 @@ static void reset_tcb(TCB *tcb) {
   tkmc_init_list_head(&tcb->winfo.wait_queue);
 }
 
+// Checks the task ID of tk_sta_tsk(), tk_wup_tsk() and tk_rel_wai(), none of
+// which accepts TSK_SELF. From a task, with interrupts on or off, 0 names the
+// calling task, which none of them may act on: E_OBJ, as CHECK_TSKID of the
+// reference implementation returns. An ISR and the code before the first task
+// have no task of their own, so there 0 is out of range: E_ID.
+static ER check_tskid(ID tskid) {
+  if (tskid == TSK_SELF && current != NULL && !tkmc_in_isr()) {
+    return E_OBJ;
+  }
+  return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
+}
+
 /// @brief Represents the full set of general-purpose registers to be saved
 /// during a trap.
 ///
@@ -334,10 +346,13 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
  *
  * Returns:
  * - E_OK on success, or an error code if the task cannot be started.
+ * - E_OBJ for TSK_SELF (0) from a task, and E_ID for it from an ISR or before
+ *   the first task (see check_tskid()).
  */
 ER tk_sta_tsk(ID tskid, INT stacd) {
-  if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
-    return E_ID; // Invalid task ID
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
   }
   TCB *tcb = tkmc_tcbs + tskid - 1;
   UINT intsts = 0;
@@ -497,17 +512,19 @@ void tk_exd_tsk(void) {
  *
  * Returns:
  * - E_OK on success.
- * - E_ID if the task ID is invalid.
+ * - E_ID if the task ID is invalid, or is TSK_SELF (0) from an ISR or before
+ *   the first task.
  * - E_NOEXS if the task does not exist.
- * - E_OBJ if the task is not in the TTS_WAI state, or is the running task and
- *   the caller is not an ISR. An ISR may release the task it interrupted: that
- *   task can already be waiting, if the ISR came after its wait call asked for
- *   the switch and before the switch was taken (see tk_wup_tsk()).
+ * - E_OBJ for TSK_SELF from a task, and if the task is not in the TTS_WAI
+ *   state, or is the running task and the caller is not an ISR. An ISR may
+ *   release the task it interrupted: that task can already be waiting, if the
+ *   ISR came after its wait call asked for the switch and before the switch was
+ *   taken (see tk_wup_tsk()).
  */
 ER tk_rel_wai(ID tskid) {
-  // Check if the task ID is out of range
-  if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
-    return E_ID;
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
   }
   TCB *tcb = &tkmc_tcbs[tskid - 1];
 
@@ -547,26 +564,27 @@ ER tk_rel_wai(ID tskid) {
  *   used up one at a time by tk_slp_tsk(); there is no tk_can_wup().
  *
  * Parameters:
- * - tskid: ID of the task to wake up. Only an API whose documentation accepts
- *   TSK_SELF treats 0 as the calling task; here 0 is out of range (see
- *   docs/kernel/API_Support_Status.md).
+ * - tskid: ID of the task to wake up. TSK_SELF (0) is not accepted (see
+ *   check_tskid() and docs/kernel/API_Support_Status.md).
  *
  * Returns:
  * - E_OK on success.
- * - E_ID if the task ID is out of range, 0 included.
+ * - E_ID if the task ID is out of range, 0 included from an ISR or before the
+ *   first task.
  * - E_NOEXS if the task does not exist.
- * - E_OBJ if the task is dormant, or is the running task and the caller is not
- *   an ISR. Nothing changes. The caller is an ISR when the RV32 trap entries
- *   say so (tkmc_in_isr()), whatever MIE is: a task that called DI() is still
- *   a task and cannot queue a request for itself. An ISR has interrupted the
- *   running task, so it may queue a request for it, also a handler that has
- *   turned interrupts on (see docs/kernel/interrupts.md).
+ * - E_OBJ for TSK_SELF from a task, and if the task is dormant, or is the
+ *   running task and the caller is not an ISR. Nothing changes. The caller is
+ *   an ISR when the RV32 trap entries say so (tkmc_in_isr()), whatever MIE is:
+ *   a task that called DI() is still a task and cannot queue a request for
+ *   itself. An ISR has interrupted the running task, so it may queue a request
+ *   for it, also a handler that has turned interrupts on (see
+ *   docs/kernel/interrupts.md).
  * - E_QOVR if the queued count is already TK_WAKEUP_MAXCNT. Nothing changes.
  */
 ER tk_wup_tsk(ID tskid) {
-  // Validate the task ID
-  if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
-    return E_ID; // Invalid task ID
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
   }
 
   // Get the TCB for the specified task ID

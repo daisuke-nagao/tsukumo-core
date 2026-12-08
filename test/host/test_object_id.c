@@ -6,11 +6,12 @@
 
 // Every call that takes the ID of a task or object refuses an ID outside 1 to
 // the maximum of its kind with E_ID, before it forms the address of an entry in
-// the kernel's table, and changes nothing. The IDs at both ends of the range
-// get past the check: with no object there they are E_NOEXS. That also catches
-// a check against the maximum of another kind, except between semaphores and
-// event flags, and between mailboxes and message buffers, whose maxima are the
-// same.
+// the kernel's table, and changes nothing. One exception: from a task, the task
+// calls refuse 0, TSK_SELF, with E_OBJ, as a request on the calling task. The
+// IDs at both ends of the range get past the check: with no object there they
+// are E_NOEXS. That also catches a check against the maximum of another kind,
+// except between semaphores and event flags, and between mailboxes and message
+// buffers, whose maxima are the same.
 //
 // The other arguments are valid, so the ID is the only reason for a refusal,
 // and a wait call polls, so it cannot block.
@@ -80,19 +81,31 @@ static const api_t s_apis[] = {
     {"tk_ref_mbf", call_ref_mbf, CFN_MAX_MBFID, FALSE, FALSE},
 };
 
-// Calls the API with id on a fresh kernel and checks that it returns expected
-// and changes nothing, output arguments included. A current task exists when
-// the API needs one or with_current_task is set.
+// Where the call is made from. in_isr and interrupts_off are passed to
+// host_enter().
+typedef struct {
+  const char *name;
+  BOOL current_task;
+  BOOL in_isr;
+  BOOL interrupts_off;
+} call_context_t;
+
+static const call_context_t NO_TASK = {"", FALSE, FALSE, FALSE};
+
+// Calls the API with id on a fresh kernel, in context, and checks that it
+// returns expected and changes nothing, output arguments included. A current
+// task exists when the API needs one or the context has one.
 static void check_call(const api_t *api, ID id, ER expected,
-                       BOOL with_current_task) {
-  char label[64];
-  snprintf(label, sizeof(label), "%s(%d)%s", api->name, (int)id,
-           with_current_task ? " with a current task" : "");
+                       const call_context_t *context) {
+  char label[96];
+  snprintf(label, sizeof(label), "%s(%d)%s", api->name, (int)id, context->name);
 
   host_reset();
-  if (api->from_a_task || with_current_task) {
+  if (api->from_a_task || context->current_task) {
     host_set_current(host_make_task(HOST_HIGH_PRIORITY));
   }
+  const host_context_t entered =
+      host_enter(context->in_isr, context->interrupts_off);
   s_flgptn = FLAG_SENTINEL;
   s_received = &s_sentinel;
   s_rmbf.msgsz = -1;
@@ -100,35 +113,60 @@ static void check_call(const api_t *api, ID id, ER expected,
   host_take_snapshot(&before);
 
   TEST_ASSERT_EQUAL_INT_MESSAGE(expected, api->call(id), label);
-  TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), label);
+  TEST_ASSERT_EQUAL_MESSAGE(!context->interrupts_off, host_interrupts_enabled(),
+                            label);
   TEST_ASSERT_EQUAL_HEX_MESSAGE(FLAG_SENTINEL, s_flgptn, label);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, s_received, label);
   TEST_ASSERT_EQUAL_INT_MESSAGE(-1, s_rmbf.msgsz, label);
   host_assert_unchanged(&before, label);
+  host_leave(entered);
 }
 
+static const call_context_t FROM_A_TASK = {" from a task", TRUE, FALSE, FALSE};
+
+// The task calls also from a task, where 0 alone is E_OBJ (see below).
 static void test_object_id_out_of_range_is_refused_and_changes_nothing(void) {
   for (UINT i = 0; i < HOST_COUNT(s_apis); ++i) {
     const ID out_of_range[] = {0, -1, INT_MIN, s_apis[i].max + 1};
     for (UINT j = 0; j < HOST_COUNT(out_of_range); ++j) {
-      check_call(&s_apis[i], out_of_range[j], E_ID, FALSE);
+      check_call(&s_apis[i], out_of_range[j], E_ID, &NO_TASK);
+      if (s_apis[i].takes_task_id && out_of_range[j] != TSK_SELF) {
+        check_call(&s_apis[i], out_of_range[j], E_ID, &FROM_A_TASK);
+      }
     }
   }
 }
 
 static void test_object_id_at_both_ends_of_range_passes_id_check(void) {
   for (UINT i = 0; i < HOST_COUNT(s_apis); ++i) {
-    check_call(&s_apis[i], 1, E_NOEXS, FALSE);
-    check_call(&s_apis[i], s_apis[i].max, E_NOEXS, FALSE);
+    check_call(&s_apis[i], 1, E_NOEXS, &NO_TASK);
+    check_call(&s_apis[i], s_apis[i].max, E_NOEXS, &NO_TASK);
   }
 }
 
-// This differs from the rows of ID 0 above only by having a current task.
+// None of the task calls accepts TSK_SELF. From a task, with interrupts on or
+// off, 0 names the calling task, which none of them may act on: E_OBJ, as the
+// reference implementation returns. An ISR and the code before the first task
+// have no task of their own, so there 0 is an invalid ID: E_ID.
 static void
-test_object_id_tsk_self_is_refused_with_current_task_and_changes_nothing(void) {
+test_object_id_tsk_self_is_e_obj_from_task_and_e_id_from_isr_or_before_first_task(
+    void) {
+  static const struct {
+    call_context_t context;
+    ER expected;
+  } rows[] = {
+      {{" from a task", TRUE, FALSE, FALSE}, E_OBJ},
+      {{" from a task with interrupts off", TRUE, FALSE, TRUE}, E_OBJ},
+      {{" from an ISR", TRUE, TRUE, TRUE}, E_ID},
+      {{" from an ISR with interrupts on", TRUE, TRUE, FALSE}, E_ID},
+      {{" before the first task", FALSE, FALSE, FALSE}, E_ID},
+  };
   for (UINT i = 0; i < HOST_COUNT(s_apis); ++i) {
-    if (s_apis[i].takes_task_id) {
-      check_call(&s_apis[i], TSK_SELF, E_ID, TRUE);
+    if (!s_apis[i].takes_task_id) {
+      continue;
+    }
+    for (UINT j = 0; j < HOST_COUNT(rows); ++j) {
+      check_call(&s_apis[i], TSK_SELF, rows[j].expected, &rows[j].context);
     }
   }
 }
@@ -138,5 +176,5 @@ void run_object_id_tests(void) {
   RUN_TEST(test_object_id_out_of_range_is_refused_and_changes_nothing);
   RUN_TEST(test_object_id_at_both_ends_of_range_passes_id_check);
   RUN_TEST(
-      test_object_id_tsk_self_is_refused_with_current_task_and_changes_nothing);
+      test_object_id_tsk_self_is_e_obj_from_task_and_e_id_from_isr_or_before_first_task);
 }

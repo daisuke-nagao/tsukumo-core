@@ -152,6 +152,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pick the next task or ask for a task switch, as `tk_sta_tsk`, `tk_snd_mbx`, `tk_del_mbx` and `tk_del_mbf` already
   did: the start-up code picks the first task. Every call that may have
   readied a task now decides the switch through `tkmc_dispatch_if_needed()`
+- Return `E_OBJ` instead of `E_ID` when a task, with interrupts enabled or disabled, passes `TSK_SELF` (0) to
+  `tk_sta_tsk`, `tk_wup_tsk` or `tk_rel_wai`, as the reference implementation does. From an ISR or before the first
+  task, 0 still returns `E_ID` (see [TSK_SELF](docs/kernel/API_Support_Status.md#tsk_self))
 
 ### Removed
 

@@ -61,11 +61,12 @@ extern "C" {
 #define TA_MPRI 0x00000002  /* Manage messages in order of priority */
 
 /*
- * TSK_SELF is 0. Only an API whose documentation accepts it treats 0 as the
- * calling task; everywhere else 0 is an invalid ID (E_ID). See
- * docs/kernel/API_Support_Status.md.
+ * TSK_SELF is 0. No API of the kernel accepts it. tk_sta_tsk, tk_wup_tsk and
+ * tk_rel_wai refuse 0 from a task with E_OBJ, as a request on the calling task,
+ * and with E_ID from an ISR or before the first task; everywhere else 0 is an
+ * invalid ID (E_ID). See docs/kernel/API_Support_Status.md.
  */
-#define TSK_SELF 0 /* Calling task, where an API accepts it */
+#define TSK_SELF 0 /* The calling task, for an API that accepts it */
 
 #define TTS_NOEXS 0x0000
 #define TTS_RUN 0x0001

@@ -223,6 +223,35 @@ static void tk_wup_tsk_refuses_task_waking_itself(void) {
   }
 }
 
+// tk_sta_tsk(), tk_wup_tsk() and tk_rel_wai() do not accept TSK_SELF. From a
+// task, with interrupts on and with them off, 0 names the calling task, which
+// they refuse with E_OBJ, as the reference implementation does. The results
+// are checked after interrupts are back on, and the poll afterwards finds no
+// request.
+static void task_calls_refuse_tsk_self_from_task_with_e_obj(void) {
+  for (UINT off = 0; off < 2; ++off) {
+    UINT saved = 0;
+    if (off) {
+      DI(saved);
+    }
+    ER started = tk_sta_tsk(TSK_SELF, 0);
+    ER woken = tk_wup_tsk(TSK_SELF);
+    ER released = tk_rel_wai(TSK_SELF);
+    UINT probe;
+    DI(probe);
+    BOOL was_off = isDI(probe);
+    EI(probe);
+    if (off) {
+      EI(saved);
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(E_OBJ, started, "tk_sta_tsk");
+    TEST_ASSERT_EQUAL_MESSAGE(E_OBJ, woken, "tk_wup_tsk");
+    TEST_ASSERT_EQUAL_MESSAGE(E_OBJ, released, "tk_rel_wai");
+    TEST_ASSERT_EQUAL(off, was_off);
+    TEST_ASSERT_EQUAL(E_TMOUT, tk_slp_tsk(TMO_POL));
+  }
+}
+
 // A timer interrupt held back for ten periods still counts all ten: the child's
 // 100 ms sleep (11 ticks) ends about 105 ms after it began, not 195 ms as when
 // each interrupt counted one tick. Unlike the other cases this one has an upper
@@ -264,6 +293,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_wup_tsk_refuses_wakeup_past_limit_for_semaphore_waiter),
     CASE(tk_rel_wai_keeps_queued_wakeup),
     CASE(tk_wup_tsk_refuses_task_waking_itself),
+    CASE(task_calls_refuse_tsk_self_from_task_with_e_obj),
     CASE(timer_held_back_interrupt_counts_every_period),
 };
 
