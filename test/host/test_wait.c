@@ -218,7 +218,7 @@ static void test_tk_rel_wai_refuses_task_that_is_not_waiting(void) {
       {running, E_OBJ, "the running task"},
       {ready, E_OBJ, "the ready task"},
       {CFN_MAX_TSKID, E_NOEXS, "a nonexistent task"},
-      {0, E_ID, "task ID zero"},
+      {TSK_SELF, E_OBJ, "TSK_SELF, the running task"},
       {CFN_MAX_TSKID + 1, E_ID, "a task ID above the maximum"},
   };
   for (UINT i = 0; i < HOST_COUNT(cases); ++i) {

@@ -75,8 +75,9 @@ static void tk_sta_tsk_restart_preserves_entry_and_arguments(void) {
 }
 
 // A start with an ID below the range is refused and leaves a dormant task as it
-// was: it still starts.
-static void check_start_refused(ID bad_id) {
+// was: it still starts. From a task, 0 is TSK_SELF, which names the calling
+// task: E_OBJ, not E_ID.
+static void check_start_refused(ID bad_id, ER expected) {
   ID id = tk_cre_tsk(&(T_CTSK){.exinf = &s_token,
                                .tskatr = TA_HLNG | TA_USERBUF,
                                .task = (FP)restarted_child,
@@ -84,15 +85,17 @@ static void check_start_refused(ID bad_id) {
                                .stksz = sizeof(s_stack),
                                .bufptr = s_stack});
   TEST_ASSERT_GREATER_THAN(0, id);
-  TEST_ASSERT_EQUAL(E_ID, tk_sta_tsk(bad_id, 0));
+  TEST_ASSERT_EQUAL(expected, tk_sta_tsk(bad_id, 0));
   TEST_ASSERT_EQUAL_UINT(TTS_DMT, test_task_state(id));
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, CLEANUP));
   TEST_ASSERT_EQUAL_UINT(TTS_NOEXS, test_task_state(id));
 }
 
-static void tk_sta_tsk_with_id_zero_is_refused(void) { check_start_refused(0); }
+static void tk_sta_tsk_with_id_zero_is_refused(void) {
+  check_start_refused(TSK_SELF, E_OBJ);
+}
 static void tk_sta_tsk_with_negative_id_is_refused(void) {
-  check_start_refused(-1);
+  check_start_refused(-1, E_ID);
 }
 
 // The refusals come last: before the fix they read and may write the memory in

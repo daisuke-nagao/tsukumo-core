@@ -101,6 +101,11 @@ When you add an API that accepts `TSK_SELF`, the alias for the calling task:
 - Check separately that a current task exists and that the API is allowed in
   the calling context.
 
+`tk_sta_tsk`, `tk_wup_tsk` and `tk_rel_wai` do not accept `TSK_SELF`. They
+refuse 0 from a task with `E_OBJ`, as a request on the calling task, and with
+`E_ID` from an ISR or before the first task, as the reference implementation
+does.
+
 ## License headers
 
 Put an SPDX header at the top of every new source file, as the existing files
