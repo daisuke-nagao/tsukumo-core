@@ -217,25 +217,6 @@ static INT ring_get(MBFCB *mbfcb, UB *msg) {
   return msgsz;
 }
 
-// Takes the running task, already on a wait queue, off the ready queue to wait
-// as tskwait until the wait ends, or for tmout ms (TMO_FEVR: for ever), and
-// asks for the switch, which happens when interrupts are enabled again.
-// Interrupts must be disabled.
-static void start_wait(TMO tmout, UW tskwait) {
-  TCB *tcb = current;
-  if (tmout > 0) {
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait);
-  } else {
-    tcb->tskstat = TTS_WAI;
-    tcb->tskwait = tskwait;
-    tcb->delay_ticks = 0;
-    tkmc_list_del(&tcb->head);
-    tkmc_init_list_head(&tcb->head);
-    next = tkmc_get_highest_priority_task();
-    dispatch();
-  }
-}
-
 // See message_buffer.h. A later message, though it would fit, does not go
 // ahead of the first that does not: the order of the send queue is the order
 // the messages go into the ring.
@@ -357,7 +338,7 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
   current->winfo.message_buffer.sndmsg = msg;
   current->winfo.message_buffer.msgsz = msgsz;
   queue_sender(mbfcb);
-  start_wait(tmout, TTW_SMBF);
+  tkmc_start_wait(tmout, TTW_SMBF);
   EI(intsts);
 
   DI(intsts);
@@ -374,7 +355,7 @@ static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
   current->winfo.message_buffer.msg = msg;
   current->winfo.message_buffer.msgsz = 0;
   tkmc_list_add_tail(&current->winfo.wait_queue, &mbfcb->recv_queue);
-  start_wait(tmout, TTW_RMBF);
+  tkmc_start_wait(tmout, TTW_RMBF);
   EI(intsts);
 
   DI(intsts);

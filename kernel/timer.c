@@ -202,6 +202,23 @@ void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait) {
   dispatch();
 }
 
+// See timer.h. Not inline: no cost suite measures a wait entry, so one copy of
+// the code beats a copy at each caller.
+void tkmc_start_wait(TMO tmout, UINT tskwait) {
+  TCB *tcb = current;
+  if (tmout > 0) {
+    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait);
+  } else {
+    tcb->tskstat = TTS_WAI;
+    tcb->tskwait = tskwait;
+    tcb->delay_ticks = 0;
+    tkmc_list_del(&tcb->head);
+    tkmc_init_list_head(&tcb->head);
+    next = tkmc_get_highest_priority_task();
+    dispatch();
+  }
+}
+
 /*
  * Delay the current task for a specified timeout.
  * - Moves the current task to the timer queue if the timeout is non-zero.
@@ -285,20 +302,11 @@ ER tk_slp_tsk(TMO tmout) {
     EI(intsts);
     return ercd;
   } else {
-    if (tmout > 0) {
-      tkmc_schedule_timer(current, tkmc_ms_to_ticks(tmout), TTW_SLP);
-    } else if (tmout == TMO_POL) {
+    if (tmout == TMO_POL) {
       EI(intsts);
       return E_TMOUT;
-    } else {
-      current->tskstat = TTS_WAI;
-      current->tskwait = TTW_SLP;
-      current->delay_ticks = 0;
-      tkmc_list_del(&current->head);
-      tkmc_init_list_head(&current->head);
-      next = tkmc_get_highest_priority_task();
-      dispatch();
     }
+    tkmc_start_wait(tmout, TTW_SLP);
     EI(intsts);
     // wait to be awaken
     DI(intsts);

@@ -20,6 +20,22 @@ extern void tkmc_init_timer(void);
 extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait);
 
 /**
+ * @brief Take the running task off the ready queue to wait as tskwait, on the
+ * timer queue if the wait has a time limit, and ask for the switch, which
+ * happens when interrupts are enabled again.
+ *
+ * The caller has already put the task on the wait queue of the object, if the
+ * wait has one, and has handled TMO_POL: this only begins the wait.
+ * Interrupts must be disabled.
+ *
+ * @param tmout A time limit of 1 to INT_MAX ms, after which the timer handler
+ *        ends the wait with E_TMOUT, or TMO_FEVR to wait until something ends
+ *        it.
+ * @param tskwait The wait factor (TTW_xxx) the task waits with.
+ */
+extern void tkmc_start_wait(TMO tmout, UINT tskwait);
+
+/**
  * @brief Convert a time limit or a delay in milliseconds to the ticks a wait
  * lasts.
  *

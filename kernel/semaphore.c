@@ -242,22 +242,7 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
     tkmc_list_add_tail(&tcb->winfo.wait_queue, &semcb->wait_queue);
   }
 
-  if (tmout > 0) {
-    // For a finite timeout, schedule a timer that will trigger wait
-    // termination.
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), TTW_SEM);
-  } else {
-    // For infinite wait: update task state and perform a context switch.
-    tcb->tskstat = TTS_WAI;
-    tcb->tskwait = TTW_SEM;
-    tcb->delay_ticks = 0;
-    // Remove task from its current ready queue list.
-    tkmc_list_del(&tcb->head);
-    tkmc_init_list_head(&tcb->head);
-    // Determine the next highest priority task to run.
-    next = tkmc_get_highest_priority_task();
-    dispatch(); // Switch context to the selected task.
-  }
+  tkmc_start_wait(tmout, TTW_SEM);
 
   EI(intsts);
 
