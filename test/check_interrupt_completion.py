@@ -115,6 +115,9 @@ EXPECTED_SETS = {
         "asm_task_restart_rebuilds_entry_and_arguments": [],
         "asm_task_tcb_reuse_starts_with_fresh_arguments": [],
     },
+    "panic-isr-stack-asm": {
+        "public_asm_return_with_broken_guard_stops": [10],
+    },
 }
 EXPECTED_SETS.update(
     {f"interrupt-depth-{depth}": _depth_expected(depth) for depth in range(3, 8)}

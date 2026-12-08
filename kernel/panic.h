@@ -14,7 +14,10 @@ extern "C" {
 #endif /* __cplusplus */
 
 /// The trap CSRs as the kernel read them when a synchronous exception (illegal
-/// instruction, access fault, ...) stopped the system.
+/// instruction, access fault, ...) stopped the system. For an interrupt-stack
+/// overflow found at a trap exit, mcause is TKMC_TRAP_ISR_STACK_OVERFLOW, mepc
+/// the resume address of the frame the exit was about to resume, and mtval the
+/// guard's address (kernel/asm/rv32/isr_guard.h).
 typedef struct {
   UW mcause;
   UW mepc;
@@ -25,8 +28,10 @@ typedef struct {
 /// the system has stopped.
 extern volatile tkmc_trap_record tkmc_last_trap;
 
-/// Entered from the trap vector with the CSRs in the arguments. Records them
-/// in tkmc_last_trap and calls tkmc_panic(). Never returns.
+/// Entered from the trap vector with the CSRs in the arguments, or from a trap
+/// exit that found the interrupt-stack guard broken, with the values described
+/// at tkmc_trap_record. Records them in tkmc_last_trap and calls tkmc_panic().
+/// Never returns.
 extern __attribute__((__noreturn__)) void tkmc_fatal_trap(UW mcause, UW mepc,
                                                           UW mtval);
 

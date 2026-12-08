@@ -45,5 +45,10 @@ __attribute__((__noreturn__)) void tkmc_panic(UW mcause, UW mepc, UW mtval) {
   put_field("mepc", mepc, want_epc);
   put_field("mtval", mtval, want_tval);
   putstring("\n");
+  if (panic_expect.case_name != NULL) {
+    putstring(":");
+    putstring(panic_expect.case_name);
+    putstring(ok ? ":PASS\n" : ":FAIL: panic record mismatch\n");
+  }
   test_exit(ok ? 0 : 1);
 }

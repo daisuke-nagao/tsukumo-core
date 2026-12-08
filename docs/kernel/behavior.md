@@ -49,7 +49,7 @@ that failed and the error code that the failing call returned:
 | `TKMC_STARTUP_IDLE_START` | Starting the idle task |
 
 This record is separate from `tkmc_last_trap`, which records a fatal CPU
-exception.
+exception or an interrupt-stack overflow.
 
 After recording the failure, the kernel calls the weak hook
 `tkmc_startup_panic(stage, error)`. The default waits forever in a `wfi` loop.
@@ -326,7 +326,7 @@ replace:
 
 | Cause | Record | Hook | Default hook |
 | --- | --- | --- | --- |
-| Fatal CPU exception (illegal instruction, access fault and others) | `tkmc_last_trap`: `mcause`, `mepc`, `mtval` | `tkmc_panic(mcause, mepc, mtval)`. A replacement must not fault: a second trap overwrites `tkmc_last_trap`. | `wfi` loop |
+| Fatal CPU exception (illegal instruction, access fault and others), or an interrupt-stack overflow found at a trap exit (`mcause` `TKMC_TRAP_ISR_STACK_OVERFLOW`, see [Interrupt stack](interrupts.md#interrupt-stack)) | `tkmc_last_trap`: `mcause`, `mepc`, `mtval` | `tkmc_panic(mcause, mepc, mtval)`. A replacement must not fault: a second trap overwrites `tkmc_last_trap`. | `wfi` loop |
 | Startup failure | `tkmc_last_startup_failure`: `stage`, `error` | `tkmc_startup_panic(stage, error)` | `wfi` loop |
 | `tk_ext_tsk`, `tk_exd_tsk` or `tk_ret_int` from an invalid context | `tkmc_last_context_failure`: `api`, `error` (`E_CTX`) | `tkmc_context_panic(api)` | `wfi` loop |
 

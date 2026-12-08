@@ -60,7 +60,19 @@ SECTIONS
    * after .stack and not before .bss: a stack grows down, so an overflow runs
    * into the section below. Below this one that is the boot stack, which is not
    * used after boot and which the fatal exception entry takes anew; below .bss
-   * it would corrupt the kernel's tables. Nothing detects an overflow.
+   * it would corrupt the kernel's tables.
+   *
+   * The 16 bytes at _isr_stack_guard, just below _isr_stack_start, are the
+   * guard: an overflow writes them first. With TKERNEL_CHECK_ISR_STACK (CMake,
+   * on by default) the start code fills them and each trap exit through the
+   * kernel that goes back to a task checks them (an exit through the
+   * TKMC_RET_INT_ASM macro does not), and stops the system if they changed
+   * (start.S, isr_guard.h). The guard is outside the 2048 bytes, so the stack keeps its
+   * size and a suite that paints the stack leaves the guard alone. It finds an
+   * overflow only after the trap has run, and only one that wrote into these
+   * 16 bytes: a write that skips over them goes unseen. Configure with
+   * -DTKERNEL_CHECK_ISR_STACK=OFF to build without it. See "Interrupt stack"
+   * in docs/kernel/interrupts.md.
    *
    * Strictly increasing priorities 1 through 7 permit seven nesting levels.
    * Each nested entry needs a 128 byte trap frame and a 32 byte context, plus
@@ -71,12 +83,16 @@ SECTIONS
    */
   .isr_stack (NOLOAD) : {
     . = ALIGN(16);
+    PROVIDE(_isr_stack_guard = .);
+    . = . + 16;
     PROVIDE(_isr_stack_start = .);
     . = . + 2048;
     PROVIDE(_isr_stack_end = .);
   } >ram AT>ram
   ASSERT(_isr_stack_end - _isr_stack_start == 2048,
          "the interrupt stack is not 2048 bytes")
-  ASSERT(_isr_stack_start >= _stack_end,
+  ASSERT(_isr_stack_start - _isr_stack_guard == 16,
+         "the guard below the interrupt stack is not 16 bytes")
+  ASSERT(_isr_stack_guard >= _stack_end,
          "the interrupt stack is not above the boot stack")
 }

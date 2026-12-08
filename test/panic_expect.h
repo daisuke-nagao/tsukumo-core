@@ -20,6 +20,7 @@ typedef struct {
   UW mcause;
   UW mepc;
   UW mtval;
+  const char *case_name; // Optional RUN/result markers for a completion trace.
 } panic_expect_t;
 
 extern volatile panic_expect_t panic_expect;

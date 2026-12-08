@@ -21,8 +21,9 @@ The specification cited here is the official Japanese
 - In the handler, make the device stop asserting the interrupt. Use
   `EndOfInt(intno)` for explicit completion, or let the kernel complete the
   source when the handler exits.
-- Keep the handler short. Every handler shares one 2048-byte interrupt stack,
-  and nothing detects an overflow.
+- Keep the handler short. Every handler shares one 2048-byte interrupt stack.
+  An overflow is found only afterwards, and only when it writes into the guard
+  below the stack (see [Interrupt stack](#interrupt-stack)).
 - A `TA_HLNG` handler may turn interrupts on and return with them on. The
   kernel turns them off when the handler returns. A `TA_ASM` handler must
   disable MIE before it exits (see [assembly entry conventions](assembly-entry.md)).
@@ -312,9 +313,33 @@ because the fatal exception entry takes the boot stack anew. `tkmc_start`
 runs on the boot stack with interrupts still off from reset. They come on only
 as the first task starts, so no trap is taken there.
 
-Nothing detects an overflow. RAM is flat and the kernel uses no PMP (the
-RISC-V physical memory protection unit), so the interrupt stack runs into the
-boot stack below it.
+RAM is flat and the kernel uses no PMP (the RISC-V physical memory protection
+unit), so nothing stops an overflow as it happens. The kernel finds one
+afterwards, with a guard: 16 bytes just below the interrupt stack, outside its
+2048, that an overflow writes first. With the CMake option
+`TKERNEL_CHECK_ISR_STACK` (on by default) the start code fills the guard with
+a fixed word. The outermost return checks it after the handler has run,
+including when an assembly handler uses `TKMC_RET_INT_ASM`. If a word has
+changed, the system
+stops through `tkmc_fatal_trap()`, as for a fatal exception, on the boot stack
+taken anew: `tkmc_last_trap` holds the cause `TKMC_TRAP_ISR_STACK_OVERFLOW`
+(24, an exception code the RISC-V privileged specification leaves for custom
+use), the resume address of the frame the exit was about to resume, and the
+guard's address. The constants are in `kernel/asm/rv32/isr_guard.h`.
+
+The check has limits:
+
+- It finds an overflow only after the trap that caused it has run, so the
+  memory below the guard, the boot stack, may already be overwritten.
+- It finds only a write into the guard. A write that skips over it, for
+  example a large local array, goes unseen.
+- Inner trap exits defer the check until the outermost return.
+
+Each checked exit runs 12 more instructions; the exit of `tk_ret_int` runs 4
+more to read the interrupt depth, and checks the guard only at depth 0. To
+build without the check, configure with `-DTKERNEL_CHECK_ISR_STACK=OFF`, on the command line or
+in a `CMakeUserPresets.json` preset of your own (for example on for Debug and
+off for Release).
 
 For the same reason nothing protects memory at run time. All code, the kernel,
 the handlers and every task, runs in machine mode, and without a PMP all of RAM

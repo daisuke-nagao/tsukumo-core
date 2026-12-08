@@ -134,8 +134,12 @@ Use the matching header and kernel build together.
 `TA_ASM` and `TA_HLNG` handlers can nest in either order. Only a higher PLIC
 priority can interrupt an active handler. Each external entry keeps a separate
 context record on the shared 2048-byte interrupt stack. A nested entry also
-needs its 128-byte saved frame and handler call frames. Interrupt-stack
-overflow is unchecked.
+needs its 128-byte saved frame and handler call frames. An overflow is found
+only afterwards, by the guard below the interrupt stack (see
+[Interrupt stack](interrupts.md#interrupt-stack)). With
+`TKERNEL_CHECK_ISR_STACK` enabled, `TKMC_RET_INT_ASM` checks the guard on the
+outermost return. Assembly handlers built outside the CMake kernel target
+must use the same `TKERNEL_CHECK_ISR_STACK` setting as the kernel.
 
 The software-generated UART and RTC interrupts, alternated, permit nesting
 tests up to the seven PLIC priorities on QEMU `virt`. All-ASM chains,

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "address.h"
+#include "isr_guard.h"
 #include <tk/asm/rv32/interrupt.h>
 
 /*
@@ -169,6 +170,14 @@ tk_ret_int:
   .balign 4
 tkmc_restore_external_interrupt_frame:
   mv sp, a0
+#ifdef TKERNEL_CHECK_ISR_STACK
+  /* tkmc_ret_int_from_sp() has taken this trap off the count already. */
+  la t0, tkmc_isr_depth
+  lw t0, 0(t0)
+  bnez t0, 1f
+  TKMC_CHECK_ISR_STACK
+1:
+#endif
   andi a1, a1, 0x88
   csrs mie, a1
   li t0, 3<<11
@@ -196,6 +205,15 @@ _start:
 
   la sp, _stack_end
 
+#ifdef TKERNEL_CHECK_ISR_STACK
+  la t0, _isr_stack_guard
+  li t1, TKMC_ISR_STACK_GUARD_WORD
+  sw t1, 0(t0)
+  sw t1, 4(t0)
+  sw t1, 8(t0)
+  sw t1, 12(t0)
+#endif
+
   call tkmc_start
 1:
   wfi
@@ -215,6 +233,7 @@ mtrap_handler:
   call schedule
   mv sp, a0
 
+  TKMC_CHECK_ISR_STACK
   LEAVE_ISR
   RESTORE_FRAME
   mret
@@ -254,6 +273,7 @@ timer_interrupt:
 1:
   mv sp, s0
 2:
+  TKMC_CHECK_ISR_STACK
   LEAVE_ISR
   RESTORE_FRAME
   mret
@@ -355,6 +375,7 @@ external_interrupt:
 2:
   mv sp, s0
 3:
+  TKMC_CHECK_ISR_STACK
   lw t0, 29*4(s0)
   andi t0, t0, (1<<3) | (1<<7)
   csrs mie, t0
@@ -393,6 +414,27 @@ sync_exception_handler:
 1:
   wfi
   j 1b
+
+#ifdef TKERNEL_CHECK_ISR_STACK
+  /*
+   * The guard below the interrupt stack was found broken (TKMC_CHECK_ISR_STACK),
+   * with sp at the frame the exit was about to resume. Interrupts are off. The
+   * stack is taken anew, as for a synchronous exception, and the system stops
+   * through tkmc_fatal_trap() with the cause TKMC_TRAP_ISR_STACK_OVERFLOW, the
+   * frame's resume address and the guard's address.
+   */
+  .balign 4
+  .globl tkmc_isr_stack_overflow
+tkmc_isr_stack_overflow:
+  lw a1, 28*4(sp)
+  la sp, _stack_end
+  li a0, TKMC_TRAP_ISR_STACK_OVERFLOW
+  la a2, _isr_stack_guard
+  call tkmc_fatal_trap
+1:
+  wfi
+  j 1b
+#endif
 
   .balign 4
 default_handler:

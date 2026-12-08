@@ -128,6 +128,26 @@ the public-declaration checks, is compiled without `TKERNEL_CHECK_CONST` and
 with `-Werror`. CI runs it on the `debug-const-off` build. The `host` preset
 always builds with the option on.
 
+### Building with TKERNEL_CHECK_ISR_STACK off
+
+The CMake option `TKERNEL_CHECK_ISR_STACK` is on by default in every preset.
+It makes each trap exit through the kernel that goes back to a task check the
+guard below the interrupt stack (see
+[Interrupt stack](../kernel/interrupts.md#interrupt-stack)). To build without
+it, add `-DTKERNEL_CHECK_ISR_STACK=OFF` when you configure, in a build
+directory of its own: the value stays in that directory's `CMakeCache.txt`,
+and configuring with a preset again does not reset it.
+
+```shell
+cmake --preset debug -B ../build/debug-isr-check-off -DTKERNEL_CHECK_ISR_STACK=OFF
+cmake --build ../build/debug-isr-check-off
+ctest --test-dir ../build/debug-isr-check-off --output-on-failure --no-tests=error
+```
+
+With the option off, the `panic-isr-stack-timer` and
+`panic-isr-stack-software` suites are not registered: they break the guard and
+pass only if the check stops the system.
+
 ### Guest clock and host-clock runs
 
 By default each test runs QEMU on an instruction-count clock:
