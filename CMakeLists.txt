@@ -82,14 +82,12 @@ endif()
 
 # With TKERNEL_CHECK_ISR_STACK the start code fills the guard below the
 # interrupt stack, and every trap exit through the kernel that goes back to a
-# task checks it and stops the system if an overflow wrote over it (linker.ld,
-# start.S). The check costs 12 instructions on each such exit. PRIVATE: only the
-# kernel's own start.S reads it.
+# task checks it and stops the system if an overflow wrote over it. Propagate
+# the option to assembly handlers that expand the public direct-return macro.
 option(TKERNEL_CHECK_ISR_STACK
        "Check the guard below the interrupt stack on each trap exit" ON)
 if(TKERNEL_CHECK_ISR_STACK)
-  target_compile_definitions(tsukumo-core-kernel
-                             PRIVATE TKERNEL_CHECK_ISR_STACK)
+  target_compile_definitions(tsukumo-core-kernel PUBLIC TKERNEL_CHECK_ISR_STACK)
 endif()
 
 # tkmc_add_executable(<name> SOURCES <files>...) adds a bare-metal executable
@@ -393,8 +391,9 @@ add_test_suite(panic-load-fault SOURCES test/suites/panic_load_fault.c
 add_test_suite(panic-bad-stack SOURCES test/suites/panic_bad_stack.c
                test/panic_hook.c OUTPUT_REGEX "PANIC OK")
 # A broken guard below the interrupt stack stops the system at the exit of the
-# timer trap and of the software (switch request) trap. Without the check these
-# suites would only time out, so they exist only where the check does.
+# timer trap, software (switch request) trap and public assembly-handler return.
+# Without the check these suites would only time out, so they exist only where
+# the check does.
 if(TKERNEL_CHECK_ISR_STACK)
   add_test_suite(
     panic-isr-stack-timer
@@ -408,6 +407,15 @@ if(TKERNEL_CHECK_ISR_STACK)
   add_test_suite(
     panic-isr-stack-software SOURCES test/suites/panic_isr_stack_software.c
     test/panic_hook.c OUTPUT_REGEX "PANIC OK")
+  add_test_suite(
+    panic-isr-stack-asm
+    SOURCES
+    test/suites/panic_isr_stack_asm.c
+    test/suites/panic_isr_stack_asm_entry.S
+    test/panic_hook.c
+    OUTPUT_REGEX
+    "PANIC OK")
+  add_completion_trace(qemu-panic-isr-stack-asm-trace panic-isr-stack-asm)
 endif()
 
 # Each startup failure stops before the runner exists. Wrapping is confined to

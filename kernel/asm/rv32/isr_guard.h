@@ -7,6 +7,8 @@
 #ifndef UUID_01A25459_47D2_7763_8AF3_3441DFC83ACA
 #define UUID_01A25459_47D2_7763_8AF3_3441DFC83ACA
 
+#include <tk/asm/rv32/interrupt.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
@@ -14,15 +16,13 @@ extern "C" {
 /*
  * The guard below the interrupt stack (linker.ld): TKMC_ISR_STACK_GUARD_BYTES
  * at _isr_stack_guard, each word TKMC_ISR_STACK_GUARD_WORD. With
- * TKERNEL_CHECK_ISR_STACK the start code writes it, and every trap exit through
- * the kernel that goes back to a task checks it (start.S). Macros, not enums,
- * because start.S includes this file too.
+ * TKERNEL_CHECK_ISR_STACK the start code writes it, and each outermost return
+ * checks it (start.S and the public assembly interrupt header).
  *
  * The word is neither 0, which a skipped write would leave in RAM that the
  * loader cleared, nor the paint of test/isr_stack.h.
  */
 #define TKMC_ISR_STACK_GUARD_BYTES 16
-#define TKMC_ISR_STACK_GUARD_WORD 0x15a5c0de
 
 /*
  * The mcause that tkmc_fatal_trap() records when the guard is found broken.

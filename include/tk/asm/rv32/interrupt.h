@@ -24,6 +24,8 @@
 #define TKMC_INTERRUPT_KIND_MASK 3
 #define TKMC_INTERRUPT_COMPLETED 4
 
+#define TKMC_ISR_STACK_GUARD_WORD 0x15a5c0de
+
 /* The RV32 PLIC; C checks these literals against address.h. */
 #define TKMC_PLIC_BASE_ADDRESS 0x0c000000
 #define TKMC_PLIC_ENABLE_OFFSET 0x2000
@@ -32,8 +34,27 @@
 
 #ifdef __ASSEMBLER__
 
-/* The valid path returns inline without a C exit call or dispatch. */
 // clang-format off
+/* The saved task frame must be at sp. Its restore reloads t0 through t2. */
+.macro TKMC_CHECK_ISR_STACK
+#ifdef TKERNEL_CHECK_ISR_STACK
+  la t0, _isr_stack_guard
+  li t1, TKMC_ISR_STACK_GUARD_WORD
+  lw t2, 0(t0)
+  bne t2, t1, 98f
+  lw t2, 4(t0)
+  bne t2, t1, 98f
+  lw t2, 8(t0)
+  bne t2, t1, 98f
+  lw t2, 12(t0)
+  beq t2, t1, 99f
+98:
+  tail tkmc_isr_stack_overflow
+99:
+#endif
+.endm
+
+/* The valid path returns inline without a C exit call or dispatch. */
 .macro TKMC_RET_INT_ASM
   la t0, tkmc_active_interrupt_context
   lw t0, 0(t0)
@@ -100,15 +121,15 @@
   sw t2, 0(t1)
 
   /* Only the outer trap masked MSIE/MTIE, recorded in frame word 29. */
+  lw sp, TKMC_IRQCTX_FRAME(t0)
   lw t1, TKMC_IRQCTX_DEPTH(t0)
   li t2, 1
   bne t1, t2, 7f
-  lw t1, TKMC_IRQCTX_FRAME(t0)
-  lw t2, 29*4(t1)
+  TKMC_CHECK_ISR_STACK
+  lw t2, 29*4(sp)
   andi t2, t2, 0x88
   csrs mie, t2
 7:
-  lw sp, TKMC_IRQCTX_FRAME(t0)
   li t1, 3<<11
   csrs mstatus, t1
 

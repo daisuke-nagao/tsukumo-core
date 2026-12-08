@@ -318,8 +318,9 @@ unit), so nothing stops an overflow as it happens. The kernel finds one
 afterwards, with a guard: 16 bytes just below the interrupt stack, outside its
 2048, that an overflow writes first. With the CMake option
 `TKERNEL_CHECK_ISR_STACK` (on by default) the start code fills the guard with
-a fixed word, and every trap exit through the kernel that goes back to a task
-checks it after the trap's C code and the task switch have run. If a word has changed, the system
+a fixed word. The outermost return checks it after the handler has run,
+including when an assembly handler uses `TKMC_RET_INT_ASM`. If a word has
+changed, the system
 stops through `tkmc_fatal_trap()`, as for a fatal exception, on the boot stack
 taken anew: `tkmc_last_trap` holds the cause `TKMC_TRAP_ISR_STACK_OVERFLOW`
 (24, an exception code the RISC-V privileged specification leaves for custom
@@ -332,10 +333,7 @@ The check has limits:
   memory below the guard, the boot stack, may already be overwritten.
 - It finds only a write into the guard. A write that skips over it, for
   example a large local array, goes unseen.
-- It runs only on the exits through the kernel. A `TA_ASM` handler that
-  returns with the `TKMC_RET_INT_ASM` macro skips it; the guard stays broken,
-  so the next exit through the kernel that goes back to a task, at the latest
-  the next timer tick, reports it.
+- Inner trap exits defer the check until the outermost return.
 
 Each checked exit runs 12 more instructions; the exit of `tk_ret_int` runs 4
 more to read the interrupt depth, and checks the guard only at depth 0. To

@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `TKERNEL_CHECK_ISR_STACK` (CMake, on by default): the start code fills a 16-byte guard below the interrupt
-  stack, and each trap exit through the kernel that goes back to a task checks it and stops the system through
+  stack, and each outermost trap exit, including `TKMC_RET_INT_ASM`, checks it and stops the system through
   `tkmc_fatal_trap()` with the cause `TKMC_TRAP_ISR_STACK_OVERFLOW` if an overflow wrote over it. The
   `panic-isr-stack-timer` and `panic-isr-stack-software` QEMU suites check the timer and software trap exits (see
   [Interrupt stack](docs/kernel/interrupts.md#interrupt-stack))

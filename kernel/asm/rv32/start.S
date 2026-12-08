@@ -134,45 +134,6 @@
   .endm
 
 /*
- * CHECK_ISR_STACK, on each kernel exit that goes back to a task (the interrupt
- * depth becomes 0), with sp at the frame that resumes: if a word of the guard
- * below the interrupt stack (linker.ld, isr_guard.h) has changed, an overflow
- * has written over it, and the system stops through tkmc_isr_stack_overflow.
- * It changes t0..t2 only, which the frame restore loads again. Without
- * TKERNEL_CHECK_ISR_STACK it is empty.
- *
- * The check comes after the trap's C code and after the switch, so it sees
- * what they wrote. It finds an overflow after the fact, and only one that
- * wrote over the guard: a write that skips the guard, or one into the stack of
- * a trap that has not come back yet, goes unseen until such an exit. The
- * public TKMC_RET_INT_ASM macro returns without it; a broken guard stays
- * broken, so the next exit through the kernel that goes back to a task reports
- * it.
- *
- * Not done: checking on entry, or below the guard. An entry has no free
- * register before SAVE_FRAME, and what lies below the guard is the boot stack,
- * which the fatal exception entry writes.
- */
-  .macro CHECK_ISR_STACK
-#ifdef TKERNEL_CHECK_ISR_STACK
-  la t0, _isr_stack_guard
-  li t1, TKMC_ISR_STACK_GUARD_WORD
-  lw t2, 0(t0)
-  bne t2, t1, 98f
-  lw t2, 4(t0)
-  bne t2, t1, 98f
-  lw t2, 8(t0)
-  bne t2, t1, 98f
-  lw t2, 12(t0)
-  beq t2, t1, 99f
-  /* A jump, not a branch: the target may be in another section. */
-98:
-  j tkmc_isr_stack_overflow
-99:
-#endif
-  .endm
-
-/*
  * void __launch_task(void **sp): resumes the task whose frame is at *sp, as a
  * trap exit would, and saves nothing of the context that calls it. It starts
  * the first task, and switches away from a task that ends
@@ -214,7 +175,7 @@ tkmc_restore_external_interrupt_frame:
   la t0, tkmc_isr_depth
   lw t0, 0(t0)
   bnez t0, 1f
-  CHECK_ISR_STACK
+  TKMC_CHECK_ISR_STACK
 1:
 #endif
   andi a1, a1, 0x88
@@ -272,7 +233,7 @@ mtrap_handler:
   call schedule
   mv sp, a0
 
-  CHECK_ISR_STACK
+  TKMC_CHECK_ISR_STACK
   LEAVE_ISR
   RESTORE_FRAME
   mret
@@ -312,7 +273,7 @@ timer_interrupt:
 1:
   mv sp, s0
 2:
-  CHECK_ISR_STACK
+  TKMC_CHECK_ISR_STACK
   LEAVE_ISR
   RESTORE_FRAME
   mret
@@ -414,7 +375,7 @@ external_interrupt:
 2:
   mv sp, s0
 3:
-  CHECK_ISR_STACK
+  TKMC_CHECK_ISR_STACK
   lw t0, 29*4(s0)
   andi t0, t0, (1<<3) | (1<<7)
   csrs mie, t0
@@ -456,13 +417,14 @@ sync_exception_handler:
 
 #ifdef TKERNEL_CHECK_ISR_STACK
   /*
-   * The guard below the interrupt stack was found broken (CHECK_ISR_STACK),
+   * The guard below the interrupt stack was found broken (TKMC_CHECK_ISR_STACK),
    * with sp at the frame the exit was about to resume. Interrupts are off. The
    * stack is taken anew, as for a synchronous exception, and the system stops
    * through tkmc_fatal_trap() with the cause TKMC_TRAP_ISR_STACK_OVERFLOW, the
    * frame's resume address and the guard's address.
    */
   .balign 4
+  .globl tkmc_isr_stack_overflow
 tkmc_isr_stack_overflow:
   lw a1, 28*4(sp)
   la sp, _stack_end
