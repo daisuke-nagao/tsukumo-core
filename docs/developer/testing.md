@@ -142,11 +142,11 @@ cmake --build --preset debug-isr-stack-check-off
 ctest --test-dir ../build/debug-isr-stack-check-off --output-on-failure --no-tests=error
 ```
 
-With the option off, the `panic-isr-stack-timer` and
-`panic-isr-stack-software` suites are not registered: they break the guard and
-pass only if the check stops the system. CI runs this preset and checks that
-the two suites are registered in every other RV32 preset and absent in this
-one.
+The `panic-isr-stack-timer`, `panic-isr-stack-software` and
+`panic-isr-stack-asm` suites break the guard and pass only if the check stops
+the system. CI checks that this preset omits those suites, their host-clock
+variants and the ASM suite's PLIC trace, and that the other RV32 presets
+register all of them.
 
 To turn the option off in another configuration, add
 `-DTKERNEL_CHECK_ISR_STACK=OFF` when you configure, in a build directory of
