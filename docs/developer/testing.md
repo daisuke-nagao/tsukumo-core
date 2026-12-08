@@ -130,23 +130,28 @@ always builds with the option on.
 
 ### Building with TKERNEL_CHECK_ISR_STACK off
 
-The CMake option `TKERNEL_CHECK_ISR_STACK` is on by default in every preset.
-It makes each trap exit through the kernel that goes back to a task check the
-guard below the interrupt stack (see
-[Interrupt stack](../kernel/interrupts.md#interrupt-stack)). To build without
-it, add `-DTKERNEL_CHECK_ISR_STACK=OFF` when you configure, in a build
-directory of its own: the value stays in that directory's `CMakeCache.txt`,
-and configuring with a preset again does not reset it.
+The CMake option `TKERNEL_CHECK_ISR_STACK` is on by default in every preset
+but `debug-isr-stack-check-off`. It makes each trap exit through the kernel
+that goes back to a task check the guard below the interrupt stack (see
+[Interrupt stack](../kernel/interrupts.md#interrupt-stack)). The
+`debug-isr-stack-check-off` preset builds `debug` with the option off:
 
 ```shell
-cmake --preset debug -B ../build/debug-isr-check-off -DTKERNEL_CHECK_ISR_STACK=OFF
-cmake --build ../build/debug-isr-check-off
-ctest --test-dir ../build/debug-isr-check-off --output-on-failure --no-tests=error
+cmake --preset debug-isr-stack-check-off
+cmake --build --preset debug-isr-stack-check-off
+ctest --test-dir ../build/debug-isr-stack-check-off --output-on-failure --no-tests=error
 ```
 
 With the option off, the `panic-isr-stack-timer` and
 `panic-isr-stack-software` suites are not registered: they break the guard and
-pass only if the check stops the system.
+pass only if the check stops the system. CI runs this preset and checks that
+the two suites are registered in every other RV32 preset and absent in this
+one.
+
+To turn the option off in another configuration, add
+`-DTKERNEL_CHECK_ISR_STACK=OFF` when you configure, in a build directory of
+its own: the value stays in that directory's `CMakeCache.txt`, and
+configuring with a preset again does not reset it.
 
 ### Guest clock and host-clock runs
 
@@ -222,7 +227,10 @@ with LTO but optimizes little.
 
 Also run the tests in `debug-const-off`, which builds `debug` with
 `TKERNEL_CHECK_CONST` off (see
-[Building with TKERNEL_CHECK_CONST off](#building-with-tkernel_check_const-off)).
+[Building with TKERNEL_CHECK_CONST off](#building-with-tkernel_check_const-off))
+and in `debug-isr-stack-check-off`, which builds `debug` with
+`TKERNEL_CHECK_ISR_STACK` off (see
+[Building with TKERNEL_CHECK_ISR_STACK off](#building-with-tkernel_check_isr_stack-off)).
 
 Every new build directory downloads Unity when it is configured. To reuse a
 copy without network access, see

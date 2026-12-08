@@ -50,7 +50,10 @@ RISC-V optimization and LTO presets (`debug`, `release`, `relwithdebinfo` and
 `minsizerel`, each with its `-lto` variant) with instruction-count
 clock shift 5 and host-clock runs, interrupt-completion traces, the
 `debug-const-off` preset (`debug` with `TKERNEL_CHECK_CONST` off and warnings as
-errors, checked by `test/check_const_off_build.py`), and pre-commit hooks across
+errors, checked by `test/check_const_off_build.py`), the
+`debug-isr-stack-check-off` preset (`debug` with `TKERNEL_CHECK_ISR_STACK` off;
+the CTest registration check makes sure the interrupt-stack guard suites are
+absent there and present in every other RISC-V preset), and pre-commit hooks across
 all files. See
 [Building and running the tests](docs/developer/testing.md) for test details and
 local build commands.

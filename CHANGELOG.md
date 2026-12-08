@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the `debug-isr-stack-check-off` preset and CI job, which build and run the QEMU tests with
+  `TKERNEL_CHECK_ISR_STACK` off; CI also checks that the interrupt-stack guard suites are registered only where the
+  check is on
 - Add `TKERNEL_CHECK_ISR_STACK` (CMake, on by default): the start code fills a 16-byte guard below the interrupt
   stack, and each outermost trap exit, including `TKMC_RET_INT_ASM`, checks it and stops the system through
   `tkmc_fatal_trap()` with the cause `TKMC_TRAP_ISR_STACK_OVERFLOW` if an overflow wrote over it. The
