@@ -148,6 +148,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kernel function, `tkmc_start_wait()`, in place of a copy in each call
 - Queue the waiters of semaphores, event flags, mailboxes and message buffer senders, in order or by priority, through
   one kernel function, `tkmc_insert_waiter()`, in place of a copy in each object
+- Before the first task, `tk_sig_sem`, `tk_del_sem`, `tk_set_flg`, `tk_wup_tsk`, `tk_rel_wai` and a time-out no longer
+  pick the next task or ask for a task switch, as `tk_sta_tsk`, `tk_snd_mbx`, `tk_del_mbx` and `tk_del_mbf` already
+  did: the start-up code picks the first task. Every call that may have
+  readied a task now decides the switch through `tkmc_dispatch_if_needed()`
 
 ### Removed
 

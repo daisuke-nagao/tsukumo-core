@@ -168,10 +168,7 @@ void tkmc_timer_handler(void) {
     ended = TRUE;
   }
   if (ended) {
-    next = tkmc_get_highest_priority_task();
-    if (next != current) {
-      dispatch();
-    }
+    tkmc_dispatch_if_needed();
   }
 }
 

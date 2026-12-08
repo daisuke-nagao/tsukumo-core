@@ -29,12 +29,12 @@ suites count instructions, for this note and the other measurement notes.
   that change.
 - A time-out of the first sender of a message buffer makes the handler send
   the messages of the senders behind it. With that, the largest call measured
-  is 27736 instructions (89%), in `debug`, ending 31 send waits 31 ticks
+  is 27749 instructions (89%), in `debug`, ending 31 send waits 31 ticks
   late; the budget holds for short messages behind the first sender only (see
   [message buffer senders](#message-buffer-senders)).
 - A time-out on a `TA_FIRST` semaphore (`TA_TFIFO` without `TA_CNT`) makes the
   handler walk the wait queue of the semaphore, which may serve the waiters
-  behind it. The largest call measured with those is 28743 instructions (92%),
+  behind it. The largest call measured with those is 28756 instructions (92%),
   in `debug`, ending 31 such waits 31 ticks late (see
   [semaphore waits under TA_FIRST](#semaphore-waits-under-ta_first)).
 
@@ -316,6 +316,18 @@ the maximum lateness the original handler could handle within its budget.
 | `minsizerel` | 7887 | 8166 | 23084 |
 | `minsizerel-lto` | 7854 | 8133 | 23117 |
 
+- On 2026-12-08 the handler began to check, after it ends waits, that a task
+  is running before it picks the next task and asks for a switch
+  (`tkmc_dispatch_if_needed()`). Each measured call, all of which end a wait
+  (in the cases without waits, the runner's own delay), took 13 more
+  instructions in `debug`, `debug-lto` and `debug-const-off`, 2 or 3 more in
+  `release`, `relwithdebinfo` and `minsizerel`, and 1 or 2 more in their `-lto`
+  twins; the tables of this note keep the counts from before. `timer-cost`,
+  `timer-cost-max`, `mbf-cost` and `mailbox-cost`, whose counts did not change,
+  passed their budgets in all eight presets and in `debug-const-off`. The
+  largest call is now 28756 instructions (92%), the `TA_FIRST` case in `debug`,
+  and the largest with message buffer senders 27749 (89%).
+
 ## Single-sample measurements
 
 The handler counts the edges at or before the sampled `mtime` and writes
@@ -410,8 +422,9 @@ about 21 instructions a wait in all longest first; shortest first, every
 time-out is of the first sender and looks for messages, about 87 instructions
 a wait in all.
 
-The largest call is 27736 instructions (89% of the budget), in `debug`,
-ending 31 send waits, shortest first. The first of the `TA_FIRST` semaphore
+The largest call was 27736 instructions (89% of the budget), in `debug`,
+ending 31 send waits, shortest first; 27749 since the change of 2026-12-08 in
+the [measurement record](#measurement-record). The first of the `TA_FIRST` semaphore
 cases below exceeds it.
 
 These counts hold for messages that never fit, and for the 5-byte messages
@@ -465,9 +478,10 @@ Compared with the `TA_CNT` semaphore waits of the table above (27487 in
 instructions in `debug` and 735 in `minsizerel`, about 41 and 24 for each of the
 31 time-outs. The serving cases are cheaper: the odd waits end inside the walk
 of the wait before them, so the handler scans the timer queue for half as many
-waits. The largest call of all is 28743 instructions (92% of the budget), in
+waits. The largest call of all was 28743 instructions (92% of the budget), in
 `debug`, the `TA_FIRST` case with every wait timing out, with 2507 instructions
-to spare.
+to spare; 28756, with 2494 to spare, since the change of 2026-12-08 in the
+[measurement record](#measurement-record).
 
 ## Appendix: why semaphore time-outs skip the wait-queue walk
 

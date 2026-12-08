@@ -224,6 +224,20 @@ Tests: the `wakeup-context` QEMU suite calls `tk_wup_tsk` from the real timer
 interrupt. [wakeup-context-mutation.md](../developer/notes/wakeup-context-mutation.md)
 records which faults in this check the tests detect.
 
+## Making a task ready before the first task
+
+Before the first task starts there is no current task, and the start-up code
+picks the first task once it has made the tasks it starts ready. A call that
+makes a task ready then (`tk_sta_tsk`, or a call that ends a wait: a signal, a
+set, a mailbox send, a wake-up, a release, a delete or a time-out) changes the
+task and the queues as at any other time, but picks no next task and asks for
+no task switch. On the target only the start-up code runs then, so only
+`tk_sta_tsk` reaches this case there.
+
+Tests: the PC unit tests make a task ready with each of those calls and no
+current task, and check that the next task and the switch request are left
+alone.
+
 ## Calls from interrupt handlers
 
 Which calls an interrupt handler may make, which return `E_CTX` and which stop

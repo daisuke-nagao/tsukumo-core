@@ -21,15 +21,6 @@ _Static_assert(CFN_MAX_MBFID < TKMC_NOEXS_MASK,
                "CFN_MAX_MBFID must be less than TKMC_NOEXS_MASK (0x80000000).");
 tkmc_list_head tkmc_free_mbfcb;
 
-// Switches to the task that now outranks the running one, if any. Called with
-// interrupts disabled, by a task.
-static void dispatch_if_needed(void) {
-  next = tkmc_get_highest_priority_task();
-  if (next != current) {
-    dispatch();
-  }
-}
-
 void tkmc_init_mbfcb(void) {
   tkmc_init_list_head(&tkmc_free_mbfcb);
 
@@ -144,10 +135,7 @@ ER tk_del_mbf(ID mbfid) {
   tkmc_init_list_head(&mbfcb->free_link);
   tkmc_list_add_tail(&mbfcb->free_link, &tkmc_free_mbfcb);
 
-  // current is NULL only before the first task, when no task can wait.
-  if (current != NULL) {
-    dispatch_if_needed();
-  }
+  tkmc_dispatch_if_needed();
 
   EI(intsts);
   return E_OK;
@@ -303,7 +291,7 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
     copy_bytes(tcb->winfo.message_buffer.msg, msg, msgsz);
     tcb->winfo.message_buffer.msgsz = msgsz;
     tkmc_complete_wait(tcb, E_OK);
-    dispatch_if_needed();
+    tkmc_dispatch_if_needed();
     EI(intsts);
     return E_OK;
   }
@@ -410,7 +398,7 @@ INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
     woke = TRUE;
   }
   if (woke) {
-    dispatch_if_needed();
+    tkmc_dispatch_if_needed();
   }
   EI(intsts);
   return msgsz;

@@ -528,6 +528,7 @@ typedef struct {
   void (*wait)(void);   // Blocks the current task on the object.
   ER (*wake)(ID tskid); // Makes the waiting task ready.
   ER cause;             // The wake-up cause the waiter is left with.
+  BOOL without_current; // The call can wake a task before the first task.
 } wake_call_t;
 
 static host_objects_t s_wake;
@@ -626,22 +627,25 @@ static ER wake_time_out(ID tskid) {
   return E_OK;
 }
 
+// tk_snd_mbf() and tk_rcv_mbf() are wait calls, which refuse to run before the
+// first task even for TMO_POL.
 static const wake_call_t s_wake_calls[] = {
-    {"tk_wup_tsk", wait_sleep, wake_wup, E_OK},
-    {"tk_rel_wai", wait_sleep, wake_rel_wai, E_RLWAI},
-    {"tk_set_flg", wait_flag, wake_set_flg, E_OK},
-    {"tk_snd_mbx", wait_mailbox, wake_snd_mbx, E_OK},
-    {"tk_del_mbx", wait_mailbox, wake_del_mbx, E_DLT},
-    {"tk_snd_mbf", wait_message_buffer, wake_snd_mbf, E_OK},
-    {"tk_del_mbf", wait_message_buffer, wake_del_mbf, E_DLT},
+    {"tk_wup_tsk", wait_sleep, wake_wup, E_OK, TRUE},
+    {"tk_rel_wai", wait_sleep, wake_rel_wai, E_RLWAI, TRUE},
+    {"tk_set_flg", wait_flag, wake_set_flg, E_OK, TRUE},
+    {"tk_snd_mbx", wait_mailbox, wake_snd_mbx, E_OK, TRUE},
+    {"tk_del_mbx", wait_mailbox, wake_del_mbx, E_DLT, TRUE},
+    {"tk_snd_mbf", wait_message_buffer, wake_snd_mbf, E_OK, FALSE},
+    {"tk_del_mbf", wait_message_buffer, wake_del_mbf, E_DLT, TRUE},
     {"tk_rcv_mbf from a sender", wait_to_send_message_buffer, wake_rcv_mbf,
-     E_OK},
-    {"tk_rcv_mbf into the ring", wait_to_send_into_ring, wake_rcv_mbf, E_OK},
-    {"tk_del_mbf of a sender", wait_to_send_message_buffer, wake_del_mbf,
-     E_DLT},
-    {"tk_sig_sem", wait_semaphore, wake_sig_sem, E_OK},
-    {"tk_del_sem", wait_semaphore, wake_del_sem, E_DLT},
-    {"time-out", wait_semaphore_2_ticks, wake_time_out, E_TMOUT},
+     E_OK, FALSE},
+    {"tk_rcv_mbf into the ring", wait_to_send_into_ring, wake_rcv_mbf, E_OK,
+     FALSE},
+    {"tk_del_mbf of a sender", wait_to_send_message_buffer, wake_del_mbf, E_DLT,
+     TRUE},
+    {"tk_sig_sem", wait_semaphore, wake_sig_sem, E_OK, TRUE},
+    {"tk_del_sem", wait_semaphore, wake_del_sem, E_DLT, TRUE},
+    {"time-out", wait_semaphore_2_ticks, wake_time_out, E_TMOUT, TRUE},
 };
 
 static void check_wake_requests_a_switch(const wake_call_t *call,
@@ -690,6 +694,40 @@ static void test_wake_call_requests_switch_only_to_higher_priority_task(void) {
   }
 }
 
+// Before the first task there is no current task, and the start-up code
+// picks the first task and switches to it. A call that makes a task ready then
+// leaves both to it: it picks no next task and asks for no switch.
+static void
+test_wake_call_without_current_task_picks_no_next_and_requests_no_switch(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_wake_calls); ++i) {
+    const wake_call_t *call = &s_wake_calls[i];
+    if (!call->without_current) {
+      continue;
+    }
+    host_reset();
+    s_wake = host_make_objects();
+    ID waiter = host_make_task(HOST_HIGH_PRIORITY);
+    host_make_task(HOST_LOW_PRIORITY);
+    host_set_current(waiter);
+    HOST_EXPECT_WAIT(call->wait());
+    current = NULL;
+    // A choice the kernel never makes while a task is ready.
+    next = NULL;
+    UINT before = host_write_count(HOST_MSIP);
+    host_tcb(waiter)->wupcause = E_SYS;
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, call->wake(waiter), call->name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, host_tcb(waiter)->tskstat,
+                                   call->name);
+    TEST_ASSERT_EQUAL_MESSAGE(call->cause, host_tcb(waiter)->wupcause,
+                              call->name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(before, host_write_count(HOST_MSIP),
+                                   call->name);
+    TEST_ASSERT_NULL_MESSAGE(next, call->name);
+    host_check_kernel_state();
+  }
+}
+
 void run_wait_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_wai_sem_blocks_until_tk_sig_sem_wakes_waiter);
@@ -712,4 +750,6 @@ void run_wait_tests(void) {
   RUN_TEST(
       test_tk_rel_wai_in_isr_releases_task_it_interrupted_right_after_wait_began);
   RUN_TEST(test_wake_call_requests_switch_only_to_higher_priority_task);
+  RUN_TEST(
+      test_wake_call_without_current_task_picks_no_next_and_requests_no_switch);
 }
