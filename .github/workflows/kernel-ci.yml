@@ -34,7 +34,8 @@ jobs:
           download() {
             mkdir -p "$1/partial"
             sudo apt-get install --yes --download-only -o "Dir::Cache::archives=$1" "${@:2}"
-            echo "experiment-different-image" > "$1/image-version"
+            echo "${ImageVersion:?}" > "$1/image-version"
+            echo "not a package" > "$1/incomplete.deb"
           }
           download "$RUNNER_TEMP/apt-host" $HOST_APT_PACKAGES
           download "$RUNNER_TEMP/apt-rv32" $RV32_APT_PACKAGES
