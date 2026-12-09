@@ -65,15 +65,59 @@ the proposed workflow.
 | [Artifacts identified a different runner image][image-mismatch] | 11/11 | 14/14 |
 | [Each artifact contained an invalid `.deb`][offline-fail] | 11/11 | 14/14 |
 
+## Compatibility follow-up
+
+The three image-version fallbacks downloaded 95, 85, and 95 packages from
+the mirror. Each package's name, architecture, and version also appeared in
+the corresponding preparation log. The image-version check had rejected
+those artifacts before APT checked their dependencies.
+
+The second prototype compared the Ubuntu release, the native architecture,
+and APT's effective package-index architectures. This includes Ubuntu's
+CPU-specific package variants. It then simulated installation using empty
+sources and ran the real local installation with the same guards against
+package removals and downgrades. The image version was recorded for diagnosis.
+
+| Attempt | Workflow | Prepare download | Upload | RV32 artifact bytes | Artifact installs | Mirror jobs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [1][compat-1] | 213 s | 12 s | 7 s | 54,569,669 | 1/11 | 11 |
+| [2][compat-2] | 123 s | 8 s | 6 s | 62,888,275 | 11/11 | 1 |
+| [3][compat-3] | 174 s | 13 s | 12 s | 54,569,669 | 4/11 | 8 |
+| [4][compat-4] | 128 s | 7 s | 6 s | 62,888,275 | 11/11 | 1 |
+| [5][compat-5] | 141 s | 7 s | 5 s | 62,888,275 | 11/11 | 1 |
+
+All fourteen jobs passed in each attempt. The consumers completed 38 local
+installs without APT mirror transfers, including six on a different image
+version from the prepare runner. The tool versions matched the first trials.
+Attempts 1 and 3 had 17 fallbacks for missing QEMU dependencies, including
+`libpmem1` or `librdmacm1t64`. The prepare runner's download-only transaction
+included fewer packages on those runs. It skips dependencies available on
+that runner, which can leave gaps for consumers even on the same image version.
+
+The follow-up also exercised all four fallback branches again. The platform
+trial supplied metadata for a different Ubuntu release. The offline trial
+supplied a valid test package with an unavailable dependency and checked for
+APT's dependency error before the mirror installation.
+
+| Follow-up fault | Consumers that recovered | CI |
+| --- | ---: | ---: |
+| [Preparation failure][compat-prepare] | 11/11 | 14/14 |
+| [Unavailable artifact][compat-artifact] | 11/11 | 14/14 |
+| [Incompatible platform][compat-platform] | 11/11 | 14/14 |
+| [Unsatisfiable offline dependency][compat-offline] | 11/11 | 14/14 |
+
+In the preparation-failure trial, one RV32 job took 1,345 s to install its
+packages from the mirror. The workflow finished in 1,405 s.
+
 ## Decision
 
-Keep the existing Kernel CI installation steps. Shared preparation supported
-all test configurations. Two of the five normal trials met the goal of one
-mirror-using job per run. The runner-image check protected the other three
-runs by sending one RV32 job back to the mirror. The observed workflow median
-was 131 s against the historical 196 s. This sample is too small to estimate
-the effect on rare slow runs. The preparation job also adds a wait for both
-package sets and their uploads to every APT consumer's critical path.
+Keep the existing Kernel CI installation steps. The compatibility check
+allowed cross-image reuse, and three of the five follow-up trials used the
+mirror from only the prepare job. A bundle generated from the prepare runner's
+installed packages did not provide consistent dependency coverage. The median
+workflow time was 131 s in the first set and 141 s in the compatibility set,
+with a historical median of 196 s. These samples are too small to estimate
+the effect on rare slow runs.
 
 [normal-1]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48335111552/attempts/1
 [normal-2]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48335111552/attempts/2
@@ -84,3 +128,12 @@ package sets and their uploads to every APT consumer's critical path.
 [artifact-missing]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48338641188
 [image-mismatch]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48338760800
 [offline-fail]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48338896536
+[compat-1]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48342167856/attempts/1
+[compat-2]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48342167856/attempts/2
+[compat-3]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48342167856/attempts/3
+[compat-4]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48342167856/attempts/4
+[compat-5]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48342167856/attempts/5
+[compat-prepare]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48345469763
+[compat-artifact]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48345603860
+[compat-platform]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48345715630
+[compat-offline]: https://github.com/daisuke-nagao/tsukumo-core/actions/runs/48345824711
