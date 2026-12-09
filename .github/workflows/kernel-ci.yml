@@ -29,7 +29,6 @@ jobs:
         # Preparation is optional. A failed step leaves ready false for both consumers.
         continue-on-error: true
         run: |
-          exit 33  # Temporary experiment: preparation failed.
           sudo apt-get update
           # Each directory gets what a runner of this image needs to install.
           download() {
@@ -81,7 +80,7 @@ jobs:
       - name: Install build tools
         uses: ./.github/actions/install-apt-packages
         with:
-          artifact: apt-host
+          artifact: apt-host-missing
           packages: ${{ env.HOST_APT_PACKAGES }}
           prepared: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' }}
       - name: Add LLVM tools to PATH
@@ -130,7 +129,7 @@ jobs:
       - name: Install build and emulation tools
         uses: ./.github/actions/install-apt-packages
         with:
-          artifact: apt-rv32
+          artifact: apt-rv32-missing
           packages: ${{ env.RV32_APT_PACKAGES }}
           prepared: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' }}
       - name: Add LLVM tools to PATH
