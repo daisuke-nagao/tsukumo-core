@@ -42,8 +42,15 @@ jobs:
           download() {
             mkdir -p "$1/partial"
             sudo apt-get install --yes --download-only -o "Dir::Cache::archives=$1" "${@:2}"
-            printf '%s/%s/%s\n%s\n' "${ID:?}" "experiment-incompatible-release" "$architecture" "${index_architectures:?}" > "$1/platform"
+            printf '%s/%s/%s\n%s\n' "${ID:?}" "${VERSION_ID:?}" "$architecture" "${index_architectures:?}" > "$1/platform"
             echo "${ImageVersion:-unknown}" > "$1/image-version"
+            package=$RUNNER_TEMP/apt-experiment-package
+            mkdir -p "$package/DEBIAN"
+            printf '%s\n' \
+              'Package: ci-apt-experiment' 'Version: 1' 'Architecture: all' \
+              'Maintainer: CI Experiment <ci@example.invalid>' 'Description: CI dependency simulation' \
+              'Depends: ci-apt-experiment-unavailable-dependency' > "$package/DEBIAN/control"
+            dpkg-deb --root-owner-group --build "$package" "$1/ci-apt-experiment.deb"
           }
           download "$RUNNER_TEMP/apt-host" $HOST_APT_PACKAGES
           download "$RUNNER_TEMP/apt-rv32" $RV32_APT_PACKAGES
