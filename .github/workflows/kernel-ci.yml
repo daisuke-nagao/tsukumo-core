@@ -13,18 +13,89 @@ defaults:
   run:
     shell: bash
 
+env:
+  HOST_APT_PACKAGES: clang-21 lld-21 llvm-21 libclang-rt-21-dev cmake ninja-build
+  RV32_APT_PACKAGES: clang-21 lld-21 llvm-21 cmake ninja-build qemu-system-riscv
+
 jobs:
+  prepare:
+    name: Download APT packages
+    runs-on: ubuntu-26.04
+    outputs:
+      ready: ${{ steps.download.outcome == 'success' && steps.upload-host.outcome == 'success' && steps.upload-rv32.outcome == 'success' }}
+    steps:
+      - name: Download the packages of the host and RV32 jobs
+        id: download
+        # Preparation is optional. A failed step leaves ready false for both consumers.
+        continue-on-error: true
+        run: |
+          . /etc/os-release
+          architecture=$(dpkg --print-architecture)
+          # Query APT's effective targets because configured variants can use CPU autodetection.
+          probe=$RUNNER_TEMP/apt-platform.list
+          printf '%s\n' 'deb file:/apt-platform probe main' > "$probe"
+          index_architectures=$(apt-get indextargets --no-release-info --format '$(ARCHITECTURE)' \
+            -o "Dir::Etc::SourceList=$probe" -o Dir::Etc::SourceParts=/dev/null \
+            -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= 'Created-By: Packages')
+          sudo apt-get update
+          # Each directory gets what the prepare runner needs to install.
+          download() {
+            mkdir -p "$1/partial"
+            sudo apt-get install --yes --download-only -o "Dir::Cache::archives=$1" "${@:2}"
+            printf '%s/%s/%s\n%s\n' "${ID:?}" "${VERSION_ID:?}" "$architecture" "${index_architectures:?}" > "$1/platform"
+            echo "${ImageVersion:-unknown}" > "$1/image-version"
+          }
+          download "$RUNNER_TEMP/apt-host" $HOST_APT_PACKAGES
+          download "$RUNNER_TEMP/apt-rv32" $RV32_APT_PACKAGES
+      # The paths leave out the lock file and partial/, which the runner cannot read.
+      # A re-run uploads under the same names.
+      - uses: actions/upload-artifact@v7
+        id: upload-host
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: apt-host
+          path: |
+            ${{ runner.temp }}/apt-host/*.deb
+            ${{ runner.temp }}/apt-host/image-version
+            ${{ runner.temp }}/apt-host/platform
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        id: upload-rv32
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: apt-rv32
+          path: |
+            ${{ runner.temp }}/apt-rv32/*.deb
+            ${{ runner.temp }}/apt-rv32/image-version
+            ${{ runner.temp }}/apt-rv32/platform
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
   host:
     name: Host tests (ASan and UBSan)
+    needs: prepare
+    # Runs even if the prepare job fails; the tools then come from the mirror.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Install build tools
+        uses: ./.github/actions/install-apt-packages
+        with:
+          artifact: apt-host
+          packages: ${{ env.HOST_APT_PACKAGES }}
+          prepared: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' }}
+      - name: Add LLVM tools to PATH
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes clang-21 lld-21 llvm-21 libclang-rt-21-dev cmake ninja-build
           llvm_bin=/usr/lib/llvm-21/bin
           test -x "$llvm_bin/clang"
           test -x "$llvm_bin/ld.lld"
@@ -45,6 +116,8 @@ jobs:
 
   rv32:
     name: RV32 (${{ matrix.preset }})
+    needs: prepare
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
@@ -65,9 +138,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Install build and emulation tools
+        uses: ./.github/actions/install-apt-packages
+        with:
+          artifact: apt-rv32
+          packages: ${{ env.RV32_APT_PACKAGES }}
+          prepared: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' }}
+      - name: Add LLVM tools to PATH
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes clang-21 lld-21 llvm-21 cmake ninja-build qemu-system-riscv
           llvm_bin=/usr/lib/llvm-21/bin
           test -x "$llvm_bin/clang"
           test -x "$llvm_bin/ld.lld"
