@@ -102,6 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Download the APT packages of Kernel CI once per run, in the new `prepare` job. The host and RV32 jobs install them
+  from its artifacts without a mirror, and warn and install from the mirror if they cannot use them.
 - Run the RV32 test suite in Release builds with and without link-time optimization
 - Return `E_NOSPT` when `tk_cre_tsk` omits `TA_USERBUF`, while retaining `E_RSATR` for undefined attribute bits
 - Return `E_NOSPT` instead of `E_RSATR` when `tk_cre_tsk` is given `TA_USERSTACK`, including with `TA_RNG0`.

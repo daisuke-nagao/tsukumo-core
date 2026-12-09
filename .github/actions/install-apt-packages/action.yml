@@ -1,0 +1,66 @@
+name: Install APT packages
+description: >-
+  Install packages from the .deb files that the prepare job downloaded, without
+  a mirror. If those files cannot be used, warn and install the packages from
+  the mirror.
+inputs:
+  artifact:
+    description: >-
+      Artifact of the prepare job: the .deb files and an image-version file
+      with the runner image version they were downloaded on
+    required: true
+  packages:
+    description: Packages to install, separated by spaces
+    required: true
+  prepared:
+    description: Whether the prepare job successfully uploaded both artifacts
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Download the prepared packages
+      id: download
+      if: inputs.prepared == 'true'
+      continue-on-error: true
+      uses: actions/download-artifact@v8
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/${{ inputs.artifact }}
+    - name: Install the packages
+      shell: bash
+      env:
+        PREPARED: ${{ inputs.prepared }}
+        DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+        DEB_DIR: ${{ runner.temp }}/${{ inputs.artifact }}
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # Given a .deb file, apt still fetches the package from a mirror if one
+        # of its sources offers the same version. With no sources, apt sees only
+        # the installed packages and the files, and the package names make it
+        # fail if a file is missing.
+        no_sources=$RUNNER_TEMP/no-apt-sources
+        read -r -a packages <<< "$PACKAGES"
+        shopt -s nullglob
+        debs=("$DEB_DIR"/*.deb)
+        reason=
+        if [[ "$PREPARED" != true ]]; then
+          reason="the prepare job did not publish usable artifacts"
+        elif [[ "$DOWNLOAD_OUTCOME" != success ]]; then
+          reason="the artifact could not be downloaded"
+        elif ! prepared_image=$(cat "$DEB_DIR/image-version") ||
+            [[ -z "$prepared_image" || "$prepared_image" != "${ImageVersion:-}" ]]; then
+          reason="the prepared runner image does not match '${ImageVersion:-unknown}'"
+        elif ! { mkdir -p "$no_sources/parts" && touch "$no_sources/list" &&
+            sudo apt-get install --yes \
+              -o "Dir::Etc::SourceList=$no_sources/list" \
+              -o "Dir::Etc::SourceParts=$no_sources/parts" \
+              "${debs[@]}" "${packages[@]}"; }; then
+          reason="the downloaded packages could not be installed"
+        fi
+        if [[ -n "$reason" ]]; then
+          echo "::warning::Installing the APT packages from the mirror because $reason."
+          sudo apt-get update
+          sudo apt-get install --yes "${packages[@]}"
+        else
+          echo "Installed the APT packages from the workflow artifact."
+        fi
