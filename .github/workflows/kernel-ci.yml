@@ -29,6 +29,7 @@ jobs:
         # Preparation is optional. A failed step leaves ready false for both consumers.
         continue-on-error: true
         run: |
+          exit 33  # Temporary experiment: preparation failed.
           sudo apt-get update
           # Each directory gets what a runner of this image needs to install.
           download() {
