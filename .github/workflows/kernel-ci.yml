@@ -42,7 +42,7 @@ jobs:
           download() {
             mkdir -p "$1/partial"
             sudo apt-get install --yes --download-only -o "Dir::Cache::archives=$1" "${@:2}"
-            printf '%s/%s/%s\n%s\n' "${ID:?}" "${VERSION_ID:?}" "$architecture" "${index_architectures:?}" > "$1/platform"
+            printf '%s/%s/%s\n%s\n' "${ID:?}" "experiment-incompatible-release" "$architecture" "${index_architectures:?}" > "$1/platform"
             echo "${ImageVersion:-unknown}" > "$1/image-version"
           }
           download "$RUNNER_TEMP/apt-host" $HOST_APT_PACKAGES
@@ -91,7 +91,7 @@ jobs:
       - name: Install build tools
         uses: ./.github/actions/install-apt-packages
         with:
-          artifact: apt-host-missing
+          artifact: apt-host
           packages: ${{ env.HOST_APT_PACKAGES }}
           prepared: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' }}
       - name: Add LLVM tools to PATH
@@ -140,7 +140,7 @@ jobs:
       - name: Install build and emulation tools
         uses: ./.github/actions/install-apt-packages
         with:
-          artifact: apt-rv32-missing
+          artifact: apt-rv32
           packages: ${{ env.RV32_APT_PACKAGES }}
           prepared: ${{ needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true' }}
       - name: Add LLVM tools to PATH
