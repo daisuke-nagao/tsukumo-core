@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the `CI image` workflow, which builds the Kernel CI tool image from `.github/docker/ci/Dockerfile`, builds and
+  tests the host and `debug` presets inside it, and on `main` pushes it to GHCR
 - Add the `debug-isr-stack-check-off` preset and CI job, which build and run the QEMU tests with
   `TKERNEL_CHECK_ISR_STACK` off; CI also checks that the interrupt-stack guard suites are registered only where the
   check is on
