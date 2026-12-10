@@ -104,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Run the Kernel CI host and RV32 jobs in the Kernel CI tool image, pinned by digest, instead of installing the tools with
+  `apt-get` in each job; CMake and Ninja now come from Ubuntu 26.04 instead of the runner image
 - Run the RV32 test suite in Release builds with and without link-time optimization
 - Return `E_NOSPT` when `tk_cre_tsk` omits `TA_USERBUF`, while retaining `E_RSATR` for undefined attribute bits
 - Return `E_NOSPT` instead of `E_RSATR` when `tk_cre_tsk` is given `TA_USERSTACK`, including with `TA_RNG0`.

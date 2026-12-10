@@ -17,18 +17,12 @@ jobs:
   host:
     name: Host tests (ASan and UBSan)
     runs-on: ubuntu-26.04
+    container:
+      image: ghcr.io/daisuke-nagao/tsukumo-core/ci@sha256:439e444fecfaa2132f3e17bd29480521f1402ceb96318e0a6b10f6d50e43d19d
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes clang-21 lld-21 llvm-21 libclang-rt-21-dev cmake ninja-build
-          llvm_bin=/usr/lib/llvm-21/bin
-          test -x "$llvm_bin/clang"
-          test -x "$llvm_bin/ld.lld"
-          echo "$llvm_bin" >> "$GITHUB_PATH"
       - name: Show tool versions
         run: |
           clang --version
@@ -46,6 +40,8 @@ jobs:
   rv32:
     name: RV32 (${{ matrix.preset }})
     runs-on: ubuntu-26.04
+    container:
+      image: ghcr.io/daisuke-nagao/tsukumo-core/ci@sha256:439e444fecfaa2132f3e17bd29480521f1402ceb96318e0a6b10f6d50e43d19d
     strategy:
       fail-fast: false
       matrix:
@@ -64,14 +60,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Install build and emulation tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes clang-21 lld-21 llvm-21 cmake ninja-build qemu-system-riscv
-          llvm_bin=/usr/lib/llvm-21/bin
-          test -x "$llvm_bin/clang"
-          test -x "$llvm_bin/ld.lld"
-          echo "$llvm_bin" >> "$GITHUB_PATH"
       - name: Show tool versions
         run: |
           clang --version
