@@ -214,8 +214,9 @@ static void cyclic_handler_stops_itself_and_task_starts_it_again(void) {
 }
 
 // tk_ref_cyc() from a task and from the handler itself in the timer trap. A
-// stalled host can make a tick pending or an interrupt late, which only
-// shortens the time left, so the checks are upper bounds.
+// stalled host can make a tick pending or an interrupt late, which shortens
+// the time left until the due time passes, so the checks leave a second of
+// margin.
 static volatile ER s_ref_result;
 static T_RCYC s_ref_in_handler;
 
@@ -306,20 +307,22 @@ static void tk_sta_cyc_keeps_phase_only_with_ta_phs(void) {
 static void tk_sta_cyc_with_ta_phs_skips_time_passed_in_pending_tick(void) {
   reset_record();
   test_mtime_mid_tick();
-  SYSTIM before, now;
-  TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&before));
   const ID cycid = create(TA_HLNG | TA_PHS, (FP)record, 10000, 20);
+  SYSTIM before, now;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&before)); // At most 30 ms before due.
   UINT intsts;
   DI(intsts);
+  ER otm_result;
   do {
-    TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&now));
-  } while (now.lo - before.lo < 100); // Past the due time, about 30 ms later.
+    otm_result = tk_get_otm(&now);
+  } while (otm_result == E_OK && now.lo - before.lo < 100);
   T_RCYC rcyc = {.lfttim = 0};
   const ER ref_result = tk_ref_cyc(cycid, &rcyc);
   const ER start_result = tk_sta_cyc(cycid);
   EI(intsts);
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(50));
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  TEST_ASSERT_EQUAL(E_OK, otm_result);
   TEST_ASSERT_EQUAL(E_OK, ref_result);
   TEST_ASSERT_EQUAL(E_OK, start_result);
   TEST_ASSERT_TRUE_MESSAGE(rcyc.lfttim >= 9000 && rcyc.lfttim <= 10000,

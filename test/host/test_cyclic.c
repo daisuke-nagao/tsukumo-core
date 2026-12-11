@@ -625,9 +625,9 @@ static void test_tk_sta_cyc_with_ta_phs_skips_times_passed_while_stopped(void) {
   expect_calls(expected, HOST_COUNT(expected), "started late with TA_PHS");
 }
 
-// A handler that stops, or restarts without TA_PHS, itself while several of
-// its times are due
-// at one tick is not called again for the rest of them.
+// A handler that stops itself, or restarts itself without TA_PHS, while
+// several of its times are due at one tick is not called again for the rest
+// of them.
 typedef struct {
   const char *name;
   cyc_call_fn call; // made on the first call
@@ -675,12 +675,13 @@ typedef struct {
 } start_order_t;
 
 static ID s_started;
+static const char *s_order_name;
 static char s_tags[3]; // exinf of ID n: &s_tags[n]
 
 static void start_once(void *exinf) {
   slot_recorder(exinf);
   if (s_tick == 2) {
-    TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(s_started));
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sta_cyc(s_started), s_order_name);
   }
 }
 
@@ -690,6 +691,7 @@ static void test_tk_sta_cyc_with_ta_phs_from_handler_skips_time_due_now(void) {
       {"starter last", 2},
   };
   for (UINT i = 0; i < HOST_COUNT(orders); ++i) {
+    s_order_name = orders[i].name;
     host_reset();
     reset_calls();
     s_slot_call_count = 0;
