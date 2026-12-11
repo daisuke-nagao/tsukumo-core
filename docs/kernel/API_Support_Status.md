@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks each of
-the 48 provided APIs against the official
+the 50 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 32 | 113 |
+| μT-Kernel/OS | 34 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 48 | 236 |
+| Total | 50 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -143,10 +143,10 @@ when reserved-attribute checking is enabled.
 * [x] `tk_snd_mbx` - Send to mailbox
 * [ ] `tk_sta_alm` - Start alarm handler
 * [ ] `tk_sta_alm_u` - Start alarm handler (microsecond unit)
-* [ ] `tk_sta_cyc` - Start cyclic handler
+* [x] `tk_sta_cyc` - Start cyclic handler
 * [x] `tk_sta_tsk` - Start task
 * [ ] `tk_stp_alm` - Stop alarm handler
-* [ ] `tk_stp_cyc` - Stop cyclic handler
+* [x] `tk_stp_cyc` - Stop cyclic handler
 * [ ] `tk_sus_tsk` - Transition other task to forced wait state
 * [ ] `tk_ter_tsk` - Force terminate other task
 * [ ] `tk_unl_mtx` - Unlock mutex

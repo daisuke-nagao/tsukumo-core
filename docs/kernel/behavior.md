@@ -313,7 +313,12 @@ the 10 ms tick resolution:
 - A due handler is called once, even when the timer interrupt came late or the
   cycle is shorter than a tick and several cycles have passed. The next call
   is due at the first of its cycle times after the tick.
-- A handler created without `TA_STA` is not called; its cycle is still counted.
+- A stopped handler, created without `TA_STA` or stopped by `tk_stp_cyc`, is
+  not called; its cycle is still counted.
+- `tk_sta_cyc` starts a handler. With `TA_PHS` the next call is at the next
+  time of the cycle counted since the creation, and a started handler is left
+  as it is. Without `TA_PHS` the cycle starts again, started or not: the next
+  call is due `cyctim` ms after the next tick edge.
 - With `TA_STA` and a `cycphs` of 0, `tk_cre_cyc` calls the handler before it
   returns, and the next call is due `cyctim` ms after the next tick edge.
 
@@ -334,11 +339,13 @@ as a function that takes `exinf`.
 5. All handlers exist: `E_LIMIT`.
 
 `tk_del_cyc` returns `E_ID` for an ID out of range, then `E_CTX` from an ISR,
-then `E_NOEXS`.
+then `E_NOEXS`. `tk_sta_cyc` and `tk_stp_cyc` return `E_ID`, then `E_NOEXS`;
+an ISR, a cyclic handler included, may call them.
 
-Tests: `test/host/test_cyclic.c` covers the refusals, ID reuse and the call
-schedule; the `cyclic` QEMU suite checks calls from the real timer trap and
-from `tk_cre_cyc`, the delayed task switch and the refusals in a handler.
+Tests: `test/host/test_cyclic.c` covers the refusals, ID reuse, the call
+schedule and starts and stops with and without `TA_PHS`; the `cyclic` QEMU
+suite checks calls from the real timer trap and from `tk_cre_cyc`, the delayed
+task switch, the refusals in a handler and a handler that stops itself.
 
 ## Interrupt-disabled time of mailbox calls
 

@@ -160,3 +160,59 @@ void tkmc_run_cyclic_handlers(UD now_ms) {
     }
   }
 }
+
+/**
+ * @brief Start a cyclic handler.
+ *
+ * With TA_PHS the handler keeps the cycle counted since its creation: the next
+ * call is at the next time of that cycle, and a started handler is left as it
+ * is. Without TA_PHS the cycle starts again, started or not: the next call is
+ * due cyctim ms after the next tick edge. An ISR may call it.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_NOEXS if it is not
+ *         created. A refusal changes nothing.
+ */
+ER tk_sta_cyc(ID cycid) {
+  if (!tkmc_id_in_range(cycid, CFN_MAX_CYCID)) {
+    return E_ID;
+  }
+  CYCCB *cyccb = &tkmc_cyccbs[cycid - 1];
+
+  UINT intsts;
+  DI(intsts);
+  if (!exists(cyccb)) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if ((cyccb->cycatr & TA_PHS) == 0) {
+    cyccb->next_ms = tkmc_now_ms() + TKMC_TICK_MS + cyccb->cyctim;
+  }
+  cyccb->active = TRUE;
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Stop a cyclic handler: it is not called until it is started again.
+ * Its cycle goes on being counted. An ISR may call it.
+ *
+ * @return E_OK, also for a handler that is stopped already; E_ID for an ID out
+ *         of range, then E_NOEXS if it is not created. A refusal changes
+ *         nothing.
+ */
+ER tk_stp_cyc(ID cycid) {
+  if (!tkmc_id_in_range(cycid, CFN_MAX_CYCID)) {
+    return E_ID;
+  }
+  CYCCB *cyccb = &tkmc_cyccbs[cycid - 1];
+
+  UINT intsts;
+  DI(intsts);
+  if (!exists(cyccb)) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  cyccb->active = FALSE;
+  EI(intsts);
+  return E_OK;
+}

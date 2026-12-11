@@ -8,8 +8,9 @@
 // every cycle, in the task-independent portion with interrupts off, and a task
 // it wakes runs only after the handler returns; a handler created with TA_STA
 // and a phase of 0 is called inside tk_cre_cyc() the same way; a deleted one
-// is not called again; tk_cre_cyc() and tk_del_cyc() refuse a handler with
-// E_CTX. The exact schedule is checked by the PC unit tests (test_cyclic.c).
+// is not called again; one that stops itself is not called until a task
+// starts it again; tk_cre_cyc() and tk_del_cyc() refuse a handler with E_CTX.
+// The exact schedule is checked by the PC unit tests (test_cyclic.c).
 //
 // The suite also runs on the host clock, so counts are checked as ranges.
 
@@ -167,11 +168,39 @@ static void cyclic_create_and_delete_are_refused_in_handler(void) {
                      .cycphs = 10};
   const ID cycid = tk_cre_cyc(&pk);
   TEST_ASSERT_EQUAL(1, cycid); // The handler deletes the ID in exinf.
-  TEST_WAIT_UNTIL(s_refusals_done, 1000);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_refusals_done, 1000));
   TEST_ASSERT_EQUAL(E_CTX, s_created);
   TEST_ASSERT_EQUAL(E_CTX, s_deleted);
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
   TEST_ASSERT_EQUAL(E_NOEXS, tk_del_cyc(2));
+}
+
+// tk_stp_cyc() in the handler itself, from the timer trap, stops the calls;
+// tk_sta_cyc() from a task starts them again.
+static ID s_self;
+static volatile ER s_stop_result;
+
+static void stop_on_third_call(void *exinf) {
+  record(exinf);
+  if (s_calls == 3) {
+    s_stop_result = tk_stp_cyc(s_self);
+  }
+}
+
+static void cyclic_handler_stops_itself_and_task_starts_it_again(void) {
+  reset_record();
+  s_stop_result = E_SYS;
+  s_self = create(TA_HLNG | TA_STA, (FP)stop_on_third_call, 10, 10);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_calls >= 3, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(100));
+  TEST_ASSERT_EQUAL(E_OK, s_stop_result);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(3, s_calls, "a stopped handler was called");
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(s_self));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(100));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(s_self));
+  TEST_ASSERT_TRUE_MESSAGE(s_calls > 3, "a started handler was not called");
+  check_record();
 }
 
 static const test_case_t s_cases[] = {
@@ -180,6 +209,7 @@ static const test_case_t s_cases[] = {
     CASE(cyclic_handler_wakeup_waits_until_timer_handler_returns),
     CASE(tk_cre_cyc_calls_zero_phase_handler_before_return_as_isr),
     CASE(cyclic_create_and_delete_are_refused_in_handler),
+    CASE(cyclic_handler_stops_itself_and_task_starts_it_again),
 };
 
 TEST_SUITE_MAIN("cyclic", s_cases, 5000)

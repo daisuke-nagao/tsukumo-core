@@ -153,6 +153,8 @@ typedef struct T_CCYC {
 
 extern ID tk_cre_cyc(CONST T_CCYC *pk_ccyc);
 extern ER tk_del_cyc(ID cycid);
+extern ER tk_sta_cyc(ID cycid);
+extern ER tk_stp_cyc(ID cycid);
 
 typedef struct T_DINT {
   ATR intatr; /* Interrupt handler attribute */

@@ -4,13 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
-// tk_cre_cyc() and tk_del_cyc(), and the calls of cyclic handlers from the
-// timer interrupt. A handler created at operating time t with phase cycphs is
-// first due at t + cycphs + one tick (the call is made some time before the
-// next tick edge), and then every cyctim ms after the time it was due; it is
-// called at the first tick at or after that time, once even if the interrupt
-// came late. With TA_STA and a phase of 0 the first call is made inside
-// tk_cre_cyc(), in the task-independent portion.
+// tk_cre_cyc(), tk_del_cyc(), tk_sta_cyc() and tk_stp_cyc(), and the calls of
+// cyclic handlers from the timer interrupt. A handler created at operating time
+// t with phase cycphs is first due at t + cycphs + one tick (the call is made
+// some time before the next tick edge), and then every cyctim ms after the time
+// it was due; it is called at the first tick at or after that time, once even
+// if the interrupt came late. With TA_STA and a phase of 0 the first call is
+// made inside tk_cre_cyc(), in the task-independent portion. A stopped handler
+// is not called, but its cycle goes on: tk_sta_cyc() with TA_PHS calls it again
+// at the next time of that cycle; without TA_PHS it starts a new cycle, first
+// due cyctim ms after the next tick edge.
 //
 // tick() runs the timer interrupt as the trap does: in an ISR, with interrupts
 // off. The tests create every handler at tick 0.
@@ -290,6 +293,118 @@ test_tk_del_cyc_ends_calls_and_recreated_handler_starts_fresh(void) {
   expect_calls(after, HOST_COUNT(after), "recreated");
 }
 
+typedef ER (*cyc_call_fn)(ID);
+
+typedef struct {
+  const char *name;
+  ATR cycatr;
+  UINT start_tick; // tk_sta_cyc() after the interrupt of this tick
+  UINT ticks;
+  UINT expected[16];
+  UINT count;
+} start_t;
+
+// Every row is a 10 ms phase and a 30 ms cycle created at tick 0: due at 20,
+// 50, 80, 110 and 140 ms counted from creation.
+static const start_t s_starts[] = {
+    {"stopped, no TA_PHS: cycle from the start",
+     TA_HLNG,
+     3,
+     14,
+     {7, 10, 13},
+     3},
+    {"started, no TA_PHS: cycle restarts",
+     TA_HLNG | TA_STA,
+     6,
+     14,
+     {2, 5, 10, 13},
+     4},
+    {"stopped, TA_PHS: phase kept", TA_HLNG | TA_PHS, 6, 14, {8, 11, 14}, 3},
+    {"started, TA_PHS: nothing changes",
+     TA_HLNG | TA_STA | TA_PHS,
+     6,
+     14,
+     {2, 5, 8, 11, 14},
+     5},
+};
+
+static void test_tk_sta_cyc_starts_new_cycle_or_keeps_phase_with_ta_phs(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_starts); ++i) {
+    const start_t *row = &s_starts[i];
+    host_reset();
+    reset_calls();
+    const ID cycid = create(row->cycatr, 30, 10);
+    tick(row->start_tick);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sta_cyc(cycid), row->name);
+    tick(row->ticks - row->start_tick);
+    expect_calls(row->expected, row->count, row->name);
+  }
+}
+
+// A stopped handler is not called; its cycle goes on, and TA_PHS starts it
+// again on that cycle. A second stop changes nothing.
+static void test_tk_stp_cyc_stops_calls_and_keeps_cycle_for_ta_phs(void) {
+  reset_calls();
+  const ID cycid = create(TA_HLNG | TA_STA | TA_PHS, 30, 10);
+  tick(3);
+  TEST_ASSERT_EQUAL(E_OK, tk_stp_cyc(cycid));
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  TEST_ASSERT_EQUAL(E_OK, tk_stp_cyc(cycid));
+  host_assert_unchanged(&before, "a second stop");
+  tick(6);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(cycid)); // At 90 ms: next due 110 ms.
+  tick(5);
+  static const UINT expected[] = {2, 11, 14};
+  expect_calls(expected, HOST_COUNT(expected), "stopped at tick 3");
+}
+
+static void test_tk_sta_cyc_and_tk_stp_cyc_refuse_bad_or_missing_id(void) {
+  static const cyc_call_fn calls[] = {tk_sta_cyc, tk_stp_cyc};
+  static const ID invalid[] = {0, -1, CFN_MAX_CYCID + 1};
+  for (UINT c = 0; c < HOST_COUNT(calls); ++c) {
+    for (UINT isr = 0; isr < 2; ++isr) {
+      host_reset();
+      const ID deleted = create(TA_HLNG, 30, 10);
+      TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(deleted));
+      const host_context_t context = host_enter(isr != 0, FALSE);
+      host_snapshot_t before;
+      host_take_snapshot(&before);
+      for (UINT i = 0; i < HOST_COUNT(invalid); ++i) {
+        TEST_ASSERT_EQUAL_MESSAGE(E_ID, calls[c](invalid[i]), "invalid ID");
+      }
+      TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, calls[c](deleted), "deleted ID");
+      TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, calls[c](CFN_MAX_CYCID),
+                                "never created");
+      TEST_ASSERT_TRUE(host_interrupts_enabled());
+      host_assert_unchanged(&before, "a refused start or stop");
+      host_leave(context);
+    }
+  }
+}
+
+// A handler may stop itself, and an ISR may start a handler.
+static void stop_on_second_call(void *exinf) {
+  recorder(exinf);
+  if (s_call_count == 2) {
+    TEST_ASSERT_EQUAL(E_OK, tk_stp_cyc(1));
+  }
+}
+
+static void test_tk_sta_cyc_and_tk_stp_cyc_work_in_isr(void) {
+  reset_calls();
+  T_CCYC pk = packet(TA_HLNG | TA_STA, 30, 10);
+  pk.cychdr = (FP)stop_on_second_call;
+  TEST_ASSERT_EQUAL(1, tk_cre_cyc(&pk));
+  tick(15);
+  const host_context_t context = host_enter(TRUE, FALSE);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(1)); // At 150 ms: due at 190 ms.
+  host_leave(context);
+  tick(5);
+  static const UINT expected[] = {2, 5, 19};
+  expect_calls(expected, HOST_COUNT(expected), "stopped by itself");
+}
+
 void run_cyclic_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_cyc_checks_arguments_before_isr_and_limit);
@@ -300,4 +415,8 @@ void run_cyclic_tests(void) {
   RUN_TEST(test_tk_cre_cyc_calls_zero_phase_handler_at_once_as_isr);
   RUN_TEST(test_cyclic_handler_late_interrupt_calls_once_and_keeps_phase);
   RUN_TEST(test_tk_del_cyc_ends_calls_and_recreated_handler_starts_fresh);
+  RUN_TEST(test_tk_sta_cyc_starts_new_cycle_or_keeps_phase_with_ta_phs);
+  RUN_TEST(test_tk_stp_cyc_stops_calls_and_keeps_cycle_for_ta_phs);
+  RUN_TEST(test_tk_sta_cyc_and_tk_stp_cyc_refuse_bad_or_missing_id);
+  RUN_TEST(test_tk_sta_cyc_and_tk_stp_cyc_work_in_isr);
 }

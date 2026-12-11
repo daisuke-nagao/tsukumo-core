@@ -46,6 +46,10 @@ _Static_assert(_Generic(&tk_cre_cyc, ID (*)(T_CCYC *): 1, default: 0),
 #endif
 _Static_assert(_Generic(&tk_del_cyc, ER (*)(ID): 1, default: 0),
                "tk_del_cyc() must return ER and take an ID");
+_Static_assert(_Generic(&tk_sta_cyc, ER (*)(ID): 1, default: 0),
+               "tk_sta_cyc() must return ER and take an ID");
+_Static_assert(_Generic(&tk_stp_cyc, ER (*)(ID): 1, default: 0),
+               "tk_stp_cyc() must return ER and take an ID");
 _Static_assert(TA_STA == 0x00000002UL && TA_PHS == 0x00000004UL,
                "cyclic handler attribute values changed");
 _Static_assert(_Generic(&tk_del_mbf, ER (*)(ID): 1, default: 0),

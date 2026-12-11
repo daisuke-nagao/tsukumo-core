@@ -276,6 +276,7 @@ implements and applies the policy in the table to the others:
 | `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
 | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
+| `tk_sta_cyc`, `tk_stp_cyc` | Required callable APIs; allowed by this kernel. |
 
 Every rule in this table is verified for calls from a single-level handler.
 The calls of the first, second and fourth rows, and the waits of the third
@@ -289,8 +290,10 @@ the nest, all of those tasks have run by the time the interrupted task resumes.
 For `tk_cre_mbf`, `tk_del_mbf` and `tk_ref_mbf` that check uses valid
 arguments; the PC tests check that the packets and IDs are validated before
 `E_CTX`.
-`tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_ext_tsk` and
-`tk_exd_tsk` are verified only from a single-level handler. Calls from a
+`tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_ext_tsk`,
+`tk_exd_tsk` and the cyclic handler calls are verified only from a
+single-level handler: the cyclic handler calls from a cyclic handler that the
+timer trap runs. Calls from a
 handler nested more deeply, or from a `TA_ASM` handler, also need separate
 validation.
 This kernel has no quasi-task portion,
