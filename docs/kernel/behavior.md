@@ -342,10 +342,19 @@ as a function that takes `exinf`.
 then `E_NOEXS`. `tk_sta_cyc` and `tk_stp_cyc` return `E_ID`, then `E_NOEXS`;
 an ISR, a cyclic handler included, may call them.
 
+`tk_ref_cyc` returns `E_ID`, then `E_PAR` for a NULL `pk_rcyc`, then
+`E_NOEXS`, and writes nothing when it refuses; an ISR may call it. Its
+`lfttim` is the time from the next tick edge, a pending tick included, to
+the next due time, whether the handler is started or not, and 0 once that
+edge is at or after the due time. Right after `tk_cre_cyc` it is `cycphs`.
+A handler that refers to itself sees its next cycle.
+
 Tests: `test/host/test_cyclic.c` covers the refusals, ID reuse, the call
-schedule and starts and stops with and without `TA_PHS`; the `cyclic` QEMU
-suite checks calls from the real timer trap and from `tk_cre_cyc`, the delayed
-task switch, the refusals in a handler and a handler that stops itself.
+schedule, starts and stops with and without `TA_PHS`, and the state that
+`tk_ref_cyc` reports; the `cyclic` QEMU suite checks calls from the real timer
+trap and from `tk_cre_cyc`, the delayed task switch, the refusals in a
+handler, a handler that stops itself and `tk_ref_cyc` from a task and from a
+handler.
 
 ## Interrupt-disabled time of mailbox calls
 

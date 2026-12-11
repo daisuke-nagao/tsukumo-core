@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 50 APIs that tsukumo-core implements with the
+This review compares the 51 APIs that tsukumo-core implements with the
 official Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 50 entries checked in [API support status](API_Support_Status.md),
+- The 51 entries checked in [API support status](API_Support_Status.md),
   cross-checked against their public declarations and their definitions.
   Findings about the shared declarations and the service profile apply to all
   of them.
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 50 implemented entries were reviewed. `tk_ref_mbf` has a documented
+- All 51 implemented entries were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
@@ -183,6 +183,7 @@ and the
 | `tk_del_cyc` | Checked / Defined choice | `kernel/cyclic.c`, `test/host/test_cyclic.c`, `cyclic`. `E_ID`, then `E_CTX` in an ISR, then `E_NOEXS`, with nothing changed; a deleted handler is not called again and its ID is reused with a fresh schedule. |
 | `tk_sta_cyc` | Checked | `kernel/cyclic.c`, `test/host/test_cyclic.c`, `cyclic`. `E_ID`, then `E_NOEXS`, with nothing changed, also in an ISR; without `TA_PHS` the cycle starts again, the next call `cyctim` ms after the next tick edge, started or not; with `TA_PHS` a stopped handler is called again on the cycle counted since its creation and a started one is left as it is; a call from an ISR starts a handler. |
 | `tk_stp_cyc` | Checked | `kernel/cyclic.c`, `test/host/test_cyclic.c`, `cyclic`. `E_ID`, then `E_NOEXS`, with nothing changed, also in an ISR; a stopped handler is not called, its cycle is still counted, and a second stop changes nothing; a handler stops itself from the timer trap. |
+| `tk_ref_cyc` | Checked / Defined choice | `kernel/cyclic.c`, `test/host/test_cyclic.c`, `cyclic`. `E_ID`, then `E_PAR` for a NULL packet, then `E_NOEXS`, with nothing written, also in an ISR; `exinf` as created, `cycstat` `TCYC_STA` or `TCYC_STP` after starts and stops; `lfttim` the same whether the handler is started or not, counted from the next tick edge, a pending tick included, and 0 once that edge is at or after the due time; a handler that refers to itself sees its next cycle. |
 
 The refusal in an ISR, the refusal of negative times, the saturation at
 2^63 − 1 ms and the scheduling choices for cyclic handlers are listed under
@@ -286,6 +287,7 @@ the review found the kernel's choice permitted.
 | `tk_def_int`, `EnableInt`, `DisableInt` | [Interrupts](interrupts.md) describes how these calls behave where the specification leaves the behavior open, for example for a bad interrupt number or level. | [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html) |
 | `in_d`, `out_d` | A 64-bit access is split into two 32-bit volatile accesses, lower half first. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `tk_set_utc`, `tk_get_utc`, `tk_get_otm` | A call from an ISR, or before the first task starts, returns `E_CTX` after the argument checks and changes nothing. `tk_set_utc` returns `E_PAR` for a negative time, and the clock stops at 2^63 − 1 ms (see [kernel behavior](behavior.md#system-time-utc)). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); see [The system time calls](#the-system-time-calls) below. |
+| `tk_ref_cyc` | `lfttim` is counted to the due time from the next tick edge, because the handler is called at a tick, and is 0 once that edge is at or after it. See [kernel behavior](behavior.md#cyclic-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` subtracts the same tick and returns 0 the same way. |
 | `tk_cre_cyc`, `tk_del_cyc` | A call from an ISR returns `E_CTX` after the argument and ID checks. The timer trap calls a due handler with interrupts disabled, after the waits that end at the same tick, and once even when the interrupt came late and several cycles have passed. A cycle of 1 to `UINT_MAX` ms and any phase are accepted. `TA_ASM` handlers are called as functions that take `exinf`. See [kernel behavior](behavior.md#cyclic-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` makes the same choices for a late interrupt, a phase of 0 and the extra tick, and also accepts a phase above the cycle. |
 
 ### The system time calls

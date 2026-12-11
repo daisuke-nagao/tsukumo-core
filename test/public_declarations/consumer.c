@@ -52,6 +52,10 @@ _Static_assert(_Generic(&tk_stp_cyc, ER (*)(ID): 1, default: 0),
                "tk_stp_cyc() must return ER and take an ID");
 _Static_assert(TA_STA == 0x00000002UL && TA_PHS == 0x00000004UL,
                "cyclic handler attribute values changed");
+_Static_assert(_Generic(&tk_ref_cyc, ER (*)(ID, T_RCYC *): 1, default: 0),
+               "tk_ref_cyc() must return ER and take a mutable packet");
+_Static_assert(TCYC_STP == 0x00 && TCYC_STA == 0x01,
+               "cyclic handler status values changed");
 _Static_assert(_Generic(&tk_del_mbf, ER (*)(ID): 1, default: 0),
                "tk_del_mbf() must return ER and take an ID");
 _Static_assert(_Generic(&tk_rcv_mbf, INT (*)(ID, void *, TMO): 1, default: 0),
@@ -77,6 +81,10 @@ _Static_assert(sizeof(T_CCYC) == 20 && offsetof(T_CCYC, exinf) == 0 &&
                    offsetof(T_CCYC, cyctim) == 12 &&
                    offsetof(T_CCYC, cycphs) == 16,
                "RV32 T_CCYC layout changed");
+_Static_assert(sizeof(T_RCYC) == 12 && offsetof(T_RCYC, exinf) == 0 &&
+                   offsetof(T_RCYC, lfttim) == 4 &&
+                   offsetof(T_RCYC, cycstat) == 8,
+               "RV32 T_RCYC layout changed");
 #endif
 _Static_assert(_Generic(&tk_get_utc, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_utc() must take a mutable SYSTIM pointer");

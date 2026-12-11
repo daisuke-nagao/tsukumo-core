@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks each of
-the 50 provided APIs against the official
+the 51 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 34 | 113 |
+| μT-Kernel/OS | 35 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 50 | 236 |
+| Total | 51 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -106,7 +106,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_rcv_mbx_u` - Receive from mailbox (microsecond unit)
 * [ ] `tk_ref_alm` - Refer alarm handler state
 * [ ] `tk_ref_alm_u` - Refer alarm handler state (microsecond unit)
-* [ ] `tk_ref_cyc` - Refer cyclic handler state
+* [x] `tk_ref_cyc` - Refer cyclic handler state
 * [ ] `tk_ref_cyc_u` - Refer cyclic handler state (microsecond unit)
 * [ ] `tk_ref_flg` - Refer event flag state
 * [x] `tk_ref_mbf` - Refer message buffer state

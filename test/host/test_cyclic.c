@@ -4,16 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
-// tk_cre_cyc(), tk_del_cyc(), tk_sta_cyc() and tk_stp_cyc(), and the calls of
-// cyclic handlers from the timer interrupt. A handler created at operating time
-// t with phase cycphs is first due at t + cycphs + one tick (the call is made
-// some time before the next tick edge), and then every cyctim ms after the time
-// it was due; it is called at the first tick at or after that time, once even
-// if the interrupt came late. With TA_STA and a phase of 0 the first call is
-// made inside tk_cre_cyc(), in the task-independent portion. A stopped handler
-// is not called, but its cycle goes on: tk_sta_cyc() with TA_PHS calls it again
-// at the next time of that cycle; without TA_PHS it starts a new cycle, first
-// due cyctim ms after the next tick edge.
+// tk_cre_cyc(), tk_del_cyc(), tk_sta_cyc(), tk_stp_cyc() and tk_ref_cyc(), and
+// the calls of cyclic handlers from the timer interrupt. A handler created at
+// operating time t with phase cycphs is first due at t + cycphs + one tick (the
+// call is made some time before the next tick edge), and then every cyctim ms
+// after the time it was due; it is called at the first tick at or after that
+// time, once even if the interrupt came late. With TA_STA and a phase of 0 the
+// first call is made inside tk_cre_cyc(), in the task-independent portion. A
+// stopped handler is not called, but its cycle goes on: tk_sta_cyc() with
+// TA_PHS calls it again at the next time of that cycle; without TA_PHS it
+// starts a new cycle, first due cyctim ms after the next tick edge.
 //
 // tick() runs the timer interrupt as the trap does: in an ISR, with interrupts
 // off. The tests create every handler at tick 0.
@@ -405,6 +405,125 @@ static void test_tk_sta_cyc_and_tk_stp_cyc_work_in_isr(void) {
   expect_calls(expected, HOST_COUNT(expected), "stopped by itself");
 }
 
+static T_RCYC refer(ID cycid) {
+  T_RCYC rcyc = {0};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(cycid, &rcyc));
+  TEST_ASSERT_EQUAL_PTR((void *)0x1234, rcyc.exinf);
+  return rcyc;
+}
+
+typedef struct {
+  UINT ticks;         // handled by the timer before the reference
+  UINT pending_ticks; // passed on the timer but not handled yet
+  RELTIM lfttim;
+} time_left_t;
+
+// A 10 ms phase and a 30 ms cycle created at tick 0, due at 20, 50 and 80 ms.
+// The time left is counted to the due time from the next tick edge, a pending
+// tick included, and is 0 once that edge is at or after the due time.
+static const time_left_t s_time_left[] = {
+    {0, 0, 10}, {1, 0, 0},  {1, 0, 20}, {2, 0, 0},
+    {1, 0, 20}, {0, 1, 10}, {0, 2, 0},
+};
+
+static void test_tk_ref_cyc_reports_time_left_whether_started_or_not(void) {
+  static const ATR attributes[] = {TA_HLNG, TA_HLNG | TA_STA};
+  static const UINT expected_cycstat[] = {TCYC_STP, TCYC_STA};
+  for (UINT a = 0; a < HOST_COUNT(attributes); ++a) {
+    host_reset();
+    reset_calls();
+    const ID cycid = create(attributes[a], 30, 10);
+    for (UINT i = 0; i < HOST_COUNT(s_time_left); ++i) {
+      const time_left_t *row = &s_time_left[i];
+      tick(row->ticks);
+      host_mtime += (UD)row->pending_ticks * HOST_TICK;
+      char where[48];
+      snprintf(where, sizeof(where), "attribute %u, step %u",
+               (unsigned)attributes[a], (unsigned)i);
+      const T_RCYC rcyc = refer(cycid);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(row->lfttim, rcyc.lfttim, where);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(expected_cycstat[a], rcyc.cycstat, where);
+    }
+  }
+}
+
+static void test_tk_ref_cyc_follows_start_and_stop(void) {
+  reset_calls();
+  const ID cycid = create(TA_HLNG, 30, 10);
+  tick(2);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(cycid)); // At 20 ms: due at 60 ms.
+  T_RCYC rcyc = refer(cycid);
+  TEST_ASSERT_EQUAL_UINT(TCYC_STA, rcyc.cycstat);
+  TEST_ASSERT_EQUAL_UINT(30, rcyc.lfttim);
+
+  tick(1);
+  TEST_ASSERT_EQUAL(E_OK, tk_stp_cyc(cycid));
+  rcyc = refer(cycid);
+  TEST_ASSERT_EQUAL_UINT(TCYC_STP, rcyc.cycstat);
+  TEST_ASSERT_EQUAL_UINT(20, rcyc.lfttim);
+}
+
+// A handler that refers to itself sees the cycle after the call it is in.
+static T_RCYC s_seen[MAX_CALLS];
+
+static void refer_to_itself(void *exinf) {
+  recorder(exinf);
+  s_seen[s_call_count - 1] = refer(1);
+}
+
+static void test_tk_ref_cyc_works_in_isr_and_in_own_handler(void) {
+  reset_calls();
+  T_CCYC pk = packet(TA_HLNG | TA_STA, 30, 0);
+  pk.cychdr = (FP)refer_to_itself;
+  TEST_ASSERT_EQUAL(1, tk_cre_cyc(&pk)); // Called at once; next due 40 ms.
+  tick(4);                               // Called at 40 ms; next due 70 ms.
+  static const UINT expected[] = {0, 4};
+  expect_calls(expected, HOST_COUNT(expected), "referring to itself");
+  TEST_ASSERT_EQUAL_UINT(30, s_seen[0].lfttim);
+  TEST_ASSERT_EQUAL_UINT(20, s_seen[1].lfttim);
+  TEST_ASSERT_EQUAL_UINT(TCYC_STA, s_seen[1].cycstat);
+
+  const host_context_t context = host_enter(TRUE, FALSE);
+  const T_RCYC rcyc = refer(1);
+  TEST_ASSERT_EQUAL_UINT(20, rcyc.lfttim);
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  host_leave(context);
+}
+
+static void test_tk_ref_cyc_checks_id_then_packet_then_existence(void) {
+  static const ID invalid[] = {0, -1, CFN_MAX_CYCID + 1};
+  for (UINT isr = 0; isr < 2; ++isr) {
+    host_reset();
+    const ID existing = create(TA_HLNG | TA_STA, 30, 10);
+    const ID deleted = create(TA_HLNG, 30, 10);
+    TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(deleted));
+    const host_context_t context = host_enter(isr != 0, FALSE);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    const T_RCYC untouched = {
+        .exinf = (void *)0x5678, .lfttim = 77, .cycstat = 0x55};
+    T_RCYC rcyc = untouched;
+    for (UINT i = 0; i < HOST_COUNT(invalid); ++i) {
+      TEST_ASSERT_EQUAL_MESSAGE(E_ID, tk_ref_cyc(invalid[i], NULL),
+                                "invalid ID, NULL packet");
+      TEST_ASSERT_EQUAL_MESSAGE(E_ID, tk_ref_cyc(invalid[i], &rcyc),
+                                "invalid ID");
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(E_PAR, tk_ref_cyc(deleted, NULL),
+                              "deleted ID, NULL packet");
+    TEST_ASSERT_EQUAL_MESSAGE(E_PAR, tk_ref_cyc(existing, NULL),
+                              "existing ID, NULL packet");
+    TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, tk_ref_cyc(deleted, &rcyc),
+                              "deleted ID");
+    TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, tk_ref_cyc(CFN_MAX_CYCID, &rcyc),
+                              "never created");
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &rcyc, sizeof(rcyc));
+    TEST_ASSERT_TRUE(host_interrupts_enabled());
+    host_assert_unchanged(&before, "a refused reference");
+    host_leave(context);
+  }
+}
+
 void run_cyclic_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_cyc_checks_arguments_before_isr_and_limit);
@@ -419,4 +538,8 @@ void run_cyclic_tests(void) {
   RUN_TEST(test_tk_stp_cyc_stops_calls_and_keeps_cycle_for_ta_phs);
   RUN_TEST(test_tk_sta_cyc_and_tk_stp_cyc_refuse_bad_or_missing_id);
   RUN_TEST(test_tk_sta_cyc_and_tk_stp_cyc_work_in_isr);
+  RUN_TEST(test_tk_ref_cyc_reports_time_left_whether_started_or_not);
+  RUN_TEST(test_tk_ref_cyc_follows_start_and_stop);
+  RUN_TEST(test_tk_ref_cyc_works_in_isr_and_in_own_handler);
+  RUN_TEST(test_tk_ref_cyc_checks_id_then_packet_then_existence);
 }

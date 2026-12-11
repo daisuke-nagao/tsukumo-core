@@ -9,7 +9,8 @@
 // it wakes runs only after the handler returns; a handler created with TA_STA
 // and a phase of 0 is called inside tk_cre_cyc() the same way; a deleted one
 // is not called again; one that stops itself is not called until a task
-// starts it again; tk_cre_cyc() and tk_del_cyc() refuse a handler with E_CTX.
+// starts it again; tk_cre_cyc() and tk_del_cyc() refuse a handler with E_CTX;
+// tk_ref_cyc() reports the time left from a task and from the handler.
 // The exact schedule is checked by the PC unit tests (test_cyclic.c).
 //
 // The suite also runs on the host clock, so counts are checked as ranges.
@@ -203,6 +204,45 @@ static void cyclic_handler_stops_itself_and_task_starts_it_again(void) {
   check_record();
 }
 
+// tk_ref_cyc() from a task and from the handler itself in the timer trap. A
+// stalled host can make a tick pending or an interrupt late, which only
+// shortens the time left, so the checks are upper bounds.
+static volatile ER s_ref_result;
+static T_RCYC s_ref_in_handler;
+
+static void refer_to_itself(void *exinf) {
+  record(exinf);
+  if (s_calls == 1) {
+    s_ref_result = tk_ref_cyc(s_self, &s_ref_in_handler);
+  }
+}
+
+static void tk_ref_cyc_reports_time_left_in_task_and_handler(void) {
+  reset_record();
+  test_mtime_mid_tick();
+  const ID stopped = create(TA_HLNG, (FP)record, 1000, 1000);
+  T_RCYC rcyc = {0};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(stopped, &rcyc));
+  TEST_ASSERT_EQUAL_PTR((void *)0x5a5a, rcyc.exinf);
+  TEST_ASSERT_EQUAL_UINT(TCYC_STP, rcyc.cycstat);
+  TEST_ASSERT_TRUE_MESSAGE(rcyc.lfttim <= 1000 && rcyc.lfttim >= 900,
+                           "the time left is not the phase");
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(200));
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(stopped, &rcyc));
+  TEST_ASSERT_TRUE_MESSAGE(rcyc.lfttim <= 800, "the time left did not go down");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(stopped));
+
+  s_ref_result = E_SYS;
+  s_self = create(TA_HLNG | TA_STA, (FP)refer_to_itself, CYCLE_MS, PHASE_MS);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_calls >= 1, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(s_self));
+  TEST_ASSERT_EQUAL(E_OK, s_ref_result);
+  TEST_ASSERT_EQUAL_UINT(TCYC_STA, s_ref_in_handler.cycstat);
+  TEST_ASSERT_TRUE_MESSAGE(s_ref_in_handler.lfttim <= CYCLE_MS - 10,
+                           "the handler did not see its next cycle");
+  check_record();
+}
+
 static const test_case_t s_cases[] = {
     CASE(cyclic_handler_runs_every_cycle_in_timer_trap),
     CASE(cyclic_handler_without_ta_sta_is_not_called),
@@ -210,6 +250,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_cre_cyc_calls_zero_phase_handler_before_return_as_isr),
     CASE(cyclic_create_and_delete_are_refused_in_handler),
     CASE(cyclic_handler_stops_itself_and_task_starts_it_again),
+    CASE(tk_ref_cyc_reports_time_left_in_task_and_handler),
 };
 
 TEST_SUITE_MAIN("cyclic", s_cases, 5000)

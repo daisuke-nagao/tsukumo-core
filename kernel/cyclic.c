@@ -216,3 +216,40 @@ ER tk_stp_cyc(ID cycid) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Refer to the state of a cyclic handler.
+ *
+ * Writes into pk_rcyc: exinf as created; cycstat, TCYC_STA or TCYC_STP; and
+ * lfttim, the ms from the next tick edge to the next time of the cycle,
+ * whether the handler is started or not, or 0 when that edge is at or after
+ * it. A handler that refers to itself sees the time after the call it is in.
+ * An ISR may call it.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rcyc,
+ *         then E_NOEXS if it is not created. A refusal writes nothing into
+ *         pk_rcyc.
+ */
+ER tk_ref_cyc(ID cycid, T_RCYC *pk_rcyc) {
+  if (!tkmc_id_in_range(cycid, CFN_MAX_CYCID)) {
+    return E_ID;
+  }
+  if (pk_rcyc == NULL) {
+    return E_PAR;
+  }
+  const CYCCB *cyccb = &tkmc_cyccbs[cycid - 1];
+
+  UINT intsts;
+  DI(intsts);
+  if (!exists(cyccb)) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  const UD edge = tkmc_now_ms() + TKMC_TICK_MS;
+  *pk_rcyc = (T_RCYC){
+      .exinf = cyccb->exinf,
+      .lfttim = cyccb->next_ms > edge ? (RELTIM)(cyccb->next_ms - edge) : 0,
+      .cycstat = cyccb->active ? TCYC_STA : TCYC_STP};
+  EI(intsts);
+  return E_OK;
+}
