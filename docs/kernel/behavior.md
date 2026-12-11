@@ -359,11 +359,12 @@ edge is at or after the due time. Right after `tk_cre_cyc` it is `cycphs`.
 A handler that refers to itself sees its next cycle.
 
 Tests: `test/host/test_cyclic.c` covers the refusals, ID reuse, the call
-schedule, starts and stops with and without `TA_PHS`, and the state that
+schedule of several handlers, pending ticks, the order after the waits of the
+same tick, starts and stops with and without `TA_PHS`, and the state that
 `tk_ref_cyc` reports; the `cyclic` QEMU suite checks calls from the real timer
 trap and from `tk_cre_cyc`, the delayed task switch, the refusals in a
-handler, a handler that stops itself and `tk_ref_cyc` from a task and from a
-handler.
+handler, a handler that stops itself or starts another, `TA_PHS` on a start,
+and `tk_ref_cyc` from a task and from a handler.
 
 ## Interrupt-disabled time of mailbox calls
 

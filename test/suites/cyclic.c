@@ -10,7 +10,8 @@
 // and a phase of 0 is called inside tk_cre_cyc() the same way; a deleted one
 // is not called again; one that stops itself is not called until a task
 // starts it again; tk_cre_cyc() and tk_del_cyc() refuse a handler with E_CTX;
-// tk_ref_cyc() reports the time left from a task and from the handler.
+// tk_ref_cyc() reports the time left from a task and from the handler; a
+// handler starts another; tk_sta_cyc() keeps the phase only with TA_PHS.
 // The exact schedule is checked by the PC unit tests (test_cyclic.c).
 //
 // The suite also runs on the host clock, so counts are checked as ranges.
@@ -247,6 +248,52 @@ static void tk_ref_cyc_reports_time_left_in_task_and_handler(void) {
   check_record();
 }
 
+// A handler starts another, stopped one from the timer trap.
+static ID s_target;
+static volatile ER s_start_result;
+
+static void start_target(void *exinf) {
+  (void)exinf;
+  if (s_start_result == E_SYS) {
+    s_start_result = tk_sta_cyc(s_target);
+  }
+}
+
+static void cyclic_handler_starts_another_handler(void) {
+  reset_record();
+  s_start_result = E_SYS;
+  s_target = create(TA_HLNG, (FP)record, 10, 10);
+  const ID starter = create(TA_HLNG | TA_STA, (FP)start_target, 10, 10);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_calls >= 2, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(starter));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(s_target));
+  TEST_ASSERT_EQUAL(E_OK, s_start_result);
+  check_record();
+}
+
+// Two stopped handlers with a 200 ms phase and a 1000 ms cycle, started 100 ms
+// after their creation: with TA_PHS the next call stays at the phase, at most
+// 100 ms away; without it the cycle starts again, about 1000 ms away. A
+// stalled host only shortens the time left.
+static void tk_sta_cyc_keeps_phase_only_with_ta_phs(void) {
+  test_mtime_mid_tick();
+  const ID kept = create(TA_HLNG | TA_PHS, (FP)record, 1000, 200);
+  const ID reset = create(TA_HLNG, (FP)record, 1000, 200);
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(100));
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(kept));
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(reset));
+  T_RCYC kept_state = {0}, reset_state = {0};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(kept, &kept_state));
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(reset, &reset_state));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(kept));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(reset));
+  TEST_ASSERT_TRUE_MESSAGE(kept_state.lfttim <= 100,
+                           "TA_PHS did not keep the phase");
+  TEST_ASSERT_TRUE_MESSAGE(
+      reset_state.lfttim >= 900 && reset_state.lfttim <= 1000,
+      "the start without TA_PHS did not start the cycle again");
+}
+
 static const test_case_t s_cases[] = {
     CASE(cyclic_handler_runs_every_cycle_in_timer_trap),
     CASE(cyclic_handler_without_ta_sta_is_not_called),
@@ -255,6 +302,8 @@ static const test_case_t s_cases[] = {
     CASE(cyclic_create_and_delete_are_refused_in_handler),
     CASE(cyclic_handler_stops_itself_and_task_starts_it_again),
     CASE(tk_ref_cyc_reports_time_left_in_task_and_handler),
+    CASE(cyclic_handler_starts_another_handler),
+    CASE(tk_sta_cyc_keeps_phase_only_with_ta_phs),
 };
 
 TEST_SUITE_MAIN("cyclic", s_cases, 5000)

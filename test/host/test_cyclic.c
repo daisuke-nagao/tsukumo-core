@@ -528,6 +528,114 @@ static void test_tk_ref_cyc_checks_id_then_packet_then_existence(void) {
   }
 }
 
+// Each slot is scanned at every tick: a deleted slot or a stopped handler
+// before the started ones does not hide them, and handlers due at one tick are
+// called in the order of their IDs.
+typedef struct {
+  UINT tick;
+  void *exinf;
+} slot_call_t;
+
+static slot_call_t s_slot_calls[MAX_CALLS];
+static UINT s_slot_call_count;
+
+static void slot_recorder(void *exinf) {
+  TEST_ASSERT_LESS_THAN_UINT(MAX_CALLS, s_slot_call_count);
+  s_slot_calls[s_slot_call_count++] = (slot_call_t){s_tick, exinf};
+}
+
+static ID create_with(ATR cycatr, RELTIM cyctim, RELTIM cycphs, void *exinf) {
+  T_CCYC pk = packet(cycatr, cyctim, cycphs);
+  pk.cychdr = (FP)slot_recorder;
+  pk.exinf = exinf;
+  const ID cycid = tk_cre_cyc(&pk);
+  TEST_ASSERT_GREATER_THAN(0, cycid);
+  return cycid;
+}
+
+static void test_cyclic_handlers_in_every_slot_are_called_on_own_cycles(void) {
+  reset_calls();
+  s_slot_call_count = 0;
+  const ID deleted = create_with(TA_HLNG | TA_STA, 10, 10, (void *)1);
+  create_with(TA_HLNG, 10, 10, (void *)2);
+  create_with(TA_HLNG | TA_STA, 30, 20, (void *)3); // Due at 30, 60, 90 ms.
+  create_with(TA_HLNG | TA_STA, 20, 10, (void *)4); // Due at 20, 40, 60, 80 ms.
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(deleted));
+  tick(9);
+  static const slot_call_t expected[] = {
+      {2, (void *)4}, {3, (void *)3}, {4, (void *)4}, {6, (void *)3},
+      {6, (void *)4}, {8, (void *)4}, {9, (void *)3},
+  };
+  TEST_ASSERT_EQUAL_UINT(HOST_COUNT(expected), s_slot_call_count);
+  for (UINT i = 0; i < HOST_COUNT(expected); ++i) {
+    TEST_ASSERT_EQUAL_UINT(expected[i].tick, s_slot_calls[i].tick);
+    TEST_ASSERT_EQUAL_PTR(expected[i].exinf, s_slot_calls[i].exinf);
+  }
+}
+
+// Handle the ticks that have passed on the timer but not been handled, in one
+// late interrupt.
+static void handle_pending_ticks(UINT ticks) {
+  s_tick += ticks;
+  host_log_count = 0;
+  const host_context_t context = host_enter(TRUE, TRUE);
+  tkmc_timer_handler();
+  host_leave(context);
+}
+
+// tk_cre_cyc() and tk_sta_cyc() count from the operating time with the ticks
+// that are pending, as tk_get_otm() does, so the handler is not called before
+// its phase or cycle has passed.
+static void test_cyclic_times_count_pending_ticks_on_create_and_start(void) {
+  reset_calls();
+  host_mtime += 2 * HOST_TICK;
+  const ID created = create(TA_HLNG | TA_STA, 1000, 50); // Due at 80 ms.
+  TEST_ASSERT_EQUAL_UINT(50, refer(created).lfttim);
+  handle_pending_ticks(2);
+  tick(6);
+  static const UINT after_create[] = {8};
+  expect_calls(after_create, HOST_COUNT(after_create), "created");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(created));
+
+  host_reset();
+  reset_calls();
+  const ID started = create(TA_HLNG, 30, 10);
+  host_mtime += 2 * HOST_TICK;
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(started)); // Due at 60 ms.
+  TEST_ASSERT_EQUAL_UINT(30, refer(started).lfttim);
+  handle_pending_ticks(2);
+  tick(4);
+  static const UINT after_start[] = {6};
+  expect_calls(after_start, HOST_COUNT(after_start), "started");
+}
+
+// The waits that end at a tick end before the handlers due at it run: a wakeup
+// from the handler finds the sleeper timed out, and is counted.
+static ID s_sleeper;
+static ER s_wakeup;
+
+static void wake_sleeper(void *exinf) {
+  recorder(exinf);
+  s_wakeup = tk_wup_tsk(s_sleeper);
+}
+
+static void test_cyclic_handler_runs_after_waits_that_end_at_same_tick(void) {
+  reset_calls();
+  T_CCYC pk = packet(TA_HLNG | TA_STA, 1000, 20); // Due at 30 ms.
+  pk.cychdr = (FP)wake_sleeper;
+  TEST_ASSERT_GREATER_THAN(0, tk_cre_cyc(&pk));
+  s_sleeper = host_sleep_for(3); // Times out at tick 3.
+  host_run_idle_task();
+  s_wakeup = E_SYS;
+  host_tcb(s_sleeper)->wupcause = E_SYS;
+  tick(3);
+  static const UINT expected[] = {3};
+  expect_calls(expected, HOST_COUNT(expected), "wakeup at the time-out");
+  TEST_ASSERT_EQUAL(E_OK, s_wakeup);
+  TEST_ASSERT_EQUAL(E_TMOUT, host_tcb(s_sleeper)->wupcause);
+  TEST_ASSERT_EQUAL_UINT(1, host_tcb(s_sleeper)->wupcnt);
+}
+
 void run_cyclic_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_cyc_checks_arguments_before_isr_and_limit);
@@ -547,4 +655,7 @@ void run_cyclic_tests(void) {
   RUN_TEST(test_tk_ref_cyc_follows_start_and_stop);
   RUN_TEST(test_tk_ref_cyc_works_in_isr_and_in_own_handler);
   RUN_TEST(test_tk_ref_cyc_checks_id_then_packet_then_existence);
+  RUN_TEST(test_cyclic_handlers_in_every_slot_are_called_on_own_cycles);
+  RUN_TEST(test_cyclic_times_count_pending_ticks_on_create_and_start);
+  RUN_TEST(test_cyclic_handler_runs_after_waits_that_end_at_same_tick);
 }
