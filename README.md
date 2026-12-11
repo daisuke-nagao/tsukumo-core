@@ -25,11 +25,11 @@ exist. The goal is to implement more of the μT-Kernel 3.0 API.
 
 - Windows or Linux
 - Clang, with the LLD linker (`toolchain.cmake` links with `-fuse-ld=lld`). On
-  Ubuntu 26.04, Kernel CI installs `clang-21`, `lld-21`, and `llvm-21`.
+  Ubuntu 26.04, the Kernel CI image installs `clang-21`, `lld-21`, and `llvm-21`.
 - CMake 3.22 or later
 - Ninja (the presets use the Ninja generator)
-- QEMU (`qemu-system-riscv32`), to run the kernel and the tests. Kernel CI
-  installs it with the `qemu-system-riscv` package.
+- QEMU (`qemu-system-riscv32`), to run the kernel and the tests. The Kernel CI
+  image installs it with the `qemu-system-riscv` package.
 
 The first configure of each build directory downloads the Unity test framework,
 so it needs network access.
