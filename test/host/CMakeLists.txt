@@ -34,6 +34,7 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/event_flag.c
   ${PROJECT_SOURCE_DIR}/kernel/mailbox.c
   ${PROJECT_SOURCE_DIR}/kernel/message_buffer.c
+  ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
 target_include_directories(
   kernel-host
@@ -55,6 +56,7 @@ add_executable(
   host-tests
   main.c
   fakes.c
+  test_cyclic.c
   memset_under_test.c
   noreturn_order.c
   test_errno.c

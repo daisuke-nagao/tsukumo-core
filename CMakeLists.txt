@@ -51,6 +51,7 @@ add_library(
   kernel/semaphore.c
   kernel/mailbox.c
   kernel/message_buffer.c
+  kernel/cyclic.c
   kernel/intctl.c
   kernel/panic.c)
 
@@ -572,6 +573,7 @@ add_test_suite(timer-wrap SOURCES test/suites/timer_wrap.c)
 # the calls in a real interrupt handler.
 add_test_suite(system-time SOURCES test/suites/system_time.c WRAP
                tkmc_timer_handler)
+add_test_suite(cyclic SOURCES test/suites/cyclic.c)
 add_test_suite(event-flag SOURCES test/suites/event_flag.c)
 add_test_suite(semaphore SOURCES test/suites/semaphore.c)
 add_test_suite(semaphore-wait-release SOURCES

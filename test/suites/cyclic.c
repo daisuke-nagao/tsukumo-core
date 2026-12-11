@@ -1,0 +1,185 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// Cyclic handlers on the target: the real timer trap calls a started handler
+// every cycle, in the task-independent portion with interrupts off, and a task
+// it wakes runs only after the handler returns; a handler created with TA_STA
+// and a phase of 0 is called inside tk_cre_cyc() the same way; a deleted one
+// is not called again; tk_cre_cyc() and tk_del_cyc() refuse a handler with
+// E_CTX. The exact schedule is checked by the PC unit tests (test_cyclic.c).
+//
+// The suite also runs on the host clock, so counts are checked as ranges.
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "context.h"
+#include "runner.h"
+
+enum { CHILD_PRIORITY = 2, CYCLE_MS = 30, PHASE_MS = 20, WATCH_MS = 300 };
+_Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
+               "the woken child must preempt the case");
+
+static volatile UINT s_calls;
+static volatile BOOL s_all_in_isr;
+static volatile BOOL s_any_irq_on;
+static void *volatile s_exinf;
+
+static void reset_record(void) {
+  s_calls = 0;
+  s_all_in_isr = TRUE;
+  s_any_irq_on = FALSE;
+  s_exinf = NULL;
+}
+
+static void record(void *exinf) {
+  s_calls = s_calls + 1;
+  s_exinf = exinf;
+  if (!tkmc_in_isr()) {
+    s_all_in_isr = FALSE;
+  }
+  if (test_irq_enabled()) {
+    s_any_irq_on = TRUE;
+  }
+}
+
+static ID create(ATR cycatr, FP handler, RELTIM cyctim, RELTIM cycphs) {
+  CONST T_CCYC pk = {.exinf = (void *)0x5a5a,
+                     .cycatr = cycatr,
+                     .cychdr = handler,
+                     .cyctim = cyctim,
+                     .cycphs = cycphs};
+  const ID cycid = tk_cre_cyc(&pk);
+  TEST_ASSERT_GREATER_THAN(0, cycid);
+  return cycid;
+}
+
+static void check_record(void) {
+  TEST_ASSERT_EQUAL_PTR((void *)0x5a5a, s_exinf);
+  TEST_ASSERT_TRUE_MESSAGE(s_all_in_isr, "a handler ran outside an ISR");
+  TEST_ASSERT_FALSE_MESSAGE(s_any_irq_on, "a handler ran with interrupts on");
+}
+
+// Counted from the tick edge before the creation, the handler is due at 30,
+// 60, ... ms, and the delay of WATCH_MS ends at the 31st tick: at most 10
+// calls. A stalled host can only make one late interrupt stand for several of
+// them, so fewer calls but not more.
+static void cyclic_handler_runs_every_cycle_in_timer_trap(void) {
+  reset_record();
+  test_mtime_mid_tick();
+  const ID cycid = create(TA_HLNG | TA_STA, (FP)record, CYCLE_MS, PHASE_MS);
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(WATCH_MS));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  const UINT calls = s_calls;
+  TEST_ASSERT_TRUE_MESSAGE(calls >= 2, "the handler was hardly called");
+  TEST_ASSERT_TRUE_MESSAGE(calls <= 10, "the handler was called too often");
+  check_record();
+
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(100));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(calls, s_calls,
+                                 "a deleted handler was called");
+}
+
+static void cyclic_handler_without_ta_sta_is_not_called(void) {
+  reset_record();
+  const ID cycid = create(TA_HLNG, (FP)record, 10, 0);
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(100));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  TEST_ASSERT_EQUAL_UINT(0, s_calls);
+}
+
+// The child sleeps; the handler wakes it and then marks that it has returned.
+// The child runs only after the handler is done (delayed dispatch), both from
+// the timer trap and from the call inside tk_cre_cyc().
+static ID s_child;
+static volatile BOOL s_handler_done;
+static volatile BOOL s_child_saw_done;
+static volatile ER s_wakeup_result;
+
+static void wake_child(void *exinf) {
+  (void)exinf;
+  s_handler_done = FALSE;
+  s_wakeup_result = tk_wup_tsk(s_child);
+  s_handler_done = TRUE;
+}
+
+static void sleeping_child(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_FEVR));
+  s_child_saw_done = s_handler_done;
+  test_checkpoint();
+}
+
+static void check_delayed_dispatch(RELTIM cycphs) {
+  s_child_saw_done = FALSE;
+  s_wakeup_result = E_SYS;
+  s_child = test_spawn(sleeping_child, CHILD_PRIORITY, NULL);
+  const ID cycid = create(TA_HLNG | TA_STA, (FP)wake_child, 1000, cycphs);
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  TEST_ASSERT_EQUAL(E_OK, s_wakeup_result);
+  TEST_ASSERT_TRUE_MESSAGE(s_child_saw_done,
+                           "the woken task ran before the handler returned");
+}
+
+static void cyclic_handler_wakeup_waits_until_timer_handler_returns(void) {
+  check_delayed_dispatch(PHASE_MS);
+}
+
+static void tk_cre_cyc_calls_zero_phase_handler_before_return_as_isr(void) {
+  reset_record();
+  const ID cycid = create(TA_HLNG | TA_STA, (FP)record, 1000, 0);
+  TEST_ASSERT_EQUAL_UINT(1, s_calls);
+  check_record();
+  TEST_ASSERT_FALSE(tkmc_in_isr());
+  TEST_ASSERT_TRUE(test_irq_enabled());
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+
+  check_delayed_dispatch(0);
+}
+
+// tk_cre_cyc() and tk_del_cyc() from a handler: refused, with nothing made or
+// removed.
+static volatile ER s_created, s_deleted;
+static volatile BOOL s_refusals_done;
+
+static void create_and_delete(void *exinf) {
+  if (s_refusals_done) {
+    return;
+  }
+  CONST T_CCYC pk = {.cycatr = TA_HLNG, .cychdr = (FP)record, .cyctim = 10};
+  s_created = tk_cre_cyc(&pk);
+  s_deleted = tk_del_cyc((ID)(UW)exinf);
+  s_refusals_done = TRUE;
+}
+
+static void cyclic_create_and_delete_are_refused_in_handler(void) {
+  s_refusals_done = FALSE;
+  s_created = E_SYS;
+  s_deleted = E_SYS;
+  CONST T_CCYC pk = {.exinf = (void *)1,
+                     .cycatr = TA_HLNG | TA_STA,
+                     .cychdr = (FP)create_and_delete,
+                     .cyctim = 10,
+                     .cycphs = 10};
+  const ID cycid = tk_cre_cyc(&pk);
+  TEST_ASSERT_EQUAL(1, cycid); // The handler deletes the ID in exinf.
+  TEST_WAIT_UNTIL(s_refusals_done, 1000);
+  TEST_ASSERT_EQUAL(E_CTX, s_created);
+  TEST_ASSERT_EQUAL(E_CTX, s_deleted);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_del_cyc(2));
+}
+
+static const test_case_t s_cases[] = {
+    CASE(cyclic_handler_runs_every_cycle_in_timer_trap),
+    CASE(cyclic_handler_without_ta_sta_is_not_called),
+    CASE(cyclic_handler_wakeup_waits_until_timer_handler_returns),
+    CASE(tk_cre_cyc_calls_zero_phase_handler_before_return_as_isr),
+    CASE(cyclic_create_and_delete_are_refused_in_handler),
+};
+
+TEST_SUITE_MAIN("cyclic", s_cases, 5000)

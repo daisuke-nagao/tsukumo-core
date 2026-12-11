@@ -53,7 +53,7 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 /* Maximum number of variable-size memory pools */
 // #define CFN_MAX_MPLID 4
 /* Maximum number of cyclic handlers */
-// #define CFN_MAX_CYCID 4
+#define CFN_MAX_CYCID 4
 /* Maximum number of alarm handlers */
 // #define CFN_MAX_ALMID 8
 /* Maximum number of subsystems */

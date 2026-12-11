@@ -296,6 +296,50 @@ operating time while the clock is set. The `system-time` QEMU suite checks the
 values, the waits, the operating time after a delay and a call from a real
 timer interrupt.
 
+## Cyclic handlers
+
+`tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and
+`tk_del_cyc` deletes one. The kernel counts their times in milliseconds of
+operating time (see `tk_get_otm`) and calls them from the timer interrupt, at
+the 10 ms tick resolution:
+
+- A creation can come at any time before the next tick edge, so the first call
+  is due `cycphs` ms after that edge: at the first tick at least
+  `cycphs` + 10 ms after the tick count read at the creation. The reference
+  implementation adds the same tick.
+- Each later call is due `cyctim` ms after the time the one before was due,
+  not after it was made, so the calls keep their phase: a cycle of 15 ms
+  alternates one and two ticks.
+- A due handler is called once, even when the timer interrupt came late or the
+  cycle is shorter than a tick and several cycles have passed. The next call
+  is due at the first of its cycle times after the tick.
+- A handler created without `TA_STA` is not called; its cycle is still counted.
+- With `TA_STA` and a `cycphs` of 0, `tk_cre_cyc` calls the handler before it
+  returns, and the next call is due `cyctim` ms after the next tick edge.
+
+A handler runs in the task-independent portion with interrupts disabled, both
+from the timer trap, after the waits that end at the same tick, and from
+`tk_cre_cyc`. A task that a call in the handler makes ready runs after the
+handler returns. `TA_ASM` handlers are called the same way as `TA_HLNG` ones,
+as a function that takes `exinf`.
+
+`tk_cre_cyc` checks, in this order, and changes nothing when it refuses:
+
+1. `pk_ccyc` is NULL: `E_PAR`.
+2. `cycatr` has a bit other than `TA_HLNG`, `TA_STA` and `TA_PHS`, `TA_DSNAME`
+   included: `E_RSATR`.
+3. `cychdr` is NULL or `cyctim` is 0: `E_PAR`. A phase above the cycle is
+   accepted.
+4. The call comes from an ISR: `E_CTX`.
+5. All handlers exist: `E_LIMIT`.
+
+`tk_del_cyc` returns `E_ID` for an ID out of range, then `E_CTX` from an ISR,
+then `E_NOEXS`.
+
+Tests: `test/host/test_cyclic.c` covers the refusals, ID reuse and the call
+schedule; the `cyclic` QEMU suite checks calls from the real timer trap and
+from `tk_cre_cyc`, the delayed task switch and the refusals in a handler.
+
 ## Interrupt-disabled time of mailbox calls
 
 Most mailbox calls keep interrupts disabled for a time that does not depend on

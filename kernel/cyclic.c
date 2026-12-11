@@ -1,0 +1,162 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "cyclic.h"
+
+#include "context.h"
+#include "object_id.h"
+#include "timer.h"
+
+// The cyclic handler control blocks, the slot of ID n at index n - 1.
+CYCCB tkmc_cyccbs[CFN_MAX_CYCID];
+_Static_assert(CFN_MAX_CYCID < TKMC_NOEXS_MASK,
+               "CFN_MAX_CYCID must be less than TKMC_NOEXS_MASK (0x80000000).");
+
+void tkmc_init_cyccb(void) {
+  for (UINT i = 0; i < CFN_MAX_CYCID; ++i) {
+    tkmc_cyccbs[i] = (CYCCB){.cycid = (ID)((i + 1) | TKMC_NOEXS_MASK)};
+  }
+}
+
+static BOOL exists(const CYCCB *cyccb) {
+  return (cyccb->cycid & TKMC_NOEXS_MASK) == 0;
+}
+
+// TA_ASM handlers are called the same way: as a function that takes exinf.
+static void call_handler(const CYCCB *cyccb) {
+  ((void (*)(void *))cyccb->cychdr)(cyccb->exinf);
+}
+
+/*
+ * Run the handler in the task-independent portion from a task, as the timer
+ * trap would: the calls it makes see an ISR, and the switches they ask for wait
+ * until interrupts are enabled again. Interrupts must be disabled.
+ */
+static void call_handler_as_isr(const CYCCB *cyccb) {
+  tkmc_isr_depth += 1;
+  call_handler(cyccb);
+  tkmc_isr_depth -= 1;
+}
+
+/**
+ * @brief Create a cyclic handler.
+ *
+ * The first activation is due cycphs ms after the next tick edge, as the call
+ * can come at any time before that edge, and each later one cyctim ms after
+ * the time the one before was due. With TA_STA and a cycphs of 0 the first
+ * call is made before this returns, in the task-independent portion with
+ * interrupts disabled.
+ *
+ * @param pk_ccyc exinf, cycatr (TA_HLNG or TA_ASM, with TA_STA and TA_PHS),
+ *        cychdr (not NULL), cyctim (1 to UINT_MAX ms) and cycphs (any value,
+ *        also above cyctim). Each field is read once.
+ * @return The ID, or E_PAR for a NULL packet, then E_RSATR for another
+ *         attribute (TA_DSNAME included), then E_PAR for a NULL handler or a
+ *         cyctim of 0, then E_CTX in an ISR, then E_LIMIT when every slot is
+ *         used. A refusal changes nothing. The lowest free ID is used.
+ */
+ID tk_cre_cyc(CONST T_CCYC *pk_ccyc) {
+  if (pk_ccyc == NULL) {
+    return E_PAR;
+  }
+  const ATR cycatr = pk_ccyc->cycatr;
+  static const ATR VALID_CYCATR = TA_HLNG | TA_STA | TA_PHS;
+  if ((cycatr & ~VALID_CYCATR) != 0) {
+    return E_RSATR;
+  }
+  const FP cychdr = pk_ccyc->cychdr;
+  const RELTIM cyctim = pk_ccyc->cyctim;
+  const RELTIM cycphs = pk_ccyc->cycphs;
+  if (cychdr == NULL || cyctim == 0) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts;
+  DI(intsts);
+  CYCCB *cyccb = NULL;
+  for (UINT i = 0; i < CFN_MAX_CYCID; ++i) {
+    if (!exists(&tkmc_cyccbs[i])) {
+      cyccb = &tkmc_cyccbs[i];
+      break;
+    }
+  }
+  if (cyccb == NULL) {
+    EI(intsts);
+    return E_LIMIT;
+  }
+
+  const ID cycid = cyccb->cycid & ~TKMC_NOEXS_MASK;
+  const UD first = tkmc_now_ms() + TKMC_TICK_MS + cycphs;
+  *cyccb = (CYCCB){.cycid = cycid,
+                   .exinf = pk_ccyc->exinf,
+                   .cycatr = cycatr,
+                   .cychdr = cychdr,
+                   .cyctim = cyctim,
+                   .active = (cycatr & TA_STA) != 0,
+                   .next_ms = first};
+  if (cyccb->active && cycphs == 0) {
+    cyccb->next_ms = first + cyctim;
+    call_handler_as_isr(cyccb);
+  }
+  EI(intsts);
+  return cycid;
+}
+
+/**
+ * @brief Delete a cyclic handler. It is not called again.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_CTX in an ISR, then
+ *         E_NOEXS if it is not created. A refusal changes nothing.
+ */
+ER tk_del_cyc(ID cycid) {
+  if (!tkmc_id_in_range(cycid, CFN_MAX_CYCID)) {
+    return E_ID;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+  CYCCB *cyccb = &tkmc_cyccbs[cycid - 1];
+
+  UINT intsts;
+  DI(intsts);
+  if (!exists(cyccb)) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  *cyccb = (CYCCB){.cycid = (ID)(cycid | TKMC_NOEXS_MASK)};
+  EI(intsts);
+  return E_OK;
+}
+
+// See cyclic.h. A due handler is called once even if the interrupt came late
+// and several of its cycles have passed, as in the reference implementation;
+// the cycles after it keep their phase.
+void tkmc_run_cyclic_handlers(UD now_ms) {
+  for (UINT i = 0; i < CFN_MAX_CYCID; ++i) {
+    CYCCB *cyccb = &tkmc_cyccbs[i];
+    if (!exists(cyccb) || cyccb->next_ms > now_ms) {
+      continue;
+    }
+    // The next time is set before the call, so a handler that restarts
+    // itself, or reads its own state, sees the cycle after this one.
+    // A loop and not a division: the kernel does not link the 64-bit
+    // division, and the loop runs about once per cycle that a late interrupt
+    // missed. The barrier keeps the compiler from turning it into one; see
+    // docs/developer/notes/rv32-64-bit-division-runtime.md.
+    UD next = cyccb->next_ms;
+    do {
+      next += cyccb->cyctim;
+      asm volatile("" : "+r"(next));
+    } while (next <= now_ms);
+    cyccb->next_ms = next;
+    if (cyccb->active) {
+      call_handler(cyccb);
+    }
+  }
+}

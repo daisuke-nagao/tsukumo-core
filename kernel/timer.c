@@ -10,6 +10,7 @@
 #include "timer.h"
 #include "asm/rv32/address.h"
 #include "context.h"
+#include "cyclic.h"
 #include "dispatch.h"
 #include "list.h"
 #include "task.h"
@@ -170,6 +171,7 @@ void tkmc_timer_handler(void) {
   if (ended) {
     tkmc_dispatch_if_needed();
   }
+  tkmc_run_cyclic_handlers(s_tick * TKMC_TICK_MS);
 }
 
 /*
@@ -315,12 +317,23 @@ ER tk_slp_tsk(TMO tmout) {
 }
 
 /*
+ * The ticks since the timer started, pending ones included. Interrupts must be
+ * disabled.
+ *
+ * The pending ticks are counted from a local copy of the compare value: a set
+ * of the UTC clock before a late interrupt must not have those ticks added
+ * again, and consuming them here would make the handler miss them.
+ */
+static UD ticks_now(void) {
+  UD mtimecmp = s_mtimecmp;
+  return s_tick + pass_elapsed_periods(&mtimecmp);
+}
+
+UD tkmc_now_ms(void) { return ticks_now() * TKMC_TICK_MS; }
+
+/*
  * Read the UTC clock if utc is TRUE, or the operating time otherwise, for
  * tk_get_utc() and tk_get_otm(), which share their parameters and returns.
- *
- * Ticks whose timer interrupt is still pending are counted, from a local copy
- * of the compare value: a set before a late interrupt must not have those
- * ticks added again, and consuming them here would make the handler miss them.
  */
 static ER read_ms_clock(SYSTIM *pk_tim, BOOL utc) {
   if (pk_tim == NULL) {
@@ -333,8 +346,7 @@ static ER read_ms_clock(SYSTIM *pk_tim, BOOL utc) {
     EI(intsts);
     return E_CTX;
   }
-  UD mtimecmp = s_mtimecmp;
-  UD elapsed = s_tick + pass_elapsed_periods(&mtimecmp);
+  UD elapsed = ticks_now();
   UD base = 0;
   if (utc) {
     elapsed -= s_utc_base_tick;
@@ -421,8 +433,7 @@ ER tk_set_utc(CONST SYSTIM *pk_tim) {
     EI(intsts);
     return E_CTX;
   }
-  UD mtimecmp = s_mtimecmp;
-  s_utc_base_tick = s_tick + pass_elapsed_periods(&mtimecmp);
+  s_utc_base_tick = ticks_now();
   s_utc_base = base;
   EI(intsts);
   return E_OK;

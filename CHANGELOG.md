@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_cre_cyc`, `tk_del_cyc`, `T_CCYC`, `TA_STA` and `TA_PHS` for up to four cyclic handlers that the timer
+  interrupt calls at their phase and cycle (see [cyclic handlers](docs/kernel/behavior.md#cyclic-handlers))
 - Add `tk_get_otm`, which reads the operating time in milliseconds since the kernel timer started, at the 10 ms tick
   resolution of the system time and unaffected by `tk_set_utc`
 - Add the `CI image` workflow, which builds the Kernel CI tool image from `.github/docker/ci/Dockerfile`, builds and

@@ -1,0 +1,303 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// tk_cre_cyc() and tk_del_cyc(), and the calls of cyclic handlers from the
+// timer interrupt. A handler created at operating time t with phase cycphs is
+// first due at t + cycphs + one tick (the call is made some time before the
+// next tick edge), and then every cyctim ms after the time it was due; it is
+// called at the first tick at or after that time, once even if the interrupt
+// came late. With TA_STA and a phase of 0 the first call is made inside
+// tk_cre_cyc(), in the task-independent portion.
+//
+// tick() runs the timer interrupt as the trap does: in an ISR, with interrupts
+// off. The tests create every handler at tick 0.
+
+#include <stdio.h>
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "context.h"
+#include "fakes.h"
+
+enum { MAX_CALLS = 64 };
+
+typedef struct {
+  UINT tick;
+  void *exinf;
+  BOOL in_isr;
+  BOOL interrupts_on;
+} call_t;
+
+static call_t s_calls[MAX_CALLS];
+static UINT s_call_count;
+static UINT s_tick;
+
+static void recorder(void *exinf) {
+  TEST_ASSERT_LESS_THAN_UINT(MAX_CALLS, s_call_count);
+  s_calls[s_call_count++] =
+      (call_t){.tick = s_tick,
+               .exinf = exinf,
+               .in_isr = tkmc_in_isr(),
+               .interrupts_on = host_interrupts_enabled()};
+}
+
+static void reset_calls(void) {
+  s_call_count = 0;
+  s_tick = 0;
+}
+
+static void tick(UINT ticks) {
+  for (UINT i = 0; i < ticks; ++i) {
+    ++s_tick;
+    host_log_count = 0;
+    const host_context_t context = host_enter(TRUE, TRUE);
+    host_tick(1);
+    host_leave(context);
+  }
+}
+
+static T_CCYC packet(ATR cycatr, RELTIM cyctim, RELTIM cycphs) {
+  return (T_CCYC){.exinf = (void *)0x1234,
+                  .cycatr = cycatr,
+                  .cychdr = (FP)recorder,
+                  .cyctim = cyctim,
+                  .cycphs = cycphs};
+}
+
+static ID create(ATR cycatr, RELTIM cyctim, RELTIM cycphs) {
+  const T_CCYC pk = packet(cycatr, cyctim, cycphs);
+  const ID cycid = tk_cre_cyc(&pk);
+  TEST_ASSERT_GREATER_THAN(0, cycid);
+  return cycid;
+}
+
+static void exhaust_cyclic_handlers(void) {
+  for (UINT i = 0; i < CFN_MAX_CYCID; ++i) {
+    create(TA_HLNG, 10, 10);
+  }
+}
+
+static void expect_calls(const UINT *ticks, UINT count, const char *where) {
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(count, s_call_count, where);
+  for (UINT i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(ticks[i], s_calls[i].tick, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE((void *)0x1234, s_calls[i].exinf, where);
+    TEST_ASSERT_TRUE_MESSAGE(s_calls[i].in_isr, where);
+    TEST_ASSERT_FALSE_MESSAGE(s_calls[i].interrupts_on, where);
+  }
+}
+
+typedef struct {
+  const char *name;
+  BOOL packet_is_null;
+  ATR cycatr;
+  BOOL null_handler;
+  RELTIM cyctim;
+  BOOL in_isr;
+  ER expected;
+} create_refusal_t;
+
+// Each row also has the later failure conditions present: a full table, and
+// where relevant an ISR. The first failing check must decide the result.
+static const create_refusal_t s_precedence[] = {
+    {"NULL packet", TRUE, TA_DSNAME, TRUE, 0, TRUE, E_PAR},
+    {"TA_DSNAME", FALSE, TA_HLNG | TA_DSNAME, TRUE, 0, TRUE, E_RSATR},
+    {"unknown attribute", FALSE, TA_HLNG | 0x8, TRUE, 0, TRUE, E_RSATR},
+    {"NULL handler", FALSE, TA_HLNG | TA_STA, TRUE, 10, TRUE, E_PAR},
+    {"zero cycle", FALSE, TA_HLNG | TA_STA, FALSE, 0, TRUE, E_PAR},
+    {"ISR", FALSE, TA_HLNG | TA_STA, FALSE, 10, TRUE, E_CTX},
+    {"full table", FALSE, TA_HLNG | TA_STA, FALSE, 10, FALSE, E_LIMIT},
+};
+
+static void test_tk_cre_cyc_checks_arguments_before_isr_and_limit(void) {
+  reset_calls();
+  for (UINT i = 0; i < HOST_COUNT(s_precedence); ++i) {
+    const create_refusal_t *row = &s_precedence[i];
+    host_reset();
+    reset_calls();
+    exhaust_cyclic_handlers();
+
+    host_context_t context = {0};
+    if (row->in_isr) {
+      context = host_enter(TRUE, FALSE);
+    }
+    T_CCYC pk = packet(row->cycatr, row->cyctim, 0);
+    if (row->null_handler) {
+      pk.cychdr = NULL;
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const ID result = tk_cre_cyc(row->packet_is_null ? NULL : &pk);
+    TEST_ASSERT_EQUAL_MESSAGE(row->expected, result, row->name);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), row->name);
+    host_assert_unchanged(&before, row->name);
+    if (row->in_isr) {
+      host_leave(context);
+    }
+    tick(3);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_call_count, row->name);
+  }
+}
+
+static void test_tk_cre_cyc_reuses_deleted_slot_and_refuses_when_full(void) {
+  reset_calls();
+  static const ATR accepted[] = {TA_ASM, TA_HLNG, TA_HLNG | TA_PHS,
+                                 TA_HLNG | TA_STA | TA_PHS};
+  _Static_assert(sizeof(accepted) / sizeof(accepted[0]) == CFN_MAX_CYCID,
+                 "one accepted attribute per slot");
+  for (UINT i = 0; i < CFN_MAX_CYCID; ++i) {
+    const T_CCYC pk = packet(accepted[i], 50, 20);
+    TEST_ASSERT_EQUAL((ID)(i + 1), tk_cre_cyc(&pk));
+  }
+  const T_CCYC full = packet(TA_HLNG, 10, 10);
+  TEST_ASSERT_EQUAL(E_LIMIT, tk_cre_cyc(&full));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(2));
+  TEST_ASSERT_EQUAL(2, tk_cre_cyc(&full));
+  TEST_ASSERT_EQUAL(E_LIMIT, tk_cre_cyc(&full));
+}
+
+static void test_tk_del_cyc_checks_id_then_context_then_existence(void) {
+  reset_calls();
+  static const ID invalid[] = {0, -1, CFN_MAX_CYCID + 1};
+  for (UINT i = 0; i < HOST_COUNT(invalid); ++i) {
+    host_context_t context = host_enter(TRUE, FALSE);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    TEST_ASSERT_EQUAL(E_ID, tk_del_cyc(invalid[i]));
+    host_assert_unchanged(&before, "an invalid ID in an ISR");
+    host_leave(context);
+    TEST_ASSERT_EQUAL(E_ID, tk_del_cyc(invalid[i]));
+  }
+
+  host_context_t context = host_enter(TRUE, FALSE);
+  TEST_ASSERT_EQUAL(E_CTX, tk_del_cyc(1));
+  host_leave(context);
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_del_cyc(1));
+
+  const ID cycid = create(TA_HLNG | TA_STA, 10, 10);
+  context = host_enter(TRUE, FALSE);
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  TEST_ASSERT_EQUAL(E_CTX, tk_del_cyc(cycid));
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  host_assert_unchanged(&before, "an existing ID in an ISR");
+  host_leave(context);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_del_cyc(cycid));
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+}
+
+// The expected ticks follow from the rule in the file comment: the first call
+// at the first tick at or after cycphs + 10 ms, then each at or after the time
+// the one before was due plus cyctim. 15 ms alternates one and two ticks; a
+// cycle shorter than a tick calls the handler once at each tick.
+typedef struct {
+  RELTIM cycphs;
+  RELTIM cyctim;
+  UINT ticks;
+  UINT expected[16];
+  UINT count;
+} schedule_t;
+
+static const schedule_t s_schedules[] = {
+    {30, 50, 20, {4, 9, 14, 19}, 4},
+    {35, 15, 15, {5, 6, 8, 9, 11, 12, 14, 15}, 8},
+    {5, 7, 10, {2, 3, 4, 5, 6, 7, 8, 9, 10}, 9},
+    {100, 30, 20, {11, 14, 17, 20}, 4},
+    {40, 10, 9, {5, 6, 7, 8, 9}, 5},
+};
+
+static void
+test_cyclic_handler_runs_at_phase_then_every_cycle_without_drift(void) {
+  reset_calls();
+  for (UINT i = 0; i < HOST_COUNT(s_schedules); ++i) {
+    const schedule_t *row = &s_schedules[i];
+    host_reset();
+    reset_calls();
+    create(TA_HLNG | TA_STA, row->cyctim, row->cycphs);
+    tick(row->ticks);
+    char where[48];
+    snprintf(where, sizeof(where), "phase %u, cycle %u", (unsigned)row->cycphs,
+             (unsigned)row->cyctim);
+    expect_calls(row->expected, row->count, where);
+  }
+}
+
+static void test_cyclic_handler_without_ta_sta_is_never_called(void) {
+  reset_calls();
+  create(TA_HLNG, 10, 0);
+  create(TA_HLNG | TA_PHS, 20, 30);
+  tick(20);
+  TEST_ASSERT_EQUAL_UINT(0, s_call_count);
+}
+
+// A phase of 0 with TA_STA calls the handler inside tk_cre_cyc(), as the
+// timer would: in the task-independent portion with interrupts off. Its next
+// call is due a cycle after the tick edge that follows the creation.
+static void test_tk_cre_cyc_calls_zero_phase_handler_at_once_as_isr(void) {
+  reset_calls();
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  create(TA_HLNG | TA_STA, 30, 0);
+  TEST_ASSERT_FALSE(tkmc_in_isr());
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  static const UINT first[] = {0};
+  expect_calls(first, 1, "inside tk_cre_cyc()");
+
+  tick(10);
+  static const UINT all[] = {0, 4, 7, 10};
+  expect_calls(all, HOST_COUNT(all), "after the immediate call");
+}
+
+// An interrupt that comes late calls a due handler once, not once for each
+// cycle it missed, and the cycles after it keep their phase.
+static void
+test_cyclic_handler_late_interrupt_calls_once_and_keeps_phase(void) {
+  reset_calls();
+  create(TA_HLNG | TA_STA, 20, 10);
+  tick(2); // Due at 20 ms: called at tick 2, next due at 40 ms.
+  host_mtime += 7 * HOST_TICK;
+  s_tick += 7;
+  host_log_count = 0;
+  const host_context_t context = host_enter(TRUE, TRUE);
+  tkmc_timer_handler(); // At tick 9: 40, 60 and 80 ms have passed.
+  host_leave(context);
+  tick(3); // 100 ms is due at tick 10, then 120 ms at tick 12.
+  static const UINT expected[] = {2, 9, 10, 12};
+  expect_calls(expected, HOST_COUNT(expected), "late interrupt");
+}
+
+static void
+test_tk_del_cyc_ends_calls_and_recreated_handler_starts_fresh(void) {
+  reset_calls();
+  const ID cycid = create(TA_HLNG | TA_STA, 10, 10);
+  tick(3);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  tick(5);
+  static const UINT before[] = {2, 3};
+  expect_calls(before, HOST_COUNT(before), "deleted");
+
+  // Created at tick 8, due at 80 + 30 + 10 ms.
+  TEST_ASSERT_EQUAL(cycid, create(TA_HLNG | TA_STA, 50, 30));
+  tick(10);
+  static const UINT after[] = {2, 3, 12, 17};
+  expect_calls(after, HOST_COUNT(after), "recreated");
+}
+
+void run_cyclic_tests(void) {
+  UnitySetTestFile(__FILE__);
+  RUN_TEST(test_tk_cre_cyc_checks_arguments_before_isr_and_limit);
+  RUN_TEST(test_tk_cre_cyc_reuses_deleted_slot_and_refuses_when_full);
+  RUN_TEST(test_tk_del_cyc_checks_id_then_context_then_existence);
+  RUN_TEST(test_cyclic_handler_runs_at_phase_then_every_cycle_without_drift);
+  RUN_TEST(test_cyclic_handler_without_ta_sta_is_never_called);
+  RUN_TEST(test_tk_cre_cyc_calls_zero_phase_handler_at_once_as_isr);
+  RUN_TEST(test_cyclic_handler_late_interrupt_calls_once_and_keeps_phase);
+  RUN_TEST(test_tk_del_cyc_ends_calls_and_recreated_handler_starts_fresh);
+}
