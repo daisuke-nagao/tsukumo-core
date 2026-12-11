@@ -253,7 +253,8 @@ mtrap_handler:
    *
    * The timer trap is never nested, so there is no branch for a depth other
    * than 0: it is taken with MIE on only when no handler has interrupts on,
-   * and external_interrupt masks it while one has.
+   * and external_interrupt masks it while one has. The cyclic handlers it
+   * calls must not turn interrupts on.
    */
   .balign 4
 timer_interrupt:

@@ -330,6 +330,13 @@ from the timer trap, after the waits that end at the same tick, and from
 handler returns. `TA_ASM` handlers are called the same way as `TA_HLNG` ones,
 as a function that takes `exinf`.
 
+Unlike an interrupt handler, a cyclic handler must not turn interrupts on:
+the timer trap that calls it is never nested (see
+[nested interrupts](interrupts.md#nested-interrupts)). The call that
+`tk_cre_cyc` makes runs on the stack of the calling task, so that stack must
+have room for the handler. The time the handlers take is outside the
+instruction budget of the timer handler.
+
 `tk_cre_cyc` checks, in this order, and changes nothing when it refuses:
 
 1. `pk_ccyc` is NULL: `E_PAR`.

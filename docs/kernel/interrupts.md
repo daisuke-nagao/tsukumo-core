@@ -307,7 +307,9 @@ Each trap (software dispatch, timer and external interrupt) pushes its
 then moves to the interrupt stack for its C code: the handler and
 `schedule()`. A nested external interrupt is already on the interrupt stack,
 so it pushes its frame there and stays. A task stack therefore needs room for
-that frame and nothing more, however deep a handler calls.
+that frame and nothing more, however deep a handler calls. The one exception
+is the first call of a cyclic handler that `tk_cre_cyc` makes itself, with
+`TA_STA` and a phase of 0: it runs on the stack of the creating task.
 
 The interrupt stack is the `.isr_stack` section of `linker.ld`, 2048 bytes,
 placed after the boot stack (`.stack`, the stack the kernel starts on). Stacks
@@ -395,7 +397,8 @@ lists every depth and preset, and the limits of these figures.
 
 ## Nested interrupts
 
-A handler may turn interrupts on with `EI()`. Only a source of a higher
+A handler may turn interrupts on with `EI()`; a cyclic handler may not,
+because the timer trap that calls it is never nested. Only a source of a higher
 priority can then interrupt it. Before the kernel calls a handler, it raises
 the PLIC threshold to the priority of the source it serves, and it puts the
 threshold back after the handler returns. The PLIC raises only a source whose

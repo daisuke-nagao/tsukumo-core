@@ -125,6 +125,9 @@ static TCB *first_deadline(void) {
  *   counts every edge it missed.
  * - Takes that count off the wait of every task on the timer queue, and makes
  *   ready each task whose wait it reaches.
+ * - Then calls the cyclic handlers that are due (see cyclic.h). The time of
+ *   the handlers, and of the calls that a late interrupt or a cycle shorter
+ *   than a tick makes, is outside the instruction budget of this handler.
  * - Does nothing if no edge has passed, as for the extra interrupt that can
  *   come when MTIP is cleared late after a compare write.
  */

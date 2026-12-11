@@ -48,7 +48,9 @@ static void call_handler_as_isr(const CYCCB *cyccb) {
  * can come at any time before that edge, and each later one cyctim ms after
  * the time the one before was due. With TA_STA and a cycphs of 0 the first
  * call is made before this returns, in the task-independent portion with
- * interrupts disabled.
+ * interrupts disabled, on the stack of the calling task, which must have room
+ * for the handler. A handler must not turn interrupts on: neither the timer
+ * trap that calls it nor this call can take a nested trap.
  *
  * @param pk_ccyc exinf, cycatr (TA_HLNG or TA_ASM, with TA_STA and TA_PHS),
  *        cychdr (not NULL), cyctim (1 to UINT_MAX ms) and cycphs (any value,

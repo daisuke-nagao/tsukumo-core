@@ -30,8 +30,9 @@ extern void tkmc_init_cyccb(void);
  * due at now_ms, from the timer interrupt, and move each handler, started or
  * not, to its first time after now_ms.
  *
- * Interrupts must be disabled; the handlers run with them disabled, and a call
- * they make that readies a task asks for the switch itself.
+ * Interrupts must be disabled; the handlers run with them disabled and must
+ * not turn them on, and a call they make that readies a task asks for the
+ * switch itself.
  *
  * @param now_ms The operating time of the tick being handled, in ms.
  */
