@@ -317,10 +317,12 @@ the 10 ms tick resolution:
   calls the handler once and skips the times it missed.
 - A stopped handler, created without `TA_STA` or stopped by `tk_stp_cyc`, is
   not called; its cycle is still counted.
-- `tk_sta_cyc` starts a handler. With `TA_PHS` the next call is at the next
-  time of the cycle counted since the creation, and a started handler is left
-  as it is. Without `TA_PHS` the cycle starts again, started or not: the next
-  call is due `cyctim` ms after the next tick edge.
+- `tk_sta_cyc` starts a handler. With `TA_PHS` the next call is at the first
+  time of the cycle counted since the creation that is after the operating
+  time, ticks still pending included, so the times that passed while the
+  handler was stopped are not called; a started handler is left as it is.
+  Without `TA_PHS` the cycle starts again, started or not: the next call is
+  due `cyctim` ms after the next tick edge.
 - With `TA_STA` and a `cycphs` of 0, `tk_cre_cyc` calls the handler before it
   returns, and the next call is due `cyctim` ms after the next tick edge.
 
@@ -332,7 +334,8 @@ as a function that takes `exinf`.
 
 Unlike an interrupt handler, a cyclic handler must not turn interrupts on:
 the timer trap that calls it is never nested (see
-[nested interrupts](interrupts.md#nested-interrupts)). The call that
+[nested interrupts](interrupts.md#nested-interrupts)), and the call from
+`tk_cre_cyc` runs in a task with the ISR state set. The call that
 `tk_cre_cyc` makes runs on the stack of the calling task, so that stack must
 have room for the handler. The time the handlers take is outside the
 instruction budget of the timer handler.

@@ -10,11 +10,11 @@
 // call is made some time before the next tick edge), and then every cyctim ms
 // after the time it was due; it is called at the first tick at or after that
 // time, once for each such time, also when several are due at one tick. With
-// TA_STA and a phase of 0 the
-// first call is made inside tk_cre_cyc(), in the task-independent portion. A
-// stopped handler is not called, but its cycle goes on: tk_sta_cyc() with
-// TA_PHS calls it again at the next time of that cycle; without TA_PHS it
-// starts a new cycle, first due cyctim ms after the next tick edge.
+// TA_STA and a phase of 0 the first call is made inside tk_cre_cyc(), in the
+// task-independent portion. A stopped handler is not called, but its cycle
+// goes on: tk_sta_cyc() with TA_PHS calls it again at the first time of that
+// cycle after the start; without TA_PHS it starts a new cycle, first due
+// cyctim ms after the next tick edge.
 //
 // tick() runs the timer interrupt as the trap does: in an ISR, with interrupts
 // off. The tests create every handler at tick 0.
@@ -609,6 +609,60 @@ static void test_cyclic_times_count_pending_ticks_on_create_and_start(void) {
   expect_calls(after_start, HOST_COUNT(after_start), "started");
 }
 
+// A start with TA_PHS keeps the cycle but not the times that passed while the
+// handler was stopped, also those of ticks still pending: it is next called at
+// the first time of the cycle after the start.
+static void test_tk_sta_cyc_with_ta_phs_skips_times_passed_while_stopped(void) {
+  reset_calls();
+  const ID cycid = create(TA_HLNG | TA_PHS, 30, 10); // Due at 20, 50, 80 ms.
+  host_mtime += 6 * HOST_TICK;
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(cycid)); // At 60 ms: next due 80 ms.
+  handle_pending_ticks(6);
+  tick(5);
+  static const UINT expected[] = {8, 11};
+  expect_calls(expected, HOST_COUNT(expected), "started late with TA_PHS");
+}
+
+// A handler that stops or restarts itself while several of its times are due
+// at one tick is not called again for the rest of them.
+typedef struct {
+  const char *name;
+  cyc_call_fn call; // made on the first call
+  UINT expected[4];
+  UINT count;
+} self_change_t;
+
+static const self_change_t *s_self_change;
+
+static void change_itself(void *exinf) {
+  recorder(exinf);
+  if (s_call_count == 1) {
+    TEST_ASSERT_EQUAL(E_OK, s_self_change->call(1));
+  }
+}
+
+static const self_change_t s_self_changes[] = {
+    {"stops itself", tk_stp_cyc, {6}, 1},
+    {"restarts itself", tk_sta_cyc, {6, 9}, 2}, // Next due at 60 + 10 + 20 ms.
+};
+
+static void
+test_cyclic_handler_changing_itself_ends_calls_due_at_same_tick(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_self_changes); ++i) {
+    s_self_change = &s_self_changes[i];
+    host_reset();
+    reset_calls();
+    T_CCYC pk = packet(TA_HLNG | TA_STA, 20, 10); // Due at 20, 40, 60 ms.
+    pk.cychdr = (FP)change_itself;
+    TEST_ASSERT_EQUAL(1, tk_cre_cyc(&pk));
+    host_mtime += 6 * HOST_TICK;
+    handle_pending_ticks(6);
+    tick(4);
+    expect_calls(s_self_change->expected, s_self_change->count,
+                 s_self_change->name);
+  }
+}
+
 // The waits that end at a tick end before the handlers due at it run: a wakeup
 // from the handler finds the sleeper timed out, and is counted.
 static ID s_sleeper;
@@ -634,6 +688,7 @@ static void test_cyclic_handler_runs_after_waits_that_end_at_same_tick(void) {
   TEST_ASSERT_EQUAL(E_OK, s_wakeup);
   TEST_ASSERT_EQUAL(E_TMOUT, host_tcb(s_sleeper)->wupcause);
   TEST_ASSERT_EQUAL_UINT(1, host_tcb(s_sleeper)->wupcnt);
+  host_check_kernel_state();
 }
 
 void run_cyclic_tests(void) {
@@ -658,4 +713,6 @@ void run_cyclic_tests(void) {
   RUN_TEST(test_cyclic_handlers_in_every_slot_are_called_on_own_cycles);
   RUN_TEST(test_cyclic_times_count_pending_ticks_on_create_and_start);
   RUN_TEST(test_cyclic_handler_runs_after_waits_that_end_at_same_tick);
+  RUN_TEST(test_tk_sta_cyc_with_ta_phs_skips_times_passed_while_stopped);
+  RUN_TEST(test_cyclic_handler_changing_itself_ends_calls_due_at_same_tick);
 }

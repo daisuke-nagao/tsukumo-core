@@ -69,7 +69,9 @@ static void check_record(void) {
 // Counted from the operating time t at the creation, the handler is due at
 // t + 30, t + 60, ... ms, so up to the operating time u after the deletion it
 // is due at most (u - t) / 30 times, however long a stalled host made the
-// delay.
+// delay. The delay ends at a tick at least WATCH_MS after t, and the trap
+// of that tick calls the handler for each time due up to it before the task
+// runs, so it is called at least WATCH_MS / 30 times.
 static void cyclic_handler_runs_every_cycle_in_timer_trap(void) {
   reset_record();
   test_mtime_mid_tick();
@@ -80,7 +82,8 @@ static void cyclic_handler_runs_every_cycle_in_timer_trap(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
   TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&after));
   const UINT calls = s_calls;
-  TEST_ASSERT_TRUE_MESSAGE(calls >= 2, "the handler was hardly called");
+  TEST_ASSERT_TRUE_MESSAGE(calls >= WATCH_MS / CYCLE_MS,
+                           "the handler missed a time");
   TEST_ASSERT_TRUE_MESSAGE(calls <= (after.lo - before.lo) / CYCLE_MS,
                            "the handler was called too often");
   check_record();
@@ -225,16 +228,17 @@ static void refer_to_itself(void *exinf) {
 static void tk_ref_cyc_reports_time_left_in_task_and_handler(void) {
   reset_record();
   test_mtime_mid_tick();
-  const ID stopped = create(TA_HLNG, (FP)record, 1000, 1000);
+  const ID stopped = create(TA_HLNG, (FP)record, 10000, 10000);
   T_RCYC rcyc = {0};
   TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(stopped, &rcyc));
   TEST_ASSERT_EQUAL_PTR((void *)0x5a5a, rcyc.exinf);
   TEST_ASSERT_EQUAL_UINT(TCYC_STP, rcyc.cycstat);
-  TEST_ASSERT_TRUE_MESSAGE(rcyc.lfttim <= 1000 && rcyc.lfttim >= 900,
+  TEST_ASSERT_TRUE_MESSAGE(rcyc.lfttim <= 10000 && rcyc.lfttim >= 9000,
                            "the time left is not the phase");
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(200));
   TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(stopped, &rcyc));
-  TEST_ASSERT_TRUE_MESSAGE(rcyc.lfttim <= 800, "the time left did not go down");
+  TEST_ASSERT_TRUE_MESSAGE(rcyc.lfttim <= 9800,
+                           "the time left did not go down");
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(stopped));
 
   s_ref_result = E_SYS;
@@ -271,26 +275,26 @@ static void cyclic_handler_starts_another_handler(void) {
   check_record();
 }
 
-// Two stopped handlers with a 200 ms phase and a 1000 ms cycle, started 100 ms
-// after their creation: with TA_PHS the next call stays at the phase, at most
-// 100 ms away; without it the cycle starts again, about 1000 ms away. A
-// stalled host only shortens the time left.
+// Two stopped handlers with a 2000 ms phase and a 10000 ms cycle, started
+// 100 ms after their creation: with TA_PHS the next call stays at the phase,
+// at most 1900 ms away; without it the cycle starts again, about 10000 ms
+// away. The bounds hold unless the host stalls for about a second.
 static void tk_sta_cyc_keeps_phase_only_with_ta_phs(void) {
   test_mtime_mid_tick();
-  const ID kept = create(TA_HLNG | TA_PHS, (FP)record, 1000, 200);
-  const ID reset = create(TA_HLNG, (FP)record, 1000, 200);
+  const ID kept = create(TA_HLNG | TA_PHS, (FP)record, 10000, 2000);
+  const ID reset = create(TA_HLNG, (FP)record, 10000, 2000);
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(100));
   TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(kept));
   TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(reset));
-  T_RCYC kept_state = {0}, reset_state = {0};
+  T_RCYC kept_state = {.lfttim = 0xffffffffu}, reset_state = {.lfttim = 0};
   TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(kept, &kept_state));
   TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc(reset, &reset_state));
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(kept));
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(reset));
-  TEST_ASSERT_TRUE_MESSAGE(kept_state.lfttim <= 100,
+  TEST_ASSERT_TRUE_MESSAGE(kept_state.lfttim <= 1900,
                            "TA_PHS did not keep the phase");
   TEST_ASSERT_TRUE_MESSAGE(
-      reset_state.lfttim >= 900 && reset_state.lfttim <= 1000,
+      reset_state.lfttim >= 9000 && reset_state.lfttim <= 10000,
       "the start without TA_PHS did not start the cycle again");
 }
 
