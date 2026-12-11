@@ -1,0 +1,73 @@
+name: CI image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/docker/ci/**
+      - .github/workflows/ci-image.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/docker/ci/**
+      - .github/workflows/ci-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  image:
+    name: Build, test and publish
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/ci:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --pull --tag "$IMAGE" .github/docker/ci
+      - name: Build and test inside the image
+        run: |
+          script=$(cat <<'SH'
+          clang --version
+          ld.lld --version
+          llvm-ar --version
+          llvm-objcopy --version
+          cmake --version
+          ninja --version
+          python3 --version
+          qemu-system-riscv32 --version
+
+          cmake --preset host
+          cmake --build --preset host
+          ctest --preset host --output-on-failure --no-tests=error
+
+          qemu=$(command -v qemu-system-riscv32)
+          test -x "$qemu"
+          cmake --preset debug -DQEMU_EXECUTABLE="$qemu" -DQEMU_ICOUNT_SHIFT=5
+          cmake --build --preset debug
+          ctest --test-dir ../build/debug --output-on-failure --no-tests=error
+          SH
+          )
+          docker run --rm --volume "$PWD:/w/src" --workdir /w/src "$IMAGE" bash -euo pipefail -c "$script"
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Push the image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "$IMAGE"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "Pushed \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "$digest"
