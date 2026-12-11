@@ -65,19 +65,23 @@ static void check_record(void) {
   TEST_ASSERT_FALSE_MESSAGE(s_any_irq_on, "a handler ran with interrupts on");
 }
 
-// Counted from the tick edge before the creation, the handler is due at 30,
-// 60, ... ms, and the delay of WATCH_MS ends at the 31st tick: at most 10
-// calls. A stalled host can only make one late interrupt stand for several of
-// them, so fewer calls but not more.
+// Counted from the operating time t at the creation, the handler is due at
+// t + 30, t + 60, ... ms, so up to the operating time u after the deletion it
+// is due at most (u - t) / 30 times, however long a stalled host made the
+// delay.
 static void cyclic_handler_runs_every_cycle_in_timer_trap(void) {
   reset_record();
   test_mtime_mid_tick();
+  SYSTIM before, after;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&before));
   const ID cycid = create(TA_HLNG | TA_STA, (FP)record, CYCLE_MS, PHASE_MS);
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(WATCH_MS));
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&after));
   const UINT calls = s_calls;
   TEST_ASSERT_TRUE_MESSAGE(calls >= 2, "the handler was hardly called");
-  TEST_ASSERT_TRUE_MESSAGE(calls <= 10, "the handler was called too often");
+  TEST_ASSERT_TRUE_MESSAGE(calls <= (after.lo - before.lo) / CYCLE_MS,
+                           "the handler was called too often");
   check_record();
 
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(100));

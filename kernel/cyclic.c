@@ -134,29 +134,28 @@ ER tk_del_cyc(ID cycid) {
   return E_OK;
 }
 
-// See cyclic.h. A due handler is called once even if the interrupt came late
-// and several of its cycles have passed, as in the reference implementation;
-// the cycles after it keep their phase.
+// See cyclic.h. A started handler is called once for each of its times that is
+// due, also several times in one interrupt when it came late or the cycle is
+// shorter than a tick, so that the calls average the cycle.
 void tkmc_run_cyclic_handlers(UD now_ms) {
   for (UINT i = 0; i < CFN_MAX_CYCID; ++i) {
     CYCCB *cyccb = &tkmc_cyccbs[i];
-    if (!exists(cyccb) || cyccb->next_ms > now_ms) {
+    if (!exists(cyccb)) {
       continue;
     }
-    // The next time is set before the call, so a handler that restarts
-    // itself, or reads its own state, sees the cycle after this one.
-    // A loop and not a division: the kernel does not link the 64-bit
-    // division, and the loop runs about once per cycle that a late interrupt
-    // missed. The barrier keeps the compiler from turning it into one; see
-    // docs/developer/notes/rv32-64-bit-division-runtime.md.
-    UD next = cyccb->next_ms;
-    do {
-      next += cyccb->cyctim;
+    // The block is read again after each call: the handler can stop, restart
+    // or refer to itself. The next time is set before the call, so it sees
+    // the time after the one it is called for.
+    while (cyccb->next_ms <= now_ms) {
+      // The barrier keeps the compiler from turning the loop of a stopped
+      // handler into a 64-bit division, which the kernel does not link; see
+      // docs/developer/notes/rv32-64-bit-division-runtime.md.
+      UD next = cyccb->next_ms + cyccb->cyctim;
       asm volatile("" : "+r"(next));
-    } while (next <= now_ms);
-    cyccb->next_ms = next;
-    if (cyccb->active) {
-      call_handler(cyccb);
+      cyccb->next_ms = next;
+      if (cyccb->active) {
+        call_handler(cyccb);
+      }
     }
   }
 }

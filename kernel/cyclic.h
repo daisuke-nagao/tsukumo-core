@@ -26,9 +26,9 @@ typedef struct CYCCB {
 extern void tkmc_init_cyccb(void);
 
 /**
- * @brief Call the started cyclic handlers that are due at now_ms, from the
- * timer interrupt, and move each due handler, started or not, to its first
- * activation after now_ms.
+ * @brief Call each started cyclic handler once for each of its times that is
+ * due at now_ms, from the timer interrupt, and move each handler, started or
+ * not, to its first time after now_ms.
  *
  * Interrupts must be disabled; the handlers run with them disabled, and a call
  * they make that readies a task asks for the switch itself.

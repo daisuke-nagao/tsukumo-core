@@ -310,9 +310,11 @@ the 10 ms tick resolution:
 - Each later call is due `cyctim` ms after the time the one before was due,
   not after it was made, so the calls keep their phase: a cycle of 15 ms
   alternates one and two ticks.
-- A due handler is called once, even when the timer interrupt came late or the
-  cycle is shorter than a tick and several cycles have passed. The next call
-  is due at the first of its cycle times after the tick.
+- A started handler is called once for each of its times that is due. When
+  the timer interrupt came late, or the cycle is shorter than a tick, several
+  calls are made at one tick, so that over a long time the calls average the
+  cycle, as the specification states. The reference implementation instead
+  calls the handler once and skips the times it missed.
 - A stopped handler, created without `TA_STA` or stopped by `tk_stp_cyc`, is
   not called; its cycle is still counted.
 - `tk_sta_cyc` starts a handler. With `TA_PHS` the next call is at the next

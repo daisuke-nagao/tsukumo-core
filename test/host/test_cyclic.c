@@ -9,7 +9,8 @@
 // operating time t with phase cycphs is first due at t + cycphs + one tick (the
 // call is made some time before the next tick edge), and then every cyctim ms
 // after the time it was due; it is called at the first tick at or after that
-// time, once even if the interrupt came late. With TA_STA and a phase of 0 the
+// time, once for each such time, also when several are due at one tick. With
+// TA_STA and a phase of 0 the
 // first call is made inside tk_cre_cyc(), in the task-independent portion. A
 // stopped handler is not called, but its cycle goes on: tk_sta_cyc() with
 // TA_PHS calls it again at the next time of that cycle; without TA_PHS it
@@ -200,7 +201,8 @@ static void test_tk_del_cyc_checks_id_then_context_then_existence(void) {
 // The expected ticks follow from the rule in the file comment: the first call
 // at the first tick at or after cycphs + 10 ms, then each at or after the time
 // the one before was due plus cyctim. 15 ms alternates one and two ticks; a
-// cycle shorter than a tick calls the handler once at each tick.
+// cycle shorter than a tick calls the handler once for each time due, twice
+// at some ticks.
 typedef struct {
   RELTIM cycphs;
   RELTIM cyctim;
@@ -212,7 +214,7 @@ typedef struct {
 static const schedule_t s_schedules[] = {
     {30, 50, 20, {4, 9, 14, 19}, 4},
     {35, 15, 15, {5, 6, 8, 9, 11, 12, 14, 15}, 8},
-    {5, 7, 10, {2, 3, 4, 5, 6, 7, 8, 9, 10}, 9},
+    {5, 7, 10, {2, 3, 3, 4, 5, 5, 6, 7, 8, 8, 9, 10, 10}, 13},
     {100, 30, 20, {11, 14, 17, 20}, 4},
     {40, 10, 9, {5, 6, 7, 8, 9}, 5},
 };
@@ -258,21 +260,23 @@ static void test_tk_cre_cyc_calls_zero_phase_handler_at_once_as_isr(void) {
   expect_calls(all, HOST_COUNT(all), "after the immediate call");
 }
 
-// An interrupt that comes late calls a due handler once, not once for each
-// cycle it missed, and the cycles after it keep their phase.
+// An interrupt that comes late calls a due handler once for each time that
+// was due, the last of them the time of the late tick itself, and the cycles
+// after it keep their phase.
 static void
-test_cyclic_handler_late_interrupt_calls_once_and_keeps_phase(void) {
+test_cyclic_handler_late_interrupt_calls_each_missed_cycle_and_keeps_phase(
+    void) {
   reset_calls();
   create(TA_HLNG | TA_STA, 20, 10);
   tick(2); // Due at 20 ms: called at tick 2, next due at 40 ms.
-  host_mtime += 7 * HOST_TICK;
-  s_tick += 7;
+  host_mtime += 6 * HOST_TICK;
+  s_tick += 6;
   host_log_count = 0;
   const host_context_t context = host_enter(TRUE, TRUE);
-  tkmc_timer_handler(); // At tick 9: 40, 60 and 80 ms have passed.
+  tkmc_timer_handler(); // At tick 8: 40, 60 and 80 ms are due.
   host_leave(context);
-  tick(3); // 100 ms is due at tick 10, then 120 ms at tick 12.
-  static const UINT expected[] = {2, 9, 10, 12};
+  tick(3); // 100 ms is due at tick 10.
+  static const UINT expected[] = {2, 8, 8, 8, 10};
   expect_calls(expected, HOST_COUNT(expected), "late interrupt");
 }
 
@@ -532,7 +536,8 @@ void run_cyclic_tests(void) {
   RUN_TEST(test_cyclic_handler_runs_at_phase_then_every_cycle_without_drift);
   RUN_TEST(test_cyclic_handler_without_ta_sta_is_never_called);
   RUN_TEST(test_tk_cre_cyc_calls_zero_phase_handler_at_once_as_isr);
-  RUN_TEST(test_cyclic_handler_late_interrupt_calls_once_and_keeps_phase);
+  RUN_TEST(
+      test_cyclic_handler_late_interrupt_calls_each_missed_cycle_and_keeps_phase);
   RUN_TEST(test_tk_del_cyc_ends_calls_and_recreated_handler_starts_fresh);
   RUN_TEST(test_tk_sta_cyc_starts_new_cycle_or_keeps_phase_with_ta_phs);
   RUN_TEST(test_tk_stp_cyc_stops_calls_and_keeps_cycle_for_ta_phs);
