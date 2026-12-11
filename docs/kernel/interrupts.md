@@ -273,7 +273,7 @@ implements and applies the policy in the table to the others:
 | --- | --- |
 | `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_sig_sem`, `tk_set_flg` | Required callable APIs; allowed by this kernel. |
 | `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx` | The specification makes availability implementation-dependent. This kernel allows these calls with valid arguments and their normal error returns. |
-| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_def_int`, `tk_set_utc`, `tk_get_utc` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
+| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
 | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 
@@ -289,9 +289,10 @@ the nest, all of those tasks have run by the time the interrupted task resumes.
 For `tk_cre_mbf`, `tk_del_mbf` and `tk_ref_mbf` that check uses valid
 arguments; the PC tests check that the packets and IDs are validated before
 `E_CTX`.
-`tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_ext_tsk` and `tk_exd_tsk` are
-verified only from a single-level handler. Calls from a handler nested more
-deeply, or from a `TA_ASM` handler, also need separate validation.
+`tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_ext_tsk` and
+`tk_exd_tsk` are verified only from a single-level handler. Calls from a
+handler nested more deeply, or from a `TA_ASM` handler, also need separate
+validation.
 This kernel has no quasi-task portion,
 another context that the API Notation section defines, so the specification's
 rules for that context do not apply.

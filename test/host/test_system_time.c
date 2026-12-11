@@ -10,6 +10,9 @@
 // counts from the moment of the set. Setting it changes no wait and no timer
 // register.
 //
+// tk_get_otm(): the operating time, the same tick count read from 0 at the
+// start of the timer, which no set of the UTC clock moves.
+//
 // Values are written as (high word, low word). Time passes only where a test
 // moves host_mtime: host_tick() adds one tick and runs the handler, and a plain
 // host_mtime assignment leaves the interrupt pending, as a late one is. After
@@ -58,6 +61,14 @@ static void check_utc(UNITY_LINE_TYPE line, W hi, UW lo) {
 }
 #define EXPECT_UTC(hi, lo) check_utc(__LINE__, (hi), (lo))
 
+static void check_otm(UNITY_LINE_TYPE line, W hi, UW lo) {
+  SYSTIM now = s_sentinel;
+  UNITY_TEST_ASSERT_EQUAL_INT(E_OK, tk_get_otm(&now), line, "tk_get_otm()");
+  UNITY_TEST_ASSERT_EQUAL_HEX32((UW)hi, (UW)now.hi, line, "high word");
+  UNITY_TEST_ASSERT_EQUAL_HEX32(lo, now.lo, line, "low word");
+}
+#define EXPECT_OTM(hi, lo) check_otm(__LINE__, (hi), (lo))
+
 static void test_utc_clock_reads_zero_after_boot(void) {
   run_a_task();
   EXPECT_UTC(0, 0);
@@ -91,6 +102,71 @@ static void test_utc_clock_resets_on_timer_restart_whatever_machine_time(void) {
     tick(1);
     EXPECT_UTC(0, 10);
   }
+}
+
+// The operating time starts at 0 with the timer, whatever the machine time and
+// whatever it read before, and moves 10 ms at each tick edge, in steps.
+static void
+test_tk_get_otm_counts_ten_milliseconds_per_tick_from_timer_start(void) {
+  const UD machine_times[] = {0, HOST_TICK - 1, ((UD)1 << 32) - HOST_TICK,
+                              (UD)1 << 40};
+  for (UINT i = 0; i < HOST_COUNT(machine_times); ++i) {
+    host_reset();
+    run_a_task();
+    EXPECT_OTM(0, 0);
+    tick(3);
+    EXPECT_OTM(0, 30);
+
+    host_mtime = machine_times[i];
+    host_log_count = 0;
+    tkmc_init_timer();
+    tkmc_start_timer();
+    EXPECT_OTM(0, 0);
+    for (UINT n = 1; n <= 100; ++n) {
+      host_log_count = 0;
+      host_mtime += HOST_TICK - 1; // Just short of the next edge.
+      EXPECT_OTM(0, 10 * (n - 1));
+      host_mtime += 1;
+      tkmc_timer_handler();
+      EXPECT_OTM(0, 10 * n);
+    }
+  }
+}
+
+// The operating time is not the system time: a set of the UTC clock, forward
+// or back, in the middle of a tick, moves neither its value nor its edges.
+static void test_tk_get_otm_ignores_tk_set_utc(void) {
+  run_a_task();
+  tick(2);
+  host_mtime += HOST_TICK / 2;
+  host_log_count = 0;
+  set_utc(5, 0);
+  EXPECT_OTM(0, 20);
+  tick(1);
+  EXPECT_OTM(0, 30);
+  set_utc(0, 0);
+  EXPECT_OTM(0, 30);
+  set_utc(HIGH_WORD_MAX, LOW_WORD_MAX);
+  tick(2);
+  EXPECT_OTM(0, 50);
+  EXPECT_UTC(HIGH_WORD_MAX, LOW_WORD_MAX);
+}
+
+// Ticks whose interrupt has not run are counted, once, as tk_get_utc() counts
+// them, and a late interrupt counts every tick it missed.
+static void test_tk_get_otm_counts_pending_and_missed_ticks_once(void) {
+  run_a_task();
+  host_mtime = 3 * HOST_TICK + 7;
+  host_log_count = 0;
+  EXPECT_OTM(0, 30);
+  EXPECT_OTM(0, 30);
+  tkmc_timer_handler();
+  EXPECT_OTM(0, 30);
+
+  host_mtime += 4 * HOST_TICK;
+  host_log_count = 0;
+  tkmc_timer_handler();
+  EXPECT_OTM(0, 70);
 }
 
 // Time between two tick edges is not visible: the clock moves in steps.
@@ -381,8 +457,7 @@ static void test_tk_set_utc_in_middle_of_tick_keeps_tick_edge(void) {
 
 // The compare register is the handler's, and it takes the ticks that are
 // pending as they are: a set or a read in between would move or consume them.
-static void
-test_tk_set_utc_and_tk_get_utc_write_no_timer_compare_register(void) {
+static void test_time_calls_write_no_timer_compare_register(void) {
   run_a_task();
   host_mtime = 2 * HOST_TICK + 5; // Two ticks pending.
   host_log_count = 0;
@@ -390,6 +465,7 @@ test_tk_set_utc_and_tk_get_utc_write_no_timer_compare_register(void) {
   EXPECT_UTC(0, 5);
   set_utc(4, 4);
   EXPECT_UTC(4, 4);
+  EXPECT_OTM(0, 20);
   TEST_ASSERT_EQUAL_UINT(0, host_write_count(HOST_MTIMECMP_LOW));
   TEST_ASSERT_EQUAL_UINT(0, host_write_count(HOST_MTIMECMP_HIGH));
   TEST_ASSERT_EQUAL_UINT(0, host_write_count(HOST_MSIP));
@@ -408,11 +484,12 @@ test_tk_set_utc_and_tk_get_utc_write_no_timer_compare_register(void) {
 // output buffer, the clock, the kernel's tables and queues and the interrupt
 // flag are as the call's result says.
 
-typedef enum { API_SET, API_GET } api_t;
+typedef enum { API_SET, API_GET, API_OTM } api_t;
 typedef enum { INPUT_NULL, INPUT_NEGATIVE, INPUT_VALID } input_t;
 typedef enum { CTX_TASK, CTX_ISR, CTX_NO_TASK, CTX_ISR_NO_TASK } context_t;
 
-static const char *const s_api_name[] = {"tk_set_utc", "tk_get_utc"};
+static const char *const s_api_name[] = {"tk_set_utc", "tk_get_utc",
+                                         "tk_get_otm"};
 static const char *const s_input_name[] = {"NULL", "negative", "valid"};
 static const char *const s_context_name[] = {
     "a task", "an ISR", "no current task", "an ISR with no current task"};
@@ -423,6 +500,7 @@ static const char *const s_context_name[] = {
 // cannot be mistaken for a tick or for the old value.
 static const SYSTIM s_base = {.hi = 3, .lo = 1000};
 static const SYSTIM s_base_now = {.hi = 3, .lo = 1030};
+static const SYSTIM s_otm_now = {.hi = 0, .lo = 30};
 static const SYSTIM s_far = {.hi = 0x12345678, .lo = 0x9abcdef0u};
 static const SYSTIM s_negative = {.hi = -5, .lo = 77};
 
@@ -442,7 +520,7 @@ static void check_call(api_t api, input_t input, context_t context, BOOL mie,
 
   const SYSTIM request = input == INPUT_NEGATIVE ? s_negative : s_far;
   SYSTIM output = s_sentinel;
-  SYSTIM *buffer = api == API_GET ? &output : NULL;
+  SYSTIM *buffer = api != API_SET ? &output : NULL;
   const SYSTIM *value = api == API_SET ? &request : NULL;
   if (input == INPUT_NULL) {
     buffer = NULL;
@@ -459,7 +537,9 @@ static void check_call(api_t api, input_t input, context_t context, BOOL mie,
   host_snapshot_t before;
   host_take_snapshot(&before);
 
-  ER ercd = api == API_SET ? tk_set_utc(value) : tk_get_utc(buffer);
+  ER ercd = api == API_SET   ? tk_set_utc(value)
+            : api == API_GET ? tk_get_utc(buffer)
+                             : tk_get_otm(buffer);
   BOOL interrupts_on = host_interrupts_enabled();
 
   host_assert_unchanged(&before, label);
@@ -469,9 +549,10 @@ static void check_call(api_t api, input_t input, context_t context, BOOL mie,
   TEST_ASSERT_EQUAL_INT_MESSAGE(expected, ercd, label);
   TEST_ASSERT_EQUAL_INT_MESSAGE(mie, interrupts_on, label);
   TEST_ASSERT_EQUAL_INT_MESSAGE(TRUE, host_interrupts_enabled(), label);
-  if (api == API_GET && ercd == E_OK) {
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(s_base_now.hi, output.hi, label);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(s_base_now.lo, output.lo, label);
+  if (api != API_SET && ercd == E_OK) {
+    const SYSTIM *read = api == API_GET ? &s_base_now : &s_otm_now;
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(read->hi, output.hi, label);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(read->lo, output.lo, label);
   } else {
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(s_sentinel.hi, output.hi, label);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(s_sentinel.lo, output.lo, label);
@@ -481,6 +562,10 @@ static void check_call(api_t api, input_t input, context_t context, BOOL mie,
   TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_get_utc(&clock), label);
   TEST_ASSERT_EQUAL_HEX32_MESSAGE(now->hi, clock.hi, label);
   TEST_ASSERT_EQUAL_HEX32_MESSAGE(now->lo, clock.lo, label);
+  SYSTIM operating = s_sentinel;
+  TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_get_otm(&operating), label);
+  TEST_ASSERT_EQUAL_HEX32_MESSAGE(s_otm_now.hi, operating.hi, label);
+  TEST_ASSERT_EQUAL_HEX32_MESSAGE(s_otm_now.lo, operating.lo, label);
   host_check_kernel_queues();
 }
 
@@ -495,9 +580,10 @@ static void check_each_context(api_t api, input_t input, ER expected) {
 // The pointer comes first: a null pointer is E_PAR even where nothing else
 // could be done, an ISR and the time before the first task included.
 static void
-test_utc_calls_refuse_null_pointer_with_e_par_in_every_context(void) {
+test_time_calls_refuse_null_pointer_with_e_par_in_every_context(void) {
   check_each_context(API_SET, INPUT_NULL, E_PAR);
   check_each_context(API_GET, INPUT_NULL, E_PAR);
+  check_each_context(API_OTM, INPUT_NULL, E_PAR);
 }
 
 static void
@@ -507,8 +593,8 @@ test_utc_calls_refuse_negative_high_word_with_e_par_in_every_context(void) {
 
 // Only a task takes part: in an ISR or without a current task the call is
 // refused and nothing changes, the buffer included.
-static void test_utc_calls_refuse_isr_or_no_task_with_e_ctx(void) {
-  for (api_t api = API_SET; api <= API_GET; ++api) {
+static void test_time_calls_refuse_isr_or_no_task_with_e_ctx(void) {
+  for (api_t api = API_SET; api <= API_OTM; ++api) {
     for (context_t context = CTX_ISR; context <= CTX_ISR_NO_TASK; ++context) {
       for (UINT mie = 0; mie < 2; ++mie) {
         check_call(api, INPUT_VALID, context, mie, E_CTX);
@@ -519,8 +605,8 @@ static void test_utc_calls_refuse_isr_or_no_task_with_e_ctx(void) {
 
 // Interrupts off is no reason to refuse a task, and the call leaves them as
 // it found them.
-static void test_utc_calls_succeed_from_task_with_interrupts_on_or_off(void) {
-  for (api_t api = API_SET; api <= API_GET; ++api) {
+static void test_time_calls_succeed_from_task_with_interrupts_on_or_off(void) {
+  for (api_t api = API_SET; api <= API_OTM; ++api) {
     for (UINT mie = 0; mie < 2; ++mie) {
       check_call(api, INPUT_VALID, CTX_TASK, mie, E_OK);
     }
@@ -624,6 +710,9 @@ void run_system_time_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_utc_clock_reads_zero_after_boot);
   RUN_TEST(test_utc_clock_resets_on_timer_restart_whatever_machine_time);
+  RUN_TEST(test_tk_get_otm_counts_ten_milliseconds_per_tick_from_timer_start);
+  RUN_TEST(test_tk_get_otm_ignores_tk_set_utc);
+  RUN_TEST(test_tk_get_otm_counts_pending_and_missed_ticks_once);
   RUN_TEST(test_tk_get_utc_returns_same_value_for_repeated_reads_within_tick);
   RUN_TEST(test_utc_clock_advances_ten_milliseconds_per_tick);
   RUN_TEST(test_utc_clock_advances_by_every_tick_late_timer_interrupt_missed);
@@ -642,11 +731,11 @@ void run_system_time_tests(void) {
   RUN_TEST(
       test_utc_clock_advances_by_all_ticks_when_handler_releases_several_waits);
   RUN_TEST(test_tk_set_utc_in_middle_of_tick_keeps_tick_edge);
-  RUN_TEST(test_tk_set_utc_and_tk_get_utc_write_no_timer_compare_register);
-  RUN_TEST(test_utc_calls_refuse_null_pointer_with_e_par_in_every_context);
+  RUN_TEST(test_time_calls_write_no_timer_compare_register);
+  RUN_TEST(test_time_calls_refuse_null_pointer_with_e_par_in_every_context);
   RUN_TEST(
       test_utc_calls_refuse_negative_high_word_with_e_par_in_every_context);
-  RUN_TEST(test_utc_calls_refuse_isr_or_no_task_with_e_ctx);
-  RUN_TEST(test_utc_calls_succeed_from_task_with_interrupts_on_or_off);
+  RUN_TEST(test_time_calls_refuse_isr_or_no_task_with_e_ctx);
+  RUN_TEST(test_time_calls_succeed_from_task_with_interrupts_on_or_off);
   RUN_TEST(test_relative_waits_end_at_same_tick_whatever_utc_is_set);
 }

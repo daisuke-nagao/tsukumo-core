@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-// tk_set_utc() and tk_get_utc() on the target: the clock counts the kernel's
-// ticks, a set value takes effect at once and moves no wait, and an interrupt
-// handler is refused. The exact tick counting (pending ticks, saturation, the
-// call matrix) is checked on the host (test_system_time.c).
+// tk_set_utc(), tk_get_utc() and tk_get_otm() on the target: the clock counts
+// the kernel's ticks, a set value takes effect at once and moves neither a wait
+// nor the operating time, and an interrupt handler is refused. The exact tick
+// counting (pending ticks, saturation, the call matrix) is checked on the host
+// (test_system_time.c).
 //
 // The suite runs under QEMU's instruction counting and on the host clock, so
 // the checks are on ranges, and every case starts in the middle of a tick: a
@@ -41,6 +42,12 @@ static UD read_utc(void) {
   return value_of(&now);
 }
 
+static UD read_otm(void) {
+  SYSTIM now = s_sentinel;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&now));
+  return value_of(&now);
+}
+
 static void set_utc(W hi, UW lo) {
   CONST SYSTIM time = {.hi = hi, .lo = lo};
   TEST_ASSERT_EQUAL(E_OK, tk_set_utc(&time));
@@ -55,15 +62,18 @@ static void expect_utc_within(UD from, UW window_ms, const char *message) {
 }
 
 // Keep this case first: it is the only one that looks at the clock before a
-// set. The clock reads 0 when the timer starts, so by now it has run for little
-// more than the runner's start. The machine timer also starts near 0 on QEMU,
-// so this rules out only gross errors; the PC unit tests check the start
-// exactly. The bound is loose for the host clock, where a stalled host
-// stretches the time.
-static void tk_get_utc_is_small_before_any_set(void) {
+// set. The clock and the operating time read 0 when the timer starts, so by now
+// they have run for little more than the runner's start. The machine timer also
+// starts near 0 on QEMU, so this rules out only gross errors; the PC unit tests
+// check the start exactly. The bound is loose for the host clock, where a
+// stalled host stretches the time.
+static void system_time_calls_read_small_values_before_any_set(void) {
   test_mtime_mid_tick();
   UD now = read_utc();
   TEST_ASSERT_TRUE_MESSAGE(now < 5000, "the clock does not start near zero");
+  UD operating = read_otm();
+  TEST_ASSERT_TRUE_MESSAGE(operating < 5000,
+                           "the operating time does not start near zero");
 }
 
 // A value is read back as set, apart from the ticks since. The values cover
@@ -111,6 +121,23 @@ static void system_time_advances_by_delay_after_set_to_smaller_value(void) {
   UD now = read_utc();
   TEST_ASSERT_TRUE_MESSAGE(now >= 140, "the clock advanced too little");
   TEST_ASSERT_TRUE_MESSAGE(now < 140 + SLACK_MS, "the clock advanced too much");
+}
+
+// The operating time moves by a delay as the UTC clock does, from where it was
+// and not from the value set, whether the set moves the clock forward or back.
+static void tk_get_otm_advances_by_delay_whatever_utc_is_set(void) {
+  static const SYSTIM values[] = {{0x12345678, 0}, {0, 0}};
+  for (UINT i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
+    test_mtime_mid_tick();
+    const UD before = read_otm();
+    set_utc(values[i].hi, values[i].lo);
+    TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(100));
+    UD now = read_otm();
+    TEST_ASSERT_TRUE_MESSAGE(now >= before + 100,
+                             "the operating time advanced too little");
+    TEST_ASSERT_TRUE_MESSAGE(now < before + 100 + SLACK_MS,
+                             "the operating time advanced too much");
+  }
 }
 
 // A wait of each kind, in a child that has a higher priority than the case, so
@@ -200,9 +227,9 @@ static void system_time_set_backward_ends_waits_normally(void) {
 static CONST SYSTIM s_rejected = {.hi = 0x1234, .lo = 0x5678};
 static CONST SYSTIM s_negative = {.hi = -1, .lo = 0};
 static volatile BOOL s_armed, s_observed, s_in_isr, s_mie_before, s_mie_after;
-static volatile ER s_null_set, s_null_get, s_negative_set, s_valid_set,
-    s_valid_get;
-static SYSTIM s_isr_output;
+static volatile ER s_null_set, s_null_get, s_null_otm, s_negative_set,
+    s_valid_set, s_valid_get, s_valid_otm;
+static SYSTIM s_isr_output, s_isr_otm_output;
 
 void __wrap_tkmc_timer_handler(void) {
   __real_tkmc_timer_handler();
@@ -213,11 +240,14 @@ void __wrap_tkmc_timer_handler(void) {
   s_in_isr = tkmc_in_isr();
   s_mie_before = test_irq_enabled();
   s_isr_output = s_sentinel;
+  s_isr_otm_output = s_sentinel;
   s_null_set = tk_set_utc(NULL);
   s_null_get = tk_get_utc(NULL);
+  s_null_otm = tk_get_otm(NULL);
   s_negative_set = tk_set_utc(&s_negative);
   s_valid_set = tk_set_utc(&s_rejected);
   s_valid_get = tk_get_utc(&s_isr_output);
+  s_valid_otm = tk_get_otm(&s_isr_otm_output);
   s_mie_after = test_irq_enabled();
   s_observed = TRUE;
 }
@@ -235,11 +265,15 @@ static void system_time_calls_in_real_interrupt_handler_are_refused(void) {
   TEST_ASSERT_TRUE(s_in_isr);
   TEST_ASSERT_EQUAL(E_PAR, s_null_set);
   TEST_ASSERT_EQUAL(E_PAR, s_null_get);
+  TEST_ASSERT_EQUAL(E_PAR, s_null_otm);
   TEST_ASSERT_EQUAL(E_PAR, s_negative_set);
   TEST_ASSERT_EQUAL(E_CTX, s_valid_set);
   TEST_ASSERT_EQUAL(E_CTX, s_valid_get);
+  TEST_ASSERT_EQUAL(E_CTX, s_valid_otm);
   TEST_ASSERT_EQUAL_HEX32(s_sentinel.hi, s_isr_output.hi);
   TEST_ASSERT_EQUAL_HEX32(s_sentinel.lo, s_isr_output.lo);
+  TEST_ASSERT_EQUAL_HEX32(s_sentinel.hi, s_isr_otm_output.hi);
+  TEST_ASSERT_EQUAL_HEX32(s_sentinel.lo, s_isr_otm_output.lo);
   TEST_ASSERT_EQUAL_INT(s_mie_before, s_mie_after);
   // Neither rejected value reached the clock: it is still near the set value,
   // not at the rejected one.
@@ -247,10 +281,11 @@ static void system_time_calls_in_real_interrupt_handler_are_refused(void) {
 }
 
 static const test_case_t s_cases[] = {
-    CASE(tk_get_utc_is_small_before_any_set),
+    CASE(system_time_calls_read_small_values_before_any_set),
     CASE(tk_set_utc_value_is_read_back),
     CASE(system_time_advances_by_delay_across_low_word_boundary),
     CASE(system_time_advances_by_delay_after_set_to_smaller_value),
+    CASE(tk_get_otm_advances_by_delay_whatever_utc_is_set),
     CASE(system_time_set_forward_ends_waits_normally),
     CASE(system_time_set_backward_ends_waits_normally),
     CASE(system_time_calls_in_real_interrupt_handler_are_refused),

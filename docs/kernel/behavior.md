@@ -256,7 +256,7 @@ task-stack space for traps and the rules for nested interrupts.
 number of milliseconds since 1970-01-01 00:00:00 UTC, with the upper 32 bits in
 `hi` and the lower 32 bits in `lo`. The service profile declares
 `TK_SUPPORT_UTC` true, and `TK_SUPPORT_TRONTIME` and `TK_SUPPORT_USEC` false.
-The TRON-time, microsecond and operating-time calls are not provided.
+The TRON-time and microsecond calls are not provided.
 
 - The clock reads 0 when the kernel starts its timer, whatever the machine
   timer reads at that point. The application sets the real date and time.
@@ -273,6 +273,11 @@ The TRON-time, microsecond and operating-time calls are not provided.
   there (saturates). This boundary behavior is this kernel's choice. A later
   valid set starts the clock again.
 
+`tk_get_otm` reads the operating time in the same `SYSTIM` form: the
+milliseconds since the kernel started its timer. It counts the same ticks as
+the system time, pending ticks included, with the same 10 ms resolution, and
+`tk_set_utc` never moves it.
+
 The calls check their arguments in this order and change nothing when they
 refuse:
 
@@ -280,13 +285,15 @@ refuse:
 2. For `tk_set_utc`, `pk_tim->hi` is negative: `E_PAR`.
 3. The call comes from an ISR or there is no current task: `E_CTX`.
 
-A task with interrupts disabled may call them. They return with the interrupt
-state as the caller had it.
+`tk_get_otm` checks its pointer and its context in the same order. A task
+with interrupts disabled may call any of the three. They return with the
+interrupt state as the caller had it.
 
 Tests: `test/host/test_system_time.c` covers the values, the ticks that are
 still pending, the range boundaries, every context with interrupts enabled and
-disabled, and the five timed waits with the clock set forward and back. The
-`system-time` QEMU suite checks the values, the waits and a call from a real
+disabled, the five timed waits with the clock set forward and back, and the
+operating time while the clock is set. The `system-time` QEMU suite checks the
+values, the waits, the operating time after a delay and a call from a real
 timer interrupt.
 
 ## Interrupt-disabled time of mailbox calls

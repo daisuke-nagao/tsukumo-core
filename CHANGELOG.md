@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_get_otm`, which reads the operating time in milliseconds since the kernel timer started, at the 10 ms tick
+  resolution of the system time and unaffected by `tk_set_utc`
 - Add the `CI image` workflow, which builds the Kernel CI tool image from `.github/docker/ci/Dockerfile`, builds and
   tests the host and `debug` presets inside it, and on `main` pushes it to GHCR
 - Add the `debug-isr-stack-check-off` preset and CI job, which build and run the QEMU tests with
