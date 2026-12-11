@@ -11,7 +11,8 @@
 // is not called again; one that stops itself is not called until a task
 // starts it again; tk_cre_cyc() and tk_del_cyc() refuse a handler with E_CTX;
 // tk_ref_cyc() reports the time left from a task and from the handler; a
-// handler starts another; tk_sta_cyc() keeps the phase only with TA_PHS.
+// handler starts another; tk_sta_cyc() keeps the phase only with TA_PHS, and
+// does not call a handler for a time that passed while it was stopped.
 // The exact schedule is checked by the PC unit tests (test_cyclic.c).
 //
 // The suite also runs on the host clock, so counts are checked as ranges.
@@ -298,6 +299,35 @@ static void tk_sta_cyc_keeps_phase_only_with_ta_phs(void) {
       "the start without TA_PHS did not start the cycle again");
 }
 
+// A task keeps interrupts disabled past the first due time of a stopped
+// TA_PHS handler, so that tick is still pending when it refers to and starts
+// the handler: the time passed without a call, so the next due time is a cycle
+// later, and the start does not call the handler for the passed time.
+static void tk_sta_cyc_with_ta_phs_skips_time_passed_in_pending_tick(void) {
+  reset_record();
+  test_mtime_mid_tick();
+  SYSTIM before, now;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&before));
+  const ID cycid = create(TA_HLNG | TA_PHS, (FP)record, 10000, 20);
+  UINT intsts;
+  DI(intsts);
+  do {
+    TEST_ASSERT_EQUAL(E_OK, tk_get_otm(&now));
+  } while (now.lo - before.lo < 100); // Past the due time, about 30 ms later.
+  T_RCYC rcyc = {.lfttim = 0};
+  const ER ref_result = tk_ref_cyc(cycid, &rcyc);
+  const ER start_result = tk_sta_cyc(cycid);
+  EI(intsts);
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(50));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
+  TEST_ASSERT_EQUAL(E_OK, ref_result);
+  TEST_ASSERT_EQUAL(E_OK, start_result);
+  TEST_ASSERT_TRUE_MESSAGE(rcyc.lfttim >= 9000 && rcyc.lfttim <= 10000,
+                           "the passed time was reported as due");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(
+      0, s_calls, "the start called the handler for a passed time");
+}
+
 static const test_case_t s_cases[] = {
     CASE(cyclic_handler_runs_every_cycle_in_timer_trap),
     CASE(cyclic_handler_without_ta_sta_is_not_called),
@@ -308,6 +338,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_ref_cyc_reports_time_left_in_task_and_handler),
     CASE(cyclic_handler_starts_another_handler),
     CASE(tk_sta_cyc_keeps_phase_only_with_ta_phs),
+    CASE(tk_sta_cyc_with_ta_phs_skips_time_passed_in_pending_tick),
 };
 
 TEST_SUITE_MAIN("cyclic", s_cases, 5000)

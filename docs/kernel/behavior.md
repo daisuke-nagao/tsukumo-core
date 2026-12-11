@@ -357,8 +357,10 @@ an ISR, a cyclic handler included, may call them.
 `tk_ref_cyc` returns `E_ID`, then `E_PAR` for a NULL `pk_rcyc`, then
 `E_NOEXS`, and writes nothing when it refuses; an ISR may call it. Its
 `lfttim` is the time from the next tick edge, a pending tick included, to
-the next due time, whether the handler is started or not, and 0 once that
-edge is at or after the due time. Right after `tk_cre_cyc` it is `cycphs`.
+the next due time, and 0 once that edge is at or after the due time. The
+next due time of a stopped handler is after the operating time, because the
+times that pending ticks pass are not called for it; a started handler is
+called for them. Right after `tk_cre_cyc` it is `cycphs`.
 A handler that refers to itself sees its next cycle.
 
 Tests: `test/host/test_cyclic.c` covers the refusals, ID reuse, the call

@@ -162,6 +162,18 @@ void tkmc_run_cyclic_handlers(UD now_ms) {
   }
 }
 
+// The first time of the handler's cycle after now_ms: the next time of a
+// stopped handler, whose times up to now_ms have passed without a call.
+// See tkmc_run_cyclic_handlers() for the barrier.
+static UD first_time_after(const CYCCB *cyccb, UD now_ms) {
+  UD next = cyccb->next_ms;
+  while (next <= now_ms) {
+    next += cyccb->cyctim;
+    asm volatile("" : "+r"(next));
+  }
+  return next;
+}
+
 /**
  * @brief Start a cyclic handler.
  *
@@ -189,15 +201,7 @@ ER tk_sta_cyc(ID cycid) {
   if ((cyccb->cycatr & TA_PHS) == 0) {
     cyccb->next_ms = tkmc_now_ms() + TKMC_TICK_MS + cyccb->cyctim;
   } else if (!cyccb->active) {
-    // The times that passed while it was stopped, those of pending ticks
-    // included, are not called. See tkmc_run_cyclic_handlers() for the barrier.
-    const UD now_ms = tkmc_now_ms();
-    UD next = cyccb->next_ms;
-    while (next <= now_ms) {
-      next += cyccb->cyctim;
-      asm volatile("" : "+r"(next));
-    }
-    cyccb->next_ms = next;
+    cyccb->next_ms = first_time_after(cyccb, tkmc_now_ms());
   }
   cyccb->active = TRUE;
   EI(intsts);
@@ -233,9 +237,11 @@ ER tk_stp_cyc(ID cycid) {
  * @brief Refer to the state of a cyclic handler.
  *
  * Writes into pk_rcyc: exinf as created; cycstat, TCYC_STA or TCYC_STP; and
- * lfttim, the ms from the next tick edge to the next time of the cycle,
- * whether the handler is started or not, or 0 when that edge is at or after
- * it. A handler that refers to itself sees the time after the call it is in.
+ * lfttim, the ms from the next tick edge to the next due time, or 0 when that
+ * edge is at or after it. The next due time of a stopped handler is after the
+ * operating time, ticks still pending included, as those times pass without a
+ * call; a started one is called for them. A handler that refers to itself
+ * sees the time after the call it is in.
  * An ISR may call it.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rcyc,
@@ -257,11 +263,13 @@ ER tk_ref_cyc(ID cycid, T_RCYC *pk_rcyc) {
     EI(intsts);
     return E_NOEXS;
   }
-  const UD edge = tkmc_now_ms() + TKMC_TICK_MS;
-  *pk_rcyc = (T_RCYC){
-      .exinf = cyccb->exinf,
-      .lfttim = cyccb->next_ms > edge ? (RELTIM)(cyccb->next_ms - edge) : 0,
-      .cycstat = cyccb->active ? TCYC_STA : TCYC_STP};
+  const UD now_ms = tkmc_now_ms();
+  const UD next =
+      cyccb->active ? cyccb->next_ms : first_time_after(cyccb, now_ms);
+  const UD edge = now_ms + TKMC_TICK_MS;
+  *pk_rcyc = (T_RCYC){.exinf = cyccb->exinf,
+                      .lfttim = next > edge ? (RELTIM)(next - edge) : 0,
+                      .cycstat = cyccb->active ? TCYC_STA : TCYC_STP};
   EI(intsts);
   return E_OK;
 }

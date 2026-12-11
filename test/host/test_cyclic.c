@@ -419,18 +419,20 @@ static T_RCYC refer(ID cycid) {
 typedef struct {
   UINT ticks;         // handled by the timer before the reference
   UINT pending_ticks; // passed on the timer but not handled yet
-  RELTIM lfttim;
+  RELTIM lfttim[2];   // stopped, started
 } time_left_t;
 
 // A 10 ms phase and a 30 ms cycle created at tick 0, due at 20, 50 and 80 ms.
-// The time left is counted to the due time from the next tick edge, a pending
-// tick included, and is 0 once that edge is at or after the due time.
+// The time left is counted to the next due time from the next tick edge, a
+// pending tick included, and is 0 once that edge is at or after it. A due
+// time that a pending tick has passed is not called for a stopped handler,
+// so its next due time is the one after; a started one is called for it.
 static const time_left_t s_time_left[] = {
-    {0, 0, 10}, {1, 0, 0},  {1, 0, 20}, {2, 0, 0},
-    {1, 0, 20}, {0, 1, 10}, {0, 2, 0},
+    {0, 0, {10, 10}}, {1, 0, {0, 0}},   {1, 0, {20, 20}}, {2, 0, {0, 0}},
+    {1, 0, {20, 20}}, {0, 1, {10, 10}}, {0, 2, {20, 0}},
 };
 
-static void test_tk_ref_cyc_reports_time_left_whether_started_or_not(void) {
+static void test_tk_ref_cyc_reports_time_left_to_next_due_time(void) {
   static const ATR attributes[] = {TA_HLNG, TA_HLNG | TA_STA};
   static const UINT expected_cycstat[] = {TCYC_STP, TCYC_STA};
   for (UINT a = 0; a < HOST_COUNT(attributes); ++a) {
@@ -445,7 +447,7 @@ static void test_tk_ref_cyc_reports_time_left_whether_started_or_not(void) {
       snprintf(where, sizeof(where), "attribute %u, step %u",
                (unsigned)attributes[a], (unsigned)i);
       const T_RCYC rcyc = refer(cycid);
-      TEST_ASSERT_EQUAL_UINT_MESSAGE(row->lfttim, rcyc.lfttim, where);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(row->lfttim[a], rcyc.lfttim, where);
       TEST_ASSERT_EQUAL_UINT_MESSAGE(expected_cycstat[a], rcyc.cycstat, where);
     }
   }
@@ -623,7 +625,8 @@ static void test_tk_sta_cyc_with_ta_phs_skips_times_passed_while_stopped(void) {
   expect_calls(expected, HOST_COUNT(expected), "started late with TA_PHS");
 }
 
-// A handler that stops or restarts itself while several of its times are due
+// A handler that stops, or restarts without TA_PHS, itself while several of
+// its times are due
 // at one tick is not called again for the rest of them.
 typedef struct {
   const char *name;
@@ -637,7 +640,8 @@ static const self_change_t *s_self_change;
 static void change_itself(void *exinf) {
   recorder(exinf);
   if (s_call_count == 1) {
-    TEST_ASSERT_EQUAL(E_OK, s_self_change->call(1));
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, s_self_change->call(1),
+                              s_self_change->name);
   }
 }
 
@@ -654,12 +658,68 @@ test_cyclic_handler_changing_itself_ends_calls_due_at_same_tick(void) {
     reset_calls();
     T_CCYC pk = packet(TA_HLNG | TA_STA, 20, 10); // Due at 20, 40, 60 ms.
     pk.cychdr = (FP)change_itself;
-    TEST_ASSERT_EQUAL(1, tk_cre_cyc(&pk));
+    TEST_ASSERT_EQUAL_MESSAGE(1, tk_cre_cyc(&pk), s_self_change->name);
     host_mtime += 6 * HOST_TICK;
     handle_pending_ticks(6);
     tick(4);
     expect_calls(s_self_change->expected, s_self_change->count,
                  s_self_change->name);
+  }
+}
+
+// A handler that starts a stopped TA_PHS handler at a time due for both does
+// not get it called for that time, whichever ID comes first.
+typedef struct {
+  const char *name;
+  ID starter;
+} start_order_t;
+
+static ID s_started;
+static char s_tags[3]; // exinf of ID n: &s_tags[n]
+
+static void start_once(void *exinf) {
+  slot_recorder(exinf);
+  if (s_tick == 2) {
+    TEST_ASSERT_EQUAL(E_OK, tk_sta_cyc(s_started));
+  }
+}
+
+static void test_tk_sta_cyc_with_ta_phs_from_handler_skips_time_due_now(void) {
+  static const start_order_t orders[] = {
+      {"starter first", 1},
+      {"starter last", 2},
+  };
+  for (UINT i = 0; i < HOST_COUNT(orders); ++i) {
+    host_reset();
+    reset_calls();
+    s_slot_call_count = 0;
+    const ID starter = orders[i].starter;
+    s_started = 3 - starter;
+    for (ID id = 1; id <= 2; ++id) {
+      T_CCYC pk = packet(id == starter ? TA_HLNG | TA_STA : TA_HLNG | TA_PHS,
+                         30, 10); // Due at 20, 50, 80 ms.
+      pk.cychdr = id == starter ? (FP)start_once : (FP)slot_recorder;
+      pk.exinf = &s_tags[id];
+      TEST_ASSERT_EQUAL_MESSAGE(id, tk_cre_cyc(&pk), orders[i].name);
+    }
+    tick(8);
+    void *const a = &s_tags[starter];
+    void *const b = &s_tags[s_started];
+    const slot_call_t expected[] = {
+        {2, a},
+        {5, starter < s_started ? a : b},
+        {5, starter < s_started ? b : a},
+        {8, starter < s_started ? a : b},
+        {8, starter < s_started ? b : a},
+    };
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(HOST_COUNT(expected), s_slot_call_count,
+                                   orders[i].name);
+    for (UINT k = 0; k < HOST_COUNT(expected); ++k) {
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(expected[k].tick, s_slot_calls[k].tick,
+                                     orders[i].name);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(expected[k].exinf, s_slot_calls[k].exinf,
+                                    orders[i].name);
+    }
   }
 }
 
@@ -706,7 +766,7 @@ void run_cyclic_tests(void) {
   RUN_TEST(test_tk_stp_cyc_stops_calls_and_keeps_cycle_for_ta_phs);
   RUN_TEST(test_tk_sta_cyc_and_tk_stp_cyc_refuse_bad_or_missing_id);
   RUN_TEST(test_tk_sta_cyc_and_tk_stp_cyc_work_in_isr);
-  RUN_TEST(test_tk_ref_cyc_reports_time_left_whether_started_or_not);
+  RUN_TEST(test_tk_ref_cyc_reports_time_left_to_next_due_time);
   RUN_TEST(test_tk_ref_cyc_follows_start_and_stop);
   RUN_TEST(test_tk_ref_cyc_works_in_isr_and_in_own_handler);
   RUN_TEST(test_tk_ref_cyc_checks_id_then_packet_then_existence);
@@ -715,4 +775,5 @@ void run_cyclic_tests(void) {
   RUN_TEST(test_cyclic_handler_runs_after_waits_that_end_at_same_tick);
   RUN_TEST(test_tk_sta_cyc_with_ta_phs_skips_times_passed_while_stopped);
   RUN_TEST(test_cyclic_handler_changing_itself_ends_calls_due_at_same_tick);
+  RUN_TEST(test_tk_sta_cyc_with_ta_phs_from_handler_skips_time_due_now);
 }
