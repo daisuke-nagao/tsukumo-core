@@ -256,7 +256,10 @@ means the priority given to `tk_cre_tsk`.
   the task is dormant is the one the next start uses.
 - A ready or running task goes to the end of the ready queue of the new
   priority. A task that passes its own priority therefore gives up the
-  processor to the tasks of its level, and does nothing if it has no peer.
+  processor to the tasks of its level, and does nothing if it has no peer. A
+  task that runs above its base priority because of a mutex does not move: it
+  keeps the priority of the mutex, as the specification applies the change of
+  order only when the two priorities are equal after the call.
 - A task that waits on a queue in the order of priority (`TA_TPRI` semaphores,
   event flags and mailboxes, and the send queue of a `TA_TPRI` message buffer)
   goes behind the tasks of its new priority on that queue. A queue under
@@ -274,8 +277,9 @@ means the priority given to `tk_cre_tsk`.
 
 `tskid` is checked first (`E_ID`), then `tskpri` (`E_PAR`), then the context
 (`E_CTX`), then whether the task exists (`E_NOEXS`). A refusal changes
-nothing. `E_ILUSE`, for a priority above the ceiling of a mutex the task holds
-or waits for, comes with mutexes.
+nothing. `E_ILUSE` follows `E_NOEXS`: the priority is above the ceiling of a
+`TA_CEILING` mutex that the task holds or waits for (see
+[locking and unlocking mutexes](#locking-and-unlocking-mutexes)).
 
 Tests: `test/host/test_task_priority.c` on the PC, and the `task-priority`
 QEMU suite for the priority of a task that has ended, the switch to a task
@@ -315,6 +319,17 @@ A task that holds the mutex already gets `E_ILUSE`, also with `TMO_POL` and
 the mutex (`E_OK`), the limit passes (`E_TMOUT`), `tk_rel_wai` ends the wait
 (`E_RLWAI`) or `tk_del_mtx` deletes the mutex (`E_DLT`).
 
+Under `TA_CEILING` a task whose base priority is above the ceiling gets
+`E_ILUSE` as well, with any limit and also when the mutex is held. A task that
+holds a `TA_CEILING` mutex runs at the ceiling if that is above its priority
+(the strict rule of the specification). The current priority of a task is
+always the highest of its base priority and the ceilings of the `TA_CEILING`
+mutexes that it holds, so each unlock, the delete of a held mutex, the hand-over
+to a waiter and `tk_chg_pri` work it out again; a task that ends is not worked
+out, since it goes back to the priority of `tk_cre_tsk`. A task that runs keeps
+the processor against the tasks of the level it moves to (the specification
+leaves that order open, and the other order is a task switch for nothing). A
+ready task goes to the end of its new level.
 `tk_unl_mtx` is not a wait call, so a task with interrupts disabled may call
 it. It checks the ID (`E_ID`), the context (`E_CTX` in an ISR), whether the
 mutex exists (`E_NOEXS`), and that the caller holds it (`E_ILUSE`). The unlock
@@ -325,9 +340,8 @@ that nobody waits for becomes free. A refused call changes nothing.
 A task that ends with `tk_ext_tsk` or `tk_exd_tsk` unlocks every mutex it holds
 (`tkmc_mtx_unlock_all`). Each goes to its first waiter as for `tk_unl_mtx`.
 
-The priority rules of `TA_INHERIT` and `TA_CEILING` are not implemented yet:
-no mutex changes the priority of a task, and the four protocols differ in the
-order of the queue only.
+`TA_INHERIT` does not raise the holder yet: it differs from `TA_TPRI` in
+nothing.
 
 `tk_ref_mtx` checks the ID (`E_ID`), the packet (`E_PAR` for NULL), the context
 (`E_CTX` in an ISR) and whether the mutex exists (`E_NOEXS`), and a refusal

@@ -308,6 +308,58 @@ static void mutex_reference_names_holder_and_first_waiter(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_mtxid));
 }
 
+enum { CEILING = 3, HOLDER_BASE = 6, NEW_BASE = 5 };
+static T_RTSK s_seen[2];
+
+// Locks the ceiling mutex, notes its own priorities, sleeps, then unlocks and
+// notes them again.
+static void hold_the_ceiling_mutex(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(TSK_SELF, &s_seen[0]));
+  TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_FEVR));
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(s_mtxid));
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(TSK_SELF, &s_seen[1]));
+  test_checkpoint();
+}
+
+static void takes_the_ceiling_mutex_above_it(void *arg) {
+  (void)arg;
+  s_result[0] = tk_loc_mtx(s_mtxid, TMO_POL);
+  test_checkpoint();
+}
+
+// A task that holds a TA_CEILING mutex runs at its ceiling, and goes back to
+// its base priority at the unlock. tk_chg_pri() changes only the base
+// priority meanwhile, and refuses one above the ceiling. A task of a priority
+// above the ceiling cannot lock it.
+static void mutex_ceiling_raises_the_holder_until_the_unlock(void) {
+  s_mtxid = create_mutex(TA_CEILING, CEILING);
+  TEST_ASSERT_GREATER_THAN(E_OK, s_mtxid);
+  s_result[0] = E_SYS;
+  test_spawn(takes_the_ceiling_mutex_above_it, CEILING - 1, NULL);
+  TEST_ASSERT_EQUAL(E_ILUSE, s_result[0]);
+
+  const ID holder = test_spawn(hold_the_ceiling_mutex, HOLDER_BASE, NULL);
+  // The holder is below the case: it runs while the case sleeps.
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(20));
+  TEST_ASSERT_EQUAL_INT(CEILING, s_seen[0].tskpri);
+  TEST_ASSERT_EQUAL_INT(HOLDER_BASE, s_seen[0].tskbpri);
+
+  TEST_ASSERT_EQUAL(E_ILUSE, tk_chg_pri(holder, CEILING - 1));
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(holder, NEW_BASE));
+  T_RTSK now;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(holder, &now));
+  TEST_ASSERT_EQUAL_INT(CEILING, now.tskpri);
+  TEST_ASSERT_EQUAL_INT(NEW_BASE, now.tskbpri);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(holder));
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL_INT(NEW_BASE, s_seen[1].tskpri);
+  TEST_ASSERT_EQUAL_INT(NEW_BASE, s_seen[1].tskbpri);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_mtxid));
+}
+
 static const test_case_t s_cases[] = {
     CASE(mutex_deleted_id_reports_no_object),
     CASE(mutex_slots_run_out_and_come_back_on_delete),
@@ -321,6 +373,7 @@ static const test_case_t s_cases[] = {
     CASE(mutex_of_an_ending_task_goes_to_its_waiter),
     CASE(mutex_of_a_task_that_exits_is_unlocked),
     CASE(mutex_reference_names_holder_and_first_waiter),
+    CASE(mutex_ceiling_raises_the_holder_until_the_unlock),
 };
 
 TEST_SUITE_MAIN("mutex", s_cases, 5000)

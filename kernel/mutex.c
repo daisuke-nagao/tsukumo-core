@@ -41,18 +41,65 @@ static BOOL waits_by_priority(const MTXCB *mtxcb) {
   return (mtxcb->mtxatr & TA_CEILING) != TA_TFIFO;
 }
 
+static BOOL has_ceiling(const MTXCB *mtxcb) {
+  return (mtxcb->mtxatr & TA_CEILING) == TA_CEILING;
+}
+
+PRI tkmc_mtx_priority(TCB *tcb) {
+  PRI tskpri = tcb->bpri;
+  MTXCB *mtxcb;
+  tkmc_list_for_each_entry(mtxcb, &tcb->held_mtx, held_link) {
+    if (has_ceiling(mtxcb) && mtxcb->ceilpri < tskpri) {
+      tskpri = mtxcb->ceilpri;
+    }
+  }
+  return tskpri;
+}
+
+BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
+  MTXCB *mtxcb;
+  tkmc_list_for_each_entry(mtxcb, &tcb->held_mtx, held_link) {
+    if (has_ceiling(mtxcb) && bpri < mtxcb->ceilpri) {
+      return FALSE;
+    }
+  }
+  if (tcb->tskstat == TTS_WAI && tcb->tskwait == TTW_MTX) {
+    mtxcb = tcb->winfo.mutex.mtxcb;
+    if (has_ceiling(mtxcb) && bpri < mtxcb->ceilpri) {
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+// Gives the task the priority that the mutexes it holds call for. A running
+// task keeps the processor against the tasks of its new level.
+static void update_priority(TCB *tcb) {
+  const PRI tskpri = tkmc_mtx_priority(tcb);
+  if (tskpri != tcb->tskpri) {
+    tkmc_change_priority(tcb, tskpri, FALSE);
+  }
+}
+
 // Makes tcb the holder of a mutex that has none. Interrupts must be disabled.
 static void lock(MTXCB *mtxcb, TCB *tcb) {
   mtxcb->holder = tcb;
   tkmc_list_add_tail(&mtxcb->held_link, &tcb->held_mtx);
+  update_priority(tcb);
 }
 
-// Takes the mutex from its holder and gives it to the first waiter, if any,
-// which becomes ready. Interrupts must be disabled. The caller schedules.
-static void unlock(MTXCB *mtxcb) {
+// Takes the mutex from its holder, and gives it to the first waiter, if any,
+// which becomes ready. Interrupts must be disabled. The caller schedules. The
+// holder gets the priority of the mutexes it still holds, unless it is ending
+// (reprice FALSE).
+static void unlock(MTXCB *mtxcb, BOOL reprice) {
+  TCB *const holder = mtxcb->holder;
   tkmc_list_del(&mtxcb->held_link);
   tkmc_init_list_head(&mtxcb->held_link);
   mtxcb->holder = NULL;
+  if (reprice) {
+    update_priority(holder);
+  }
   if (!tkmc_list_empty(&mtxcb->wait_queue)) {
     TCB *first =
         tkmc_list_first_entry(&mtxcb->wait_queue, TCB, winfo.wait_queue);
@@ -63,7 +110,7 @@ static void unlock(MTXCB *mtxcb) {
 
 void tkmc_mtx_unlock_all(TCB *tcb) {
   while (!tkmc_list_empty(&tcb->held_mtx)) {
-    unlock(tkmc_list_first_entry(&tcb->held_mtx, MTXCB, held_link));
+    unlock(tkmc_list_first_entry(&tcb->held_mtx, MTXCB, held_link), FALSE);
   }
 }
 
@@ -150,9 +197,11 @@ ER tk_del_mtx(ID mtxid) {
         E_DLT);
   }
   if (mtxcb->holder != NULL) {
+    TCB *const holder = mtxcb->holder;
     tkmc_list_del(&mtxcb->held_link);
     tkmc_init_list_head(&mtxcb->held_link);
     mtxcb->holder = NULL;
+    update_priority(holder);
   }
 
   mtxcb->mtxid |= TKMC_NOEXS_MASK;
@@ -172,11 +221,15 @@ ER tk_del_mtx(ID mtxid) {
  * @param mtxid The mutex.
  * @param tmout TMO_POL, TMO_FEVR or a limit in milliseconds, counted as in
  *        tk_slp_tsk().
+ * Under TA_CEILING the holder runs at the ceiling of the mutex if that is above
+ * its priority, until it unlocks it.
+ *
  * @return E_OK; E_ID; E_PAR for a tmout below TMO_FEVR; E_CTX with interrupts
  *         disabled, without a task or in an ISR, checked before the mutex is
  *         looked at (see tk_wai_sem()); E_NOEXS; E_ILUSE when the caller holds
- *         the mutex already; E_TMOUT for a poll of a held mutex or a limit that
- *         ran out; E_RLWAI; E_DLT. A refusal changes nothing.
+ *         the mutex already, or its base priority is above the ceiling of a
+ *         TA_CEILING mutex (also for TMO_POL); E_TMOUT for a poll of a held
+ * mutex or a limit that ran out; E_RLWAI; E_DLT. A refusal changes nothing.
  */
 ER tk_loc_mtx(ID mtxid, TMO tmout) {
   if (!tkmc_id_in_range(mtxid, CFN_MAX_MTXID)) {
@@ -200,6 +253,10 @@ ER tk_loc_mtx(ID mtxid, TMO tmout) {
 
   TCB *tcb = current;
   if (mtxcb->holder == tcb) {
+    EI(intsts);
+    return E_ILUSE;
+  }
+  if (has_ceiling(mtxcb) && tcb->bpri < mtxcb->ceilpri) {
     EI(intsts);
     return E_ILUSE;
   }
@@ -253,7 +310,7 @@ ER tk_unl_mtx(ID mtxid) {
     return E_ILUSE;
   }
 
-  unlock(mtxcb);
+  unlock(mtxcb, TRUE);
   tkmc_dispatch_if_needed();
   EI(intsts);
   return E_OK;

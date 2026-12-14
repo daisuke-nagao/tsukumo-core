@@ -532,6 +532,16 @@ static void test_tk_del_mtx_ends_every_wait_and_frees_the_holder(void) {
   host_check_kernel_state();
 }
 
+// What tk_ext_tsk() does to a task around the unlock: it leaves the ready queue
+// and is dormant with the priority it was created with.
+static void end_task(ID tskid) {
+  TCB *tcb = host_tcb(tskid);
+  tkmc_mtx_unlock_all(tcb);
+  tkmc_list_del(&tcb->head);
+  tcb->tskstat = TTS_DMT;
+  tcb->tskpri = tcb->bpri = tcb->itskpri;
+}
+
 // When a task ends, each mutex it holds goes to the first task that waits for
 // it, and the others become free.
 static void test_the_end_of_a_task_unlocks_every_mutex_it_holds(void) {
@@ -542,7 +552,7 @@ static void test_the_end_of_a_task_unlocks_every_mutex_it_holds(void) {
   const ID waiter = wait_as(LEVEL_B, with_waiter, TMO_FEVR);
   host_tcb(waiter)->wupcause = E_SYS;
 
-  tkmc_mtx_unlock_all(host_tcb(owner));
+  end_task(owner);
   TEST_ASSERT_TRUE(is_ready(waiter));
   TEST_ASSERT_EQUAL(E_OK, host_tcb(waiter)->wupcause);
   TEST_ASSERT_TRUE(holds(waiter, with_waiter));
@@ -704,6 +714,235 @@ static void test_tk_ref_mtx_allows_no_current_task_and_task_di(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// TA_CEILING: the current priority follows the ceilings of the mutexes a task
+// holds.
+
+static PRI current_priority(ID tskid) { return host_tcb(tskid)->tskpri; }
+
+static BOOL first_in_ready_queue(ID tskid) {
+  return tkmc_ready_queue[host_tcb(tskid)->tskpri - 1].next ==
+         &host_tcb(tskid)->head;
+}
+
+// A task whose base priority is above the ceiling cannot lock the mutex, with
+// the time limit it would use or without, and a refusal changes nothing. A base
+// priority equal to the ceiling is fine.
+static void test_tk_loc_mtx_refuses_a_base_priority_above_the_ceiling(void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_B);
+  static const TMO tmouts[] = {TMO_POL, TMO_FEVR, 5};
+  const ID high = host_make_task(LEVEL_A);
+  host_set_current(high);
+  for (UINT i = 0; i < HOST_COUNT(tmouts); ++i) {
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    TEST_ASSERT_EQUAL(E_ILUSE, tk_loc_mtx(mtxid, tmouts[i]));
+    host_assert_unchanged(&before, "a base priority above the ceiling");
+  }
+  // Also when another task holds the mutex, so that the call would wait.
+  const ID owner = lock_as(LEVEL_B, mtxid);
+  host_set_current(high);
+  TEST_ASSERT_EQUAL(E_ILUSE, tk_loc_mtx(mtxid, TMO_FEVR));
+  TEST_ASSERT_EQUAL_UINT(TTS_RUN, host_tcb(high)->tskstat);
+  TEST_ASSERT_EQUAL(owner, tkmc_mtxcbs[mtxid - 1].holder->tskid);
+  host_check_kernel_state();
+}
+
+// The holder runs at the ceiling while it holds the mutex, ahead of the tasks
+// of that level that were ready already, and goes back to its base priority at
+// the unlock.
+static void test_ta_ceiling_raises_the_holder_and_the_unlock_restores_it(void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_A);
+  const ID peer = host_make_task(LEVEL_A);
+  const ID owner = lock_as(LEVEL_C, mtxid);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, current_priority(owner));
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, host_tcb(owner)->bpri);
+  TEST_ASSERT_TRUE(first_in_ready_queue(owner));
+  TEST_ASSERT_TRUE(is_ready(peer));
+  host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, current_priority(owner));
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, host_tcb(owner)->bpri);
+  TEST_ASSERT_TRUE(first_in_ready_queue(owner));
+  host_check_kernel_state();
+}
+
+// A ceiling equal to the base priority changes nothing, a ceiling above it
+// raises the holder, and the other kinds of mutex never change a priority.
+static void test_only_a_ceiling_below_the_priority_changes_it(void) {
+  static const struct {
+    const char *name;
+    ATR mtxatr;
+    PRI ceilpri;
+    PRI base;
+    PRI expected;
+  } rows[] = {
+      {"the ceiling is the base priority", TA_CEILING, LEVEL_B, LEVEL_B,
+       LEVEL_B},
+      {"the ceiling is above the base priority", TA_CEILING, LEVEL_A, LEVEL_B,
+       LEVEL_A},
+      {"TA_TFIFO", TA_TFIFO, 0, LEVEL_C, LEVEL_C},
+      {"TA_TPRI", TA_TPRI, 0, LEVEL_C, LEVEL_C},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID mtxid = create_mutex(rows[i].mtxatr, rows[i].ceilpri);
+    const ID owner = lock_as(rows[i].base, mtxid);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(rows[i].expected, current_priority(owner),
+                                  where);
+    host_check_kernel_state();
+  }
+}
+
+// Each unlock lowers the priority to the highest ceiling that is left, and the
+// last one to the base priority. A mutex of another kind that the task holds
+// does not count.
+static void test_each_unlock_lowers_to_the_highest_ceiling_left(void) {
+  const ID high = create_mutex(TA_CEILING, LEVEL_A);
+  const ID low = create_mutex(TA_CEILING, LEVEL_B);
+  const ID plain = create_mutex(TA_TPRI, 0);
+  const ID owner = lock_as(LEVEL_C, low);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(plain, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, current_priority(owner));
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(high, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, current_priority(owner));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(high));
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, current_priority(owner));
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(plain));
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, current_priority(owner));
+  host_check_kernel_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(low));
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, current_priority(owner));
+  host_check_kernel_state();
+}
+
+// The unlock gives the mutex to a waiter, which takes the ceiling at once; it
+// outranks the caller, so it runs.
+static void test_the_unlock_raises_the_new_holder_to_the_ceiling(void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_A);
+  const ID owner = lock_as(LEVEL_B, mtxid);
+  const ID waiter = wait_as(LEVEL_C, mtxid, TMO_FEVR);
+  host_set_current(owner);
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, current_priority(waiter));
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, host_tcb(waiter)->bpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, current_priority(owner));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(waiter), next);
+  host_check_kernel_state();
+}
+
+// The end of a task and the delete of a mutex also lower the holder.
+static void test_the_end_and_the_delete_lower_the_holder(void) {
+  const ID doomed = create_mutex(TA_CEILING, LEVEL_A);
+  const ID kept = create_mutex(TA_CEILING, LEVEL_B);
+  const ID holder = lock_as(LEVEL_C, doomed);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(kept, TMO_POL));
+  const ID waiter = wait_as(LEVEL_C, kept, TMO_FEVR);
+  host_set_current(holder);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, current_priority(holder));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(doomed));
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, current_priority(holder));
+  host_check_kernel_state();
+
+  end_task(holder);
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, current_priority(waiter));
+  TEST_ASSERT_TRUE(holds(waiter, kept));
+  host_check_kernel_state();
+}
+
+// tk_chg_pri() refuses a base priority above the ceiling of a CEILING mutex
+// that the task holds or waits for, and changes nothing. A base priority at the
+// ceiling or below it is accepted.
+static void test_tk_chg_pri_refuses_a_base_priority_above_a_ceiling(void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_B);
+  const ID plain = create_mutex(TA_TFIFO, 0);
+  const ID other = host_make_task(LEVEL_C);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  const ID waiter = wait_as(LEVEL_C, mtxid, TMO_FEVR);
+  static const struct {
+    const char *name;
+    BOOL waiting; // The target waits for the mutex; otherwise it holds it
+    PRI tskpri;
+    ER expected;
+  } rows[] = {
+      {"holder: above the ceiling", FALSE, LEVEL_A, E_ILUSE},
+      {"holder: priority 1", FALSE, 1, E_ILUSE},
+      {"waiter: above the ceiling", TRUE, LEVEL_A, E_ILUSE},
+      {"holder: at the ceiling", FALSE, LEVEL_B, E_OK},
+      {"waiter: at the ceiling", TRUE, LEVEL_B, E_OK},
+      {"holder: below the ceiling", FALSE, LEVEL_C, E_OK},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    const ID target = rows[i].waiting ? waiter : holder;
+    host_set_current(other);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    const ER result = tk_chg_pri(target, rows[i].tskpri);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    if (result == E_ILUSE) {
+      host_assert_unchanged(&before, where);
+    } else {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(rows[i].tskpri, host_tcb(target)->bpri,
+                                    where);
+    }
+    host_check_kernel_state();
+  }
+  // A mutex of another kind sets no ceiling.
+  host_set_current(other);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(plain, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(other, 1));
+  TEST_ASSERT_EQUAL_INT(1, current_priority(other));
+
+  // TPRI_INI is the priority that the task was created with: above the
+  // ceiling for a task that locked the mutex after it changed its priority.
+  const ID created_high = host_make_task(LEVEL_A);
+  host_set_current(created_high);
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(TSK_SELF, LEVEL_C));
+  const ID second = create_mutex(TA_CEILING, LEVEL_B);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(second, TMO_POL));
+  TEST_ASSERT_EQUAL(E_ILUSE, tk_chg_pri(TSK_SELF, TPRI_INI));
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, host_tcb(created_high)->bpri);
+  host_check_kernel_state();
+}
+
+// A holder that runs above its base priority because of a ceiling keeps that
+// priority when its base priority changes; the current priority is the higher
+// of the base priority and the ceiling.
+static void test_tk_chg_pri_keeps_the_ceiling_boost(void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_B);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, current_priority(holder));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(holder, LEVEL_C - 1));
+  TEST_ASSERT_EQUAL_INT(LEVEL_C - 1, host_tcb(holder)->bpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, current_priority(holder));
+  host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_EQUAL_INT(LEVEL_C - 1, current_priority(holder));
+  host_check_kernel_state();
+}
+
+// A running holder that is raised or lowered by a mutex keeps the processor
+// against the tasks of its new level (the specification leaves the order to the
+// implementation, and a change of order there is a task switch for nothing),
+// where tk_chg_pri() puts the caller at the end of its level.
+static void test_a_mutex_does_not_make_the_running_holder_yield(void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_B);
+  const ID peer = host_make_task(LEVEL_B);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  TEST_ASSERT_TRUE(first_in_ready_queue(holder));
+  TEST_ASSERT_TRUE(is_ready(peer));
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_TRUE(first_in_ready_queue(holder));
+  host_check_kernel_state();
+}
+
 void run_mutex_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mtx_checks_arguments_before_isr_and_limit);
@@ -725,4 +964,13 @@ void run_mutex_tests(void) {
   RUN_TEST(test_tk_ref_mtx_reports_the_holder_and_the_first_waiter);
   RUN_TEST(test_tk_ref_mtx_drops_a_waiter_that_leaves);
   RUN_TEST(test_tk_ref_mtx_allows_no_current_task_and_task_di);
+  RUN_TEST(test_tk_loc_mtx_refuses_a_base_priority_above_the_ceiling);
+  RUN_TEST(test_ta_ceiling_raises_the_holder_and_the_unlock_restores_it);
+  RUN_TEST(test_only_a_ceiling_below_the_priority_changes_it);
+  RUN_TEST(test_each_unlock_lowers_to_the_highest_ceiling_left);
+  RUN_TEST(test_the_unlock_raises_the_new_holder_to_the_ceiling);
+  RUN_TEST(test_the_end_and_the_delete_lower_the_holder);
+  RUN_TEST(test_tk_chg_pri_refuses_a_base_priority_above_a_ceiling);
+  RUN_TEST(test_tk_chg_pri_keeps_the_ceiling_boost);
+  RUN_TEST(test_a_mutex_does_not_make_the_running_holder_yield);
 }

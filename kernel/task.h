@@ -121,10 +121,15 @@ extern void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb,
                                BOOL by_priority);
 
 /**
- * @brief Give a task a new current priority and put it in its new place: at the
- * end of the ready queue of its priority if it is ready or running, and, if it
- * waits on a queue in the order of priority, behind the tasks of its priority
- * on that queue.
+ * @brief Give a task a new current priority and put it in its new place: in the
+ * ready queue of its priority if it is ready or running, and, if it waits on a
+ * queue in the order of priority, behind the tasks of its priority on that
+ * queue.
+ *
+ * In the ready queue the task goes to the end, so that it yields to the tasks
+ * of its level (tk_chg_pri()), unless to_the_end is FALSE and the task runs: it
+ * then goes first, so that a change that a mutex makes is no task switch for
+ * nothing. The specification leaves that order to the implementation.
  *
  * A wait queue that has a new first task may serve it (a semaphore waiter under
  * TA_FIRST whose request now fits, a message buffer sender whose message now
@@ -134,8 +139,9 @@ extern void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb,
  *
  * @param tcb A task that exists.
  * @param tskpri The new current priority, 1 to CFN_MAX_PRI.
+ * @param to_the_end See above.
  */
-extern void tkmc_change_priority(TCB *tcb, PRI tskpri);
+extern void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end);
 
 // Ends the wait of a task and makes it ready, with the given wake-up cause. It
 // takes the task off the timer queue and off the wait queue of the object it

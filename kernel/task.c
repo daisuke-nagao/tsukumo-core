@@ -276,11 +276,15 @@ void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb, BOOL by_priority) {
 }
 
 // See task.h.
-void tkmc_change_priority(TCB *tcb, PRI tskpri) {
+void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
   tcb->tskpri = tskpri;
   if (tcb->tskstat == TTS_RDY || tcb->tskstat == TTS_RUN) {
     tkmc_list_del(&tcb->head);
-    tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
+    if (to_the_end || tcb->tskstat != TTS_RUN) {
+      tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
+    } else {
+      tkmc_list_add(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
+    }
     return;
   }
   if (tcb->tskstat != TTS_WAI || tkmc_list_empty(&tcb->winfo.wait_queue) ||
@@ -745,10 +749,15 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
  *
  * @param tskid The task, or TSK_SELF from a task.
  * @param tskpri 1 to CFN_MAX_PRI, or TPRI_INI for the priority of tk_cre_tsk().
+ * A task that runs above its base priority because of a mutex keeps the
+ * priority of the mutex, and does not yield (the specification applies the
+ * change of order only when the current priority is the base priority).
+ *
  * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
  *         before the first task; E_PAR for a priority out of range; E_CTX in an
- *         ISR; E_NOEXS. They are checked in this order. A refusal changes
- *         nothing.
+ *         ISR; E_NOEXS; E_ILUSE for a priority above the ceiling of a
+ *         TA_CEILING mutex that the task holds or waits for. They are checked
+ *         in this order. A refusal changes nothing.
  */
 ER tk_chg_pri(ID tskid, PRI tskpri) {
   if (tskid == TSK_SELF) {
@@ -775,8 +784,17 @@ ER tk_chg_pri(ID tskid, PRI tskpri) {
   if (tskpri == TPRI_INI) {
     tskpri = tcb->itskpri;
   }
+  if (!tkmc_mtx_allows_base_priority(tcb, tskpri)) {
+    EI(intsts);
+    return E_ILUSE;
+  }
   tcb->bpri = tskpri;
-  tkmc_change_priority(tcb, tskpri);
+  const PRI effective = tkmc_mtx_priority(tcb);
+  if (effective == tskpri) {
+    tkmc_change_priority(tcb, tskpri, TRUE);
+  } else if (effective != tcb->tskpri) {
+    tkmc_change_priority(tcb, effective, FALSE);
+  }
   tkmc_dispatch_if_needed();
   EI(intsts);
   return E_OK;

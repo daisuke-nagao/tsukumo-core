@@ -37,6 +37,16 @@ extern tkmc_list_head tkmc_free_mtxcb;
 
 extern void tkmc_init_mtxcb(void);
 
+// The priority the task has under the strict rule of the specification: its
+// base priority, or the highest ceiling of the TA_CEILING mutexes it holds if
+// that is higher. Interrupts must be disabled.
+extern PRI tkmc_mtx_priority(struct TCB *tcb);
+
+// Whether the task may take bpri as its base priority: not above (in rank) the
+// ceiling of a TA_CEILING mutex that it holds or waits for. Interrupts must be
+// disabled.
+extern BOOL tkmc_mtx_allows_base_priority(struct TCB *tcb, PRI bpri);
+
 // Unlocks every mutex the task holds, each going to its first waiter (which
 // becomes ready). Called when a task ends. Interrupts must be disabled. The
 // caller schedules.

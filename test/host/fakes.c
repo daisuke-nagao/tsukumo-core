@@ -388,6 +388,16 @@ static void check_mutexes(void) {
   for (UINT i = 0; i < CFN_MAX_TSKID; ++i) {
     const TCB *tcb = &tkmc_tcbs[i];
     check_ring(&tcb->held_mtx);
+    if (tcb->tskstat == TTS_RDY || tcb->tskstat == TTS_RUN ||
+        tcb->tskstat == TTS_WAI) {
+      // The strict rule: the current priority follows the mutexes at once.
+      TEST_ASSERT_EQUAL_INT_MESSAGE(
+          tkmc_mtx_priority((TCB *)tcb), tcb->tskpri,
+          "the current priority is not what the mutexes call for");
+      TEST_ASSERT_TRUE_MESSAGE(
+          tkmc_mtx_allows_base_priority((TCB *)tcb, tcb->bpri),
+          "a base priority is above the ceiling of a mutex");
+    }
     for (const tkmc_list_head *pos = tcb->held_mtx.next; pos != &tcb->held_mtx;
          pos = pos->next) {
       const MTXCB *mtxcb =
