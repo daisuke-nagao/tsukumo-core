@@ -585,6 +585,20 @@ static void handle_pending_ticks(UINT ticks) {
   host_leave(context);
 }
 
+// The last tick before 2^32 ms is at 4294967290 ms. A 15 ms cycle
+// puts the next deadline at 4294967305 ms, between the next two ticks.
+static void test_cyclic_handler_keeps_phase_across_the_ms_low_word_wrap(void) {
+  reset_calls();
+  const UINT last_tick = 429496729u;
+  const ID id = create(TA_HLNG | TA_STA, 15, 4294967280u);
+  host_mtime += (UD)last_tick * HOST_TICK;
+  handle_pending_ticks(last_tick);
+  TEST_ASSERT_EQUAL_UINT(5, refer(id).lfttim);
+  tick(3);
+  const UINT expected[] = {last_tick, last_tick + 2, last_tick + 3};
+  expect_calls(expected, HOST_COUNT(expected), "millisecond low word wrap");
+}
+
 // tk_cre_cyc() and tk_sta_cyc() count from the operating time with the ticks
 // that are pending, as tk_get_otm() does, so the handler is not called before
 // its phase or cycle has passed.
@@ -773,6 +787,7 @@ void run_cyclic_tests(void) {
   RUN_TEST(test_tk_ref_cyc_works_in_isr_and_in_own_handler);
   RUN_TEST(test_tk_ref_cyc_checks_id_then_packet_then_existence);
   RUN_TEST(test_cyclic_handlers_in_every_slot_are_called_on_own_cycles);
+  RUN_TEST(test_cyclic_handler_keeps_phase_across_the_ms_low_word_wrap);
   RUN_TEST(test_cyclic_times_count_pending_ticks_on_create_and_start);
   RUN_TEST(test_cyclic_handler_runs_after_waits_that_end_at_same_tick);
   RUN_TEST(test_tk_sta_cyc_with_ta_phs_skips_times_passed_while_stopped);
