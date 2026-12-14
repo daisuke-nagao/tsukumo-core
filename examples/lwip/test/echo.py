@@ -118,6 +118,13 @@ def echo(host_port, payload, timeout):
     return None
 
 
+def case_mutex_lifts_its_holder(guest, host_port):
+    """A task that waits for a lwIP mutex lifts the lower task that holds it."""
+    if not guest.wait_for("MUTEX INHERIT OK", PING_TIMEOUT_S):
+        return "no MUTEX INHERIT OK within %.0f s" % PING_TIMEOUT_S
+    return None
+
+
 def case_echoes_udp_datagrams(guest, host_port):
     """A datagram sent to the forwarded port comes back unchanged from UDP port 7."""
     payload = b"tsukumo-core lwip echo"
@@ -183,6 +190,7 @@ def case_guest_reports_no_failure(guest, host_port):
 CASES = [
     case_boots_and_reports_ready,
     case_pings_the_gateway,
+    case_mutex_lifts_its_holder,
     case_echoes_udp_datagrams,
     case_echoes_datagrams_of_every_size,
     case_echoes_many_datagrams_in_a_row,

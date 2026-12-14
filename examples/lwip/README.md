@@ -11,7 +11,7 @@ A small application that runs [lwIP](https://savannah.nongnu.org/projects/lwip/)
 subdirectory, the way
 [Using tsukumo-core as a library](../../docs/developer/library-structure.md)
 describes, and shows that the threaded lwIP (`NO_SYS 0`) runs on the
-semaphores, tasks and interrupts of the kernel.
+semaphores, mutexes, tasks and interrupts of the kernel.
 
 What it does, with the address `10.0.2.15` that QEMU's user-mode network gives
 a guest:
@@ -22,7 +22,7 @@ a guest:
   the host to it (`hostfwd`), so the host can talk to it.
 
 The features of lwIP are IPv4, ARP, ICMP, UDP and the socket API. TCP, DHCP
-and DNS are off (`lwipopts.h`). A Debug build uses about 197 KiB of the 520 KiB
+and DNS are off (`lwipopts.h`). A Debug build uses about 203 KiB of the 520 KiB
 of RAM that the board's linker script gives.
 
 ## Build and run
@@ -57,7 +57,8 @@ there.
 
 [test/echo.py](test/echo.py) starts QEMU, reads the serial port and sends a
 datagram to the forwarded port. It checks these promises: the example boots
-and prints `LWIP READY`, the guest gets a reply from the gateway, datagrams of
+and prints `LWIP READY`, the guest gets a reply from the gateway, a task that
+waits for a lwIP mutex lifts the lower task that holds it, datagrams of
 1, 1024, 1025 and 1472 bytes (one full Ethernet frame) come back unchanged, 40
 datagrams in a row all come back, and the guest never prints a line with
 `:FAIL:`. When `LWIP_DIR` is set at the configuration of this repository's
@@ -84,19 +85,17 @@ The CI of this repository does not run it, because it needs the lwIP clone.
 | [libc_min.c](libc_min.c), [libc/](libc) | The few C library functions and headers that lwIP needs, since there is no C library. |
 | [virtio_net.h](virtio_net.h) | The interface of the driver: the function that initializes the network interface. |
 | [test/echo.py](test/echo.py) | The test on QEMU (see Test). |
-| [main.c](main.c) | `usermain()`, the network interface, the ping and the echo task. |
+| [main.c](main.c) | `usermain()`, the network interface, the ping, the check of the mutex and the echo task. |
 
-The kernel has no mutex and no bounded queue of pointers, so `sys_arch.c`
-makes them. A semaphore is a kernel semaphore. A mailbox is a ring buffer with
-one semaphore that counts its messages and one that counts its free slots, and
-`sys_arch_protect()` disables interrupts with `DI()`. A mutex is a semaphore
-(`LWIP_COMPAT_MUTEX`).
+The kernel has no bounded queue of pointers, so `sys_arch.c` makes one. A
+semaphore is a kernel semaphore, and a mutex is a kernel mutex with priority
+inheritance (`TA_INHERIT`): a task of low priority that holds the core lock of
+lwIP runs at the priority of the highest task that waits for it. A mailbox is a
+ring buffer with one semaphore that counts its messages and one that counts its
+free slots, and `sys_arch_protect()` disables interrupts with `DI()`.
 
 ## Limits
 
-- A semaphore does not lift the priority of its holder, so a task of low
-  priority that holds the core lock of lwIP can delay a task of higher
-  priority.
 - There is one `errno` for the whole system. The code of the example reads the
   return values of the socket functions.
 - The receive path takes one frame per pbuf and drops a frame when the pool of

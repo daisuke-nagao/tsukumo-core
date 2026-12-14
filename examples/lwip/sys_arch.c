@@ -5,11 +5,10 @@
  */
 
 // The port of lwIP to the kernel: semaphores, mailboxes, threads, the time and
-// the protection of shared data, from the semaphores and tasks of the kernel
-// and from DI()/EI(). The kernel has no mutex and no mailbox of the kind that
-// lwIP needs (a bounded queue of pointers), so lwIP's mutexes are semaphores
-// (LWIP_COMPAT_MUTEX) and a mailbox is a ring buffer with one semaphore that
-// counts its messages and one that counts its free slots.
+// the protection of shared data, from the semaphores, mutexes and tasks of the
+// kernel and from DI()/EI(). The kernel has no mailbox of the kind that lwIP
+// needs (a bounded queue of pointers), so a mailbox is a ring buffer with one
+// semaphore that counts its messages and one that counts its free slots.
 
 #include <tk/tkernel.h>
 
@@ -135,6 +134,42 @@ void sys_sem_free(sys_sem_t *sem) {
 int sys_sem_valid(sys_sem_t *sem) { return sem->id > 0; }
 
 void sys_sem_set_invalid(sys_sem_t *sem) { sem->id = 0; }
+
+// The mutexes of lwIP (the lock of the core, the heap) are kernel mutexes with
+// priority inheritance: a task of low priority that holds one runs at the
+// priority of the highest task that waits for it. lwIP never takes a mutex
+// twice in one task, which the kernel refuses (E_ILUSE).
+err_t sys_mutex_new(sys_mutex_t *mutex) {
+  T_CMTX cmtx = {.exinf = NULL, .mtxatr = TA_INHERIT, .ceilpri = 0};
+  ID id = tk_cre_mtx(&cmtx);
+  if (id <= 0) {
+    mutex->id = 0;
+    return ERR_MEM;
+  }
+  mutex->id = id;
+  return ERR_OK;
+}
+
+void sys_mutex_lock(sys_mutex_t *mutex) {
+  ER error = tk_loc_mtx(mutex->id, TMO_FEVR);
+  LWIP_ASSERT("sys_mutex_lock", error == E_OK);
+  (void)error;
+}
+
+void sys_mutex_unlock(sys_mutex_t *mutex) {
+  ER error = tk_unl_mtx(mutex->id);
+  LWIP_ASSERT("sys_mutex_unlock", error == E_OK);
+  (void)error;
+}
+
+void sys_mutex_free(sys_mutex_t *mutex) {
+  tk_del_mtx(mutex->id);
+  mutex->id = 0;
+}
+
+int sys_mutex_valid(sys_mutex_t *mutex) { return mutex->id > 0; }
+
+void sys_mutex_set_invalid(sys_mutex_t *mutex) { mutex->id = 0; }
 
 struct sys_mbox {
   void **ring;

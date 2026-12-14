@@ -147,6 +147,67 @@ static BOOL start_task(FP entry, PRI priority, UW *stack, SZ stack_bytes) {
   return task > 0 && tk_sta_tsk(task, 0) == E_OK;
 }
 
+enum {
+  CHECK_STACK_BYTES = 1024,
+  LOW_PRIORITY = 12,
+  MID_PRIORITY = 10,
+  MID_SPIN_MS = 100
+};
+static UW s_low_stack[CHECK_STACK_BYTES / sizeof(UW)]
+    __attribute__((aligned(16)));
+static UW s_mid_stack[CHECK_STACK_BYTES / sizeof(UW)]
+    __attribute__((aligned(16)));
+static sys_mutex_t s_check_mutex;
+static sys_sem_t s_check_held;
+static volatile BOOL s_mid_done;
+
+static void low_task(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  sys_mutex_lock(&s_check_mutex);
+  sys_sem_signal(&s_check_held);
+  sys_mutex_unlock(&s_check_mutex);
+  tk_exd_tsk();
+}
+
+// Keeps the processor for MID_SPIN_MS, as a task of middle priority that has
+// work to do.
+static void mid_task(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  u32_t end = sys_now() + MID_SPIN_MS;
+  while ((s32_t)(sys_now() - end) < 0) {
+  }
+  s_mid_done = TRUE;
+  tk_exd_tsk();
+}
+
+// A task of low priority holds a mutex of lwIP, and a task of middle priority
+// is ready. The calling task has the highest priority and waits for the mutex.
+// It gets it before the middle task has finished only if the mutex lifts the
+// holder to the priority of the waiter.
+static BOOL mutex_lifts_its_holder(void) {
+  sys_mutex_new(&s_check_mutex);
+  sys_sem_new(&s_check_held, 0);
+  s_mid_done = FALSE;
+  BOOL started =
+      start_task((FP)low_task, LOW_PRIORITY, s_low_stack, CHECK_STACK_BYTES);
+  if (started) {
+    sys_arch_sem_wait(&s_check_held, 0);
+    started =
+        start_task((FP)mid_task, MID_PRIORITY, s_mid_stack, CHECK_STACK_BYTES);
+  }
+  BOOL lifted = FALSE;
+  if (started) {
+    sys_mutex_lock(&s_check_mutex);
+    lifted = !s_mid_done;
+    sys_mutex_unlock(&s_check_mutex);
+  }
+  sys_sem_free(&s_check_held);
+  sys_mutex_free(&s_check_mutex);
+  return lifted;
+}
+
 static void app_task(INT stacd, void *exinf) {
   (void)stacd;
   (void)exinf;
@@ -165,6 +226,10 @@ static void app_task(INT stacd, void *exinf) {
   }
   lwip_port_puts("LWIP READY\n");
   lwip_port_puts(ping_gateway() ? "PING OK\n" : ":FAIL:no reply to ping\n");
+  lwip_port_puts(mutex_lifts_its_holder()
+                     ? "MUTEX INHERIT OK\n"
+                     : ":FAIL:a waiting task did not lift the holder of a "
+                       "mutex\n");
   tk_exd_tsk();
 }
 

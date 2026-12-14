@@ -33,12 +33,6 @@
 #define LWIP_SO_RCVTIMEO 1
 #define LWIP_SO_SNDRCVTIMEO_NONSTANDARD 1
 
-// The kernel has no mutex: lwIP uses semaphores for its mutexes. A semaphore
-// does not lift the priority of its holder, so a task of low priority that
-// holds the core lock of lwIP can delay one of higher priority. lwIP refuses
-// this unless it is allowed.
-#define LWIP_COMPAT_MUTEX 1
-#define LWIP_COMPAT_MUTEX_ALLOWED 1
 // There is one errno of the whole system (sys_arch.c).
 #define LWIP_PROVIDE_ERRNO 1
 

@@ -20,6 +20,11 @@ typedef struct {
   int id;
 } sys_sem_t;
 
+// id is the ID of the kernel's mutex, or 0 for none.
+typedef struct {
+  int id;
+} sys_mutex_t;
+
 struct sys_mbox;
 typedef struct sys_mbox *sys_mbox_t;
 
