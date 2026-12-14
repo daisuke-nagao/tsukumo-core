@@ -69,15 +69,23 @@ test_tk_chg_pri_refuses_in_order_id_then_priority_then_existence(void) {
   };
   host_snapshot_t before;
   host_take_snapshot(&before);
-  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
-    ID id = rows[i].id;
-    if (rows[i].which == EXISTING) {
+  // Each refusal is made with interrupts on and with a task's interrupts off,
+  // and leaves them as the caller had them.
+  for (UINT i = 0; i < 2 * HOST_COUNT(rows); ++i) {
+    const BOOL interrupts_off = i >= HOST_COUNT(rows);
+    const UINT row = i % HOST_COUNT(rows);
+    ID id = rows[row].id;
+    if (rows[row].which == EXISTING) {
       id = existing;
-    } else if (rows[i].which == MISSING) {
+    } else if (rows[row].which == MISSING) {
       id = missing;
     }
-    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, tk_chg_pri(id, rows[i].tskpri),
-                              rows[i].name);
+    host_context_t entered = host_enter(FALSE, interrupts_off);
+    const ER result = tk_chg_pri(id, rows[row].tskpri);
+    TEST_ASSERT_EQUAL_MESSAGE(interrupts_off, !host_interrupts_enabled(),
+                              rows[row].name);
+    host_leave(entered);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[row].expected, result, rows[row].name);
   }
   host_assert_unchanged(&before, "a refused tk_chg_pri changes nothing");
   host_check_kernel_state();

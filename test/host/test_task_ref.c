@@ -287,18 +287,25 @@ test_tk_ref_tsk_refuses_in_order_id_then_packet_then_existence(void) {
   };
   host_snapshot_t before;
   host_take_snapshot(&before);
-  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
-    ID id = rows[i].id;
-    if (rows[i].id_is_existing) {
+  // Each refusal is made with interrupts on and with a task's interrupts off,
+  // and leaves them as the caller had them.
+  for (UINT i = 0; i < 2 * HOST_COUNT(rows); ++i) {
+    const BOOL interrupts_off = i >= HOST_COUNT(rows);
+    const UINT row = i % HOST_COUNT(rows);
+    ID id = rows[row].id;
+    if (rows[row].id_is_existing) {
       id = existing;
     } else if (id == 0) {
       id = missing;
     }
     T_RTSK packet = poisoned();
-    TEST_ASSERT_EQUAL_MESSAGE(
-        rows[i].expected, tk_ref_tsk(id, rows[i].null_packet ? NULL : &packet),
-        rows[i].name);
-    assert_untouched(&packet, rows[i].name);
+    host_context_t entered = host_enter(FALSE, interrupts_off);
+    const ER result = tk_ref_tsk(id, rows[row].null_packet ? NULL : &packet);
+    TEST_ASSERT_EQUAL_MESSAGE(interrupts_off, !host_interrupts_enabled(),
+                              rows[row].name);
+    host_leave(entered);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[row].expected, result, rows[row].name);
+    assert_untouched(&packet, rows[row].name);
   }
   host_assert_unchanged(&before, "a refused tk_ref_tsk changes nothing");
   host_check_kernel_state();
