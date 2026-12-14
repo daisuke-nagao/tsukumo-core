@@ -7,31 +7,55 @@
 #ifndef UUID_0194865E_691A_7E72_BAEC_34AA8041878E
 #define UUID_0194865E_691A_7E72_BAEC_34AA8041878E
 
+/*
+ * The configuration of the kernel. An application changes a value by defining
+ * it in a tsukumo_config.h of its own, in the directory given as
+ * TSUKUMO_CONFIG_DIR (CMake). The file is read first, and a value that it does
+ * not define keeps the default below.
+ */
+#ifdef __has_include
+#if __has_include(<tsukumo_config.h>)
+#include <tsukumo_config.h>
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
 
 /* Maximum task priority (also reflected in service profile item
  * TK_MAX_TSKPRI)*/
+#ifndef CFN_MAX_PRI
 #define CFN_MAX_PRI 16
+#endif
 _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
                                   "to 16, as required by TK_MAX_TSKPRI.");
 
 /* Maximum number of tasks */
+#ifndef CFN_MAX_TSKID
 #define CFN_MAX_TSKID 32
+#endif
 
 /* Maximum number of semaphores */
+#ifndef CFN_MAX_SEMID
 #define CFN_MAX_SEMID 16
+#endif
 
 /* Maximum number of event flags */
+#ifndef CFN_MAX_FLGID
 #define CFN_MAX_FLGID 16
+#endif
 
 /* Maximum number of mailboxes */
+#ifndef CFN_MAX_MBXID
 #define CFN_MAX_MBXID 8
+#endif
 
 /* Number of interrupt numbers (PLIC source IDs). Number 0 does not exist, so
  * the highest one is CFN_MAX_INTNO - 1. */
+#ifndef CFN_MAX_INTNO
 #define CFN_MAX_INTNO 32
+#endif
 
 /* Settings defined by the specification but not yet implemented by this
  * kernel. Defining these has no effect. */
@@ -47,13 +71,17 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 /* Maximum number of mutexes */
 // #define CFN_MAX_MTXID 4
 /* Maximum number of message buffers */
+#ifndef CFN_MAX_MBFID
 #define CFN_MAX_MBFID 8
+#endif
 /* Maximum number of fixed-size memory pools */
 // #define CFN_MAX_MPFID 8
 /* Maximum number of variable-size memory pools */
 // #define CFN_MAX_MPLID 4
 /* Maximum number of cyclic handlers */
+#ifndef CFN_MAX_CYCID
 #define CFN_MAX_CYCID 4
+#endif
 /* Maximum number of alarm handlers */
 // #define CFN_MAX_ALMID 8
 /* Maximum number of subsystems */
