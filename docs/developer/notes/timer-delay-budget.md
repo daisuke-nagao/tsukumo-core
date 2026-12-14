@@ -228,9 +228,9 @@ one limit: 25731 against 21439 in `debug`. The 29 extra edges the call counts
 account for about 2640 of the 4292 extra instructions, at 91 each. On time,
 with the waits spread over 29 calls, each call is cheap.
 
-The two scans stay because every case is inside the budget with them, but the
-`qemu-mutex-cost` case with every task timed, which is over the budget in
-`debug` (see above). A merge
+The two scans stay because every case is inside the budget with them. The
+exception is the `qemu-mutex-cost` case with every task timed, which is over
+the budget in `debug` (see above). A merge
 of them would have to keep two rules: ties in the queue go in queue order, and
 the queue is scanned again after each wait ends, because ending a wait can
 take other entries off the timer queue.

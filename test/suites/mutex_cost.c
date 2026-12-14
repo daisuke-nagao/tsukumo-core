@@ -437,7 +437,7 @@ static ID create_counting_semaphore(UINT count) {
 
 // The case builds a chain whose tasks all have the lowest level, `count`
 // waiters of one level each for the mutex of its top hop, which begin their
-// waits in one tick, and, if `fillers` is not 0, that many sleepers and a time
+// waits in one tick, and, if `all_timed`, TIMEOUT_FILLERS sleepers and a time
 // limit for the waits of the chain and of the case, so that every task but
 // idle is on the timer queue. The best waiter is the first of the timer queue,
 // and so the first to end, as every wait has the same limit: each time-out
@@ -446,8 +446,9 @@ static ID create_counting_semaphore(UINT count) {
 // wait and that it took the holders from the best level to the level of the
 // chain. Returns the instructions of the worst call of the handler, which is
 // the one that ends them all.
-static UW instructions_for_timeouts(UINT count, UINT fillers) {
-  const TMO rest_limit = fillers != 0 ? LONG_LIMIT_MS : TMO_FEVR;
+static UW instructions_for_timeouts(UINT count, BOOL all_timed) {
+  const UINT fillers = all_timed ? TIMEOUT_FILLERS : 0;
+  const TMO rest_limit = all_timed ? LONG_LIMIT_MS : TMO_FEVR;
   build_chain(CHAIN_DEPTH, TIMEOUT_CHAIN_PRIORITY, 0, rest_limit);
   s_signal = create_counting_semaphore(count);
   s_done = create_counting_semaphore(count);
@@ -504,13 +505,13 @@ static UW instructions_for_timeouts(UINT count, UINT fillers) {
 static UW s_one_time_out;
 static UW s_lowering_a_chain;
 // The cost of the call with the most waiters and nothing else on the timer
-// queue, for the case with the sleepers to compare with.
+// queue, for the case with every task timed to compare with.
 static UW s_many_time_outs;
 
 static void time_out_of_one_waiter_in_the_handler_stays_within_budget(void) {
   s_reached = 0;
   s_lowering_a_chain = instructions_to_lower_a_chain(CHAIN_DEPTH);
-  s_one_time_out = instructions_for_timeouts(1, 0);
+  s_one_time_out = instructions_for_timeouts(1, FALSE);
   report("the timer handler ending time-outs", 1, s_one_time_out);
   TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(0, s_lowering_a_chain,
                                         "minstret does not count");
@@ -528,7 +529,7 @@ static void time_out_of_one_waiter_in_the_handler_stays_within_budget(void) {
 static void
 time_outs_of_many_waiters_in_one_handler_call_stay_within_budget(void) {
   s_reached = 0;
-  s_many_time_outs = instructions_for_timeouts(TIMEOUT_WAITERS, 0);
+  s_many_time_outs = instructions_for_timeouts(TIMEOUT_WAITERS, FALSE);
   report("the timer handler ending time-outs", TIMEOUT_WAITERS,
          s_many_time_outs);
   TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(
@@ -552,7 +553,7 @@ time_outs_of_many_waiters_in_one_handler_call_stay_within_budget(void) {
 static void
 time_outs_with_every_task_timed_stay_within_budget_when_optimized(void) {
   s_reached = 0;
-  const UW used = instructions_for_timeouts(TIMEOUT_WAITERS, TIMEOUT_FILLERS);
+  const UW used = instructions_for_timeouts(TIMEOUT_WAITERS, TRUE);
   report("the timer handler ending time-outs, every task timed",
          TIMEOUT_WAITERS, used);
   TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(

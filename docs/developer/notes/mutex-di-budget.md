@@ -64,9 +64,10 @@ limit adds to each time-out (see [timer-delay-budget.md](timer-delay-budget.md))
 Three cases measure the time-out of one waiter and then the worst combination
 that the suite can build. The chain
 has `CFN_MAX_MTXID` hops, and every task of it has the lowest level,
-`CFN_MAX_PRI`. `TIMEOUT_WAITERS` (14) waiters wait for the mutex of its top
-hop, each at a level of its own from 2 to `CFN_MAX_PRI - 1`, with the same time
-limit; level 1 belongs to the runner (a program without the runner has one
+`CFN_MAX_PRI`. `TIMEOUT_WAITERS` (14 with the default configuration; the
+smaller of the levels 2 to `CFN_MAX_PRI - 1` and the tasks that are left)
+waiters wait for the mutex of its top hop, each at a level of its own, with the
+same time limit; level 1 belongs to the runner (a program without the runner has one
 more level, which adds one more walk, about 1840 instructions in `debug`). The
 best waiter is first in the timer queue and the first to end, so each time-out
 passes the next level on to every holder. The test-only link wrap of
@@ -86,9 +87,10 @@ another order, where each stops at the first hop.
   budget only when the build is optimized (`__OPTIMIZE__`) and prints it
   either way.
 
-The three cases share what the first leaves in statics (the cost of one
-time-out, and of lowering a chain), so they run in this order and the later
-ones fail if the first did not run.
+The cases hand each other numbers in statics, so they run in this order: the
+second takes the cost of one time-out and of lowering a chain from the first,
+and the third takes the cost of the second. A later case fails if the one
+before it did not run.
 
 A task that waits in a queue ahead of a moved holder (an equal or better rank)
 adds one comparison to each move, about 16 instructions in `debug` (from the
