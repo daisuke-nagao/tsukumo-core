@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The operating system types of lwIP, on the kernel. A semaphore and a thread
-// are kernel IDs, a mailbox is a ring buffer (sys_arch.c). The types do not
-// include a header of the kernel, so that lwIP does not see its names.
+// The operating system types of lwIP, on the kernel. A semaphore, a mutex and a
+// thread are kernel IDs, a mailbox is a ring buffer (sys_arch.c). The types do
+// not include a header of the kernel, so that lwIP does not see its names.
 
 #ifndef UUID_01A2728D_DBD1_7C03_B399_D5155C935C62
 #define UUID_01A2728D_DBD1_7C03_B399_D5155C935C62

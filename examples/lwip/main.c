@@ -187,10 +187,10 @@ static void mid_task(INT stacd, void *exinf) {
 // It gets it before the middle task has finished only if the mutex lifts the
 // holder to the priority of the waiter.
 static BOOL mutex_lifts_its_holder(void) {
-  sys_mutex_new(&s_check_mutex);
-  sys_sem_new(&s_check_held, 0);
   s_mid_done = FALSE;
   BOOL started =
+      sys_mutex_new(&s_check_mutex) == ERR_OK &&
+      sys_sem_new(&s_check_held, 0) == ERR_OK &&
       start_task((FP)low_task, LOW_PRIORITY, s_low_stack, CHECK_STACK_BYTES);
   if (started) {
     sys_arch_sem_wait(&s_check_held, 0);

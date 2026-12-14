@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The port of lwIP to the kernel: semaphores, mailboxes, threads, the time and
-// the protection of shared data, from the semaphores, mutexes and tasks of the
-// kernel and from DI()/EI(). The kernel has no mailbox of the kind that lwIP
-// needs (a bounded queue of pointers), so a mailbox is a ring buffer with one
-// semaphore that counts its messages and one that counts its free slots.
+// The port of lwIP to the kernel: semaphores, mutexes, mailboxes, threads, the
+// time and the protection of shared data, from the semaphores, mutexes and
+// tasks of the kernel and from DI()/EI(). The kernel has no mailbox of the kind
+// that lwIP needs (a bounded queue of pointers), so a mailbox is a ring buffer
+// with one semaphore that counts its messages and one that counts its free
+// slots.
 
 #include <tk/tkernel.h>
 
