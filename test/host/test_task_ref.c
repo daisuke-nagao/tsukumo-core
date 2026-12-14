@@ -171,6 +171,18 @@ static ID wait_to_receive(void) {
   return mbfid;
 }
 
+static ID wait_for_semaphore_with_limit(void) {
+  ID semid = host_create_semaphore();
+  HOST_EXPECT_WAIT(tk_wai_sem(semid, 1, HOST_WAIT_MS));
+  return semid;
+}
+
+static ID wait_to_receive_with_limit(void) {
+  ID mbfid = create_unbuffered_message_buffer();
+  HOST_EXPECT_WAIT(tk_rcv_mbf(mbfid, s_received, HOST_WAIT_MS));
+  return mbfid;
+}
+
 static const wait_row_t s_waits[] = {
     {"tk_slp_tsk", TTW_SLP, wait_to_sleep},
     {"tk_dly_tsk", TTW_DLY, wait_to_delay},
@@ -179,16 +191,22 @@ static const wait_row_t s_waits[] = {
     {"tk_rcv_mbx", TTW_MBX, wait_for_mailbox},
     {"tk_snd_mbf", TTW_SMBF, wait_to_send},
     {"tk_rcv_mbf", TTW_RMBF, wait_to_receive},
+    {"tk_wai_sem with a limit", TTW_SEM, wait_for_semaphore_with_limit},
+    {"tk_rcv_mbf with a limit", TTW_RMBF, wait_to_receive_with_limit},
 };
 
 static void test_tk_ref_tsk_reports_the_wait_factor_and_object(void) {
   for (UINT i = 0; i < HOST_COUNT(s_waits); ++i) {
     host_reset();
-    ID waiter = host_make_task(HOST_HIGH_PRIORITY);
+    // The first object of each kind has ID 1, so the waiter is the second task.
     ID other = host_make_task(HOST_LOW_PRIORITY);
+    ID waiter = host_make_task(HOST_HIGH_PRIORITY);
     host_set_current(waiter);
     ID objid = s_waits[i].wait();
     host_set_current(other);
+    // wid is an object ID, so a kernel that reported the task's own ID could
+    // not pass unless the two happened to match.
+    TEST_ASSERT_NOT_EQUAL_INT_MESSAGE(waiter, objid, s_waits[i].name);
 
     T_RTSK packet = refer(waiter);
     TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, packet.tskstat, s_waits[i].name);
@@ -238,6 +256,25 @@ static void test_tk_ref_tsk_accepts_tsk_self_only_from_a_task(void) {
   TEST_ASSERT_EQUAL(E_ID, tk_ref_tsk(TSK_SELF, &packet));
   host_leave(entered);
   assert_untouched(&packet, "from a handler");
+}
+
+// TSK_SELF names the running task in every context of a task, interrupts on or
+// off, and no task from a handler.
+static void test_tk_ref_tsk_tsk_self_in_each_context(void) {
+  ID self = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(self);
+  for (UINT mode = 0; mode < 4; ++mode) {
+    const BOOL in_isr = (mode & 1) != 0;
+    host_context_t entered = host_enter(in_isr, (mode & 2) != 0);
+    T_RTSK packet = poisoned();
+    const ER ercd = tk_ref_tsk(TSK_SELF, &packet);
+    host_leave(entered);
+    TEST_ASSERT_EQUAL_MESSAGE(in_isr ? E_ID : E_OK, ercd, "TSK_SELF");
+    if (!in_isr) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(HOST_HIGH_PRIORITY, packet.tskpri,
+                                    "TSK_SELF");
+    }
+  }
 }
 
 static void
@@ -310,6 +347,7 @@ void run_task_ref_tests(void) {
   RUN_TEST(test_tk_ref_tsk_reports_the_wait_factor_and_object);
   RUN_TEST(test_tk_ref_tsk_in_handler_reports_interrupted_task_as_running);
   RUN_TEST(test_tk_ref_tsk_accepts_tsk_self_only_from_a_task);
+  RUN_TEST(test_tk_ref_tsk_tsk_self_in_each_context);
   RUN_TEST(test_tk_ref_tsk_refuses_in_order_id_then_packet_then_existence);
   RUN_TEST(test_tk_ref_tsk_works_in_every_context_and_changes_nothing);
 }

@@ -280,9 +280,28 @@ static void check_ring(const tkmc_list_head *head) {
 // queue.
 enum { OBJECT_NOEXS = 0x80000000u };
 
+// The tasks on a wait queue of TA_TPRI are in priority order, highest first.
+static void check_priority_order(const tkmc_list_head *queue) {
+  PRI before = 0;
+  for (const tkmc_list_head *pos = queue->next; pos != queue; pos = pos->next) {
+    const TCB *tcb =
+        tkmc_list_entry((tkmc_list_head *)pos, TCB, winfo.wait_queue);
+    TEST_ASSERT_GREATER_OR_EQUAL_INT_MESSAGE(
+        before, tcb->tskpri, "a TA_TPRI wait queue is out of priority order");
+    before = tcb->tskpri;
+  }
+}
+
 // Everyone on the wait queue of an object is waiting for that kind of object.
-static void check_wait_queue(const tkmc_list_head *queue, UW kind) {
+// by_priority says whether the object queues its waiters by priority
+// (TA_TPRI). The kernel reorders a waiter whose priority changes through the
+// queue and the flag it recorded, so they must match the object.
+static void check_wait_queue(const tkmc_list_head *queue, UW kind,
+                             BOOL by_priority) {
   check_ring(queue);
+  if (by_priority) {
+    check_priority_order(queue);
+  }
   for (const tkmc_list_head *pos = queue->next; pos != queue; pos = pos->next) {
     const TCB *tcb =
         tkmc_list_entry((tkmc_list_head *)pos, TCB, winfo.wait_queue);
@@ -291,6 +310,12 @@ static void check_wait_queue(const tkmc_list_head *queue, UW kind) {
     TEST_ASSERT_EQUAL_UINT_MESSAGE(
         kind, tcb->tskwait,
         "a task waits on a queue of another kind of object");
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(
+        queue, tcb->winfo.queue,
+        "a waiter records a queue other than the one it is on");
+    TEST_ASSERT_EQUAL_MESSAGE(
+        by_priority, tcb->winfo.by_priority,
+        "a waiter records an order other than that of its queue");
     // The kernel finds the semaphore of a departing waiter through this
     // pointer; a wrong one would walk another queue, or the free list.
     if (kind == TTW_SEM) {
@@ -321,18 +346,6 @@ static void check_wait_queue(const tkmc_list_head *queue, UW kind) {
   }
 }
 
-// The tasks on a wait queue of TA_TPRI are in priority order, highest first.
-static void check_priority_order(const tkmc_list_head *queue) {
-  PRI before = 0;
-  for (const tkmc_list_head *pos = queue->next; pos != queue; pos = pos->next) {
-    const TCB *tcb =
-        tkmc_list_entry((tkmc_list_head *)pos, TCB, winfo.wait_queue);
-    TEST_ASSERT_GREATER_OR_EQUAL_INT_MESSAGE(
-        before, tcb->tskpri, "a TA_TPRI wait queue is out of priority order");
-    before = tcb->tskpri;
-  }
-}
-
 void host_check_kernel_queues(void) {
   for (UINT prio = 0; prio < CFN_MAX_PRI; ++prio) {
     check_ring(&tkmc_ready_queue[prio]);
@@ -340,24 +353,28 @@ void host_check_kernel_queues(void) {
   check_ring(&tkmc_timer_queue);
   for (UINT i = 0; i < CFN_MAX_SEMID; ++i) {
     if ((tkmc_semcbs[i].semid & OBJECT_NOEXS) == 0) {
-      check_wait_queue(&tkmc_semcbs[i].wait_queue, TTW_SEM);
+      check_wait_queue(&tkmc_semcbs[i].wait_queue, TTW_SEM,
+                       (tkmc_semcbs[i].sematr & TA_TPRI) != 0);
     }
   }
   for (UINT i = 0; i < CFN_MAX_FLGID; ++i) {
     if ((tkmc_flgcbs[i].flgid & OBJECT_NOEXS) == 0) {
-      check_wait_queue(&tkmc_flgcbs[i].wait_queue, TTW_FLG);
+      check_wait_queue(&tkmc_flgcbs[i].wait_queue, TTW_FLG,
+                       (tkmc_flgcbs[i].flgatr & TA_TPRI) != 0);
     }
   }
   for (UINT i = 0; i < CFN_MAX_MBXID; ++i) {
     if ((tkmc_mbxcbs[i].mbxid & OBJECT_NOEXS) == 0) {
-      check_wait_queue(&tkmc_mbxcbs[i].wait_queue, TTW_MBX);
+      check_wait_queue(&tkmc_mbxcbs[i].wait_queue, TTW_MBX,
+                       (tkmc_mbxcbs[i].mbxatr & TA_TPRI) != 0);
     }
   }
   for (UINT i = 0; i < CFN_MAX_MBFID; ++i) {
     const MBFCB *mbfcb = &tkmc_mbfcbs[i];
     if ((mbfcb->mbfid & OBJECT_NOEXS) == 0) {
-      check_wait_queue(&mbfcb->recv_queue, TTW_RMBF);
-      check_wait_queue(&mbfcb->send_queue, TTW_SMBF);
+      check_wait_queue(&mbfcb->recv_queue, TTW_RMBF, FALSE);
+      check_wait_queue(&mbfcb->send_queue, TTW_SMBF,
+                       (mbfcb->mbfatr & TA_TPRI) != 0);
       TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&mbfcb->recv_queue) ||
                                    mbfcb->frbufsz == mbfcb->bufsz,
                                "a task waits to receive from a message "
@@ -366,9 +383,6 @@ void host_check_kernel_queues(void) {
                                    tkmc_list_empty(&mbfcb->send_queue),
                                "tasks wait to send to and to receive from "
                                "the same message buffer");
-      if ((mbfcb->mbfatr & TA_TPRI) != 0) {
-        check_priority_order(&mbfcb->send_queue);
-      }
       // A message that fits goes into the ring at once, or in the call that
       // makes room for it: a receive, or the first sender leaving. So the
       // first waiting sender's message, with its size, never fits.

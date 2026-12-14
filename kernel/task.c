@@ -433,8 +433,9 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
 }
 
 BOOL tkmc_idle_can_halt(void) {
-  const tkmc_list_head *queue = &tkmc_ready_queue[CFN_MAX_PRI - 1];
+  // tk_chg_pri may move idle off CFN_MAX_PRI, so use its current priority.
   // The queue contains idle; matching ends mean it contains no peer.
+  const tkmc_list_head *queue = &tkmc_ready_queue[current->tskpri - 1];
   return tkmc_get_highest_priority_task() == current &&
          queue->next == queue->prev;
 }

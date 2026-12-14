@@ -243,7 +243,7 @@ static void wait_for_a_message(ID mbxid) {
 
 static void wait_for_the_flag(ID flgid) {
   UINT ptn;
-  HOST_EXPECT_WAIT(tk_wai_flg(flgid, 1, TWF_ANDW, &ptn, TMO_FEVR));
+  HOST_EXPECT_WAIT(tk_wai_flg(flgid, 1, TWF_ANDW | TWF_CLR, &ptn, TMO_FEVR));
 }
 
 static void wait_to_send_one_byte(ID mbfid) {
@@ -270,13 +270,16 @@ static void test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue(void) {
   static const struct {
     const char *name;
     PRI first_pri, second_pri; // The waiters, in the order they began to wait
-    PRI new_pri;               // What the second one is changed to
-    BOOL second_wakes;         // Whether it then wakes first
+    BOOL change_first;         // Which of them is changed
+    PRI new_pri;               // What it is changed to
+    BOOL second_wakes;         // Whether the second then wakes first
   } rows[] = {
-      {"raised above the first", LEVEL_B, LEVEL_C, LEVEL_A, TRUE},
-      {"raised to the level of the first, so it stays behind", LEVEL_B, LEVEL_C,
-       LEVEL_B, FALSE},
-      {"lowered below the first", LEVEL_A, LEVEL_B, LEVEL_C, FALSE},
+      {"second raised above the first", LEVEL_B, LEVEL_C, FALSE, LEVEL_A, TRUE},
+      {"second raised to the level of the first, so it stays behind", LEVEL_B,
+       LEVEL_C, FALSE, LEVEL_B, FALSE},
+      {"first lowered below the second", LEVEL_A, LEVEL_B, TRUE, LEVEL_C, TRUE},
+      {"first lowered to the level of the second, so it goes behind", LEVEL_A,
+       LEVEL_B, TRUE, LEVEL_B, TRUE},
   };
   for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
     host_reset();
@@ -285,8 +288,10 @@ static void test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue(void) {
     ID second = wait_as(rows[i].second_pri, wait_for_one_unit, semid);
     host_set_current(host_make_task(CFN_MAX_PRI));
 
-    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_chg_pri(second, rows[i].new_pri),
-                              rows[i].name);
+    TEST_ASSERT_EQUAL_MESSAGE(
+        E_OK,
+        tk_chg_pri(rows[i].change_first ? first : second, rows[i].new_pri),
+        rows[i].name);
     host_check_kernel_state();
     TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sig_sem(semid, 1), rows[i].name);
     TEST_ASSERT_EQUAL_MESSAGE(rows[i].second_wakes, is_ready(second),
@@ -319,8 +324,28 @@ test_tk_chg_pri_serves_a_semaphore_waiter_that_now_comes_first(void) {
   host_set_current(host_make_task(CFN_MAX_PRI));
   TEST_ASSERT_FALSE(is_ready(big));
   TEST_ASSERT_FALSE(is_ready(small));
+  host_tcb(small)->wupcause = E_SYS;
 
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(small, LEVEL_A));
+  TEST_ASSERT_TRUE(is_ready(small));
+  TEST_ASSERT_FALSE(is_ready(big));
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(small)->wupcause);
+  TEST_ASSERT_EQUAL_PTR(host_tcb(small), next);
+  host_check_kernel_state();
+}
+
+// The head that holds the others back can also be the task that changes.
+static void
+test_tk_chg_pri_serves_a_semaphore_waiter_when_the_blocking_head_gives_way(
+    void) {
+  ID semid = create_semaphore(TA_TPRI | TA_FIRST, 1);
+  ID big = wait_as(LEVEL_A, wait_for_three_units, semid);
+  ID small = wait_as(LEVEL_B, wait_for_one_unit, semid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+  TEST_ASSERT_FALSE(is_ready(small));
+  host_tcb(small)->wupcause = E_SYS;
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(big, LEVEL_C));
   TEST_ASSERT_TRUE(is_ready(small));
   TEST_ASSERT_FALSE(is_ready(big));
   TEST_ASSERT_EQUAL(E_OK, host_tcb(small)->wupcause);
@@ -341,22 +366,36 @@ static void test_tk_chg_pri_reorders_a_priority_ordered_mailbox_queue(void) {
   TEST_ASSERT_FALSE(is_ready(first));
 }
 
-// host_check_kernel_state() fails when a priority-ordered queue is out of
-// order, which is what the two changes would leave behind if the kernel kept
-// the tasks where they were.
-static void test_tk_chg_pri_keeps_a_priority_ordered_flag_queue_in_order(void) {
+static void
+test_tk_chg_pri_lowering_the_first_mailbox_waiter_passes_it_on(void) {
+  ID mbxid = tk_cre_mbx(&(T_CMBX){.exinf = NULL, .mbxatr = TA_TPRI});
+  TEST_ASSERT_GREATER_THAN(0, mbxid);
+  ID first = wait_as(LEVEL_A, wait_for_a_message, mbxid);
+  ID second = wait_as(LEVEL_B, wait_for_a_message, mbxid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(first, LEVEL_C));
+  host_check_kernel_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbx(mbxid, &s_msg));
+  TEST_ASSERT_TRUE(is_ready(second));
+  TEST_ASSERT_FALSE(is_ready(first));
+}
+
+// With TWF_CLR the first waiter to wake clears the pattern, so the others stay
+// asleep: the flag shows who the kernel thinks is first.
+static void test_tk_chg_pri_reorders_a_priority_ordered_flag_queue(void) {
   ID flgid = tk_cre_flg(
       &(T_CFLG){.exinf = NULL, .flgatr = TA_TPRI | TA_WMUL, .iflgptn = 0});
   TEST_ASSERT_GREATER_THAN(0, flgid);
   ID first = wait_as(LEVEL_B, wait_for_the_flag, flgid);
-  wait_as(LEVEL_C, wait_for_the_flag, flgid);
-  ID third = wait_as(LEVEL_C, wait_for_the_flag, flgid);
+  ID second = wait_as(LEVEL_C, wait_for_the_flag, flgid);
   host_set_current(host_make_task(CFN_MAX_PRI));
 
-  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(third, LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(second, LEVEL_A));
   host_check_kernel_state();
-  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(first, LEVEL_C));
-  host_check_kernel_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_set_flg(flgid, 1));
+  TEST_ASSERT_TRUE(is_ready(second));
+  TEST_ASSERT_FALSE(is_ready(first));
 }
 
 static ID create_small_ring(void) {
@@ -389,6 +428,7 @@ test_tk_chg_pri_sends_the_message_of_a_sender_that_now_comes_first(void) {
   TEST_ASSERT_EQUAL_INT(big, state.stsk);
   const SZ free_before = state.frbufsz;
 
+  host_tcb(small)->wupcause = E_SYS;
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(small, LEVEL_A));
   TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &state));
   TEST_ASSERT_EQUAL_INT(big, state.stsk);
@@ -399,8 +439,158 @@ test_tk_chg_pri_sends_the_message_of_a_sender_that_now_comes_first(void) {
   host_check_kernel_state();
 }
 
+// A sender that comes first but whose message does not fit sends nothing, and
+// the ones behind it stay where they are.
+static void
+test_tk_chg_pri_sends_nothing_when_the_new_first_sender_does_not_fit(void) {
+  ID mbfid = create_small_ring();
+  host_set_current(host_make_task(LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_bytes, 1, TMO_POL));
+  ID first_big = wait_as(LEVEL_B, wait_to_send_four_bytes, mbfid);
+  ID second_big = wait_as(LEVEL_C, wait_to_send_four_bytes, mbfid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+
+  T_RMBF before;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &before));
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(second_big, LEVEL_A));
+  T_RMBF after;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &after));
+  TEST_ASSERT_EQUAL_INT(second_big, after.stsk);
+  TEST_ASSERT_EQUAL_UINT(before.frbufsz, after.frbufsz);
+  TEST_ASSERT_FALSE(is_ready(first_big));
+  TEST_ASSERT_FALSE(is_ready(second_big));
+  host_check_kernel_state();
+}
+
+static void wait_to_sleep_forever(ID unused) {
+  (void)unused;
+  HOST_EXPECT_WAIT(tk_slp_tsk(TMO_FEVR));
+}
+
+static void wait_to_delay(ID unused) {
+  (void)unused;
+  HOST_EXPECT_WAIT(tk_dly_tsk(HOST_WAIT_MS));
+}
+
+static void wait_to_receive_bytes(ID mbfid) {
+  HOST_EXPECT_WAIT(tk_rcv_mbf(mbfid, s_bytes, TMO_FEVR));
+}
+
+static ID create_fifo_message_buffer(SZ bufsz) {
+  ID mbfid = tk_cre_mbf(&(T_CMBF){.exinf = NULL,
+                                  .mbfatr = TA_TFIFO | TA_USERBUF,
+                                  .bufsz = bufsz,
+                                  .maxmsz = 4,
+                                  .bufptr = bufsz == 0 ? NULL : s_ring});
+  TEST_ASSERT_GREATER_THAN(0, mbfid);
+  return mbfid;
+}
+
+// A wait that no priority orders only gets the new priority; the check of
+// host_check_kernel_state() fails on a queue or an order the kernel recorded
+// for it wrongly. Both flag waiters are on a TA_TFIFO queue, so lowering the
+// first leaves it first.
+static void
+test_tk_chg_pri_only_changes_the_priority_of_unordered_waiters(void) {
+  const ID semid = create_semaphore(TA_TFIFO, 0);
+  const ID flgid = tk_cre_flg(
+      &(T_CFLG){.exinf = NULL, .flgatr = TA_TFIFO | TA_WMUL, .iflgptn = 0});
+  TEST_ASSERT_GREATER_THAN(0, flgid);
+  const ID mbxid = tk_cre_mbx(&(T_CMBX){.exinf = NULL, .mbxatr = TA_TFIFO});
+  TEST_ASSERT_GREATER_THAN(0, mbxid);
+  const ID sendmbfid = create_fifo_message_buffer(sizeof(s_ring));
+  const ID recvmbfid = create_fifo_message_buffer(0);
+  host_set_current(host_make_task(LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(sendmbfid, s_bytes, 4, TMO_POL));
+
+  const struct {
+    const char *name;
+    void (*wait)(ID);
+    ID object;
+  } rows[] = {
+      {"tk_slp_tsk", wait_to_sleep_forever, 0},
+      {"tk_dly_tsk", wait_to_delay, 0},
+      {"a TA_TFIFO semaphore", wait_for_one_unit, semid},
+      {"a TA_TFIFO flag", wait_for_the_flag, flgid},
+      {"a TA_TFIFO mailbox", wait_for_a_message, mbxid},
+      {"a TA_TFIFO sender", wait_to_send_four_bytes, sendmbfid},
+      {"a receiver", wait_to_receive_bytes, recvmbfid},
+  };
+  ID waiters[HOST_COUNT(rows)];
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    waiters[i] = wait_as(LEVEL_B, rows[i].wait, rows[i].object);
+  }
+  const ID second_flag_waiter = wait_as(LEVEL_B, wait_for_the_flag, flgid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_chg_pri(waiters[i], LEVEL_C),
+                              rows[i].name);
+    assert_priorities(waiters[i], LEVEL_C, LEVEL_C);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, host_tcb(waiters[i])->tskstat,
+                                   rows[i].name);
+    host_check_kernel_state();
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_set_flg(flgid, 1));
+  TEST_ASSERT_TRUE(is_ready(waiters[3]));
+  TEST_ASSERT_FALSE(is_ready(second_flag_waiter));
+}
+
+// TSK_SELF names the running task in every context of a task, and no task from
+// a handler. A handler can still name the task it interrupted by its ID.
+static void test_tk_chg_pri_tsk_self_in_each_context(void) {
+  ID self = host_make_task(LEVEL_B);
+  host_set_current(self);
+  for (UINT mode = 0; mode < 4; ++mode) {
+    const BOOL in_isr = (mode & 1) != 0;
+    host_context_t entered = host_enter(in_isr, (mode & 2) != 0);
+    const ER by_self = tk_chg_pri(TSK_SELF, LEVEL_C);
+    const ER by_id = tk_chg_pri(self, LEVEL_B);
+    host_leave(entered);
+    TEST_ASSERT_EQUAL_MESSAGE(in_isr ? E_ID : E_OK, by_self, "TSK_SELF");
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, by_id, "the task's ID");
+    assert_priorities(self, LEVEL_B, LEVEL_B);
+  }
+  host_check_kernel_state();
+}
+
+// The bounds of the priority range are valid targets, and a task moved there
+// goes behind the tasks already there.
+static void test_tk_chg_pri_accepts_the_highest_and_the_lowest_priority(void) {
+  ID peer_top = host_make_task(1);
+  ID peer_bottom = host_make_task(CFN_MAX_PRI);
+  ID mover = host_make_task(LEVEL_B);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(mover, 1));
+  assert_priorities(mover, 1, 1);
+  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), last_ready(1));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_top), first_ready(1));
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(mover, CFN_MAX_PRI));
+  assert_priorities(mover, CFN_MAX_PRI, CFN_MAX_PRI);
+  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), last_ready(CFN_MAX_PRI));
+  TEST_ASSERT_TRUE(host_in_queue(&tkmc_ready_queue[CFN_MAX_PRI - 1],
+                                 &host_tcb(peer_bottom)->head));
+  host_check_kernel_state();
+}
+
+// tk_chg_pri accepts the idle task like any other, and idle must still not
+// halt while a task of its own priority is ready.
+static void test_idle_halts_only_when_no_peer_shares_its_priority(void) {
+  ID idle = host_make_task(LEVEL_B);
+  host_set_current(idle);
+  TEST_ASSERT_TRUE(tkmc_idle_can_halt());
+
+  host_make_task(LEVEL_B);
+  TEST_ASSERT_FALSE(tkmc_idle_can_halt());
+  host_check_kernel_state();
+}
+
 void run_task_priority_tests(void) {
   UnitySetTestFile(__FILE__);
+  RUN_TEST(test_idle_halts_only_when_no_peer_shares_its_priority);
+  RUN_TEST(test_tk_chg_pri_tsk_self_in_each_context);
+  RUN_TEST(test_tk_chg_pri_accepts_the_highest_and_the_lowest_priority);
   RUN_TEST(test_tk_chg_pri_refuses_in_order_id_then_priority_then_existence);
   RUN_TEST(test_tk_chg_pri_accepts_tsk_self_only_from_a_task);
   RUN_TEST(test_tk_chg_pri_moves_a_ready_task_behind_its_new_peers);
@@ -415,7 +605,13 @@ void run_task_priority_tests(void) {
   RUN_TEST(test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue);
   RUN_TEST(test_tk_chg_pri_leaves_a_fifo_semaphore_queue_alone);
   RUN_TEST(test_tk_chg_pri_serves_a_semaphore_waiter_that_now_comes_first);
+  RUN_TEST(
+      test_tk_chg_pri_serves_a_semaphore_waiter_when_the_blocking_head_gives_way);
   RUN_TEST(test_tk_chg_pri_reorders_a_priority_ordered_mailbox_queue);
-  RUN_TEST(test_tk_chg_pri_keeps_a_priority_ordered_flag_queue_in_order);
+  RUN_TEST(test_tk_chg_pri_lowering_the_first_mailbox_waiter_passes_it_on);
+  RUN_TEST(test_tk_chg_pri_reorders_a_priority_ordered_flag_queue);
+  RUN_TEST(test_tk_chg_pri_only_changes_the_priority_of_unordered_waiters);
+  RUN_TEST(
+      test_tk_chg_pri_sends_nothing_when_the_new_first_sender_does_not_fit);
   RUN_TEST(test_tk_chg_pri_sends_the_message_of_a_sender_that_now_comes_first);
 }
