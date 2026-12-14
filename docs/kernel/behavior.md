@@ -224,6 +224,64 @@ Tests: the `wakeup-context` QEMU suite calls `tk_wup_tsk` from the real timer
 interrupt. [wakeup-context-mutation.md](../developer/notes/wakeup-context-mutation.md)
 records which faults in this check the tests detect.
 
+## Referring to a task with tk_ref_tsk
+
+`tk_ref_tsk` fills a `T_RTSK` packet with the state of a task. It is not a wait
+call: a task may call it with interrupts disabled, an ISR may call it, and it
+changes nothing.
+
+| Field | Value |
+| --- | --- |
+| `exinf` | As given to `tk_cre_tsk`. |
+| `tskpri`, `tskbpri` | The current and the base priority. They are equal until a mutex raises the current one. |
+| `tskstat` | `TTS_RUN`, `TTS_RDY`, `TTS_WAI` or `TTS_DMT`. An ISR that asks about the task it interrupted gets `TTS_RUN`, even when the task has begun a wait that the switch has not taken yet. |
+| `tskwait`, `wid` | The wait factor and the ID of the object waited for, 0 when the task does not wait. `tk_slp_tsk` and `tk_dly_tsk` have no object, so `wid` is 0 for them. |
+| `wupcnt` | The queued wake-up requests, 0 for a dormant task. |
+| `suscnt`, `waitmask`, `texmask`, `tskevent` | Always 0: the kernel has no forced wait, wait disabling, task exception or task event. |
+
+`tskid` is checked first (`E_ID`), then the packet (`E_PAR`), then whether the
+task exists (`E_NOEXS`). A refusal writes nothing into the packet. `TSK_SELF`
+names the calling task; from an ISR or before the first task it returns `E_ID`.
+
+Tests: `test/host/test_task_ref.c`, on the PC.
+
+## Changing the priority of a task with tk_chg_pri
+
+`tk_chg_pri` sets the base priority of a task, and its current priority with
+it (the two differ only once mutexes change the current one). `TPRI_INI` (0)
+means the priority given to `tk_cre_tsk`.
+
+- The priority lasts until the task ends. A task that ends, by `tk_ext_tsk` or
+  by returning, is back at the priority of `tk_cre_tsk`. A priority set while
+  the task is dormant is the one the next start uses.
+- A ready or running task goes to the end of the ready queue of the new
+  priority. A task that passes its own priority therefore gives up the
+  processor to the tasks of its level, and does nothing if it has no peer.
+- A task that waits on a queue in the order of priority (`TA_TPRI` semaphores,
+  event flags and mailboxes, and the send queue of a `TA_TPRI` message buffer)
+  goes behind the tasks of its new priority on that queue. A queue under
+  `TA_TFIFO` keeps its order.
+- A new first task can go on where the old one held the others back: under
+  `TA_FIRST`, a semaphore waiter whose request now fits takes its units at
+  once, and a message buffer sender whose message now fits sends it. This
+  happens in the call, so the time with interrupts disabled grows with the
+  bytes sent, as for a time-out (see
+  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)).
+- An ISR may not call it: the specification's context table marks the
+  task-independent portion ×. From there an ID out of range and `TSK_SELF` are
+  `E_ID`, as the specification's text says, a priority out of range is `E_PAR`,
+  and any other call returns `E_CTX` and changes nothing. A task may call it with interrupts enabled or disabled.
+
+`tskid` is checked first (`E_ID`), then `tskpri` (`E_PAR`), then the context
+(`E_CTX`), then whether the task exists (`E_NOEXS`). A refusal changes
+nothing. `E_ILUSE`, for a priority above the ceiling of a mutex the task holds
+or waits for, comes with mutexes.
+
+Tests: `test/host/test_task_priority.c` on the PC, and the `task-priority`
+QEMU suite for the priority of a task that has ended, the switch to a task
+that `tk_chg_pri` raises above the caller, the switch to a peer when a task
+passes its own priority, and a semaphore wait that the change ends.
+
 ## Making a task ready before the first task
 
 Before the first task starts there is no current task, and the start-up code

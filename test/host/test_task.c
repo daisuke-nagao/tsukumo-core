@@ -91,7 +91,7 @@ static void test_tk_sta_tsk_clears_previous_wakeup_and_wait_state(void) {
   TEST_ASSERT_EACH_EQUAL_UINT8(0, details, details_size);
   TEST_ASSERT_EQUAL_PTR((FP)entry, tcb->task);
   TEST_ASSERT_EQUAL_PTR(&s_exinf, tcb->exinf);
-  TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY, tcb->itskpri);
+  TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY, tcb->tskpri);
   TEST_ASSERT_EQUAL_INT(id, tcb->tskid);
   host_check_kernel_queues();
 }
@@ -320,7 +320,7 @@ static void test_tk_cre_tsk_accepts_highest_and_lowest_priority(void) {
     ID id = tk_cre_tsk(&pk);
     TEST_ASSERT_GREATER_THAN(0, id);
     TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
-    TEST_ASSERT_EQUAL_INT(accepted[i], tkmc_tcbs[id - 1].itskpri);
+    TEST_ASSERT_EQUAL_INT(accepted[i], tkmc_tcbs[id - 1].tskpri);
     host_check_kernel_queues();
   }
 }

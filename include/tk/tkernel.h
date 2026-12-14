@@ -61,10 +61,11 @@ extern "C" {
 #define TA_MPRI 0x00000002  /* Manage messages in order of priority */
 
 /*
- * TSK_SELF is 0. No API of the kernel accepts it. tk_sta_tsk, tk_wup_tsk and
- * tk_rel_wai refuse 0 from a task with E_OBJ, as a request on the calling task,
- * and with E_ID from an ISR or before the first task; everywhere else 0 is an
- * invalid ID (E_ID). See docs/kernel/API_Support_Status.md.
+ * TSK_SELF is 0. Only tk_ref_tsk and tk_chg_pri accept it. tk_sta_tsk,
+ * tk_wup_tsk and tk_rel_wai refuse 0 from a task with E_OBJ, as a request on
+ * the calling task, and with E_ID from an ISR or before the first task;
+ * everywhere else 0 is an invalid ID (E_ID). See
+ * docs/kernel/API_Support_Status.md.
  */
 #define TSK_SELF 0 /* The calling task, for an API that accepts it */
 
@@ -135,6 +136,28 @@ extern ER tk_dly_tsk(RELTIM dlytm);
 extern ER tk_slp_tsk(TMO tmout);
 extern ER tk_rel_wai(ID tskid);
 extern ER tk_wup_tsk(ID tskid);
+
+// What tk_ref_tsk returns. The kernel has no forced wait, wait disabling, task
+// exception or task event, so suscnt, waitmask, texmask and tskevent are 0.
+typedef struct T_RTSK {
+  void *exinf;   /* Extended information */
+  PRI tskpri;    /* Current priority */
+  PRI tskbpri;   /* Base priority */
+  UINT tskstat;  /* Task state (TTS_xxx) */
+  UW tskwait;    /* Wait factor (TTW_xxx), 0 unless the task waits */
+  ID wid;        /* ID of the object waited for, 0 unless the task waits */
+  INT wupcnt;    /* Number of queued wake-up requests */
+  INT suscnt;    /* Nesting of forced waits */
+  UW waitmask;   /* Wait factors that are disabled */
+  UINT texmask;  /* Enabled task exceptions */
+  UINT tskevent; /* Task events that occurred */
+} T_RTSK;
+
+extern ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk);
+
+#define TPRI_INI 0 /* tk_chg_pri: the priority the task was created with */
+
+extern ER tk_chg_pri(ID tskid, PRI tskpri);
 
 extern ER tk_set_utc(CONST SYSTIM *pk_tim);
 extern ER tk_get_utc(SYSTIM *pk_tim);

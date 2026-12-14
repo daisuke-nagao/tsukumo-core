@@ -30,9 +30,12 @@ TCB *next = NULL;
 
 // Clears everything but tskid, which a TCB keeps for its whole life.
 static void reset_tcb(TCB *tcb) {
+  tcb->tskpri = 0;
+  tcb->bpri = 0;
   tcb->itskpri = 0;
   tcb->tskstat = 0;
   tcb->tskwait = 0;
+  tcb->wid = 0;
   tcb->sp = NULL;
   tcb->initial_sp = NULL;
   tcb->task = NULL;
@@ -223,8 +226,10 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     new_tcb->sp = stack_end;         // Set stack pointer
     new_tcb->initial_sp = stack_end; // Store initial stack pointer
     new_tcb->task = task;            // Assign task function
-    new_tcb->itskpri = itskpri;      // Assign task priority
-    new_tcb->exinf = exinf;          // Store user-defined extended information
+    new_tcb->tskpri = itskpri;       // Assign task priority
+    new_tcb->bpri = itskpri;
+    new_tcb->itskpri = itskpri;
+    new_tcb->exinf = exinf; // Store user-defined extended information
   }
 
   /* Re-enable interrupts */
@@ -257,13 +262,43 @@ void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb, BOOL by_priority) {
   if (by_priority) {
     TCB *pos;
     tkmc_list_for_each_entry(pos, queue, winfo.wait_queue) {
-      if (tcb->itskpri < pos->itskpri) {
+      if (tcb->tskpri < pos->tskpri) {
         before = &pos->winfo.wait_queue;
         break;
       }
     }
   }
   tkmc_list_add_tail(&tcb->winfo.wait_queue, before);
+  tcb->winfo.queue = queue;
+  tcb->winfo.by_priority = by_priority;
+}
+
+// See task.h.
+void tkmc_change_priority(TCB *tcb, PRI tskpri) {
+  tcb->tskpri = tskpri;
+  if (tcb->tskstat == TTS_RDY || tcb->tskstat == TTS_RUN) {
+    tkmc_list_del(&tcb->head);
+    tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
+    return;
+  }
+  if (tcb->tskstat != TTS_WAI || tkmc_list_empty(&tcb->winfo.wait_queue) ||
+      !tcb->winfo.by_priority) {
+    return; // A dormant task, or a wait that has no order of priority.
+  }
+
+  tkmc_list_del(&tcb->winfo.wait_queue);
+  tkmc_insert_waiter(tcb->winfo.queue, tcb, TRUE);
+  // The task may now be the first of its queue. The first waiter is the one
+  // that holds the others back, so a wait queue that holds waiters back may
+  // have a waiter that can go on.
+  if (tcb->tskwait == TTW_SEM) {
+    SEMCB *semcb = tcb->winfo.semaphore.semcb;
+    if ((semcb->sematr & TA_CNT) == 0) {
+      tkmc_sem_serve_waiters(semcb);
+    }
+  } else if (tcb->tskwait == TTW_SMBF) {
+    (void)tkmc_mbf_send_waiting_messages(tcb->winfo.message_buffer.mbfcb);
+  }
 }
 
 /*
@@ -303,7 +338,7 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   tcb->tskwait = 0;
   tcb->wupcause = cause;
   tcb->tskstat = TTS_RDY;
-  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->itskpri - 1]);
+  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->tskpri - 1]);
 
   // A semaphore waiter that leaves without its units may have held back the
   // waiters behind it (TA_FIRST); they get the units now. Not after E_OK: the
@@ -379,7 +414,7 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   tkmc_init_list_head(&tcb->winfo.wait_queue);
 
   /* The previous run used this frame as ordinary stack space. */
-  PRI itskpri = tcb->itskpri;
+  PRI tskpri = tcb->tskpri;
   StashedRegisters *regs = (StashedRegisters *)tcb->sp;
   for (UINT i = 0; i < sizeof(regs->array) / sizeof(regs->array[0]); ++i) {
     regs->array[i] = 0xdeadbeef;
@@ -390,7 +425,7 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   regs->registers.a1 = (UINT)tcb->exinf; // Set a1 register
   tcb->tskstat = TTS_RDY;
   tkmc_init_list_head(&tcb->head);
-  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[itskpri - 1]);
+  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
 
   tkmc_dispatch_if_needed();
   EI(intsts);
@@ -398,8 +433,9 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
 }
 
 BOOL tkmc_idle_can_halt(void) {
-  const tkmc_list_head *queue = &tkmc_ready_queue[CFN_MAX_PRI - 1];
+  // tk_chg_pri may move idle off CFN_MAX_PRI, so use its current priority.
   // The queue contains idle; matching ends mean it contains no peer.
+  const tkmc_list_head *queue = &tkmc_ready_queue[current->tskpri - 1];
   return tkmc_get_highest_priority_task() == current &&
          queue->next == queue->prev;
 }
@@ -410,14 +446,15 @@ BOOL tkmc_idle_can_halt(void) {
  * - Triggers a context switch if another task is selected.
  */
 void tkmc_yield(void) {
-  TCB *tmp = current;
-  PRI itskpri = tmp->itskpri;
   UINT intsts = 0;
 
   /* Disable interrupts to ensure atomic operations */
   DI(intsts);
+  // Read after the DI: the idle task calls this with interrupts on, and a
+  // task that runs before the DI may change its priority with tk_chg_pri().
+  TCB *tmp = current;
   tkmc_list_del(&tmp->head);
-  tkmc_list_add_tail(&tmp->head, &tkmc_ready_queue[itskpri - 1]);
+  tkmc_list_add_tail(&tmp->head, &tkmc_ready_queue[tmp->tskpri - 1]);
 
   tkmc_dispatch_if_needed();
   EI(intsts);
@@ -459,6 +496,8 @@ void tk_ext_tsk(void) {
   /* Set the task state to "dormant" */
   tmp->tskstat = TTS_DMT;
   tmp->tskwait = 0;
+  // A priority that tk_chg_pri() set lasts until the task ends.
+  tmp->tskpri = tmp->bpri = tmp->itskpri;
 
   next = tkmc_get_highest_priority_task();
   tkmc_force_dispatch();
@@ -623,4 +662,114 @@ ER tk_wup_tsk(ID tskid) {
   EI(intsts);
 
   return ercd;
+}
+
+/**
+ * @brief Refer to the state of a task.
+ *
+ * Writes into pk_rtsk the state the packet T_RTSK describes. The kernel has no
+ * forced wait, wait disabling, task exception or task event, so suscnt,
+ * waitmask, texmask and tskevent are 0. tskwait and wid are 0 unless the task
+ * waits, and wupcnt is 0 for a dormant task. An ISR that asks about the task it
+ * interrupted gets TTS_RUN, even if that task has called a wait call that asked
+ * for the switch and is not yet switched out (see tk_wup_tsk()).
+ *
+ * Not a wait call: any context may call it, with interrupts disabled too; it
+ * changes nothing.
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param pk_rtsk Where to write the state.
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_PAR for a NULL pk_rtsk; E_NOEXS for a task
+ *         that does not exist. A refusal writes nothing into pk_rtsk.
+ */
+ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
+  const BOOL in_isr = tkmc_in_isr();
+  if (tskid == TSK_SELF) {
+    if (current == NULL || in_isr) {
+      return E_ID;
+    }
+  } else if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
+    return E_ID;
+  }
+  if (pk_rtsk == NULL) {
+    return E_PAR;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  const TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  UINT tskstat = tcb->tskstat;
+  if (tskstat == TTS_NOEXS) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if (in_isr && tcb == current) {
+    tskstat = TTS_RUN;
+  }
+  pk_rtsk->exinf = tcb->exinf;
+  pk_rtsk->tskpri = tcb->tskpri;
+  pk_rtsk->tskbpri = tcb->bpri;
+  pk_rtsk->tskstat = tskstat;
+  pk_rtsk->tskwait = tskstat == TTS_WAI ? tcb->tskwait : 0;
+  pk_rtsk->wid = tskstat == TTS_WAI ? tcb->wid : 0;
+  pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;
+  pk_rtsk->suscnt = 0;
+  pk_rtsk->waitmask = 0;
+  pk_rtsk->texmask = 0;
+  pk_rtsk->tskevent = 0;
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Change the base priority of a task.
+ *
+ * The task gets the new priority as its current one too, and goes to the end of
+ * the ready queue of that priority, or of the wait queue that is in the order
+ * of priority (see tkmc_change_priority()). So a task that passes its own
+ * priority gives up the processor to the tasks of its level. The change lasts
+ * until the task ends, and a dormant task starts with it.
+ *
+ * An ISR may not call it (the specification's context table). It still gets
+ * the specification's E_ID for TSK_SELF, and the arguments are checked before
+ * E_CTX, as for the other calls that an ISR may not make.
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param tskpri 1 to CFN_MAX_PRI, or TPRI_INI for the priority of tk_cre_tsk().
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_PAR for a priority out of range; E_CTX in an
+ *         ISR; E_NOEXS. They are checked in this order. A refusal changes
+ *         nothing.
+ */
+ER tk_chg_pri(ID tskid, PRI tskpri) {
+  if (tskid == TSK_SELF) {
+    if (current == NULL || tkmc_in_isr()) {
+      return E_ID;
+    }
+  } else if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
+    return E_ID;
+  }
+  if (tskpri != TPRI_INI && (tskpri < 1 || tskpri > CFN_MAX_PRI)) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  if (tcb->tskstat == TTS_NOEXS) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if (tskpri == TPRI_INI) {
+    tskpri = tcb->itskpri;
+  }
+  tcb->bpri = tskpri;
+  tkmc_change_priority(tcb, tskpri);
+  tkmc_dispatch_if_needed();
+  EI(intsts);
+  return E_OK;
 }

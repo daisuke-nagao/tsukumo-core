@@ -1,7 +1,7 @@
 # Specification conformance review of the implemented API
 
-This review compares the 51 APIs that tsukumo-core implements with the
-official Japanese
+This review compares 51 of the 53 APIs that tsukumo-core implements (not yet
+`tk_ref_tsk` and `tk_chg_pri`) with the official Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
 which choices it makes where the specification allows one, and how to repeat
@@ -15,16 +15,17 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 51 entries checked in [API support status](API_Support_Status.md),
-  cross-checked against their public declarations and their definitions.
+- The 51 entries checked in [API support status](API_Support_Status.md)
+  (all provided APIs except `tk_ref_tsk` and `tk_chg_pri`), cross-checked against their public declarations and their definitions.
   Findings about the shared declarations and the service profile apply to all
   of them.
 
 The specification also defines APIs that are available in every profile, such
 as `tk_del_flg` and the object-reference calls (`tk_ref_*`) other than
-`tk_ref_mbf`, that the kernel does not implement. [API support status](API_Support_Status.md) shows them as
-missing; this review covers only the implemented subset and the contracts it
-shares
+`tk_ref_cyc`, `tk_ref_mbf` and `tk_ref_tsk`, that the kernel does not
+implement.
+[API support status](API_Support_Status.md) shows them as missing; this
+review covers only the implemented subset and the contracts it shares
 ([API and profile availability](https://tron-forum.github.io/mtk3_spec_jp/list_of_api_and_service_profiles.html)).
 
 The initial review was made on 2026-11-08 (JST). Follow-ups on 2026-11-09
@@ -54,7 +55,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 51 implemented entries were reviewed. `tk_ref_mbf` has a documented
+- All 51 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed

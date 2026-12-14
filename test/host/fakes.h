@@ -189,6 +189,15 @@ extern ID host_sleep_for(UINT ticks);
 // queues are complete.
 extern void host_run_idle_task(void);
 
+/// Creates a task that never runs, in the DORMANT state, and returns its ID.
+/// All such tasks share one stack, so start at most one of them.
+extern ID host_create_dormant_task(PRI itskpri, void *exinf);
+
+/// Runs `fn` once, at the next DI() and before it disables interrupts: what an
+/// interrupt that arrives just before the DI() would do. The hook is dropped
+/// by host_reset().
+extern void host_run_before_next_di(void (*fn)(void));
+
 // A small linear congruential generator, so that a seed gives the same
 // sequence on every run.
 extern UINT host_next_random(UINT *state);

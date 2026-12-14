@@ -62,6 +62,11 @@ _Static_assert(_Generic(&tk_rcv_mbf, INT (*)(ID, void *, TMO): 1, default: 0),
                "tk_rcv_mbf() must return INT and take a mutable buffer");
 _Static_assert(_Generic(&tk_ref_mbf, ER (*)(ID, T_RMBF *): 1, default: 0),
                "tk_ref_mbf() must return ER and take a mutable packet");
+_Static_assert(_Generic(&tk_ref_tsk, ER (*)(ID, T_RTSK *): 1, default: 0),
+               "tk_ref_tsk() must return ER and take a mutable packet");
+_Static_assert(_Generic(&tk_chg_pri, ER (*)(ID, PRI): 1, default: 0),
+               "tk_chg_pri() must return ER and take an ID and a priority");
+_Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 #if defined(__riscv) && __riscv_xlen == 32
 _Static_assert(sizeof(T_RMBF) == 24 && offsetof(T_RMBF, exinf) == 0 &&
                    offsetof(T_RMBF, wtsk) == 4 && offsetof(T_RMBF, stsk) == 8 &&
@@ -69,6 +74,14 @@ _Static_assert(sizeof(T_RMBF) == 24 && offsetof(T_RMBF, exinf) == 0 &&
                    offsetof(T_RMBF, frbufsz) == 16 &&
                    offsetof(T_RMBF, maxmsz) == 20,
                "RV32 T_RMBF layout changed");
+_Static_assert(
+    sizeof(T_RTSK) == 44 && offsetof(T_RTSK, exinf) == 0 &&
+        offsetof(T_RTSK, tskpri) == 4 && offsetof(T_RTSK, tskbpri) == 8 &&
+        offsetof(T_RTSK, tskstat) == 12 && offsetof(T_RTSK, tskwait) == 16 &&
+        offsetof(T_RTSK, wid) == 20 && offsetof(T_RTSK, wupcnt) == 24 &&
+        offsetof(T_RTSK, suscnt) == 28 && offsetof(T_RTSK, waitmask) == 32 &&
+        offsetof(T_RTSK, texmask) == 36 && offsetof(T_RTSK, tskevent) == 40,
+    "RV32 T_RTSK layout changed");
 _Static_assert(sizeof(T_CMBF) == 20 && offsetof(T_CMBF, exinf) == 0 &&
                    offsetof(T_CMBF, mbfatr) == 4 &&
                    offsetof(T_CMBF, bufsz) == 8 &&

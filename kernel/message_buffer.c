@@ -232,7 +232,7 @@ static BOOL may_send_at_once(CONST MBFCB *mbfcb, INT msgsz) {
   if (!tkmc_list_empty(&mbfcb->send_queue)) {
     const TCB *first =
         tkmc_list_first_entry(&mbfcb->send_queue, TCB, winfo.wait_queue);
-    if ((mbfcb->mbfatr & TA_TPRI) == 0 || current->itskpri >= first->itskpri) {
+    if ((mbfcb->mbfatr & TA_TPRI) == 0 || current->tskpri >= first->tskpri) {
       return FALSE;
     }
   }
@@ -310,7 +310,7 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
   current->winfo.message_buffer.msgsz = msgsz;
   tkmc_insert_waiter(&mbfcb->send_queue, current,
                      (mbfcb->mbfatr & TA_TPRI) != 0);
-  tkmc_start_wait(tmout, TTW_SMBF);
+  tkmc_start_wait(tmout, TTW_SMBF, mbfid);
   EI(intsts);
 
   DI(intsts);
@@ -326,8 +326,8 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
 static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
   current->winfo.message_buffer.msg = msg;
   current->winfo.message_buffer.msgsz = 0;
-  tkmc_list_add_tail(&current->winfo.wait_queue, &mbfcb->recv_queue);
-  tkmc_start_wait(tmout, TTW_RMBF);
+  tkmc_insert_waiter(&mbfcb->recv_queue, current, FALSE);
+  tkmc_start_wait(tmout, TTW_RMBF, mbfcb->mbfid);
   EI(intsts);
 
   DI(intsts);
