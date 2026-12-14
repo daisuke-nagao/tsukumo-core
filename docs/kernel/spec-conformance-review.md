@@ -22,7 +22,8 @@ The review covers this configuration:
 
 The specification also defines APIs that are available in every profile, such
 as `tk_del_flg` and the object-reference calls (`tk_ref_*`) other than
-`tk_ref_mbf` and `tk_ref_tsk`, that the kernel does not implement.
+`tk_ref_cyc`, `tk_ref_mbf` and `tk_ref_tsk`, that the kernel does not
+implement.
 [API support status](API_Support_Status.md) shows them as missing; this
 review covers only the implemented subset and the contracts it shares
 ([API and profile availability](https://tron-forum.github.io/mtk3_spec_jp/list_of_api_and_service_profiles.html)).

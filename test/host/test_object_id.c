@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Every call that takes the ID of a task or object refuses an ID outside 1 to
-// the maximum of its kind with E_ID, before it forms the address of an entry in
-// the kernel's table, and changes nothing. One exception: from a task, the task
-// calls refuse 0, TSK_SELF, with E_OBJ, as a request on the calling task. The
+// Every call in the table below that takes the ID of a task or object refuses
+// an ID outside 1 to the maximum of its kind with E_ID, before it forms the
+// address of an entry in the kernel's table, and changes nothing. One
+// exception: from a task, the task calls in the table refuse 0, TSK_SELF, with
+// E_OBJ, as a request on the calling task (tk_ref_tsk and tk_chg_pri accept it;
+// their ID checks are in test_task_ref.c and test_task_priority.c). The
 // IDs at both ends of the range get past the check: with no object there they
 // are E_NOEXS. That also catches a check against the maximum of another kind,
 // except between semaphores and event flags, and between mailboxes and message
@@ -144,10 +146,11 @@ static void test_object_id_at_both_ends_of_range_passes_id_check(void) {
   }
 }
 
-// None of the task calls accepts TSK_SELF. From a task, with interrupts on or
-// off, 0 names the calling task, which none of them may act on: E_OBJ, as the
-// reference implementation returns. An ISR and the code before the first task
-// have no task of their own, so there 0 is an invalid ID: E_ID.
+// None of the task calls in the table accepts TSK_SELF. From a task, with
+// interrupts on or off, 0 names the calling task, which none of them may act
+// on: E_OBJ, as the reference implementation returns. An ISR and the code
+// before the first task have no task of their own, so there 0 is an invalid ID:
+// E_ID.
 static void
 test_object_id_tsk_self_is_e_obj_from_task_and_e_id_from_isr_or_before_first_task(
     void) {

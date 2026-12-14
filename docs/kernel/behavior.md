@@ -267,10 +267,10 @@ means the priority given to `tk_cre_tsk`.
   happens in the call, so the time with interrupts disabled grows with the
   bytes sent, as for a time-out (see
   [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)).
-- An ISR may not call it: the specification's context table does not list the
-  task-independent portion. From there `TSK_SELF` is `E_ID`, as the
-  specification's text says, and any other call returns `E_CTX` and changes
-  nothing. A task may call it with interrupts enabled or disabled.
+- An ISR may not call it: the specification's context table marks the
+  task-independent portion ×. From there an ID out of range and `TSK_SELF` are
+  `E_ID`, as the specification's text says, a priority out of range is `E_PAR`,
+  and any other call returns `E_CTX` and changes nothing. A task may call it with interrupts enabled or disabled.
 
 `tskid` is checked first (`E_ID`), then `tskpri` (`E_PAR`), then the context
 (`E_CTX`), then whether the task exists (`E_NOEXS`). A refusal changes

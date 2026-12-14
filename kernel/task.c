@@ -446,14 +446,15 @@ BOOL tkmc_idle_can_halt(void) {
  * - Triggers a context switch if another task is selected.
  */
 void tkmc_yield(void) {
-  TCB *tmp = current;
-  PRI tskpri = tmp->tskpri;
   UINT intsts = 0;
 
   /* Disable interrupts to ensure atomic operations */
   DI(intsts);
+  // Read after the DI: the idle task calls this with interrupts on, and a
+  // task that runs before the DI may change its priority with tk_chg_pri().
+  TCB *tmp = current;
   tkmc_list_del(&tmp->head);
-  tkmc_list_add_tail(&tmp->head, &tkmc_ready_queue[tskpri - 1]);
+  tkmc_list_add_tail(&tmp->head, &tkmc_ready_queue[tmp->tskpri - 1]);
 
   tkmc_dispatch_if_needed();
   EI(intsts);

@@ -13,7 +13,6 @@
 
 enum { POISON = 0xA5 };
 
-static _Alignas(16) UINT s_stack[256];
 static UINT s_exinf;
 
 // A packet that a call that writes into it changes.
@@ -42,24 +41,8 @@ static void assert_unsupported_fields_are_zero(const T_RTSK *packet) {
   TEST_ASSERT_EQUAL_UINT(0, packet->tskevent);
 }
 
-static void entry(INT stacd, void *exinf) {
-  (void)stacd;
-  (void)exinf;
-}
-
-static ID create_dormant_task(PRI itskpri) {
-  ID id = tk_cre_tsk(&(T_CTSK){.exinf = &s_exinf,
-                               .tskatr = TA_HLNG | TA_USERBUF,
-                               .task = (FP)entry,
-                               .itskpri = itskpri,
-                               .stksz = sizeof(s_stack),
-                               .bufptr = s_stack});
-  TEST_ASSERT_GREATER_THAN(0, id);
-  return id;
-}
-
 static void test_tk_ref_tsk_reports_a_dormant_task(void) {
-  ID id = create_dormant_task(HOST_LOW_PRIORITY);
+  ID id = host_create_dormant_task(HOST_LOW_PRIORITY, &s_exinf);
   host_run_idle_task();
 
   T_RTSK packet = refer(id);
@@ -318,6 +301,7 @@ test_tk_ref_tsk_refuses_in_order_id_then_packet_then_existence(void) {
     assert_untouched(&packet, rows[i].name);
   }
   host_assert_unchanged(&before, "a refused tk_ref_tsk changes nothing");
+  host_check_kernel_state();
 }
 
 // Not a wait call: any context may ask, and it changes nothing.

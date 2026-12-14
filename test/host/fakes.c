@@ -183,7 +183,16 @@ UD host_in(INT port, UINT width) {
 // Same contract as the DI()/EI() of the real header: DI returns a value that
 // EI uses to put the previous state back, whatever the state is when EI runs,
 // and EI(0) enables interrupts.
+static void (*s_before_next_di)(void);
+
+void host_run_before_next_di(void (*fn)(void)) { s_before_next_di = fn; }
+
 UINT host_di(void) {
+  if (s_before_next_di != NULL) {
+    void (*hook)(void) = s_before_next_di;
+    s_before_next_di = NULL;
+    hook();
+  }
   UINT before = s_interrupts_enabled ? MSTATUS_MIE : 0;
   s_interrupts_enabled = 0;
   return before | ~MSTATUS_MIE;
@@ -471,6 +480,7 @@ void host_assert_unchanged(const host_snapshot_t *s, const char *what) {
 
 void host_reset(void) {
   host_fatal_armed = FALSE;
+  s_before_next_di = NULL;
   tkmc_isr_depth = 0;
   host_log_count = 0;
   s_interrupts_enabled = 1;
@@ -566,6 +576,24 @@ ID host_sleep_for(UINT ticks) {
   ID id = host_make_task(HOST_HIGH_PRIORITY);
   host_set_current(id);
   HOST_EXPECT_WAIT(tk_slp_tsk((TMO)((ticks - 1) * 10)));
+  return id;
+}
+
+static _Alignas(16) UINT s_dormant_stack[256];
+
+static void dormant_entry(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+}
+
+ID host_create_dormant_task(PRI itskpri, void *exinf) {
+  ID id = tk_cre_tsk(&(T_CTSK){.exinf = exinf,
+                               .tskatr = TA_HLNG | TA_USERBUF,
+                               .task = (FP)dormant_entry,
+                               .itskpri = itskpri,
+                               .stksz = sizeof(s_dormant_stack),
+                               .bufptr = s_dormant_stack});
+  TEST_ASSERT_GREATER_THAN(0, id);
   return id;
 }
 

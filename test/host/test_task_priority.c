@@ -14,7 +14,6 @@
 
 enum { LEVEL_A = 3, LEVEL_B = 6, LEVEL_C = 9 };
 
-static _Alignas(16) UINT s_stack[256];
 static T_MSG s_msg;
 static unsigned char s_bytes[8];
 static unsigned char s_ring[12];
@@ -29,22 +28,6 @@ static void assert_priorities(ID tskid, PRI tskpri, PRI tskbpri) {
   T_RTSK packet = refer(tskid);
   TEST_ASSERT_EQUAL_INT(tskpri, packet.tskpri);
   TEST_ASSERT_EQUAL_INT(tskbpri, packet.tskbpri);
-}
-
-static void entry(INT stacd, void *exinf) {
-  (void)stacd;
-  (void)exinf;
-}
-
-static ID create_dormant_task(PRI itskpri) {
-  ID id = tk_cre_tsk(&(T_CTSK){.exinf = NULL,
-                               .tskatr = TA_HLNG | TA_USERBUF,
-                               .task = (FP)entry,
-                               .itskpri = itskpri,
-                               .stksz = sizeof(s_stack),
-                               .bufptr = s_stack});
-  TEST_ASSERT_GREATER_THAN(0, id);
-  return id;
 }
 
 // The task at the head of the ready queue of a priority.
@@ -97,6 +80,7 @@ test_tk_chg_pri_refuses_in_order_id_then_priority_then_existence(void) {
                               rows[i].name);
   }
   host_assert_unchanged(&before, "a refused tk_chg_pri changes nothing");
+  host_check_kernel_state();
 }
 
 static void test_tk_chg_pri_accepts_tsk_self_only_from_a_task(void) {
@@ -144,6 +128,7 @@ test_tk_chg_pri_raising_a_ready_task_above_the_running_one_switches(void) {
   TEST_ASSERT_EQUAL_PTR(host_tcb(ready), next);
   TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
   host_disarm_wait();
+  host_check_kernel_state();
 }
 
 static void
@@ -157,6 +142,7 @@ test_tk_chg_pri_lowering_the_running_task_below_a_ready_one_switches(void) {
   TEST_ASSERT_EQUAL_PTR(host_tcb(ready), next);
   TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
   host_disarm_wait();
+  host_check_kernel_state();
 }
 
 // The call that gives up the processor: the task's own priority, to the end of
@@ -171,6 +157,7 @@ static void test_tk_chg_pri_to_the_same_priority_yields_to_peers(void) {
   TEST_ASSERT_EQUAL_PTR(host_tcb(peer), next);
   TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
   host_disarm_wait();
+  host_check_kernel_state();
 }
 
 static void test_tk_chg_pri_without_peers_does_not_switch(void) {
@@ -182,6 +169,7 @@ static void test_tk_chg_pri_without_peers_does_not_switch(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(TSK_SELF, LEVEL_B));
   TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
   host_disarm_wait();
+  host_check_kernel_state();
 }
 
 // The specification does not let the task-independent portion call it. The
@@ -233,7 +221,7 @@ static void test_tk_chg_pri_from_a_handler_checks_arguments_then_refuses(void) {
 // A change made while the task is dormant stays until the task ends, so the
 // next start uses it.
 static void test_tk_chg_pri_on_a_dormant_task_is_used_by_the_next_start(void) {
-  ID id = create_dormant_task(LEVEL_B);
+  ID id = host_create_dormant_task(LEVEL_B, NULL);
   host_run_idle_task();
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(id, LEVEL_A));
   assert_priorities(id, LEVEL_A, LEVEL_A);
@@ -315,6 +303,8 @@ static void test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue(void) {
        LEVEL_C, FALSE, LEVEL_B, FALSE},
       {"first lowered below the second", LEVEL_A, LEVEL_B, TRUE, LEVEL_C, TRUE},
       {"first lowered to the level of the second, so it goes behind", LEVEL_A,
+       LEVEL_B, TRUE, LEVEL_B, TRUE},
+      {"first set to its own level, so it goes behind the second", LEVEL_B,
        LEVEL_B, TRUE, LEVEL_B, TRUE},
   };
   for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
@@ -400,6 +390,7 @@ static void test_tk_chg_pri_reorders_a_priority_ordered_mailbox_queue(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_snd_mbx(mbxid, &s_msg));
   TEST_ASSERT_TRUE(is_ready(second));
   TEST_ASSERT_FALSE(is_ready(first));
+  host_check_kernel_state();
 }
 
 static void
@@ -415,6 +406,7 @@ test_tk_chg_pri_lowering_the_first_mailbox_waiter_passes_it_on(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_snd_mbx(mbxid, &s_msg));
   TEST_ASSERT_TRUE(is_ready(second));
   TEST_ASSERT_FALSE(is_ready(first));
+  host_check_kernel_state();
 }
 
 // With TWF_CLR the first waiter to wake clears the pattern, so the others stay
@@ -432,6 +424,7 @@ static void test_tk_chg_pri_reorders_a_priority_ordered_flag_queue(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_set_flg(flgid, 1));
   TEST_ASSERT_TRUE(is_ready(second));
   TEST_ASSERT_FALSE(is_ready(first));
+  host_check_kernel_state();
 }
 
 static ID create_small_ring(void) {
@@ -599,6 +592,61 @@ test_tk_chg_pri_only_changes_the_priority_of_unordered_waiters(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_set_flg(flgid, 1));
   TEST_ASSERT_TRUE(is_ready(waiters[3]));
   TEST_ASSERT_FALSE(is_ready(second_flag_waiter));
+  host_check_kernel_state();
+}
+
+// A task that waited on a priority-ordered queue and was woken keeps the record
+// of that wait. When it sleeps for something else and its priority changes, it
+// must not be put back on the old queue, where the next signal would wake it.
+static void test_tk_chg_pri_does_not_requeue_a_sleeper_that_once_waited(void) {
+  ID semid = create_semaphore(TA_TPRI, 0);
+  ID sleeper = wait_as(LEVEL_B, wait_for_one_unit, semid);
+  ID signaller = host_make_task(CFN_MAX_PRI);
+  host_set_current(signaller);
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 1));
+  TEST_ASSERT_TRUE(is_ready(sleeper));
+  host_set_current(sleeper);
+  wait_to_sleep_forever(0);
+  host_set_current(signaller);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(sleeper, LEVEL_A));
+  assert_priorities(sleeper, LEVEL_A, LEVEL_A);
+  host_check_kernel_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 1));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(sleeper)->tskstat);
+  TEST_ASSERT_EQUAL_UINT(TTW_SLP, host_tcb(sleeper)->tskwait);
+}
+
+// What a task decides in a call it makes, it decides by its priority at the
+// time, not the one it was created with. The waiter at the head of a priority-
+// ordered queue holds the request back; a task that now outranks it gets in.
+static void test_a_raised_task_goes_ahead_of_the_head_in_tk_wai_sem(void) {
+  ID semid = create_semaphore(TA_TPRI | TA_FIRST, 0);
+  wait_as(LEVEL_B, wait_for_three_units, semid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 1));
+
+  ID raised = host_make_task(LEVEL_C);
+  host_set_current(raised);
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_wai_sem(semid, 1, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(raised, LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_wai_sem(semid, 1, TMO_POL));
+  host_check_kernel_state();
+}
+
+static void
+test_a_raised_task_goes_ahead_of_the_first_sender_in_tk_snd_mbf(void) {
+  ID mbfid = create_small_ring();
+  host_set_current(host_make_task(LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_bytes, 1, TMO_POL));
+  wait_as(LEVEL_B, wait_to_send_four_bytes, mbfid);
+
+  ID raised = host_make_task(LEVEL_C);
+  host_set_current(raised);
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_snd_mbf(mbfid, s_bytes, 1, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(raised, LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_bytes, 1, TMO_POL));
+  host_check_kernel_state();
 }
 
 // TSK_SELF names the running task in every context of a task, and no task from
@@ -659,9 +707,34 @@ static void test_idle_halts_only_when_no_peer_shares_its_priority(void) {
   host_check_kernel_state();
 }
 
+static ID s_idle;
+
+// A task that an interrupt let run just before idle's DI() raises idle.
+static void a_task_raises_idle(void) {
+  ID mover = host_make_task(LEVEL_A);
+  host_set_current(mover);
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(s_idle, LEVEL_B));
+  wait_to_sleep_forever(0);
+  host_set_current(s_idle);
+}
+
+// The idle task runs tkmc_yield() with interrupts on. A tk_chg_pri() that comes
+// in before the interrupts go off moves idle, and idle must go to the end of
+// the queue of the priority it has now.
+static void test_tkmc_yield_queues_idle_at_the_priority_it_has_at_the_di(void) {
+  s_idle = host_make_task(LEVEL_C);
+  host_set_current(s_idle);
+  host_run_before_next_di(a_task_raises_idle);
+
+  tkmc_yield();
+  assert_priorities(s_idle, LEVEL_B, LEVEL_B);
+  host_check_kernel_state();
+}
+
 void run_task_priority_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_idle_halts_only_when_no_peer_shares_its_priority);
+  RUN_TEST(test_tkmc_yield_queues_idle_at_the_priority_it_has_at_the_di);
   RUN_TEST(test_tk_chg_pri_tsk_self_in_each_context);
   RUN_TEST(test_tk_chg_pri_accepts_the_highest_and_the_lowest_priority);
   RUN_TEST(test_tk_chg_pri_refuses_in_order_id_then_priority_then_existence);
@@ -689,4 +762,7 @@ void run_task_priority_tests(void) {
   RUN_TEST(
       test_tk_chg_pri_sends_the_message_of_a_sender_behind_a_head_that_gives_way);
   RUN_TEST(test_tk_chg_pri_sends_the_message_of_a_sender_that_now_comes_first);
+  RUN_TEST(test_tk_chg_pri_does_not_requeue_a_sleeper_that_once_waited);
+  RUN_TEST(test_a_raised_task_goes_ahead_of_the_head_in_tk_wai_sem);
+  RUN_TEST(test_a_raised_task_goes_ahead_of_the_first_sender_in_tk_snd_mbf);
 }

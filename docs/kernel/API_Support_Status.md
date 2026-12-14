@@ -400,7 +400,7 @@ Semaphore, event flag, mailbox and message buffer IDs of 0 return `E_ID`.
 
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |
-| `tk_ref_tsk`, `tk_chg_pri` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. Any other `tk_chg_pri` call from an ISR returns `E_CTX`. |
+| `tk_ref_tsk`, `tk_chg_pri` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. |
 | `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 
 When a running task calls `tk_wup_tsk` or `tk_rel_wai` with its own real ID,
