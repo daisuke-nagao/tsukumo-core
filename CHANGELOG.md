@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hands it to the first waiting task. A task that ends frees every mutex it holds. The priority rules of `TA_INHERIT`
   and `TA_CEILING` follow (see
   [locking and unlocking mutexes](docs/kernel/behavior.md#locking-and-unlocking-mutexes))
+- Add `tk_ref_mtx` and `T_RMTX`, which report the exinf of a mutex, the task that holds it and the first task that
+  waits for it; a task with interrupts disabled may call it, an interrupt handler may not
 - Add `tk_chg_pri` and `TPRI_INI`, which change the priority of a task until it ends: a ready task goes to the end of
   its new level, a task on a wait queue in the order of priority goes behind the tasks of its new priority, and a
   waiter that now comes first takes its semaphore units or sends its message. An interrupt handler may not call it

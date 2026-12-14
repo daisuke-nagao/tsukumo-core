@@ -329,6 +329,14 @@ The priority rules of `TA_INHERIT` and `TA_CEILING` are not implemented yet:
 no mutex changes the priority of a task, and the four protocols differ in the
 order of the queue only.
 
+`tk_ref_mtx` checks the ID (`E_ID`), the packet (`E_PAR` for NULL), the context
+(`E_CTX` in an ISR) and whether the mutex exists (`E_NOEXS`), and a refusal
+writes nothing into the packet. It reports `exinf` as created, `htsk` (the task
+that holds the mutex, or 0) and `wtsk` (the first task in the wait queue, which
+the next unlock serves, or 0). It is not a wait call: a task with interrupts
+disabled, which stay disabled, and start-up code before the first task may call
+it.
+
 Tests: `test/host/test_mutex.c` on the PC (every refusal, the hand-over order of
 each protocol, the end of a wait and of a task, and the queue and holder checks
 of `host_check_kernel_queues`), and the `mutex` QEMU suite.

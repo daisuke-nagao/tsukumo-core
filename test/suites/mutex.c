@@ -265,6 +265,49 @@ static void mutex_of_a_task_that_exits_is_unlocked(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(second));
 }
 
+static T_RMTX refer_to_mutex(void) {
+  T_RMTX state = {.exinf = NULL, .htsk = -1, .wtsk = -1};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mtx(s_mtxid, &state));
+  return state;
+}
+
+// tk_ref_mtx() names the holder and the task that the next unlock serves, and
+// a task with interrupts disabled may call it.
+static void mutex_reference_names_holder_and_first_waiter(void) {
+  static int s_info;
+  s_mtxid = tk_cre_mtx(&(T_CMTX){.exinf = &s_info, .mtxatr = TA_TPRI});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_mtxid);
+  T_RMTX state = refer_to_mutex();
+  TEST_ASSERT_EQUAL_PTR(&s_info, state.exinf);
+  TEST_ASSERT_EQUAL(0, state.htsk);
+  TEST_ASSERT_EQUAL(0, state.wtsk);
+
+  const ID holder = test_spawn(hold_and_sleep, ALSO_OUTRANKS_CASE, NULL);
+  state = refer_to_mutex();
+  TEST_ASSERT_EQUAL(holder, state.htsk);
+  TEST_ASSERT_EQUAL(0, state.wtsk);
+  const ID low = test_spawn(lock_and_end, ALSO_OUTRANKS_CASE, NULL);
+  state = refer_to_mutex();
+  TEST_ASSERT_EQUAL(low, state.wtsk);
+  const ID high = test_spawn(lock_and_end, OUTRANKS_CASE, NULL);
+  UINT intsts = 0;
+  DI(intsts);
+  state = refer_to_mutex();
+  const BOOL off = !test_irq_enabled();
+  EI(intsts);
+  TEST_ASSERT_TRUE(off);
+  TEST_ASSERT_EQUAL(holder, state.htsk);
+  TEST_ASSERT_EQUAL(high, state.wtsk);
+
+  // The holder ends, and the mutex passes to each waiter in turn.
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(holder));
+  test_join_expect(3);
+  state = refer_to_mutex();
+  TEST_ASSERT_EQUAL(0, state.htsk);
+  TEST_ASSERT_EQUAL(0, state.wtsk);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_mtxid));
+}
+
 static const test_case_t s_cases[] = {
     CASE(mutex_deleted_id_reports_no_object),
     CASE(mutex_slots_run_out_and_come_back_on_delete),
@@ -277,6 +320,7 @@ static const test_case_t s_cases[] = {
     CASE(mutex_wait_ends_by_release_and_by_delete),
     CASE(mutex_of_an_ending_task_goes_to_its_waiter),
     CASE(mutex_of_a_task_that_exits_is_unlocked),
+    CASE(mutex_reference_names_holder_and_first_waiter),
 };
 
 TEST_SUITE_MAIN("mutex", s_cases, 5000)

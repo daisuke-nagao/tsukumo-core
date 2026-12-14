@@ -258,3 +258,44 @@ ER tk_unl_mtx(ID mtxid) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Refer to the state of a mutex.
+ *
+ * Writes into pk_rmtx: exinf as created, htsk (the holder, or 0) and wtsk (the
+ * task that the next unlock serves, or 0). Not a wait call: a task with
+ * interrupts disabled may call it, and so may start-up code before the first
+ * task.
+ *
+ * @return E_OK; E_ID; E_PAR for a NULL pk_rmtx; E_CTX in an ISR; E_NOEXS. A
+ *         refusal writes nothing into pk_rmtx.
+ */
+ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx) {
+  if (!tkmc_id_in_range(mtxid, CFN_MAX_MTXID)) {
+    return E_ID;
+  }
+  if (pk_rmtx == NULL) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  MTXCB *mtxcb = &tkmc_mtxcbs[mtxid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mtxcb->mtxid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  pk_rmtx->exinf = mtxcb->exinf;
+  pk_rmtx->htsk = mtxcb->holder != NULL ? mtxcb->holder->tskid : 0;
+  pk_rmtx->wtsk =
+      tkmc_list_empty(&mtxcb->wait_queue)
+          ? 0
+          : tkmc_list_first_entry(&mtxcb->wait_queue, TCB, winfo.wait_queue)
+                ->tskid;
+  EI(intsts);
+  return E_OK;
+}

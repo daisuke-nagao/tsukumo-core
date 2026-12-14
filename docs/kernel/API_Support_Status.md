@@ -7,8 +7,8 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks 51 of
-the provided APIs (`tk_ref_tsk`, `tk_chg_pri`, `tk_cre_mtx`, `tk_del_mtx`,
-`tk_loc_mtx` and `tk_unl_mtx` are not yet in it) against the official
+the provided APIs (`tk_ref_tsk`, `tk_chg_pri` and the five mutex APIs are not
+yet in it) against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -38,10 +38,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 41 | 113 |
+| μT-Kernel/OS | 42 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 57 | 236 |
+| Total | 58 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -114,7 +114,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_ref_mbx` - Refer mailbox state
 * [ ] `tk_ref_mpf` - Refer fixed-size memory pool state
 * [ ] `tk_ref_mpl` - Refer variable-size memory pool state
-* [ ] `tk_ref_mtx` - Refer mutex state
+* [x] `tk_ref_mtx` - Refer mutex state
 * [ ] `tk_ref_sem` - Refer semaphore state
 * [ ] `tk_ref_ssy` - Refer subsystem definition information
 * [ ] `tk_ref_sys` - Refer system state
@@ -393,8 +393,8 @@ microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 
 ## Mutexes
 
-The kernel provides `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx` and `tk_unl_mtx`
-so far. `tk_cre_mtx` accepts the four protocols of the specification,
+The kernel provides `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` and
+`tk_ref_mtx`. `tk_cre_mtx` accepts the four protocols of the specification,
 `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`, and returns `E_RSATR` for
 `TA_DSNAME` and `TA_NODISWAI`. Until the priority rules arrive, all four
 protocols hand the mutex over by the order of the wait queue only (`TA_TFIFO`

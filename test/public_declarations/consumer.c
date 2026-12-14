@@ -73,6 +73,12 @@ _Static_assert(_Generic(&tk_chg_pri, ER (*)(ID, PRI): 1, default: 0),
 _Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 _Static_assert(_Generic(&tk_del_mtx, ER (*)(ID): 1, default: 0),
                "tk_del_mtx() must return ER and take an ID");
+_Static_assert(_Generic(&tk_loc_mtx, ER (*)(ID, TMO): 1, default: 0),
+               "tk_loc_mtx() must return ER and take an ID and a time limit");
+_Static_assert(_Generic(&tk_unl_mtx, ER (*)(ID): 1, default: 0),
+               "tk_unl_mtx() must return ER and take an ID");
+_Static_assert(_Generic(&tk_ref_mtx, ER (*)(ID, T_RMTX *): 1, default: 0),
+               "tk_ref_mtx() must return ER and take a mutable packet");
 _Static_assert(TA_TFIFO == 0x0 && TA_TPRI == 0x1 && TA_INHERIT == 0x2 &&
                    TA_CEILING == 0x3,
                "mutex protocol values changed");
@@ -101,6 +107,9 @@ _Static_assert(sizeof(T_CMTX) == 12 && offsetof(T_CMTX, exinf) == 0 &&
                    offsetof(T_CMTX, mtxatr) == 4 &&
                    offsetof(T_CMTX, ceilpri) == 8,
                "RV32 T_CMTX layout changed");
+_Static_assert(sizeof(T_RMTX) == 12 && offsetof(T_RMTX, exinf) == 0 &&
+                   offsetof(T_RMTX, htsk) == 4 && offsetof(T_RMTX, wtsk) == 8,
+               "RV32 T_RMTX layout changed");
 _Static_assert(sizeof(T_CCYC) == 20 && offsetof(T_CCYC, exinf) == 0 &&
                    offsetof(T_CCYC, cycatr) == 4 &&
                    offsetof(T_CCYC, cychdr) == 8 &&

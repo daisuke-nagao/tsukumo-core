@@ -551,6 +551,159 @@ static void test_the_end_of_a_task_unlocks_every_mutex_it_holds(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// Referring to a mutex.
+
+static int s_unwritten;
+
+static T_RMTX unwritten_state(void) {
+  return (T_RMTX){.exinf = &s_unwritten, .htsk = -1, .wtsk = -1};
+}
+
+// Refers to the mutex and checks the three fields, and that the call changed
+// nothing.
+static void check_state(ID mtxid, ID htsk, ID wtsk, const char *where) {
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  T_RMTX state = unwritten_state();
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_mtx(mtxid, &state), where);
+  host_assert_unchanged(&before, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_extended_info, state.exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(htsk, state.htsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(wtsk, state.wtsk, where);
+}
+
+// The checks come in this order: the ID, the packet, the context, and then
+// whether the mutex exists. Each row also has every later failure present. A
+// refused call writes nothing to the packet and changes nothing.
+static void
+test_tk_ref_mtx_checks_id_then_packet_then_context_then_existence(void) {
+  enum { EXISTING = 1, MISSING = 2 };
+  static const struct {
+    const char *name;
+    ID mtxid;
+    BOOL null_packet;
+    BOOL in_isr;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, TRUE, E_ID},
+      {"an ID past the table", CFN_MAX_MTXID + 1, TRUE, TRUE, E_ID},
+      {"ID 0 with a packet", 0, FALSE, TRUE, E_ID},
+      {"a NULL packet", MISSING, TRUE, TRUE, E_PAR},
+      {"a missing mutex in an ISR", MISSING, FALSE, TRUE, E_CTX},
+      {"an existing mutex in an ISR", EXISTING, FALSE, TRUE, E_CTX},
+      {"a deleted mutex", MISSING, FALSE, FALSE, E_NOEXS},
+  };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TEST_ASSERT_EQUAL(EXISTING, create_mutex(TA_TFIFO, 0));
+  TEST_ASSERT_EQUAL(MISSING, create_mutex(TA_TFIFO, 0));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(MISSING));
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(EXISTING, TMO_POL));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_context_t context = {0};
+    if (rows[i].in_isr) {
+      context = host_enter(TRUE, FALSE);
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    T_RMTX state = unwritten_state();
+
+    const ER result =
+        tk_ref_mtx(rows[i].mtxid, rows[i].null_packet ? NULL : &state);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    host_assert_unchanged(&before, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, state.exinf, where);
+    TEST_ASSERT_EQUAL_MESSAGE(-1, state.htsk, where);
+    TEST_ASSERT_EQUAL_MESSAGE(-1, state.wtsk, where);
+    if (rows[i].in_isr) {
+      host_leave(context);
+    }
+  }
+  host_check_kernel_state();
+}
+
+// htsk follows the lock and every hand-over, and wtsk is the task that the
+// next unlock serves: the first to arrive under TA_TFIFO, the highest priority
+// under the other protocols.
+static void test_tk_ref_mtx_reports_the_holder_and_the_first_waiter(void) {
+  static const struct {
+    const char *name;
+    ATR mtxatr;
+    PRI ceilpri;
+    PRI first_pri, second_pri;
+    int expected; // Which of the two waits first (0 or 1)
+  } rows[] = {
+      {"TA_TFIFO", TA_TFIFO, 0, LEVEL_B, LEVEL_A, 0},
+      {"TA_TPRI", TA_TPRI, 0, LEVEL_B, LEVEL_A, 1},
+      {"TA_INHERIT", TA_INHERIT, 0, LEVEL_B, LEVEL_A, 1},
+      {"TA_CEILING", TA_CEILING, 1, LEVEL_B, LEVEL_A, 1},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID mtxid = create_mutex(rows[i].mtxatr, rows[i].ceilpri);
+    check_state(mtxid, 0, 0, where);
+
+    const ID owner = lock_as(LEVEL_C, mtxid);
+    check_state(mtxid, owner, 0, where);
+    ID waiters[2];
+    waiters[0] = wait_as(rows[i].first_pri, mtxid, TMO_FEVR);
+    check_state(mtxid, owner, waiters[0], where);
+    waiters[1] = wait_as(rows[i].second_pri, mtxid, TMO_FEVR);
+    const ID first = waiters[rows[i].expected];
+    const ID second = waiters[1 - rows[i].expected];
+    check_state(mtxid, owner, first, where);
+
+    host_set_current(owner);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_unl_mtx(mtxid), where);
+    check_state(mtxid, first, second, where);
+
+    host_set_current(first);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_unl_mtx(mtxid), where);
+    check_state(mtxid, second, 0, where);
+    host_set_current(second);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_unl_mtx(mtxid), where);
+    check_state(mtxid, 0, 0, where);
+    host_check_kernel_state();
+  }
+}
+
+// A waiter that leaves (time limit, tk_rel_wai) is no longer reported.
+static void test_tk_ref_mtx_drops_a_waiter_that_leaves(void) {
+  const ID mtxid = create_mutex(TA_TFIFO, 0);
+  const ID owner = lock_as(LEVEL_C, mtxid);
+  const ID timed = wait_as(LEVEL_A, mtxid, 3);
+  const ID released = wait_as(LEVEL_B, mtxid, TMO_FEVR);
+  const ID stayer = wait_as(LEVEL_B, mtxid, TMO_FEVR);
+  host_set_current(owner);
+  check_state(mtxid, owner, timed, "three waiters");
+
+  host_tick(3);
+  TEST_ASSERT_EQUAL(TTS_RDY, host_tcb(timed)->tskstat);
+  check_state(mtxid, owner, released, "after the time limit");
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(released));
+  check_state(mtxid, owner, stayer, "after tk_rel_wai");
+  host_check_kernel_state();
+}
+
+// tk_ref_mtx() is not a wait call: the start-up code may call it before the
+// first task, and a task with interrupts disabled, which stay disabled.
+static void test_tk_ref_mtx_allows_no_current_task_and_task_di(void) {
+  const ID mtxid = create_mutex(TA_TPRI, 0);
+  check_state(mtxid, 0, 0, "no current task");
+  const ID owner = lock_as(LEVEL_A, mtxid);
+  UINT intsts = 0;
+  DI(intsts);
+  T_RMTX state = unwritten_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mtx(mtxid, &state));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(owner, state.htsk);
+  EI(intsts);
+  host_check_kernel_state();
+}
+
 void run_mutex_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mtx_checks_arguments_before_isr_and_limit);
@@ -568,4 +721,8 @@ void run_mutex_tests(void) {
   RUN_TEST(test_a_waiter_that_leaves_does_not_get_the_mutex);
   RUN_TEST(test_tk_del_mtx_ends_every_wait_and_frees_the_holder);
   RUN_TEST(test_the_end_of_a_task_unlocks_every_mutex_it_holds);
+  RUN_TEST(test_tk_ref_mtx_checks_id_then_packet_then_context_then_existence);
+  RUN_TEST(test_tk_ref_mtx_reports_the_holder_and_the_first_waiter);
+  RUN_TEST(test_tk_ref_mtx_drops_a_waiter_that_leaves);
+  RUN_TEST(test_tk_ref_mtx_allows_no_current_task_and_task_di);
 }

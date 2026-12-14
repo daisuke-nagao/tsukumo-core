@@ -270,6 +270,14 @@ extern ER tk_del_mtx(ID mtxid);
 extern ER tk_loc_mtx(ID mtxid, TMO tmout);
 extern ER tk_unl_mtx(ID mtxid);
 
+typedef struct T_RMTX {
+  void *exinf; // Extended information
+  ID htsk;     // Task that holds the mutex, or 0
+  ID wtsk;     // First task waiting for the mutex, or 0
+} T_RMTX;
+
+extern ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx);
+
 typedef struct T_CMBF {
   void *exinf;  // Extended information
   ATR mbfatr;   // Message buffer attributes
