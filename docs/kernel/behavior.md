@@ -125,7 +125,7 @@ ID create_worker(void) {
 ## Context rules for wait calls
 
 The wait calls are `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`,
-`tk_rcv_mbx`, `tk_snd_mbf` and `tk_rcv_mbf`. Each needs all of the following
+`tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf` and `tk_loc_mtx`. Each needs all of the following
 when it is called:
 
 - a current task,
@@ -160,8 +160,9 @@ Tests: the `wait-context` QEMU suite calls each wait call with interrupts
 disabled. The `task-context-*` QEMU suites call them from a real timer
 interrupt and before the first task starts, when there is no current task. In
 the timer handler they also clear every enable bit in `mie`, turn `MIE` on, and
-check that each wait call still returns `E_CTX` and changes nothing. The PC
-unit tests cover the same contexts.
+check that each wait call still returns `E_CTX` and changes nothing. These
+suites do not call `tk_loc_mtx`; the PC unit tests cover it in the same contexts
+as the others, and the `mutex` QEMU suite covers the waits.
 
 ## Waiting for event flags
 
@@ -261,7 +262,8 @@ means the priority given to `tk_cre_tsk`.
   keeps the priority of the mutex, as the specification applies the change of
   order only when the two priorities are equal after the call.
 - A task that waits on a queue in the order of priority (`TA_TPRI` semaphores,
-  event flags and mailboxes, and the send queue of a `TA_TPRI` message buffer)
+  event flags and mailboxes, the send queue of a `TA_TPRI` message buffer, and
+  mutexes other than `TA_TFIFO`)
   goes behind the tasks of its new priority on that queue. A queue under
   `TA_TFIFO` keeps its order.
 - A new first task can go on where the old one held the others back: under

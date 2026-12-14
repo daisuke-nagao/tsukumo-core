@@ -936,8 +936,11 @@ static void test_a_mutex_does_not_make_the_running_holder_yield(void) {
   const ID mtxid = create_mutex(TA_CEILING, LEVEL_B);
   const ID peer = host_make_task(LEVEL_B);
   const ID holder = lock_as(LEVEL_C, mtxid);
+  const ID lower_peer = host_make_task(LEVEL_C);
   TEST_ASSERT_TRUE(first_in_ready_queue(holder));
   TEST_ASSERT_TRUE(is_ready(peer));
+  TEST_ASSERT_TRUE(is_ready(lower_peer));
+  host_set_current(holder);
   TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
   TEST_ASSERT_TRUE(first_in_ready_queue(holder));
   host_check_kernel_state();
@@ -1112,7 +1115,9 @@ static void test_ceilings_and_inheritance_add_up_to_the_best(void) {
 }
 
 // Two tasks that wait for each other's mutex deadlock, and the kernel does not
-// look for it; the lifting still ends, and the time limit gets them out.
+// look for it; the lifting still ends, and the time limit gets them out. The
+// walk reaches its fixed point before the bound of CFN_MAX_TSKID steps, so
+// this test does not check that bound.
 static void test_a_deadlock_does_not_loop_the_inheritance(void) {
   const ID m1 = create_mutex(TA_INHERIT, 0);
   const ID m2 = create_mutex(TA_INHERIT, 0);
@@ -1127,6 +1132,108 @@ static void test_a_deadlock_does_not_loop_the_inheritance(void) {
   host_tick(3);
   TEST_ASSERT_EQUAL(TTS_RDY, host_tcb(b)->tskstat);
   check_priorities(b, LEVEL_A, LEVEL_B, "B still has A waiting for it");
+  host_check_kernel_state();
+}
+
+// ---------------------------------------------------------------------------
+// What the review of the mutex calls found missing.
+
+// tk_loc_mtx() compares the base priority with the ceiling, not the current
+// priority: a task that a ceiling or an inheritance has lifted above the
+// ceiling of another mutex may lock it.
+static void test_a_lifted_task_may_lock_a_ceiling_below_its_priority(void) {
+  const ID high = create_mutex(TA_CEILING, LEVEL_A);
+  const ID low = create_mutex(TA_CEILING, LEVEL_B);
+  const ID inherit = create_mutex(TA_INHERIT, 0);
+  const ID lifted_by_ceiling = lock_as(LEVEL_C, high);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, current_priority(lifted_by_ceiling));
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(low, TMO_POL));
+  TEST_ASSERT_TRUE(holds(lifted_by_ceiling, low));
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(low));
+
+  const ID lifted_by_waiter = lock_as(LEVEL_C, inherit);
+  wait_as(LEVEL_A, inherit, TMO_FEVR);
+  host_set_current(lifted_by_waiter);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, current_priority(lifted_by_waiter));
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(low, TMO_POL));
+  TEST_ASSERT_TRUE(holds(lifted_by_waiter, low));
+  host_check_kernel_state();
+}
+
+// A holder that inheritance lifts has its base priority lowered below the best
+// waiter: it goes down to the waiter, not to the new base priority, and goes
+// back up when the base priority rises above the waiter.
+static void test_tk_chg_pri_on_a_lifted_holder_stops_at_the_best_waiter(void) {
+  const ID mtxid = create_mutex(TA_INHERIT, 0);
+  const ID holder = lock_as(LEVEL_A, mtxid);
+  wait_as(LEVEL_B, mtxid, TMO_FEVR);
+  host_set_current(holder);
+  check_priorities(holder, LEVEL_A, LEVEL_A, "before");
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(holder, LEVEL_C));
+  check_priorities(holder, LEVEL_B, LEVEL_C,
+                   "a base priority below the waiter");
+  host_check_kernel_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(holder, LEVEL_A));
+  check_priorities(holder, LEVEL_A, LEVEL_A,
+                   "a base priority above the waiter");
+  host_check_kernel_state();
+}
+
+// Deleting a mutex ends the waits of tasks that may outrank the caller, and
+// lowers a holder that may leave the processor to another task: both ask for a
+// task switch.
+static void test_tk_del_mtx_asks_for_a_switch_when_a_waiter_outranks(void) {
+  const ID mtxid = create_mutex(TA_TFIFO, 0);
+  const ID owner = lock_as(LEVEL_C, mtxid);
+  const ID waiter = wait_as(LEVEL_A, mtxid, TMO_FEVR);
+  host_set_current(owner);
+  const UINT requests = host_write_count(HOST_MSIP);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(mtxid));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(waiter), next);
+  TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
+  host_check_kernel_state();
+}
+
+static void test_tk_del_mtx_lowering_the_holder_lets_another_task_run(void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_A);
+  const ID middle = host_make_task(LEVEL_B);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, current_priority(holder));
+  const UINT requests = host_write_count(HOST_MSIP);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(mtxid));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(middle), next);
+  TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
+  host_check_kernel_state();
+}
+
+// An unlock that nobody waits for still lowers a holder that a ceiling lifted,
+// and the task that now outranks it gets the processor.
+static void test_tk_unl_mtx_lowering_the_holder_lets_another_task_run(void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_A);
+  const ID middle = host_make_task(LEVEL_B);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, current_priority(holder));
+  const UINT requests = host_write_count(HOST_MSIP);
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(middle), next);
+  TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
+  host_check_kernel_state();
+}
+
+// Unlocking is not a wait call: a task with interrupts disabled may do it, and
+// they stay disabled.
+static void test_tk_unl_mtx_allows_task_di_and_keeps_interrupts_off(void) {
+  const ID mtxid = create_mutex(TA_TFIFO, 0);
+  const ID owner = lock_as(LEVEL_C, mtxid);
+  const ID waiter = wait_as(LEVEL_B, mtxid, TMO_FEVR);
+  host_set_current(owner);
+  UINT intsts = 0;
+  DI(intsts);
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  EI(intsts);
+  TEST_ASSERT_TRUE(holds(waiter, mtxid));
   host_check_kernel_state();
 }
 
@@ -1168,4 +1275,10 @@ void run_mutex_tests(void) {
   RUN_TEST(test_tk_del_mtx_ends_the_inheritance);
   RUN_TEST(test_ceilings_and_inheritance_add_up_to_the_best);
   RUN_TEST(test_a_deadlock_does_not_loop_the_inheritance);
+  RUN_TEST(test_a_lifted_task_may_lock_a_ceiling_below_its_priority);
+  RUN_TEST(test_tk_chg_pri_on_a_lifted_holder_stops_at_the_best_waiter);
+  RUN_TEST(test_tk_del_mtx_asks_for_a_switch_when_a_waiter_outranks);
+  RUN_TEST(test_tk_del_mtx_lowering_the_holder_lets_another_task_run);
+  RUN_TEST(test_tk_unl_mtx_lowering_the_holder_lets_another_task_run);
+  RUN_TEST(test_tk_unl_mtx_allows_task_di_and_keeps_interrupts_off);
 }

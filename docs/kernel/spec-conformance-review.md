@@ -1,7 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares 51 of the 58 APIs that tsukumo-core implements (not yet
-`tk_ref_tsk`, `tk_chg_pri` and the five mutex APIs) with the official
+This review compares the 58 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -16,15 +15,15 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 51 entries checked in [API support status](API_Support_Status.md)
-  (all provided APIs except `tk_ref_tsk`, `tk_chg_pri` and the five mutex
-  APIs), cross-checked against their public declarations and their definitions.
+- The 58 entries checked in [API support status](API_Support_Status.md)
+  (all provided APIs), cross-checked against their public declarations and
+  their definitions.
   Findings about the shared declarations and the service profile apply to all
   of them.
 
 The specification also defines APIs that are available in every profile, such
 as `tk_del_flg` and the object-reference calls (`tk_ref_*`) other than
-`tk_ref_cyc`, `tk_ref_mbf` and `tk_ref_tsk`, that the kernel does not
+`tk_ref_cyc`, `tk_ref_mbf`, `tk_ref_mtx` and `tk_ref_tsk`, that the kernel does not
 implement.
 [API support status](API_Support_Status.md) shows them as missing; this
 review covers only the implemented subset and the contracts it shares
@@ -57,7 +56,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 51 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 58 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
@@ -130,6 +129,8 @@ and the [scheduling rules](https://tron-forum.github.io/mtk3_spec_jp/task_states
 | `tk_slp_tsk` | Checked | `kernel/timer.c`, `test/host/test_wait.c`, `task-timer`, `wait-context`. A queued wakeup request is used up instead of sleeping; polling, finite and endless waits; timeout and release causes; refusal where the call cannot wait. |
 | `tk_rel_wai` | Checked (Difference corrected 2026-11-10) | `kernel/task.c`, `test/host/test_wait.c`, `semaphore-wait-release`. State errors, unlinking from the timer and the object queue, `E_RLWAI`, queued wakeup requests kept, and ready-queue scheduling. An ISR can release the task it interrupted once that task is waiting ([history](spec-conformance-history.md#an-isr-could-not-release-the-task-it-interrupted)). |
 | `tk_wup_tsk` | Checked | `kernel/task.c`, `test/host/test_task.c`, `task-timer`, `wakeup-context`. Refuses the calling task itself, accepts a request from an ISR for the task it interrupted, releases only a `tk_slp_tsk` wait, and checks the queued-request limit (`TK_WAKEUP_MAXCNT`), overflow and scheduling. |
+| `tk_ref_tsk` | Checked / Defined choice | `kernel/task.c`, `test/host/test_task_ref.c`, `test/host/test_task_priority.c`, `task-priority`. The order of the `E_ID`, `E_PAR` and `E_NOEXS` checks with nothing written on a refusal, the state, the wait factor and the object of every kind of wait, the current and the base priority, the queued wakeup requests, `TSK_SELF` in each context, and a call from a handler. The fields of features that the kernel lacks (`suscnt`, `waitmask`, `texmask`, `tskevent`) are 0. |
+| `tk_chg_pri` | Checked | `kernel/task.c`, `test/host/test_task_priority.c`, `test/host/test_mutex.c`, `task-priority`. The order of the `E_ID`, `E_PAR`, `E_CTX`, `E_NOEXS` and `E_ILUSE` checks, `TSK_SELF` and `TPRI_INI`, a change of a dormant task that the next start uses and that the end of the task undoes, the move to the end of the ready queue (with a peer, without one, and for the calling task), the order in the wait queues of the priority-ordered semaphores, event flags, mailboxes and message buffer sends and the sends that this lets through, and the effect on a task that a mutex lifts. |
 
 An additional PC queue check confirmed the order of equal-priority tasks
 after a start or a wakeup. The QEMU suites cover the restart frames and the
@@ -169,6 +170,23 @@ returned before clearing. RV32 size and member-order assertions passed for the
 packets `T_CSEM`, `T_CFLG`, `T_CMBX`, `T_MSG` and `T_MSG_PRI`.
 The public-declaration compile check also checks the RV32 `T_CMBF` and
 `T_RMBF` layouts and the five message buffer API signatures.
+
+### Mutexes
+
+The requirements come from the
+[mutex section](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html) of the
+extended synchronization and communication chapter and from the
+[scheduling rules](https://tron-forum.github.io/mtk3_spec_jp/task_states_and_scheduling_rules.html).
+The kernel does not provide `tk_loc_mtx_u`.
+
+| Entry | Assessment | Source and checked evidence |
+| --- | --- | --- |
+| `tk_cre_mtx` | Checked | `kernel/mutex.c`, `test/host/test_mutex.c`, `mutex`. The four protocols, `E_RSATR` for `TA_DSNAME` and `TA_NODISWAI`, the ceiling range (`E_PAR`), the order of the checks, allocation, exhaustion and ID reuse. |
+| `tk_del_mtx` | Checked | `kernel/mutex.c`, `test/host/test_mutex.c`, `mutex`. The order of the `E_ID`, `E_CTX` and `E_NOEXS` checks, the release of the waiters with `E_DLT`, the end of the hold of the holder and the new priority it gets, and the switch to a task that now outranks the caller. |
+| `tk_loc_mtx` | Checked / Defined choice | `kernel/mutex.c`, `test/host/test_mutex.c`, `mutex`, `mutex-cost`. The order of the `E_ID`, `E_PAR`, `E_CTX`, `E_NOEXS` and `E_ILUSE` checks, `E_ILUSE` for a second lock and for a base priority above a ceiling (also for a poll and for a held mutex), the lock of a free mutex, `TMO_POL`, the waiting order under `TA_TFIFO` and `TA_TPRI`, and the end of the wait by time-out, `tk_rel_wai` and deletion. |
+| `tk_unl_mtx` | Checked | `kernel/mutex.c`, `test/host/test_mutex.c`, `mutex`, `mutex-cost`. The order of the `E_ID`, `E_CTX`, `E_NOEXS` and `E_ILUSE` checks, a call with interrupts disabled, the hand-over to the first waiter (`E_OK` for that task), the switch to a new holder that outranks the caller, and the unlock of every mutex of a task that ends with `tk_ext_tsk` or `tk_exd_tsk`, with the waiter running before a ready task of the ending task's priority. |
+| `tk_ref_mtx` | Checked | `kernel/mutex.c`, `test/host/test_mutex.c`, `mutex`. The order of the `E_ID`, `E_PAR`, `E_CTX` and `E_NOEXS` checks with nothing written on a refusal, `exinf`, the holder and the first waiter, and a call with interrupts disabled. |
+| `TA_CEILING`, `TA_INHERIT` | Checked | `kernel/mutex.c`, `kernel/task.c`, `test/host/test_mutex.c`, `mutex`, `mutex-cost`. The strict rule: the current priority of a task is the highest of its base priority, the ceilings it holds and the best waiter of the inheriting mutexes it holds, worked out again at every lock, unlock, time-out, `tk_rel_wai`, delete, task end and `tk_chg_pri`. The lift along a chain of holders, a deadlock that does not loop, and a priority inversion that `TA_INHERIT` ends and `TA_TPRI` does not. |
 
 ### Time management
 
@@ -292,6 +310,8 @@ the review found the kernel's choice permitted.
 | `tk_set_utc`, `tk_get_utc`, `tk_get_otm` | A call from an ISR, or before the first task starts, returns `E_CTX` after the argument checks and changes nothing. `tk_set_utc` returns `E_PAR` for a negative time, and the clock stops at 2^63 − 1 ms (see [kernel behavior](behavior.md#system-time-utc)). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); see [The system time calls](#the-system-time-calls) below. |
 | `tk_ref_cyc` | `lfttim` is counted to the due time from the next tick edge, because the handler is called at a tick, and is 0 once that edge is at or after it. See [kernel behavior](behavior.md#cyclic-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` subtracts the same tick and returns 0 the same way, and also counts a stopped handler to its first time after the current time. |
 | `tk_cre_cyc`, `tk_del_cyc` | A call from an ISR returns `E_CTX` after the argument and ID checks. The timer trap calls a due handler with interrupts disabled, after the waits that end at the same tick, and once for each of its times that is due, also several times at one tick. A cycle of 1 to `UINT_MAX` ms and any phase are accepted. `TA_ASM` handlers are called as functions that take `exinf`. A handler must not turn interrupts on, and the call inside `tk_cre_cyc` runs on the creating task's stack. See [kernel behavior](behavior.md#cyclic-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` makes the same choices for a phase of 0 and the extra tick, and also accepts a phase above the cycle. It refuses a cycle of 2^31 ms or more, and calls a handler that a late interrupt finds due once, skipping the times it missed; this kernel calls it for each of them, because the specification states that the calls average the cycle. |
+| Mutex calls | A call from an ISR returns `E_CTX` after the argument checks and changes nothing; `tk_loc_mtx` also returns it with interrupts disabled or before the first task, as the wait calls do. The specification marks all five calls as not allowed in the task-independent portion. | [Mutex section](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html), [error-code adaptation rules](https://tron-forum.github.io/mtk3_spec_jp/list_of_error_codes.html) |
+| Mutex priority order | When a mutex changes the priority of a task, the specification leaves the order among tasks of the new priority open. A running task keeps the first place of its level, and other tasks go to the end. Two tasks that wait for each other's mutex deadlock, and the kernel does not detect it. See [locking and unlocking mutexes](behavior.md#locking-and-unlocking-mutexes). | [Mutex section](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html) |
 
 ### The system time calls
 

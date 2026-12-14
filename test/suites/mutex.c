@@ -425,6 +425,52 @@ static void mutex_tpri_lets_a_medium_task_delay_the_holder(void) {
                                           EVENT_WAITER_GOT});
 }
 
+// When a task ends, the waiter that gets its mutex outranks a ready task of the
+// ending task's priority, so the waiter runs first: the next task is chosen
+// after the mutexes are handed over.
+static ID s_peer;
+
+static void ending_holder(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_FEVR));
+  // The peer becomes ready at the priority of this task, which keeps running.
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_peer));
+  test_checkpoint();
+}
+
+static void ending_waiter(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtxid, TMO_FEVR));
+  note(EVENT_WAITER_GOT);
+  test_checkpoint();
+}
+
+static void sleeping_peer(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_FEVR));
+  note(EVENT_MEDIUM_RAN);
+  test_checkpoint();
+}
+
+static void mutex_of_an_ending_task_runs_its_waiter_before_a_peer(void) {
+  s_mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_TFIFO});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_mtxid);
+  s_taken = 0;
+  const ID holder = test_spawn(ending_holder, ALSO_OUTRANKS_CASE, NULL);
+  test_spawn(ending_waiter, OUTRANKS_CASE, NULL);
+  s_peer = test_spawn(sleeping_peer, ALSO_OUTRANKS_CASE, NULL);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(holder));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(s_peer));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(holder));
+  test_join_expect(3);
+  TEST_ASSERT_EQUAL_UINT(2, s_taken);
+  TEST_ASSERT_EQUAL_UINT(EVENT_WAITER_GOT, s_order[0]);
+  TEST_ASSERT_EQUAL_UINT(EVENT_MEDIUM_RAN, s_order[1]);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_mtxid));
+}
+
 static const test_case_t s_cases[] = {
     CASE(mutex_deleted_id_reports_no_object),
     CASE(mutex_slots_run_out_and_come_back_on_delete),
@@ -441,6 +487,7 @@ static const test_case_t s_cases[] = {
     CASE(mutex_ceiling_raises_the_holder_until_the_unlock),
     CASE(mutex_inherit_ends_a_priority_inversion),
     CASE(mutex_tpri_lets_a_medium_task_delay_the_holder),
+    CASE(mutex_of_an_ending_task_runs_its_waiter_before_a_peer),
 };
 
 TEST_SUITE_MAIN("mutex", s_cases, 5000)
