@@ -393,13 +393,14 @@ microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 
 ## Mutexes
 
-The kernel provides `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` and
-`tk_ref_mtx`. `tk_cre_mtx` accepts the four protocols of the specification,
+The kernel provides all five mutex APIs, `tk_cre_mtx`, `tk_del_mtx`,
+`tk_loc_mtx`, `tk_unl_mtx` and `tk_ref_mtx`; the microsecond form
+`tk_loc_mtx_u` is not provided. `tk_cre_mtx` accepts the four protocols of the specification,
 `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`, and returns `E_RSATR` for
-`TA_DSNAME` and `TA_NODISWAI`. `TA_CEILING` raises the priority of the holder
-(see [locking and unlocking mutexes](behavior.md#locking-and-unlocking-mutexes)).
-`TA_INHERIT` hands the mutex over by priority like `TA_TPRI` and does not
-inherit priorities yet. The kernel has `CFN_MAX_MTXID` (4) mutexes.
+`TA_DSNAME` and `TA_NODISWAI`. `TA_CEILING` and `TA_INHERIT` change the
+priority of the holder by the strict rule of the specification (see
+[locking and unlocking mutexes](behavior.md#locking-and-unlocking-mutexes)).
+The kernel has `CFN_MAX_MTXID` (4) mutexes.
 
 ## TSK_SELF
 

@@ -373,6 +373,13 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   if (first_of != NULL) {
     (void)tkmc_mbf_send_waiting_messages(first_of);
   }
+
+  // A mutex waiter that leaves without the mutex no longer lifts the holder.
+  // Not after E_OK: the waiter is the new holder. Not after E_DLT: the mutex
+  // is being deleted, and tk_del_mtx() looks after the holder.
+  if (tskwait == TTW_MTX && (cause == E_TMOUT || cause == E_RLWAI)) {
+    tkmc_mtx_wait_left(tcb->winfo.mutex.mtxcb);
+  }
 }
 
 /*
@@ -795,6 +802,7 @@ ER tk_chg_pri(ID tskid, PRI tskpri) {
   } else if (effective != tcb->tskpri) {
     tkmc_change_priority(tcb, effective, FALSE);
   }
+  tkmc_mtx_waiter_priority_changed(tcb);
   tkmc_dispatch_if_needed();
   EI(intsts);
   return E_OK;

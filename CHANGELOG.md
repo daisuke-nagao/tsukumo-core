@@ -13,8 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and delete mutexes with the four protocols (see
   [creating and deleting mutexes](docs/kernel/behavior.md#creating-and-deleting-mutexes))
 - Add `tk_loc_mtx` and `tk_unl_mtx`: a task locks a mutex (with polling, a time limit or without one), and an unlock
-  hands it to the first waiting task. A task that ends frees every mutex it holds. Priority inheritance for
-  `TA_INHERIT` follows (see
+  hands it to the first waiting task. A task that ends frees every mutex it holds (see
+  [locking and unlocking mutexes](docs/kernel/behavior.md#locking-and-unlocking-mutexes))
+- Support `TA_INHERIT` mutexes: a task that waits for one lifts the holder to its priority, through a chain of holders
+  that wait for mutexes too, and the holder goes down again when the waiter leaves, changes its priority, or the mutex
+  is unlocked or deleted (see
   [locking and unlocking mutexes](docs/kernel/behavior.md#locking-and-unlocking-mutexes))
 - Support `TA_CEILING` mutexes: the holder runs at the ceiling priority until it unlocks, a task whose base priority is
   above the ceiling gets `E_ILUSE` from `tk_loc_mtx`, and `tk_chg_pri` refuses (`E_ILUSE`) a base priority above the

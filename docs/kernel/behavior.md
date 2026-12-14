@@ -340,8 +340,20 @@ that nobody waits for becomes free. A refused call changes nothing.
 A task that ends with `tk_ext_tsk` or `tk_exd_tsk` unlocks every mutex it holds
 (`tkmc_mtx_unlock_all`). Each goes to its first waiter as for `tk_unl_mtx`.
 
-`TA_INHERIT` does not raise the holder yet: it differs from `TA_TPRI` in
-nothing.
+Under `TA_INHERIT` the holder also runs at the priority of the first waiter
+of the mutex, which is the best one, as long as that is above its own. A task
+that begins to wait lifts the holder; a waiter that leaves without the mutex
+(time limit, `tk_rel_wai`) or changes its priority (`tk_chg_pri`) moves the
+holder again, and the delete of the mutex lets it go. The effect is
+transitive: when the holder itself waits for an inheriting mutex, its new
+priority is passed on to the holder of that mutex, and so on. The walk stops
+where a priority does not change, and after at most `CFN_MAX_TSKID` tasks. Tasks
+that wait for each other's mutexes are deadlocked, which the kernel does not
+look for; the walk still ends, but each task keeps the best priority of the
+others until a time limit or `tk_rel_wai` frees one. A waiter whose priority
+changes moves in the wait queue of the mutex (behind the tasks of its new
+priority). All this happens in the call, with interrupts disabled, so the time
+grows with the length of the chain and with the mutexes that a task holds.
 
 `tk_ref_mtx` checks the ID (`E_ID`), the packet (`E_PAR` for NULL), the context
 (`E_CTX` in an ISR) and whether the mutex exists (`E_NOEXS`), and a refusal

@@ -45,15 +45,36 @@ static BOOL has_ceiling(const MTXCB *mtxcb) {
   return (mtxcb->mtxatr & TA_CEILING) == TA_CEILING;
 }
 
+static BOOL inherits(const MTXCB *mtxcb) {
+  return (mtxcb->mtxatr & TA_CEILING) == TA_INHERIT;
+}
+
 PRI tkmc_mtx_priority(TCB *tcb) {
   PRI tskpri = tcb->bpri;
   MTXCB *mtxcb;
   tkmc_list_for_each_entry(mtxcb, &tcb->held_mtx, held_link) {
     if (has_ceiling(mtxcb) && mtxcb->ceilpri < tskpri) {
       tskpri = mtxcb->ceilpri;
+    } else if (inherits(mtxcb) && !tkmc_list_empty(&mtxcb->wait_queue)) {
+      // The queue is in the order of priority: the first waiter is the best.
+      const PRI waiter =
+          tkmc_list_first_entry(&mtxcb->wait_queue, TCB, winfo.wait_queue)
+              ->tskpri;
+      if (waiter < tskpri) {
+        tskpri = waiter;
+      }
     }
   }
   return tskpri;
+}
+
+// The holder of the TA_INHERIT mutex that the task waits for, or NULL.
+static TCB *inherited_holder(const TCB *tcb) {
+  if (tcb->tskstat != TTS_WAI || tcb->tskwait != TTW_MTX) {
+    return NULL;
+  }
+  const MTXCB *mtxcb = tcb->winfo.mutex.mtxcb;
+  return inherits(mtxcb) ? mtxcb->holder : NULL;
 }
 
 BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
@@ -73,11 +94,30 @@ BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
 }
 
 // Gives the task the priority that the mutexes it holds call for. A running
-// task keeps the processor against the tasks of its new level.
+// task keeps the processor against the tasks of its new level. A task that
+// waits for a TA_INHERIT mutex has its place in the queue changed, and the
+// holder of that mutex is next. The walk ends where a priority does not
+// change. Tasks that wait for each other (a deadlock) change no priority more
+// than once around, but the count is bounded anyway: no chain is longer than
+// the number of tasks.
 static void update_priority(TCB *tcb) {
-  const PRI tskpri = tkmc_mtx_priority(tcb);
-  if (tskpri != tcb->tskpri) {
+  for (UINT depth = 0; tcb != NULL && depth < CFN_MAX_TSKID; ++depth) {
+    const PRI tskpri = tkmc_mtx_priority(tcb);
+    if (tskpri == tcb->tskpri) {
+      return;
+    }
     tkmc_change_priority(tcb, tskpri, FALSE);
+    tcb = inherited_holder(tcb);
+  }
+}
+
+void tkmc_mtx_waiter_priority_changed(TCB *waiter) {
+  update_priority(inherited_holder(waiter));
+}
+
+void tkmc_mtx_wait_left(MTXCB *mtxcb) {
+  if (inherits(mtxcb) && mtxcb->holder != NULL) {
+    update_priority(mtxcb->holder);
   }
 }
 
@@ -273,6 +313,9 @@ ER tk_loc_mtx(ID mtxid, TMO tmout) {
   tcb->winfo.mutex.mtxcb = mtxcb;
   tkmc_init_list_head(&tcb->winfo.wait_queue);
   tkmc_insert_waiter(&mtxcb->wait_queue, tcb, waits_by_priority(mtxcb));
+  if (inherits(mtxcb)) {
+    update_priority(mtxcb->holder);
+  }
   tkmc_start_wait(tmout, TTW_MTX, mtxid);
   EI(intsts);
 

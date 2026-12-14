@@ -37,10 +37,22 @@ extern tkmc_list_head tkmc_free_mtxcb;
 
 extern void tkmc_init_mtxcb(void);
 
-// The priority the task has under the strict rule of the specification: its
-// base priority, or the highest ceiling of the TA_CEILING mutexes it holds if
-// that is higher. Interrupts must be disabled.
+// The priority the task has under the strict rule of the specification: the
+// highest of its base priority, the ceilings of the TA_CEILING mutexes it
+// holds, and the priority of the first waiter of each TA_INHERIT mutex it
+// holds. Interrupts must be disabled.
 extern PRI tkmc_mtx_priority(struct TCB *tcb);
+
+// The task waits for a TA_INHERIT mutex and its priority has changed (and its
+// place in the wait queue with it): the holder follows, and so on along the
+// holders that wait for mutexes. Does nothing for any other task. Interrupts
+// must be disabled.
+extern void tkmc_mtx_waiter_priority_changed(struct TCB *waiter);
+
+// A task left the wait queue of the mutex without getting it (time limit or
+// tk_rel_wai): the holder of a TA_INHERIT mutex no longer has it to follow.
+// Interrupts must be disabled.
+extern void tkmc_mtx_wait_left(MTXCB *mtxcb);
 
 // Whether the task may take bpri as its base priority: not above (in rank) the
 // ceiling of a TA_CEILING mutex that it holds or waits for. Interrupts must be

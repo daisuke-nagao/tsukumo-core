@@ -360,6 +360,71 @@ static void mutex_ceiling_raises_the_holder_until_the_unlock(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_mtxid));
 }
 
+enum { EVENT_UNLOCK = 1, EVENT_WAITER_GOT = 2, EVENT_MEDIUM_RAN = 3 };
+enum { INHERIT_LOW = 7, INHERIT_MEDIUM = 5 };
+
+static void note(UINT event) { s_order[s_taken++] = event; }
+
+// The low-priority holder: locks, sleeps, and unlocks when it is woken.
+static void inherit_holder(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_FEVR));
+  note(EVENT_UNLOCK);
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(s_mtxid));
+  test_checkpoint();
+}
+
+static void inherit_waiter(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtxid, TMO_FEVR));
+  note(EVENT_WAITER_GOT);
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(s_mtxid));
+  test_checkpoint();
+}
+
+static void medium_task(void *arg) {
+  (void)arg;
+  note(EVENT_MEDIUM_RAN);
+  test_checkpoint();
+}
+
+// Priority inversion: a task of high priority waits for a mutex that a task
+// of low priority holds, and a task of medium priority is ready. Under
+// TA_INHERIT the holder runs at the priority of the waiter, so it unlocks
+// before the medium task gets the processor; under TA_TPRI the medium task
+// runs first.
+static void check_inversion(ATR mtxatr, const UINT expected[3]) {
+  s_mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = mtxatr});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_mtxid);
+  s_taken = 0;
+  const ID holder = test_spawn(inherit_holder, INHERIT_LOW, NULL);
+  // The holder is below the case: it runs while the case sleeps.
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(20));
+  test_spawn(medium_task, INHERIT_MEDIUM, NULL);
+  test_spawn(inherit_waiter, ALSO_OUTRANKS_CASE, NULL);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(holder));
+  test_join_expect(3);
+  TEST_ASSERT_EQUAL_UINT(3, s_taken);
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL_UINT(expected[i], s_order[i]);
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_mtxid));
+}
+
+static void mutex_inherit_ends_a_priority_inversion(void) {
+  check_inversion(TA_INHERIT, (const UINT[]){EVENT_UNLOCK, EVENT_WAITER_GOT,
+                                             EVENT_MEDIUM_RAN});
+}
+
+// The same tasks without inheritance: the medium task goes first. This is what
+// the previous case would show if the holder did not inherit.
+static void mutex_tpri_lets_a_medium_task_delay_the_holder(void) {
+  check_inversion(TA_TPRI, (const UINT[]){EVENT_MEDIUM_RAN, EVENT_UNLOCK,
+                                          EVENT_WAITER_GOT});
+}
+
 static const test_case_t s_cases[] = {
     CASE(mutex_deleted_id_reports_no_object),
     CASE(mutex_slots_run_out_and_come_back_on_delete),
@@ -374,6 +439,8 @@ static const test_case_t s_cases[] = {
     CASE(mutex_of_a_task_that_exits_is_unlocked),
     CASE(mutex_reference_names_holder_and_first_waiter),
     CASE(mutex_ceiling_raises_the_holder_until_the_unlock),
+    CASE(mutex_inherit_ends_a_priority_inversion),
+    CASE(mutex_tpri_lets_a_medium_task_delay_the_holder),
 };
 
 TEST_SUITE_MAIN("mutex", s_cases, 5000)
