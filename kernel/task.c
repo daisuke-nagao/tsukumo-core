@@ -9,6 +9,7 @@
 #include "dispatch.h"
 #include "memset.h"
 #include "message_buffer.h"
+#include "mutex.h"
 #include "object_id.h"
 #include "panic.h"
 #include "semaphore.h"
@@ -47,6 +48,7 @@ static void reset_tcb(TCB *tcb) {
 
   tkmc_init_list_head(&tcb->head);
   tkmc_init_list_head(&tcb->winfo.wait_queue);
+  tkmc_init_list_head(&tcb->held_mtx);
 }
 
 // Checks the task ID of tk_sta_tsk(), tk_wup_tsk() and tk_rel_wai(), none of
@@ -490,6 +492,10 @@ void tk_ext_tsk(void) {
   }
   TCB *tmp = current;
 
+  // The mutexes it holds go to the tasks waiting for them, which may outrank
+  // the next task chosen below.
+  tkmc_mtx_unlock_all(tmp);
+
   /* Remove the current task from the ready queue */
   tkmc_list_del(&tmp->head);
 
@@ -522,6 +528,8 @@ void tk_exd_tsk(void) {
     tkmc_fatal_context(TKMC_CONTEXT_EXD_TSK);
   }
   TCB *tmp = current;
+
+  tkmc_mtx_unlock_all(tmp);
 
   /* Remove the current task from the ready queue */
   tkmc_list_del(&tmp->head);

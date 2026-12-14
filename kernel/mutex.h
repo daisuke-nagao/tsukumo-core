@@ -15,18 +15,32 @@
 extern "C" {
 #endif /* __cplusplus */
 
+struct TCB;
 typedef struct MTXCB {
   tkmc_list_head free_link;
   ID mtxid;
   void *exinf;
   ATR mtxatr;
   PRI ceilpri; // Read only under TA_CEILING
+  // The task that holds the mutex, or NULL. A held mutex is on the held_mtx
+  // list of its holder, through held_link. Unlocking hands the mutex to the
+  // first waiter, so a mutex without a holder has no waiter.
+  struct TCB *holder;
+  tkmc_list_head held_link;
+  // The tasks waiting to lock it, in the order they began, or under every
+  // protocol but TA_TFIFO by priority and then in the order they began.
+  tkmc_list_head wait_queue;
 } MTXCB;
 
 extern MTXCB tkmc_mtxcbs[CFN_MAX_MTXID];
 extern tkmc_list_head tkmc_free_mtxcb;
 
 extern void tkmc_init_mtxcb(void);
+
+// Unlocks every mutex the task holds, each going to its first waiter (which
+// becomes ready). Called when a task ends. Interrupts must be disabled. The
+// caller schedules.
+extern void tkmc_mtx_unlock_all(struct TCB *tcb);
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -267,6 +267,8 @@ typedef struct T_CMTX {
 
 extern ID tk_cre_mtx(CONST T_CMTX *pk_cmtx);
 extern ER tk_del_mtx(ID mtxid);
+extern ER tk_loc_mtx(ID mtxid, TMO tmout);
+extern ER tk_unl_mtx(ID mtxid);
 
 typedef struct T_CMBF {
   void *exinf;  // Extended information

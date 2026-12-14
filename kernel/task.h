@@ -42,6 +42,11 @@ typedef struct MessageBufferInfo {
              // one a sender waits to send.
 } MessageBufferInfo;
 
+struct MTXCB;
+typedef struct MutexInfo {
+  struct MTXCB *mtxcb; // The mutex waited for.
+} MutexInfo;
+
 typedef struct WaitInfo {
   tkmc_list_head wait_queue;
   // The queue wait_queue is linked on and whether it is in the order of
@@ -54,6 +59,7 @@ typedef struct WaitInfo {
     SemaphoreInfo semaphore;
     MailboxInfo mailbox;
     MessageBufferInfo message_buffer;
+    MutexInfo mutex;
   };
 } WaitInfo;
 
@@ -76,6 +82,7 @@ typedef struct TCB {
   ER wupcause;
   UINT wupcnt;
   WaitInfo winfo;
+  tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
 
 // Called with interrupts disabled for the resumed task.

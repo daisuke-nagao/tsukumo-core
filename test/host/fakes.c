@@ -343,6 +343,12 @@ static void check_wait_queue(const tkmc_list_head *queue, UW kind,
             "a TA_CNT waiter has a request that the units cover");
       }
     }
+    if (kind == TTW_MTX) {
+      const MTXCB *mtxcb =
+          tkmc_list_entry((tkmc_list_head *)queue, MTXCB, wait_queue);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(mtxcb, tcb->winfo.mutex.mtxcb,
+                                    "a mutex waiter points at another mutex");
+    }
     // The kernel finds the buffer of a sender that leaves the head of the
     // queue through this pointer, to send the messages behind it.
     if (kind == TTW_SMBF) {
@@ -355,10 +361,48 @@ static void check_wait_queue(const tkmc_list_head *queue, UW kind,
   }
 }
 
+// A locked mutex is on the held list of its holder, which exists, and an
+// unlocked one is on no held list and has no waiter: unlocking hands the mutex
+// to the first waiter.
+static void check_mutexes(void) {
+  for (UINT i = 0; i < CFN_MAX_MTXID; ++i) {
+    const MTXCB *mtxcb = &tkmc_mtxcbs[i];
+    if ((mtxcb->mtxid & OBJECT_NOEXS) != 0) {
+      continue;
+    }
+    check_wait_queue(&mtxcb->wait_queue, TTW_MTX,
+                     (mtxcb->mtxatr & TA_CEILING) != TA_TFIFO);
+    if (mtxcb->holder == NULL) {
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&mtxcb->wait_queue),
+                               "tasks wait for a mutex that nobody holds");
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&mtxcb->held_link),
+                               "an unlocked mutex is on a held list");
+    } else {
+      TEST_ASSERT_NOT_EQUAL_MESSAGE(TTS_NOEXS, mtxcb->holder->tskstat,
+                                    "a mutex is held by a task that is gone");
+      TEST_ASSERT_TRUE_MESSAGE(
+          host_in_queue(&mtxcb->holder->held_mtx, &mtxcb->held_link),
+          "a locked mutex is not on the held list of its holder");
+    }
+  }
+  for (UINT i = 0; i < CFN_MAX_TSKID; ++i) {
+    const TCB *tcb = &tkmc_tcbs[i];
+    check_ring(&tcb->held_mtx);
+    for (const tkmc_list_head *pos = tcb->held_mtx.next; pos != &tcb->held_mtx;
+         pos = pos->next) {
+      const MTXCB *mtxcb =
+          tkmc_list_entry((tkmc_list_head *)pos, MTXCB, held_link);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(
+          tcb, mtxcb->holder, "a held list has a mutex of another holder");
+    }
+  }
+}
+
 void host_check_kernel_queues(void) {
   for (UINT prio = 0; prio < CFN_MAX_PRI; ++prio) {
     check_ring(&tkmc_ready_queue[prio]);
   }
+  check_mutexes();
   check_ring(&tkmc_timer_queue);
   for (UINT i = 0; i < CFN_MAX_SEMID; ++i) {
     if ((tkmc_semcbs[i].semid & OBJECT_NOEXS) == 0) {

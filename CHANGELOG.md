@@ -10,8 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `tk_cre_mtx`, `tk_del_mtx`, `T_CMTX`, `TA_INHERIT`, `TA_CEILING` and `CFN_MAX_MTXID` (default 4), which create
-  and delete mutexes with the four protocols; locking comes next (see
+  and delete mutexes with the four protocols (see
   [creating and deleting mutexes](docs/kernel/behavior.md#creating-and-deleting-mutexes))
+- Add `tk_loc_mtx` and `tk_unl_mtx`: a task locks a mutex (with polling, a time limit or without one), and an unlock
+  hands it to the first waiting task. A task that ends frees every mutex it holds. The priority rules of `TA_INHERIT`
+  and `TA_CEILING` follow (see
+  [locking and unlocking mutexes](docs/kernel/behavior.md#locking-and-unlocking-mutexes))
 - Add `tk_chg_pri` and `TPRI_INI`, which change the priority of a task until it ends: a ready task goes to the end of
   its new level, a task on a wait queue in the order of priority goes behind the tasks of its new priority, and a
   waiter that now comes first takes its semaphore units or sends its message. An interrupt handler may not call it

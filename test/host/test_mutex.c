@@ -15,6 +15,7 @@
 #include <unity.h>
 
 #include "fakes.h"
+#include "timer.h"
 
 static int s_extended_info;
 
@@ -193,6 +194,363 @@ static void test_tk_del_mtx_checks_id_then_context_then_existence(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// Locking and unlocking (TA_TFIFO and TA_TPRI order).
+
+enum { LEVEL_A = 3, LEVEL_B = 6, LEVEL_C = 9 };
+
+static BOOL is_ready(ID tskid) { return host_tcb(tskid)->tskstat == TTS_RDY; }
+
+static BOOL holds(ID tskid, ID mtxid) {
+  return host_in_queue(&host_tcb(tskid)->held_mtx,
+                       &tkmc_mtxcbs[mtxid - 1].held_link);
+}
+
+// A new task that locks the mutex, and is the running task.
+static ID lock_as(PRI prio, ID mtxid) {
+  ID tskid = host_make_task(prio);
+  host_set_current(tskid);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(mtxid, TMO_FEVR));
+  return tskid;
+}
+
+// A new task that waits for the mutex (for tmout), and is the running task.
+static ID wait_as(PRI prio, ID mtxid, TMO tmout) {
+  ID tskid = host_make_task(prio);
+  host_set_current(tskid);
+  HOST_EXPECT_WAIT(tk_loc_mtx(mtxid, tmout));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(tskid)->tskstat);
+  return tskid;
+}
+
+// The arguments are checked first (E_ID, E_PAR), then the context (E_CTX: an
+// ISR, interrupts disabled, no task), then whether the mutex exists, as for
+// tk_wai_sem(). A refusal changes nothing, a request that could succeed at once
+// included.
+static void test_tk_loc_mtx_checks_arguments_then_context_then_existence(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  const ID free_mutex = create_mutex(TA_TFIFO, 0);
+  enum { TASK, ISR, DI_TASK, NO_TASK };
+  enum { LITERAL, FREE_MUTEX, MISSING };
+  static const struct {
+    const char *name;
+    int where;
+    int which;
+    ID id; // Used by LITERAL
+    TMO tmout;
+    ER expected;
+  } rows[] = {
+      {"ID 0", TASK, LITERAL, 0, TMO_POL, E_ID},
+      {"an ID past the table", ISR, LITERAL, CFN_MAX_MTXID + 1, -2, E_ID},
+      {"a timeout below TMO_FEVR", TASK, FREE_MUTEX, 0, -2, E_PAR},
+      {"a timeout below TMO_FEVR in an ISR", ISR, FREE_MUTEX, 0, INT_MIN,
+       E_PAR},
+      {"an ISR", ISR, FREE_MUTEX, 0, TMO_FEVR, E_CTX},
+      {"interrupts disabled", DI_TASK, FREE_MUTEX, 0, TMO_POL, E_CTX},
+      {"no task", NO_TASK, FREE_MUTEX, 0, TMO_FEVR, E_CTX},
+      {"an ISR for a mutex that does not exist", ISR, MISSING, 0, TMO_FEVR,
+       E_CTX},
+      {"a mutex that does not exist", TASK, MISSING, 0, TMO_FEVR, E_NOEXS},
+  };
+  TCB *const running = current;
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    ID id = rows[i].id;
+    if (rows[i].which == FREE_MUTEX) {
+      id = free_mutex;
+    } else if (rows[i].which == MISSING) {
+      id = free_mutex + 1;
+    }
+    if (rows[i].where == NO_TASK) {
+      current = NULL;
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    host_context_t context =
+        host_enter(rows[i].where == ISR, rows[i].where == DI_TASK);
+    ER result = tk_loc_mtx(id, rows[i].tmout);
+    host_leave(context);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    host_assert_unchanged(&before, where);
+    current = running;
+  }
+  host_check_kernel_state();
+}
+
+static void test_tk_loc_mtx_locks_a_free_mutex_once_per_task(void) {
+  const ID mtxid = create_mutex(TA_TFIFO, 0);
+  const ID owner = lock_as(HOST_HIGH_PRIORITY, mtxid);
+  TEST_ASSERT_TRUE(holds(owner, mtxid));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(owner), tkmc_mtxcbs[mtxid - 1].holder);
+  host_check_kernel_state();
+
+  // A second lock by the holder is E_ILUSE whatever the timeout, and does not
+  // wait.
+  static const TMO timeouts[] = {TMO_POL, HOST_WAIT_MS, TMO_FEVR};
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  for (UINT i = 0; i < HOST_COUNT(timeouts); ++i) {
+    TEST_ASSERT_EQUAL_MESSAGE(E_ILUSE, tk_loc_mtx(mtxid, timeouts[i]),
+                              "the holder locks again");
+    TEST_ASSERT_TRUE(host_interrupts_enabled());
+  }
+  host_assert_unchanged(&before, "a second lock");
+
+  // Another task polls, and gets nothing.
+  const ID other = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(other);
+  host_take_snapshot(&before);
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_loc_mtx(mtxid, TMO_POL));
+  host_assert_unchanged(&before, "a poll of a locked mutex");
+  TEST_ASSERT_TRUE(holds(owner, mtxid));
+  host_check_kernel_state();
+}
+
+// One task holds two mutexes at once.
+static void test_a_task_can_hold_several_mutexes(void) {
+  const ID first = create_mutex(TA_TFIFO, 0);
+  const ID second = create_mutex(TA_TPRI, 0);
+  const ID owner = lock_as(HOST_HIGH_PRIORITY, first);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(second, TMO_POL));
+  TEST_ASSERT_TRUE(holds(owner, first));
+  TEST_ASSERT_TRUE(holds(owner, second));
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(first));
+  TEST_ASSERT_FALSE(holds(owner, first));
+  TEST_ASSERT_TRUE(holds(owner, second));
+  host_check_kernel_state();
+}
+
+// The ID is checked, then the context (an ISR only: unlocking is not a wait),
+// then whether the mutex exists, then whether the caller holds it.
+static void
+test_tk_unl_mtx_checks_id_then_context_then_existence_then_owner(void) {
+  const ID mtxid = create_mutex(TA_TFIFO, 0);
+  const ID owner = lock_as(HOST_HIGH_PRIORITY, mtxid);
+  const ID free_mutex = create_mutex(TA_TFIFO, 0);
+  const ID other = host_make_task(HOST_HIGH_PRIORITY);
+  enum { OWNER, OTHER, NO_TASK, ISR_OVER_OWNER };
+  enum { LITERAL, LOCKED, FREE, MISSING };
+  static const struct {
+    const char *name;
+    int caller;
+    int which;
+    ID id; // Used by LITERAL
+    ER expected;
+  } rows[] = {
+      {"ID 0", OWNER, LITERAL, 0, E_ID},
+      {"an ID past the table", OWNER, LITERAL, CFN_MAX_MTXID + 1, E_ID},
+      {"an ISR over the holder", ISR_OVER_OWNER, LOCKED, 0, E_CTX},
+      {"an ISR with a bad ID", ISR_OVER_OWNER, LITERAL, 0, E_ID},
+      {"a mutex that does not exist", OWNER, MISSING, 0, E_NOEXS},
+      {"a mutex nobody holds", OWNER, FREE, 0, E_ILUSE},
+      {"a mutex another task holds", OTHER, LOCKED, 0, E_ILUSE},
+      {"no task", NO_TASK, LOCKED, 0, E_ILUSE},
+  };
+  TCB *const running = host_tcb(owner);
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    ID id = rows[i].id;
+    if (rows[i].which == LOCKED) {
+      id = mtxid;
+    } else if (rows[i].which == FREE) {
+      id = free_mutex;
+    } else if (rows[i].which == MISSING) {
+      id = free_mutex + 1;
+    }
+    host_set_current(rows[i].caller == OTHER ? other : owner);
+    if (rows[i].caller == NO_TASK) {
+      current = NULL;
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    host_context_t context =
+        host_enter(rows[i].caller == ISR_OVER_OWNER, FALSE);
+    ER result = tk_unl_mtx(id);
+    host_leave(context);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    host_assert_unchanged(&before, where);
+    current = running;
+  }
+  host_check_kernel_state();
+}
+
+static void test_tk_unl_mtx_leaves_a_mutex_nobody_waits_for_unlocked(void) {
+  const ID mtxid = create_mutex(TA_TPRI, 0);
+  const ID owner = lock_as(HOST_HIGH_PRIORITY, mtxid);
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_NULL(tkmc_mtxcbs[mtxid - 1].holder);
+  TEST_ASSERT_FALSE(holds(owner, mtxid));
+
+  // Another task locks it now, and the first one may not unlock it.
+  const ID other = lock_as(HOST_HIGH_PRIORITY, mtxid);
+  TEST_ASSERT_TRUE(holds(other, mtxid));
+  host_set_current(owner);
+  TEST_ASSERT_EQUAL(E_ILUSE, tk_unl_mtx(mtxid));
+  host_check_kernel_state();
+}
+
+// The first waiter gets the mutex at the unlock, in the order of the queue: of
+// arrival under TA_TFIFO, of priority otherwise, and of arrival among equal
+// priorities.
+static void test_tk_unl_mtx_hands_the_mutex_to_the_first_waiter(void) {
+  static const struct {
+    const char *name;
+    ATR mtxatr;
+    PRI ceilpri;
+    PRI first_pri, second_pri, third_pri;
+    int expected; // Which waiter (0, 1 or 2) gets the mutex
+  } rows[] = {
+      {"TA_TFIFO ignores priority", TA_TFIFO, 0, LEVEL_B, LEVEL_A, LEVEL_C, 0},
+      {"TA_TPRI takes the highest", TA_TPRI, 0, LEVEL_B, LEVEL_A, LEVEL_C, 1},
+      {"TA_TPRI keeps arrival order among equals", TA_TPRI, 0, LEVEL_B, LEVEL_B,
+       LEVEL_C, 0},
+      {"TA_INHERIT takes the highest", TA_INHERIT, 0, LEVEL_C, LEVEL_B, LEVEL_B,
+       1},
+      {"TA_CEILING takes the highest", TA_CEILING, 1, LEVEL_C, LEVEL_B, LEVEL_A,
+       2},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID mtxid = create_mutex(rows[i].mtxatr, rows[i].ceilpri);
+    const ID owner = lock_as(LEVEL_C, mtxid);
+    ID waiters[3];
+    waiters[0] = wait_as(rows[i].first_pri, mtxid, TMO_FEVR);
+    waiters[1] = wait_as(rows[i].second_pri, mtxid, TMO_FEVR);
+    waiters[2] = wait_as(rows[i].third_pri, mtxid, TMO_FEVR);
+    for (UINT w = 0; w < 3; ++w) {
+      host_tcb(waiters[w])->wupcause = E_SYS;
+    }
+    host_set_current(owner);
+    host_check_kernel_state();
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_unl_mtx(mtxid), where);
+    const ID winner = waiters[rows[i].expected];
+    TEST_ASSERT_TRUE_MESSAGE(is_ready(winner), where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, host_tcb(winner)->wupcause, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(winner),
+                                  tkmc_mtxcbs[mtxid - 1].holder, where);
+    TEST_ASSERT_TRUE_MESSAGE(holds(winner, mtxid), where);
+    TEST_ASSERT_FALSE_MESSAGE(holds(owner, mtxid), where);
+    for (UINT w = 0; w < 3; ++w) {
+      if (waiters[w] != winner) {
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, host_tcb(waiters[w])->tskstat,
+                                       where);
+      }
+    }
+    host_check_kernel_state();
+  }
+}
+
+// The unlock makes a task of higher priority than the caller ready: it runs
+// at once.
+static void test_tk_unl_mtx_switches_to_a_higher_priority_new_holder(void) {
+  const ID mtxid = create_mutex(TA_TFIFO, 0);
+  const ID owner = lock_as(LEVEL_C, mtxid);
+  const ID waiter = wait_as(LEVEL_A, mtxid, TMO_FEVR);
+  host_set_current(owner);
+  const UINT requests = host_write_count(HOST_MSIP);
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(waiter), next);
+  TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
+  host_check_kernel_state();
+}
+
+// A waiter that leaves without the mutex, by its time limit or tk_rel_wai(),
+// is off the queue and the mutex stays with its holder.
+static void test_a_waiter_that_leaves_does_not_get_the_mutex(void) {
+  static const struct {
+    const char *name;
+    BOOL by_time_out;
+    ER cause;
+  } rows[] = {
+      {"time limit", TRUE, E_TMOUT},
+      {"tk_rel_wai", FALSE, E_RLWAI},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID mtxid = create_mutex(TA_TPRI, 0);
+    const ID owner = lock_as(LEVEL_C, mtxid);
+    const ID leaver =
+        wait_as(LEVEL_A, mtxid, rows[i].by_time_out ? HOST_WAIT_MS : TMO_FEVR);
+    const ID stayer = wait_as(LEVEL_B, mtxid, TMO_FEVR);
+    host_set_current(owner);
+    host_tcb(leaver)->wupcause = E_SYS;
+
+    if (rows[i].by_time_out) {
+      host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+    } else {
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(leaver), where);
+    }
+    TEST_ASSERT_TRUE_MESSAGE(is_ready(leaver), where);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].cause, host_tcb(leaver)->wupcause, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(owner),
+                                  tkmc_mtxcbs[mtxid - 1].holder, where);
+    TEST_ASSERT_FALSE_MESSAGE(holds(leaver, mtxid), where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, host_tcb(stayer)->tskstat, where);
+    host_check_kernel_state();
+
+    host_set_current(owner);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_unl_mtx(mtxid), where);
+    TEST_ASSERT_TRUE_MESSAGE(holds(stayer, mtxid), where);
+    host_check_kernel_state();
+  }
+}
+
+// The waiters get E_DLT, and the holder no longer holds the mutex.
+static void test_tk_del_mtx_ends_every_wait_and_frees_the_holder(void) {
+  const ID mtxid = create_mutex(TA_TFIFO, 0);
+  const ID other = create_mutex(TA_TFIFO, 0);
+  const ID owner = lock_as(LEVEL_C, mtxid);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(other, TMO_POL));
+  const ID first = wait_as(LEVEL_A, mtxid, TMO_FEVR);
+  const ID second = wait_as(LEVEL_B, mtxid, HOST_WAIT_MS);
+  host_set_current(owner);
+  host_tcb(first)->wupcause = E_SYS;
+  host_tcb(second)->wupcause = E_SYS;
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(mtxid));
+  TEST_ASSERT_TRUE(is_ready(first));
+  TEST_ASSERT_TRUE(is_ready(second));
+  TEST_ASSERT_EQUAL(E_DLT, host_tcb(first)->wupcause);
+  TEST_ASSERT_EQUAL(E_DLT, host_tcb(second)->wupcause);
+  TEST_ASSERT_FALSE(holds(owner, mtxid));
+  TEST_ASSERT_TRUE(holds(owner, other));
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_unl_mtx(mtxid));
+  host_check_kernel_state();
+
+  // The block comes back clean: a new mutex in it is unlocked. The free list
+  // hands the other blocks out first.
+  for (UINT i = 0; i < CFN_MAX_MTXID && tkmc_mtxcbs[mtxid - 1].mtxid != mtxid;
+       ++i) {
+    create_mutex(TA_TFIFO, 0);
+  }
+  TEST_ASSERT_EQUAL(mtxid, tkmc_mtxcbs[mtxid - 1].mtxid);
+  TEST_ASSERT_NULL(tkmc_mtxcbs[mtxid - 1].holder);
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_mtxcbs[mtxid - 1].wait_queue));
+  host_check_kernel_state();
+}
+
+// When a task ends, each mutex it holds goes to the first task that waits for
+// it, and the others become free.
+static void test_the_end_of_a_task_unlocks_every_mutex_it_holds(void) {
+  const ID with_waiter = create_mutex(TA_TFIFO, 0);
+  const ID without_waiter = create_mutex(TA_TPRI, 0);
+  const ID owner = lock_as(LEVEL_C, with_waiter);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(without_waiter, TMO_POL));
+  const ID waiter = wait_as(LEVEL_B, with_waiter, TMO_FEVR);
+  host_tcb(waiter)->wupcause = E_SYS;
+
+  tkmc_mtx_unlock_all(host_tcb(owner));
+  TEST_ASSERT_TRUE(is_ready(waiter));
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(waiter)->wupcause);
+  TEST_ASSERT_TRUE(holds(waiter, with_waiter));
+  TEST_ASSERT_NULL(tkmc_mtxcbs[without_waiter - 1].holder);
+  TEST_ASSERT_TRUE(tkmc_list_empty(&host_tcb(owner)->held_mtx));
+  host_check_kernel_state();
+}
+
 void run_mutex_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mtx_checks_arguments_before_isr_and_limit);
@@ -200,4 +558,14 @@ void run_mutex_tests(void) {
   RUN_TEST(test_tk_cre_mtx_reuses_deleted_slot_and_refuses_when_full);
   RUN_TEST(test_tk_cre_and_del_mtx_allow_task_di_and_keep_interrupts_off);
   RUN_TEST(test_tk_del_mtx_checks_id_then_context_then_existence);
+  RUN_TEST(test_tk_loc_mtx_checks_arguments_then_context_then_existence);
+  RUN_TEST(test_tk_loc_mtx_locks_a_free_mutex_once_per_task);
+  RUN_TEST(test_a_task_can_hold_several_mutexes);
+  RUN_TEST(test_tk_unl_mtx_checks_id_then_context_then_existence_then_owner);
+  RUN_TEST(test_tk_unl_mtx_leaves_a_mutex_nobody_waits_for_unlocked);
+  RUN_TEST(test_tk_unl_mtx_hands_the_mutex_to_the_first_waiter);
+  RUN_TEST(test_tk_unl_mtx_switches_to_a_higher_priority_new_holder);
+  RUN_TEST(test_a_waiter_that_leaves_does_not_get_the_mutex);
+  RUN_TEST(test_tk_del_mtx_ends_every_wait_and_frees_the_holder);
+  RUN_TEST(test_the_end_of_a_task_unlocks_every_mutex_it_holds);
 }

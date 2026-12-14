@@ -7,8 +7,11 @@
 #include "mutex.h"
 
 #include "context.h"
+#include "dispatch.h"
 #include "list.h"
 #include "object_id.h"
+#include "task.h"
+#include "timer.h"
 
 #include <tk/tkernel.h>
 
@@ -26,7 +29,41 @@ void tkmc_init_mtxcb(void) {
         .mtxid = (i + 1) | TKMC_NOEXS_MASK,
     };
     tkmc_init_list_head(&mtxcb->free_link);
+    tkmc_init_list_head(&mtxcb->held_link);
+    tkmc_init_list_head(&mtxcb->wait_queue);
     tkmc_list_add_tail(&mtxcb->free_link, &tkmc_free_mtxcb);
+  }
+}
+
+// Whether the wait queue is in the order of priority: under every protocol
+// but TA_TFIFO.
+static BOOL waits_by_priority(const MTXCB *mtxcb) {
+  return (mtxcb->mtxatr & TA_CEILING) != TA_TFIFO;
+}
+
+// Makes tcb the holder of a mutex that has none. Interrupts must be disabled.
+static void lock(MTXCB *mtxcb, TCB *tcb) {
+  mtxcb->holder = tcb;
+  tkmc_list_add_tail(&mtxcb->held_link, &tcb->held_mtx);
+}
+
+// Takes the mutex from its holder and gives it to the first waiter, if any,
+// which becomes ready. Interrupts must be disabled. The caller schedules.
+static void unlock(MTXCB *mtxcb) {
+  tkmc_list_del(&mtxcb->held_link);
+  tkmc_init_list_head(&mtxcb->held_link);
+  mtxcb->holder = NULL;
+  if (!tkmc_list_empty(&mtxcb->wait_queue)) {
+    TCB *first =
+        tkmc_list_first_entry(&mtxcb->wait_queue, TCB, winfo.wait_queue);
+    tkmc_complete_wait(first, E_OK);
+    lock(mtxcb, first);
+  }
+}
+
+void tkmc_mtx_unlock_all(TCB *tcb) {
+  while (!tkmc_list_empty(&tcb->held_mtx)) {
+    unlock(tkmc_list_first_entry(&tcb->held_mtx, MTXCB, held_link));
   }
 }
 
@@ -106,12 +143,118 @@ ER tk_del_mtx(ID mtxid) {
     return E_NOEXS;
   }
 
+  // Every waiter gets E_DLT, and the holder no longer holds the mutex.
+  while (!tkmc_list_empty(&mtxcb->wait_queue)) {
+    tkmc_complete_wait(
+        tkmc_list_first_entry(&mtxcb->wait_queue, TCB, winfo.wait_queue),
+        E_DLT);
+  }
+  if (mtxcb->holder != NULL) {
+    tkmc_list_del(&mtxcb->held_link);
+    tkmc_init_list_head(&mtxcb->held_link);
+    mtxcb->holder = NULL;
+  }
+
   mtxcb->mtxid |= TKMC_NOEXS_MASK;
   mtxcb->exinf = NULL;
   mtxcb->mtxatr = 0;
   mtxcb->ceilpri = 0;
   tkmc_list_add_tail(&mtxcb->free_link, &tkmc_free_mtxcb);
 
+  tkmc_dispatch_if_needed();
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Lock a mutex, waiting for it if another task holds it.
+ *
+ * @param mtxid The mutex.
+ * @param tmout TMO_POL, TMO_FEVR or a limit in milliseconds, counted as in
+ *        tk_slp_tsk().
+ * @return E_OK; E_ID; E_PAR for a tmout below TMO_FEVR; E_CTX with interrupts
+ *         disabled, without a task or in an ISR, checked before the mutex is
+ *         looked at (see tk_wai_sem()); E_NOEXS; E_ILUSE when the caller holds
+ *         the mutex already; E_TMOUT for a poll of a held mutex or a limit that
+ *         ran out; E_RLWAI; E_DLT. A refusal changes nothing.
+ */
+ER tk_loc_mtx(ID mtxid, TMO tmout) {
+  if (!tkmc_id_in_range(mtxid, CFN_MAX_MTXID)) {
+    return E_ID;
+  }
+  if (tmout < TMO_FEVR) {
+    return E_PAR;
+  }
+
+  MTXCB *mtxcb = &tkmc_mtxcbs[mtxid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if (!tkmc_can_block(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  if ((mtxcb->mtxid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  TCB *tcb = current;
+  if (mtxcb->holder == tcb) {
+    EI(intsts);
+    return E_ILUSE;
+  }
+  if (mtxcb->holder == NULL) {
+    lock(mtxcb, tcb);
+    EI(intsts);
+    return E_OK;
+  }
+  if (tmout == TMO_POL) {
+    EI(intsts);
+    return E_TMOUT;
+  }
+
+  tcb->winfo.mutex.mtxcb = mtxcb;
+  tkmc_init_list_head(&tcb->winfo.wait_queue);
+  tkmc_insert_waiter(&mtxcb->wait_queue, tcb, waits_by_priority(mtxcb));
+  tkmc_start_wait(tmout, TTW_MTX, mtxid);
+  EI(intsts);
+
+  // After the wait, re-disable interrupts and fetch the wakeup cause.
+  DI(intsts);
+  ER ercd = tkmc_take_wakeup_cause(current);
+  EI(intsts);
+  return ercd;
+}
+
+/**
+ * @brief Unlock a mutex the caller holds. The first waiter, if any, gets it.
+ *
+ * @return E_OK; E_ID; E_CTX in an ISR; E_NOEXS; E_ILUSE when the caller does
+ *         not hold the mutex (also with no task). Not a wait call, so a task
+ *         with interrupts disabled may call it. A refusal changes nothing.
+ */
+ER tk_unl_mtx(ID mtxid) {
+  if (!tkmc_id_in_range(mtxid, CFN_MAX_MTXID)) {
+    return E_ID;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  MTXCB *mtxcb = &tkmc_mtxcbs[mtxid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mtxcb->mtxid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if (current == NULL || mtxcb->holder != current) {
+    EI(intsts);
+    return E_ILUSE;
+  }
+
+  unlock(mtxcb);
+  tkmc_dispatch_if_needed();
   EI(intsts);
   return E_OK;
 }

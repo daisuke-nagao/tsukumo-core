@@ -298,7 +298,40 @@ interrupts disabled, and change nothing when they refuse. As for message
 buffers, the specification lists the task-independent portion as not allowed
 for either.
 
+A mutex that tasks wait for is deleted with `E_DLT` for each of them, and its
+holder stops holding it.
+
 Tests: `test/host/test_mutex.c` on the PC, and the `mutex` QEMU suite.
+
+## Locking and unlocking mutexes
+
+`tk_loc_mtx` checks, in this order: the ID (`E_ID`), the time limit (`E_PAR` for
+a value below `TMO_FEVR`), the context (`E_CTX` in an ISR, with interrupts
+disabled, or before the first task), and whether the mutex exists (`E_NOEXS`).
+A task that holds the mutex already gets `E_ILUSE`, also with `TMO_POL` and
+`TMO_FEVR`; it would wait for itself. A free mutex is locked at once. Otherwise
+`TMO_POL` returns `E_TMOUT`, and the task waits in the queue of the mutex
+(by arrival for `TA_TFIFO`, by priority for the other protocols) until it gets
+the mutex (`E_OK`), the limit passes (`E_TMOUT`), `tk_rel_wai` ends the wait
+(`E_RLWAI`) or `tk_del_mtx` deletes the mutex (`E_DLT`).
+
+`tk_unl_mtx` is not a wait call, so a task with interrupts disabled may call
+it. It checks the ID (`E_ID`), the context (`E_CTX` in an ISR), whether the
+mutex exists (`E_NOEXS`), and that the caller holds it (`E_ILUSE`). The unlock
+gives the mutex to the first task in the queue at the same time as it ends the
+wait of that task, and switches to it if it now outranks the caller. A mutex
+that nobody waits for becomes free. A refused call changes nothing.
+
+A task that ends with `tk_ext_tsk` or `tk_exd_tsk` unlocks every mutex it holds
+(`tkmc_mtx_unlock_all`). Each goes to its first waiter as for `tk_unl_mtx`.
+
+The priority rules of `TA_INHERIT` and `TA_CEILING` are not implemented yet:
+no mutex changes the priority of a task, and the four protocols differ in the
+order of the queue only.
+
+Tests: `test/host/test_mutex.c` on the PC (every refusal, the hand-over order of
+each protocol, the end of a wait and of a task, and the queue and holder checks
+of `host_check_kernel_queues`), and the `mutex` QEMU suite.
 
 ## Making a task ready before the first task
 

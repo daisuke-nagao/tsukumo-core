@@ -1,7 +1,8 @@
 # Specification conformance review of the implemented API
 
-This review compares 51 of the 55 APIs that tsukumo-core implements (not yet
-`tk_ref_tsk`, `tk_chg_pri`, `tk_cre_mtx` and `tk_del_mtx`) with the official
+This review compares 51 of the 57 APIs that tsukumo-core implements (not yet
+`tk_ref_tsk`, `tk_chg_pri`, `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx` and
+`tk_unl_mtx`) with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -17,8 +18,8 @@ The review covers this configuration:
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
 - The 51 entries checked in [API support status](API_Support_Status.md)
-  (all provided APIs except `tk_ref_tsk`, `tk_chg_pri`, `tk_cre_mtx` and
-  `tk_del_mtx`), cross-checked against their public declarations and their definitions.
+  (all provided APIs except `tk_ref_tsk`, `tk_chg_pri`, `tk_cre_mtx`,
+  `tk_del_mtx`, `tk_loc_mtx` and `tk_unl_mtx`), cross-checked against their public declarations and their definitions.
   Findings about the shared declarations and the service profile apply to all
   of them.
 

@@ -7,8 +7,8 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks 51 of
-the provided APIs (`tk_ref_tsk`, `tk_chg_pri`, `tk_cre_mtx` and `tk_del_mtx` are
-not yet in it) against the official
+the provided APIs (`tk_ref_tsk`, `tk_chg_pri`, `tk_cre_mtx`, `tk_del_mtx`,
+`tk_loc_mtx` and `tk_unl_mtx` are not yet in it) against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -38,10 +38,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 39 | 113 |
+| μT-Kernel/OS | 41 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 55 | 236 |
+| Total | 57 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -98,7 +98,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_get_tim_u` - Refer system time (TRON expression, microsecond unit)
 * [x] `tk_get_utc` - Refer system time
 * [ ] `tk_get_utc_u` - Refer system time (microsecond unit)
-* [ ] `tk_loc_mtx` - Lock mutex
+* [x] `tk_loc_mtx` - Lock mutex
 * [ ] `tk_loc_mtx_u` - Lock mutex (microsecond unit)
 * [ ] `tk_ras_tex` - Raise task exception
 * [x] `tk_rcv_mbf` - Receive from message buffer
@@ -150,7 +150,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_stp_cyc` - Stop cyclic handler
 * [ ] `tk_sus_tsk` - Transition other task to forced wait state
 * [ ] `tk_ter_tsk` - Force terminate other task
-* [ ] `tk_unl_mtx` - Unlock mutex
+* [x] `tk_unl_mtx` - Unlock mutex
 * [x] `tk_wai_flg` - Wait for event flag
 * [ ] `tk_wai_flg_u` - Wait for event flag (microsecond unit)
 * [x] `tk_wai_sem` - Acquire semaphore resource
@@ -393,10 +393,13 @@ microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 
 ## Mutexes
 
-The kernel provides `tk_cre_mtx` and `tk_del_mtx` so far. `tk_cre_mtx` accepts
-the four protocols of the specification, `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT`
-and `TA_CEILING`, and returns `E_RSATR` for `TA_DSNAME` and `TA_NODISWAI`. The
-kernel has `CFN_MAX_MTXID` (4) mutexes.
+The kernel provides `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx` and `tk_unl_mtx`
+so far. `tk_cre_mtx` accepts the four protocols of the specification,
+`TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`, and returns `E_RSATR` for
+`TA_DSNAME` and `TA_NODISWAI`. Until the priority rules arrive, all four
+protocols hand the mutex over by the order of the wait queue only (`TA_TFIFO`
+by arrival, the others by priority) and no task's priority changes because of
+a mutex. The kernel has `CFN_MAX_MTXID` (4) mutexes.
 
 ## TSK_SELF
 
