@@ -296,8 +296,9 @@ and [timer-delay-budget.md](timer-delay-budget.md) for the timer handler.
 
 ### The mutex-cost suite
 
-`qemu-mutex-cost` reads `minstret` around one mutex call, which gives how long
-the call keeps interrupts disabled.
+`qemu-mutex-cost` reads `minstret` around one mutex call, or around the timer
+handler for the last cases, which gives how long the call keeps interrupts
+disabled.
 
 - A `TA_INHERIT` chain of `CHAIN_DEPTH` (`CFN_MAX_MTXID`) holders is lifted by
   `tk_chg_pri()` on its top task and lowered by `tk_rel_wai()` on it; each is
@@ -315,7 +316,9 @@ the call keeps interrupts disabled.
   link wrap `--wrap=tkmc_timer_handler` reads `minstret` around the handler on
   the trap path; the case checks that one call ended every wait and moved the
   holders from the best level to the level of the chain, and holds that call
-  to the budget.
+  to the budget. A second case adds sleepers with time limits for every other
+  task, which the handler scans for each wait it ends; it holds the call to
+  the budget in optimized builds only, since an unoptimized one is over it.
 
 See [mutex-di-budget.md](mutex-di-budget.md) for the budget and the
 measurements.

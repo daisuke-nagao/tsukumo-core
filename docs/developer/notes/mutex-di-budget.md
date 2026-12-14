@@ -31,15 +31,19 @@ long a mutex call keeps interrupts disabled.
   instructions: it hands the mutex to the first waiter and walks only the
   mutexes the old holder keeps (at most `CFN_MAX_MTXID`).
 - The timer handler runs the same walk for each mutex waiter whose time limit
-  passes. A tick that ends the limits of 13 waiters for the mutex of the top
-  hop of a 4-hop chain, each at a level of its own, costs the handler 24291
-  instructions in `debug` (78% of the budget), its own work included.
+  passes. A tick that ends the limits of 14 waiters for the mutex of the top
+  hop of a 4-hop chain, each at a level of its own, costs the handler 26333
+  instructions in `debug` (84% of the budget), its own work included. With
+  every other task asleep with a time limit, which makes the handler scan a
+  longer timer queue for each wait it ends, the call takes 31700 instructions
+  in `debug` (101%): **over the budget, by 450 instructions.** The optimized
+  presets take 8576 (27%) in `release`.
 - The budget is 31250 instructions for one call, as for the timer handler in
   [timer-delay-budget.md](timer-delay-budget.md), the mailbox send in
   [mailbox-di-budget.md](mailbox-di-budget.md) and the message buffer calls in
-  [mbf-di-budget.md](mbf-di-budget.md). The worst measured call is that call
-  of the timer handler in `debug`; the worst call a task makes, `tk_del_mtx()`
-  with 29 waiters in `debug`, took 6102 instructions (20% of the budget).
+  [mbf-di-budget.md](mbf-di-budget.md). The worst call a task makes,
+  `tk_del_mtx()` with 29 waiters in `debug`, took 6102 instructions (20% of
+  the budget).
 - These are QEMU instruction counts. Hardware latency requires
   target-specific measurement.
 
@@ -50,34 +54,47 @@ A mutex waiter whose time limit passes leaves the queue in
 `tk_rel_wai()`. A time-out that does not change the priority of the holder
 (another waiter is as high) costs the first hop only. The walk goes on only
 when the first waiter of the queue was the one to leave and the next one has
-another priority, which happens at most once for each level between the best
-the tasks may have and the level of the chain. So one tick that ends every time
-limit of a chain costs the handler the walks of at most `CFN_MAX_PRI - 3`
-levels (the runner and the case have levels of their own), besides its own
-work for each time-out (see [timer-delay-budget.md](timer-delay-budget.md)).
+another priority, so the number of full walks in one call is at most the number
+of levels the waiters can have below the best one. The handler also scans the
+timer queue twice for each wait it ends, so every task that sleeps with a time
+limit adds to each time-out (see [timer-delay-budget.md](timer-delay-budget.md)).
 
-`time_outs_of_many_waiters_in_one_handler_call_stay_within_budget` measures
-that worst case: a chain of `CFN_MAX_MTXID` hops whose tasks all have the
-lowest level, and 13 waiters (`TIMEOUT_WAITERS`) for the mutex of its top hop,
-each at a level of its own from 2 to 14, with the same limit. The best waiter
-is first in the timer queue and the first to end, so each time-out passes the
-next level on to every holder. The test-only link wrap of `tkmc_timer_handler()`
-reads `minstret` around the call on the trap path. The case checks that one
-call ended every wait, with `E_TMOUT`, and that the call took the holders from
-the best level to the level of the chain. Queued tasks that rank equal to or
-below the holders add one comparison each (about 16 instructions in `debug`,
-from the move behind 28 waiters below) to each move of a holder in a queue; the
-11 tasks that the case leaves unused would add 2300 instructions at most
-(estimate, not measured), which keeps the call under the budget.
+Two cases measure the worst combination that the suite can build. The chain
+has `CFN_MAX_MTXID` hops, and every task of it has the lowest level,
+`CFN_MAX_PRI`. `TIMEOUT_WAITERS` (14) waiters wait for the mutex of its top
+hop, each at a level of its own from 2 to `CFN_MAX_PRI - 1`, with the same time
+limit; level 1 belongs to the runner (a program without the runner has one
+more level, which adds one more walk, about 1840 instructions in `debug`). The
+best waiter is first in the timer queue and the first to end, so each time-out
+passes the next level on to every holder. The test-only link wrap of
+`tkmc_timer_handler()` reads `minstret` around the call on the trap path. The
+cases check that one call ended every wait, with `E_TMOUT`, and that the call
+took the holders from the best level to the level of the chain. The call must
+cost at least half of a `tk_rel_wai()` walk (lowering the chain) for each time-out
+but one,
+which fails when the handler ends the waits in another order, where each stops
+at the first hop.
+
+- `time_outs_of_many_waiters_in_one_handler_call_stay_within_budget`: nothing
+  else is on the timer queue.
+- `time_outs_with_every_task_on_the_timer_queue_stay_within_budget`: the other
+  10 tasks sleep with a time limit that ends long after. In an unoptimized
+  build the count is over the budget, so the case holds it to the budget only
+  when the build is optimized (`__OPTIMIZE__`) and prints it either way.
+
+A task that waits in a queue ahead of a moved holder (an equal or better rank)
+adds one comparison to each move, about 16 instructions in `debug` (from the
+move behind 28 waiters below). The cases queue no task like that; the cost is
+not measured.
 
 ## What is measured
 
 `qemu-mutex-cost` (`test/suites/mutex_cost.c`) reads `minstret` before and
 after one call made by a task, with no tick handler in between. Every task it
 changes is below the case, so no call makes a task switch inside the
-measurement. Each case measures a small and the largest configuration, checks
-that the call did what the case means it to, and holds the largest to the
-budget:
+measurement. The last three cases measure the timer handler instead (see
+above). Each case measures a small and the largest configuration, checks that
+the call did what the case means it to, and holds the largest to the budget:
 
 | Case | Call | Small | Largest |
 | --- | --- | --- | --- |
@@ -86,7 +103,9 @@ budget:
 | `tk_chg_pri_behind_many_waiters_stays_within_budget` | `tk_chg_pri()` on the first waiter, which goes behind the others | 1 waiter | `WAITERS` waiters |
 | `tk_unl_mtx_costs_same_with_any_number_of_waiters` | `tk_unl_mtx()` | 1 waiter | `WAITERS` waiters |
 | `tk_del_mtx_with_many_waiters_stays_within_budget` | `tk_del_mtx()` | 1 waiter | `WAITERS` waiters |
-| `time_outs_of_many_waiters_in_one_handler_call_stay_within_budget` | the timer handler, for time-outs of the waiters for the top mutex of a chain | 1 waiter | `TIMEOUT_WAITERS` waiters (13), each at a level of its own |
+| `time_out_of_one_waiter_in_the_handler_stays_within_budget` | the timer handler, for the time-out of one waiter for the top mutex of a chain | 1 waiter | (the small configuration of the next two) |
+| `time_outs_of_many_waiters_in_one_handler_call_stay_within_budget` | the timer handler, for time-outs of the waiters for the top mutex of a chain | 1 waiter | `TIMEOUT_WAITERS` waiters (14), each at a level of its own |
+| `time_outs_with_every_task_on_the_timer_queue_stay_within_budget` | the same, with every other task sleeping with a time limit | 14 waiters | 14 waiters and 10 sleepers |
 
 A chain of `d` hops has `d + 1` tasks and `d` mutexes: task `i` holds mutex
 `i` and waits for mutex `i - 1`, task 0 sleeps, and the top task holds nothing.
@@ -113,12 +132,12 @@ of the presets. The counts are the same in every run of a build.
 | `release` | 198 | 310 | 4 | 169 | 1765 |
 | `minsizerel` | 213 | 325 | 4 | 188 | 1784 |
 
-| Preset | Timer handler, 1 time-out | Timer handler, 13 time-outs |
-| --- | --- | --- |
-| `debug` | 2361 | 24291 |
-| `debug-lto` | 2322 | 23976 |
-| `release` | 578 | 6110 |
-| `minsizerel` | 642 | 6456 |
+| Preset | Timer handler, 1 time-out | 14 time-outs | 14 time-outs, 10 sleepers |
+| --- | --- | --- | --- |
+| `debug` | 2361 | 26333 | 31700 |
+| `debug-lto` | 2322 | 25995 | 31359 |
+| `release` | 578 | 6649 | 8576 |
+| `minsizerel` | 642 | 7012 | 8794 |
 
 ## How to reproduce the counts
 

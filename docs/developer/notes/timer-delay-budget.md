@@ -38,10 +38,13 @@ suites count instructions, for this note and the other measurement notes.
   in `debug`, ending 31 such waits 31 ticks late (see
   [semaphore waits under TA_FIRST](#semaphore-waits-under-ta_first)).
 - A time-out of a mutex waiter makes the handler walk the holders of the
-  `TA_INHERIT` chain again. The largest call measured with those is 24291
-  instructions (78%), in `debug`, ending the time-outs of 13 waiters for the
-  top mutex of a 4-hop chain, each at its own level (see
-  [mutex-di-budget.md](mutex-di-budget.md)). `qemu-mutex-cost` measures it.
+  `TA_INHERIT` chain again. The largest call measured with those is 26333
+  instructions (84%), in `debug`, ending the time-outs of 14 waiters for the
+  top mutex of a 4-hop chain, each at its own level. With the 10 other tasks
+  asleep with time limits, which the handler scans for each wait it ends, the
+  call takes 31700 instructions in `debug`, 450 over the budget; the optimized
+  presets take 8794 at most (see [mutex-di-budget.md](mutex-di-budget.md)).
+  `qemu-mutex-cost` measures it.
 
 ## The budget
 
@@ -67,7 +70,8 @@ the `debug` and the `minsizerel` preset.
 ## How instructions are counted
 
 The cost suites (`qemu-timer-cost`, `qemu-timer-cost-max`,
-`qemu-mailbox-cost` and `qemu-mbf-cost`) count instructions, not time.
+`qemu-mailbox-cost`, `qemu-mbf-cost` and `qemu-mutex-cost`) count instructions,
+not time.
 [run_qemu.md](run_qemu.md) describes how the QEMU suites run.
 
 The suites subtract the two `minstret` readings around the measured code.

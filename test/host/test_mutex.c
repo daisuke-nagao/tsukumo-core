@@ -347,6 +347,7 @@ test_tk_unl_mtx_checks_id_then_context_then_existence_then_owner(void) {
       {"a mutex nobody holds", OWNER, FREE, 0, E_ILUSE},
       {"a mutex another task holds", OTHER, LOCKED, 0, E_ILUSE},
       {"no task", NO_TASK, LOCKED, 0, E_ILUSE},
+      {"no task, a mutex nobody holds", NO_TASK, FREE, 0, E_ILUSE},
   };
   TCB *const running = host_tcb(owner);
   for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
@@ -1142,6 +1143,26 @@ static void test_the_best_waiter_of_several_mutexes_lifts_the_holder(void) {
   host_check_kernel_state();
 }
 
+// The delete of a ceiling mutex that a task holds lowers it, though it waits
+// for an inheriting mutex itself: the holder of that mutex, which the waiter
+// had lifted, goes down with it.
+static void test_tk_del_mtx_lowers_the_chain_behind_a_waiting_holder(void) {
+  const ID ceiling = create_mutex(TA_CEILING, LEVEL_A);
+  const ID inherit = create_mutex(TA_INHERIT, 0);
+  const ID low = lock_as(LEVEL_C, inherit);
+  const ID high = lock_as(LEVEL_B, ceiling);
+  wait_with(high, inherit, TMO_FEVR);
+  check_priorities(high, LEVEL_A, LEVEL_B, "held at the ceiling");
+  check_priorities(low, LEVEL_A, LEVEL_C,
+                   "lifted by the holder of the ceiling");
+
+  host_set_current(host_make_task(LEVEL_C));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(ceiling));
+  check_priorities(high, LEVEL_B, LEVEL_B, "without the ceiling");
+  check_priorities(low, LEVEL_B, LEVEL_C, "behind the waiting holder");
+  host_check_kernel_state();
+}
+
 // Two tasks that wait for each other's mutex deadlock, and the kernel does not
 // look for it; the lifting still ends, and the time limit gets them out. The
 // walk reaches its fixed point before the bound of CFN_MAX_TSKID steps, so
@@ -1212,6 +1233,24 @@ static void test_tk_chg_pri_on_a_lifted_holder_stops_at_the_best_waiter(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(holder, LEVEL_A));
   check_priorities(holder, LEVEL_A, LEVEL_A,
                    "a base priority above the waiter");
+  host_check_kernel_state();
+}
+
+// A running holder that a mutex keeps above its base priority still goes to the
+// end of its level when tk_chg_pri() sets the base priority to the priority it
+// runs at: the two are equal after the call.
+static void test_tk_chg_pri_to_the_priority_of_the_mutex_yields_to_peers(void) {
+  const ID mtxid = create_mutex(TA_INHERIT, 0);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  wait_as(LEVEL_B, mtxid, TMO_FEVR);
+  const ID peer = host_make_task(LEVEL_B);
+  host_set_current(holder);
+  check_priorities(holder, LEVEL_B, LEVEL_C, "lifted");
+  TEST_ASSERT_TRUE(first_in_ready_queue(holder));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(holder, LEVEL_B));
+  check_priorities(holder, LEVEL_B, LEVEL_B, "at its own level");
+  TEST_ASSERT_TRUE(first_in_ready_queue(peer));
   host_check_kernel_state();
 }
 
@@ -1344,9 +1383,11 @@ void run_mutex_tests(void) {
   RUN_TEST(test_ceilings_and_inheritance_add_up_to_the_best);
   RUN_TEST(test_a_ceiling_above_the_best_waiter_keeps_the_holder_at_it);
   RUN_TEST(test_the_best_waiter_of_several_mutexes_lifts_the_holder);
+  RUN_TEST(test_tk_del_mtx_lowers_the_chain_behind_a_waiting_holder);
   RUN_TEST(test_a_deadlock_does_not_loop_the_inheritance);
   RUN_TEST(test_a_lifted_task_may_lock_a_ceiling_below_its_priority);
   RUN_TEST(test_tk_chg_pri_on_a_lifted_holder_stops_at_the_best_waiter);
+  RUN_TEST(test_tk_chg_pri_to_the_priority_of_the_mutex_yields_to_peers);
   RUN_TEST(test_a_ready_holder_goes_behind_the_tasks_of_its_new_level);
   RUN_TEST(test_tk_chg_pri_keeps_the_place_of_a_lifted_ready_holder);
   RUN_TEST(test_tk_del_mtx_asks_for_a_switch_when_a_waiter_outranks);

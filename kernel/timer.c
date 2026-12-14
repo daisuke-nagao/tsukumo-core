@@ -153,7 +153,8 @@ void tkmc_timer_handler(void) {
    * CFN_MAX_TSKID, and not merged or replaced by a sorted queue: the
    * qemu-timer-cost suites hold the handler to its instruction budget, up to
    * the 31 waits the kernel allows, including time-outs on TA_FIRST
-   * semaphores that walk the wait queue (see
+   * semaphores that walk the wait queue, and the qemu-mutex-cost suite with
+   * the walk of the holders that a mutex time-out repeats (see
    * docs/developer/notes/timer-delay-budget.md), so revisit when that fails.
    * A time-out of the first sender of a message buffer also copies the
    * messages behind it into the ring, so the call grows with those bytes too,
