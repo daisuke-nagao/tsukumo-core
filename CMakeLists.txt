@@ -48,8 +48,7 @@ endif()
 # TKM_HAS_CONFIG for everyone who links it, so that the kernel and the
 # application read the same values. config.h includes the file on that
 # definition and not on __has_include, which would read a tsukumo_config.h that
-# happens to lie on an include path when no directory is given, and would let a
-# misspelled directory fall back to the defaults without an error.
+# happens to lie on an include path when no directory is given.
 if(NOT DEFINED TSUKUMO_CONFIG_DIR)
   set(TSUKUMO_CONFIG_DIR
       ""

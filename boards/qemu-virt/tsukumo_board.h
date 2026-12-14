@@ -13,7 +13,7 @@
  * application with another board gives the directory of its own tsukumo_board.h
  * and linker.ld.
  *
- * Only #define lines of plain integer literals are allowed: the assembly files
+ * Every macro must expand to a plain integer literal: the assembly files
  * include this too, and the assembler takes no suffix such as UL or a cast.
  */
 

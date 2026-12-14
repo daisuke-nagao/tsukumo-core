@@ -68,7 +68,7 @@ the directory has no `tsukumo_board.h`.
 
 ### tsukumo_board.h
 
-The file holds `#define` lines of plain integer literals, because the assembly files include it: the
+Every macro of the file expands to a plain integer literal, because the assembly files include it: the
 assembler takes no suffix such as `UL` and no cast.
 
 | Macro | Meaning |
