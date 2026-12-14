@@ -10,10 +10,10 @@ For the steps to build and run all tests, the presets and the PC unit tests, see
 
 ## How the test suites run
 
-Each test suite is its own ELF, `tsukumo-core-test-<suite>.elf`. When CMake
-finds QEMU at configure time, it registers each suite with CTest, CMake's test
-driver, as the test `qemu-<suite>`. `ctest` does not rebuild, so build first,
-then run:
+Each test suite is its own ELF, `tsukumo-core-test-<suite>.elf`, in the `test`
+directory of the build directory. When CMake finds QEMU at configure time, it
+registers each suite with CTest, CMake's test driver, as the test
+`qemu-<suite>`. `ctest` does not rebuild, so build first, then run:
 
 ```sh
 ctest --test-dir <build dir> --output-on-failure --no-tests=error

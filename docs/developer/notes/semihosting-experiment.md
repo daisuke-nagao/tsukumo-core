@@ -65,7 +65,7 @@ Do not use semihosting for test output or for ending a test run now.
   (`FINISHER_FAIL` with the code in bits 31:16). `SYS_EXIT_EXTENDED` adds
   nothing to that.
 * A run started without `-semihosting-config` traps at the first call. Every
-  QEMU command line in `CMakeLists.txt`, the CI workflow and the manual
+  QEMU command line in `test/CMakeLists.txt`, the CI workflow and the manual
   instructions would need the option, and the kernel's trap handler would see
   a breakpoint where today it sees none.
 * A separate output channel (standard error) is the only new ability. The

@@ -1,0 +1,14 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+/* The board of the consumer test: QEMU virt, with a marker that main.c looks
+ * for and a lower highest PLIC priority (the machine has 7), which the kernel
+ * shows through EnableInt(). The test fails if the application or the kernel
+ * read another tsukumo_board.h. */
+#define CONSUMER_BOARD_MARKER 1
+#include "@TSUKUMO_CORE_SOURCE_DIR@/boards/qemu-virt/tsukumo_board.h"
+#undef TKM_BOARD_PLIC_MAX_PRIORITY
+#define TKM_BOARD_PLIC_MAX_PRIORITY 6

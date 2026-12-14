@@ -35,10 +35,11 @@ example that the tests build and run on QEMU (`consumer-configure`,
 `consumer-build` and `qemu-consumer`), with `add_subdirectory()`.
 
 The library is built only for RISC-V: configure with a toolchain file that
-makes CMake cross-compile. [cmake/toolchain.cmake](../../cmake/toolchain.cmake)
-is the one this repository uses, and you may use it too: it selects Clang and
-LLD for `riscv32-unknown-none-elf` with `rv32imac` and `ilp32`. Without a
-toolchain file the library is not defined.
+makes CMake cross-compile. The toolchain is the application's choice.
+[cmake/toolchain.cmake](../../cmake/toolchain.cmake) is the one that this
+repository uses for its own build and tests, and an example of what the kernel
+needs: Clang and LLD for `riscv32-unknown-none-elf` with `rv32imac` and `ilp32`.
+Without a toolchain file the library is not defined.
 
 What the application must do:
 
@@ -61,20 +62,20 @@ When tsukumo-core is not the top-level project, its tests are off. Set
 A board is a directory with two files. `TSUKUMO_BOARD_DIR` names it, and its
 default is [boards/qemu-virt](../../boards/qemu-virt), the QEMU `virt` machine
 with one RV32 hart. The library puts the directory on its include path, so the
-kernel and the application both find `<board.h>`. CMake stops with an error if
-the directory has no `board.h`.
+kernel and the application both find `<tsukumo_board.h>`. CMake stops with an error if
+the directory has no `tsukumo_board.h`.
 
-### board.h
+### tsukumo_board.h
 
 The file holds `#define` lines only, because the assembly files include it.
 
 | Macro | Meaning |
 | --- | --- |
-| `TKMC_BOARD_CLINT_BASE_ADDRESS` | Base address of the CLINT (`msip`, `mtimecmp`, `mtime`). |
-| `TKMC_BOARD_PLIC_BASE_ADDRESS` | Base address of the PLIC. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
-| `TKMC_BOARD_PLIC_SOURCE_COUNT` | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1. |
-| `TKMC_BOARD_PLIC_MAX_PRIORITY` | Highest PLIC priority. The priorities are 1 to this value. |
-| `TKMC_BOARD_MTIME_FREQUENCY` | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100. |
+| `TKM_BOARD_CLINT_BASE_ADDRESS` | Base address of the CLINT (`msip`, `mtimecmp`, `mtime`). |
+| `TKM_BOARD_PLIC_BASE_ADDRESS` | Base address of the PLIC. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
+| `TKM_BOARD_PLIC_SOURCE_COUNT` | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1. |
+| `TKM_BOARD_PLIC_MAX_PRIORITY` | Highest PLIC priority. The priorities are 1 to this value. |
+| `TKM_BOARD_MTIME_FREQUENCY` | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100. |
 
 The register layout inside the CLINT and the PLIC is the same on every board
 and is not configurable.
@@ -96,7 +97,9 @@ linker script must define them.
 [boards/qemu-virt/linker.ld](../../boards/qemu-virt/linker.ld) places the
 interrupt stack after the boot stack, so that an overflow of the interrupt
 stack reaches the boot stack, which nothing uses after boot, and not the
-kernel's tables. It also defines `_isr_stack_start`, which the tests use.
+kernel's tables. The 2048 bytes are sized for the seven nesting levels of the
+priorities 1 to 7, so a board with a higher highest priority needs a larger
+stack. The script also defines `_isr_stack_start`, which the tests use.
 [Interrupts](../kernel/interrupts.md#interrupt-stack) gives the size of the
 interrupt stack and the reason for its layout.
 
@@ -117,11 +120,14 @@ the values there:
 #define CFN_MAX_CYCID 1
 ```
 
-`sys/config.h` includes `<tsukumo_config.h>` first when it exists, and a value
-that the file does not define keeps its default. The library puts the directory
-on its include path for everyone who links it, so the kernel and the
-application read the same values. The kernel keeps its range checks: a
-`CFN_MAX_PRI` below 16 is a compile error.
+With `TSUKUMO_CONFIG_DIR` set, the kernel library puts the directory on its
+include path and defines `TKM_HAS_CONFIG` for everyone who links it.
+`sys/config.h` includes `<tsukumo_config.h>` on that definition, and a value
+that the file does not define keeps its default. The kernel and the application
+therefore read the same file, and CMake stops with an error if the directory has
+no `tsukumo_config.h`. The kernel keeps its range checks: a `CFN_MAX_PRI` below
+16, or a `CFN_MAX_INTNO` above the number of PLIC sources of the board, is a
+compile error.
 
 ## What is not built yet
 
@@ -130,7 +136,7 @@ the current structure cannot meet.
 
 | Item | Start it when |
 | --- | --- |
-| A `board.cmake` in the board directory | A board needs sources, compile options or definitions that `board.h` and `linker.ld` cannot give. Today the architecture options are in the toolchain file. |
+| A `board.cmake` in the board directory | A board needs sources, compile options or definitions that `tsukumo_board.h` and `linker.ld` cannot give. Today the architecture options are in the toolchain file. |
 | A board initialization hook | A board must set up a clock, a UART or memory before the scheduler starts. `tkmc_start()` has no hook, so such code runs in `usermain()` after the kernel is up. |
-| `install()` and `find_package()` | A project wants a prebuilt library. What the library contains depends on `board.h`, `tsukumo_config.h` and the `TKERNEL_CHECK_*` options, so the package would be one configured build, and a change of configuration would need a new install. |
+| `install()` and `find_package()` | A project wants a prebuilt library. What the library contains depends on `tsukumo_board.h`, `tsukumo_config.h` and the `TKERNEL_CHECK_*` options, so the package would be one configured build, and a change of configuration would need a new install. |
 | Targets other than RV32 | A second architecture is needed. The kernel's names are bound to RV32: `kernel/asm/rv32`, `include/tk/asm/rv32` and the CLINT and PLIC layout of the board. |

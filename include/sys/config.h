@@ -10,13 +10,12 @@
 /*
  * The configuration of the kernel. An application changes a value by defining
  * it in a tsukumo_config.h of its own, in the directory given as
- * TSUKUMO_CONFIG_DIR (CMake). The file is read first, and a value that it does
- * not define keeps the default below.
+ * TSUKUMO_CONFIG_DIR (CMake), which makes the kernel library define
+ * TKM_HAS_CONFIG for everyone who links it. The file is read first, and a
+ * value that it does not define keeps the default below.
  */
-#ifdef __has_include
-#if __has_include(<tsukumo_config.h>)
+#ifdef TKM_HAS_CONFIG
 #include <tsukumo_config.h>
-#endif
 #endif
 
 #ifdef __cplusplus

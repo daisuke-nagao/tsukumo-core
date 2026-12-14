@@ -6,7 +6,7 @@
 function(add_public_declarations_check name)
   add_executable(${name} definitions.c consumer.c)
   # The board's directory is there because tk/asm/rv32/interrupt.h includes
-  # <board.h>, which an application gets from the kernel library.
+  # <tsukumo_board.h>, which an application gets from the kernel library.
   target_include_directories(
     ${name} PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_BINARY_DIR}/include
                     ${TSUKUMO_BOARD_DIR})

@@ -17,30 +17,49 @@ if(TSUKUMO_CORE_BUILD_TESTS)
   enable_testing()
 endif()
 
-# The board: a directory with board.h, which the kernel includes as <board.h>
-# (where the CLINT and the PLIC are, the frequency of mtime), and linker.ld, the
-# linker script that the application links with (-T). An application sets this
-# before add_subdirectory(), or with -D, to use a board of its own; the default
-# is the QEMU virt machine. The library does not link with linker.ld itself: the
-# linker script is a property of the executable.
+# The board: a directory with tsukumo_board.h, which the kernel includes as
+# <tsukumo_board.h> (where the CLINT and the PLIC are, the frequency of mtime),
+# and linker.ld, the linker script that the application links with (-T). An
+# application sets this before add_subdirectory(), or with -D, to use a board of
+# its own; the default is the QEMU virt machine. The library does not link with
+# linker.ld itself: the linker script is a property of the executable.
 if(NOT DEFINED TSUKUMO_BOARD_DIR)
   set(TSUKUMO_BOARD_DIR
       ${CMAKE_CURRENT_SOURCE_DIR}/boards/qemu-virt
-      CACHE PATH "Directory of the board: board.h and linker.ld")
+      CACHE PATH "Directory of the board: tsukumo_board.h and linker.ld")
 endif()
-if(NOT EXISTS ${TSUKUMO_BOARD_DIR}/board.h)
-  message(FATAL_ERROR "TSUKUMO_BOARD_DIR (${TSUKUMO_BOARD_DIR}) has no board.h")
+# A relative path is taken from the top-level source directory. It is made
+# absolute here because the include path and -T read a relative path from
+# different directories.
+cmake_path(ABSOLUTE_PATH TSUKUMO_BOARD_DIR BASE_DIRECTORY ${CMAKE_SOURCE_DIR}
+           NORMALIZE)
+if(NOT EXISTS ${TSUKUMO_BOARD_DIR}/tsukumo_board.h)
+  message(
+    FATAL_ERROR
+      "TSUKUMO_BOARD_DIR (${TSUKUMO_BOARD_DIR}) has no tsukumo_board.h")
 endif()
 
 # The configuration: a directory with the tsukumo_config.h of the application,
 # which sets the CFN_* values that differ from the defaults in include/sys/
-# config.h. Optional. It is put on the include path of the kernel library for
-# everyone who links it, so that the kernel and the application read the same
-# values.
+# config.h. Optional. The kernel library puts it on the include path and defines
+# TKM_HAS_CONFIG for everyone who links it, so that the kernel and the
+# application read the same values. config.h includes the file on that
+# definition and not on __has_include, which would let a file in the wrong
+# include directory, or a misspelled directory, change the values for some
+# translation units only.
 if(NOT DEFINED TSUKUMO_CONFIG_DIR)
   set(TSUKUMO_CONFIG_DIR
       ""
       CACHE PATH "Directory of tsukumo_config.h, the configuration (optional)")
+endif()
+if(TSUKUMO_CONFIG_DIR)
+  cmake_path(ABSOLUTE_PATH TSUKUMO_CONFIG_DIR BASE_DIRECTORY
+             ${CMAKE_SOURCE_DIR} NORMALIZE)
+  if(NOT EXISTS ${TSUKUMO_CONFIG_DIR}/tsukumo_config.h)
+    message(
+      FATAL_ERROR
+        "TSUKUMO_CONFIG_DIR (${TSUKUMO_CONFIG_DIR}) has no tsukumo_config.h")
+  endif()
 endif()
 
 # Only a toolchain file makes this the RISC-V build (it sets
@@ -80,6 +99,7 @@ if(CMAKE_CROSSCOMPILING)
 
   if(TSUKUMO_CONFIG_DIR)
     target_include_directories(tsukumo-core-kernel PUBLIC ${TSUKUMO_CONFIG_DIR})
+    target_compile_definitions(tsukumo-core-kernel PUBLIC TKM_HAS_CONFIG)
   endif()
 
   # Set compile options for the kernel library

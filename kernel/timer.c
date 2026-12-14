@@ -23,9 +23,10 @@ tkmc_list_head tkmc_timer_queue;
 #define CLINT_MTIMECMP_ADDRESS (CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET)
 
 /* One kernel tick (10 ms) in machine timer counts */
-_Static_assert(TKMC_BOARD_MTIME_FREQUENCY % 100 == 0,
-               "the mtime frequency must be a multiple of 100 Hz");
-enum { TICK_COUNTS = TKMC_BOARD_MTIME_FREQUENCY / 100 };
+_Static_assert(TKM_BOARD_MTIME_FREQUENCY >= 100 &&
+                   TKM_BOARD_MTIME_FREQUENCY % 100 == 0,
+               "the mtime frequency must be a positive multiple of 100 Hz");
+enum { TICK_COUNTS = TKM_BOARD_MTIME_FREQUENCY / 100 };
 
 /* Static variable to store the next timer compare value */
 static UD s_mtimecmp;
@@ -149,7 +150,7 @@ void tkmc_timer_handler(void) {
    * waiter with a later deadline. Re-scan after each completion, which can
    * remove other timer entries too.
    * shortcut: these scans are O(n^2) in the waits one call ends, bounded by
-   * CFN_MAX_TSKID (32), and not merged or replaced by a sorted queue: the
+   * CFN_MAX_TSKID, and not merged or replaced by a sorted queue: the
    * qemu-timer-cost suites hold the handler to its instruction budget, up to
    * the 31 waits the kernel allows, including time-outs on TA_FIRST
    * semaphores that walk the wait queue (see

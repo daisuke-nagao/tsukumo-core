@@ -11,11 +11,12 @@
 cmake_minimum_required(VERSION 3.22)
 project(tsukumo-consumer LANGUAGES C)
 
-# The board of this application: the board.h and linker.ld of QEMU virt with a
-# marker added to each. The files are made from the templates in board/ in the
-# build directory, as a board kept in another repository would be.
+# The board of this application: the tsukumo_board.h and linker.ld of QEMU virt
+# with a marker added to each. The files are made from the templates in board/
+# in the build directory, as a board kept in another repository would be.
 set(TSUKUMO_CORE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-configure_file(board/board.h.in ${CMAKE_CURRENT_BINARY_DIR}/board/board.h @ONLY)
+configure_file(board/tsukumo_board.h.in
+               ${CMAKE_CURRENT_BINARY_DIR}/board/tsukumo_board.h @ONLY)
 configure_file(board/linker.ld.in ${CMAKE_CURRENT_BINARY_DIR}/board/linker.ld
                @ONLY)
 set(TSUKUMO_BOARD_DIR ${CMAKE_CURRENT_BINARY_DIR}/board)
