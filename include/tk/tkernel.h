@@ -140,6 +140,32 @@ extern ER tk_set_utc(CONST SYSTIM *pk_tim);
 extern ER tk_get_utc(SYSTIM *pk_tim);
 extern ER tk_get_otm(SYSTIM *pk_tim);
 
+#define TA_STA 0x00000002UL /* Start the cyclic handler when it is created */
+#define TA_PHS 0x00000004UL /* Keep the cyclic handler's phase on a start */
+
+typedef struct T_CCYC {
+  void *exinf;   /* Extended information */
+  ATR cycatr;    /* Cyclic handler attribute */
+  FP cychdr;     /* Cyclic handler address */
+  RELTIM cyctim; /* Cycle time (ms) */
+  RELTIM cycphs; /* Cycle phase (ms) */
+} T_CCYC;
+
+#define TCYC_STP 0x00 /* The cyclic handler is stopped */
+#define TCYC_STA 0x01 /* The cyclic handler is started */
+
+typedef struct T_RCYC {
+  void *exinf;   /* Extended information */
+  RELTIM lfttim; /* Time left until the next activation (ms) */
+  UINT cycstat;  /* Cyclic handler status */
+} T_RCYC;
+
+extern ID tk_cre_cyc(CONST T_CCYC *pk_ccyc);
+extern ER tk_del_cyc(ID cycid);
+extern ER tk_sta_cyc(ID cycid);
+extern ER tk_stp_cyc(ID cycid);
+extern ER tk_ref_cyc(ID cycid, T_RCYC *pk_rcyc);
+
 typedef struct T_DINT {
   ATR intatr; /* Interrupt handler attribute */
   FP inthdr;  /* Interrupt handler address */

@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks each of
-the 46 provided APIs against the official
+the 51 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 30 | 113 |
+| μT-Kernel/OS | 35 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 46 | 236 |
+| Total | 51 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -48,7 +48,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_chg_pri` - Change task priority
 * [x] `tk_clr_flg` - Clear event flag
 * [ ] `tk_cre_alm` - Create alarm handler
-* [ ] `tk_cre_cyc` - Create cyclic handler
+* [x] `tk_cre_cyc` - Create cyclic handler
 * [ ] `tk_cre_cyc_u` - Create cyclic handler (microsecond unit)
 * [x] `tk_cre_flg` - Create event flag
 * [x] `tk_cre_mbf` - Create message buffer
@@ -62,7 +62,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_def_ssy` - Define subsystem
 * [ ] `tk_def_tex` - Define task exception handler
 * [ ] `tk_del_alm` - Delete alarm handler
-* [ ] `tk_del_cyc` - Delete cyclic handler
+* [x] `tk_del_cyc` - Delete cyclic handler
 * [ ] `tk_del_flg` - Delete event flag
 * [x] `tk_del_mbf` - Delete message buffer
 * [x] `tk_del_mbx` - Delete mailbox
@@ -106,7 +106,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_rcv_mbx_u` - Receive from mailbox (microsecond unit)
 * [ ] `tk_ref_alm` - Refer alarm handler state
 * [ ] `tk_ref_alm_u` - Refer alarm handler state (microsecond unit)
-* [ ] `tk_ref_cyc` - Refer cyclic handler state
+* [x] `tk_ref_cyc` - Refer cyclic handler state
 * [ ] `tk_ref_cyc_u` - Refer cyclic handler state (microsecond unit)
 * [ ] `tk_ref_flg` - Refer event flag state
 * [x] `tk_ref_mbf` - Refer message buffer state
@@ -143,10 +143,10 @@ when reserved-attribute checking is enabled.
 * [x] `tk_snd_mbx` - Send to mailbox
 * [ ] `tk_sta_alm` - Start alarm handler
 * [ ] `tk_sta_alm_u` - Start alarm handler (microsecond unit)
-* [ ] `tk_sta_cyc` - Start cyclic handler
+* [x] `tk_sta_cyc` - Start cyclic handler
 * [x] `tk_sta_tsk` - Start task
 * [ ] `tk_stp_alm` - Stop alarm handler
-* [ ] `tk_stp_cyc` - Stop cyclic handler
+* [x] `tk_stp_cyc` - Stop cyclic handler
 * [ ] `tk_sus_tsk` - Transition other task to forced wait state
 * [ ] `tk_ter_tsk` - Force terminate other task
 * [ ] `tk_unl_mtx` - Unlock mutex

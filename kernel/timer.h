@@ -15,7 +15,18 @@
 extern "C" {
 #endif /* __cplusplus */
 
+/* One kernel tick in ms. */
+enum { TKMC_TICK_MS = 10 };
+
 extern void tkmc_start_timer(void);
+
+/**
+ * @brief The operating time: the ms the timer has counted since it started,
+ * ticks whose interrupt is still pending included, in steps of TKMC_TICK_MS.
+ *
+ * Interrupts must be disabled.
+ */
+extern UD tkmc_now_ms(void);
 extern void tkmc_init_timer(void);
 extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait);
 

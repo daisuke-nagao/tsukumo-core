@@ -6,6 +6,7 @@
 
 #include <tk/tkernel.h>
 
+#include "cyclic.h"
 #include "dispatch.h"
 #include "event_flag.h"
 #include "idl_tsk.h"
@@ -59,6 +60,7 @@ void tkmc_start(int a0, const void *dtb) {
   tkmc_init_timer();
   tkmc_init_mbxcb();
   tkmc_init_mbfcb();
+  tkmc_init_cyccb();
   tkmc_init_intctl();
 
   /* create tkmc_ini_tsk */
