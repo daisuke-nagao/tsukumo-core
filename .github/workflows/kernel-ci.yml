@@ -166,11 +166,11 @@ jobs:
       - name: Write the SPDX document
         run: |
           reuse spdx -o "$RUNNER_TEMP/reuse.spdx"
-          python test/spdx_document.py write "$RUNNER_TEMP/reuse.spdx" CMakeLists.txt tsukumo-core.spdx
+          python test/spdx_document.py write "$RUNNER_TEMP/reuse.spdx" test/CMakeLists.txt tsukumo-core.spdx
       - name: Validate the syntax
         run: pyspdxtools -i tsukumo-core.spdx
       - name: Check the content
-        run: python test/spdx_document.py check tsukumo-core.spdx CMakeLists.txt
+        run: python test/spdx_document.py check tsukumo-core.spdx test/CMakeLists.txt
       - uses: actions/upload-artifact@v7
         with:
           name: spdx-document

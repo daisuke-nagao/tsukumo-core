@@ -129,13 +129,13 @@ To write it yourself, run these commands with [uv](https://docs.astral.sh/uv/):
 ```sh
 mkdir -p ../build/spdx
 uv run --no-project --with "reuse[charset-normalizer]==6.2.0" reuse spdx -o ../build/spdx/reuse.spdx
-uv run --no-project python test/spdx_document.py write ../build/spdx/reuse.spdx CMakeLists.txt ../build/spdx/tsukumo-core.spdx
+uv run --no-project python test/spdx_document.py write ../build/spdx/reuse.spdx test/CMakeLists.txt ../build/spdx/tsukumo-core.spdx
 uv run --no-project --with "spdx-tools==0.8.5" pyspdxtools -i ../build/spdx/tsukumo-core.spdx
-uv run --no-project python test/spdx_document.py check ../build/spdx/tsukumo-core.spdx CMakeLists.txt
+uv run --no-project python test/spdx_document.py check ../build/spdx/tsukumo-core.spdx test/CMakeLists.txt
 ```
 
 The documents go to `../build/spdx`, outside the repository, so that they are
-never committed. When you change `GIT_TAG` of Unity in `CMakeLists.txt`, read
+never committed. When you change `GIT_TAG` of Unity in `test/CMakeLists.txt`, read
 the license of that release and add it to `REVIEWED_UNITY_LICENSES` in
 `test/spdx_document.py`; until then `write`, `check` and the CI job fail.
 Only the SPDX document needs uv. The check in `git commit` runs in the

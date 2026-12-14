@@ -59,29 +59,10 @@ explains how to configure without it.
    cmake --build --preset debug
    ```
 
-## Run on QEMU
-
-From the build directory, boot the kernel image without a graphical interface:
-
-```shell
-qemu-system-riscv32 -machine virt -bios none -kernel tsukumo-core.elf -nographic
-```
-
-The kernel image has no tests, so it prints nothing and idles. Stop QEMU with
-Ctrl+A, then X. The tests are separate programs; see the next section.
-
-To display the executed RISC-V assembly instructions for debugging, add
-`-d in_asm`:
-
-```shell
-qemu-system-riscv32 -machine virt -bios none -kernel tsukumo-core.elf -nographic -d in_asm
-```
-
-When CMake finds QEMU, it also writes scripts into the build directory that
-start QEMU in these two ways; see
-[Running the kernel and its test suites on QEMU](docs/developer/notes/run_qemu.md).
-
 ## Run the tests
+
+The kernel is a library, so the build makes no kernel image to boot. Each test
+suite is an ELF that runs on QEMU.
 
 After the build above, run the QEMU tests:
 
@@ -136,4 +117,4 @@ for details.
 
 The tests download [Unity](https://github.com/ThrowTheSwitch/Unity) v2.6.1
 (MIT License) when you configure the build. It is a test-only dependency and is
-not part of the kernel image.
+not part of the kernel.

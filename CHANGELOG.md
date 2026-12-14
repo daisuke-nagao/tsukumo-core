@@ -178,6 +178,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Remove the empty kernel image `tsukumo-core.elf`, its `.bin`, the `size` target and the `run_qemu` launch scripts, and
+  with them the weak `usermain` of `kernel/usermain.c`: an application that links the kernel library must define
+  `usermain`, and a missing definition is now a link error. The tests moved to `test/CMakeLists.txt`, which the top-level
+  `CMakeLists.txt` adds when `TSUKUMO_CORE_BUILD_TESTS` is on (the default for the top-level project)
 - Remove `kernel/asm/rv32/launch_task.S`, an old copy of `__launch_task` that no build compiled
 - Remove six `PROVIDE` symbols from `linker.ld` that nothing referenced, so the linker never defined them
 - Remove the C++ compiler and flags from `toolchain.cmake`; the project builds only C and assembly

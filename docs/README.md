@@ -28,7 +28,7 @@ kernel and run it on QEMU.
 | [Code of conduct](../CODE_OF_CONDUCT.md) | How do we expect everyone who takes part to behave? |
 | [Changelog](../CHANGELOG.md) | What changed in each release, and what has changed since the last one? |
 | [Building and running the tests](developer/testing.md) | How do I run the QEMU and PC tests, at every optimization level, and how is each result judged? |
-| [Running on QEMU](developer/notes/run_qemu.md) | How do I start QEMU with the generated scripts, and what does each QEMU test suite check? |
+| [Running on QEMU](developer/notes/run_qemu.md) | How do I run a QEMU test suite, and what does each one check? |
 | [RISC-V calling convention](developer/notes/calling-convention.md) | Which registers must a function save, and how large is each C type on RV32? |
 
 ## Measurement and test records

@@ -304,7 +304,7 @@ test, and `semaphore_fifo_first_keeps_head_ahead` is a QEMU case.
 
 The cases of the runner's self-test suites (`selftest-*`) are the exception.
 They are fixtures named for the part they play, such as `pass_case` and
-`hang_case`, and the CTest regular expressions in `CMakeLists.txt` refer to
+`hang_case`, and the CTest regular expressions in `test/CMakeLists.txt` refer to
 those names.
 
 ## Configure without network access
