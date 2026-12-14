@@ -534,6 +534,11 @@ add_test_suite(idle-halt ICOUNT_ONLY SOURCES suites/idle_halt.c)
 # retired-instruction counter.
 add_test_suite(mailbox-cost ICOUNT_ONLY SOURCES suites/mailbox_cost.c)
 
+# How long a mutex call keeps interrupts disabled, from the guest's
+# retired-instruction counter: the walk of priority inheritance along a chain of
+# holders, a move in a wait queue, an unlock and a delete with many waiters.
+add_test_suite(mutex-cost ICOUNT_ONLY SOURCES suites/mutex_cost.c)
+
 # How long a message buffer send or receive keeps interrupts disabled, from the
 # guest's retired-instruction counter, and how long the timer handler runs when
 # time-outs of the first senders let the senders behind them send: the test-only

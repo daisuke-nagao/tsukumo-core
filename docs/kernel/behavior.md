@@ -353,7 +353,8 @@ look for; the walk still ends, but each task keeps the best priority of the
 others until a time limit or `tk_rel_wai` frees one. A waiter whose priority
 changes moves in the wait queue of the mutex (behind the tasks of its new
 priority). All this happens in the call, with interrupts disabled, so the time
-grows with the length of the chain and with the mutexes that a task holds.
+grows with the length of the chain and with the mutexes that a task holds (see
+[mutex-di-budget.md](../developer/notes/mutex-di-budget.md)).
 
 `tk_ref_mtx` checks the ID (`E_ID`), the packet (`E_PAR` for NULL), the context
 (`E_CTX` in an ISR) and whether the mutex exists (`E_NOEXS`), and a refusal

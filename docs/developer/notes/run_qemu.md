@@ -103,6 +103,7 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 | --- | --- | --- |
 | `idle-halt` | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite). |
 | `mailbox-cost` | How long mailbox calls keep interrupts disabled. | See [The mailbox-cost suite](#the-mailbox-cost-suite). |
+| `mutex-cost` | How long the mutex calls whose work grows keep interrupts disabled: the priority walk along a chain of holders, the move of a waiter in a wait queue, and an unlock and a delete with many waiters. | See [The mutex-cost suite](#the-mutex-cost-suite). |
 | `mbf-cost` | How long a message buffer send and receive keep interrupts disabled, and how long the timer handler runs when time-outs of the first senders let the others send. | See [The mbf-cost suite](#the-mbf-cost-suite). |
 | `timer-cost` | How long the timer interrupt handler runs when many timed waits end in one tick. | See [The timer-cost suite](#the-timer-cost-suite). |
 | `timer-cost-max` | The worst cases of `timer-cost` again, time-outs of message buffer senders, and time-outs on a `TA_FIRST` semaphore (which may serve the waits behind them), at the kernel's limit of 31 waits. | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
@@ -292,6 +293,26 @@ the message one byte at a time, so the time grows with the message.
 
 See [mbf-di-budget.md](mbf-di-budget.md) for the budget and the measurements,
 and [timer-delay-budget.md](timer-delay-budget.md) for the timer handler.
+
+### The mutex-cost suite
+
+`qemu-mutex-cost` reads `minstret` around one mutex call, which gives how long
+the call keeps interrupts disabled.
+
+- A `TA_INHERIT` chain of `CHAIN_DEPTH` (`CFN_MAX_MTXID`) holders is lifted by
+  `tk_chg_pri()` on its top task and lowered by `tk_rel_wai()` on it; each is
+  measured with 1 and with `CHAIN_DEPTH` hops and held to the budget
+  `BUDGET_INSTRUCTIONS` of `test/cost.h`. The case checks the priority of every
+  holder before and after.
+- `tk_chg_pri()` on the first of `WAITERS` (`CFN_MAX_TSKID - 3`) waiters sends
+  it behind the others: held to the budget, and the case checks that the
+  second waiter is now first.
+- `tk_unl_mtx()` must cost the same with `WAITERS` waiters as with one, within
+  100 instructions, and the first waiter must hold the mutex afterwards.
+- `tk_del_mtx()` with `WAITERS` waiters is held to the budget.
+
+See [mutex-di-budget.md](mutex-di-budget.md) for the budget and the
+measurements.
 
 ### The timer-cost suite
 
