@@ -62,6 +62,8 @@ _Static_assert(sizeof(T_CMBF) == 20 && offsetof(T_CMBF, exinf) == 0 &&
 #endif
 _Static_assert(_Generic(&tk_get_utc, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_utc() must take a mutable SYSTIM pointer");
+_Static_assert(_Generic(&tk_get_otm, ER (*)(SYSTIM *): 1, default: 0),
+               "tk_get_otm() must take a mutable SYSTIM pointer");
 _Static_assert(_Generic(&tk_ret_int, void (*)(void): 1, default: 0),
                "tk_ret_int must be a public nonreturning void API");
 _Static_assert(_Generic(&CheckInt, BOOL (*)(UINT): 1, default: 0),

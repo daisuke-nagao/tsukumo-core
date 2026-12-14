@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks each of
-the 45 provided APIs against the official
+the 46 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 29 | 113 |
+| μT-Kernel/OS | 30 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 45 | 236 |
+| Total | 46 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -89,7 +89,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_get_mpf_u` - Acquire fixed-size memory block (microsecond unit)
 * [ ] `tk_get_mpl` - Acquire variable-size memory block
 * [ ] `tk_get_mpl_u` - Acquire variable-size memory block (microsecond unit)
-* [ ] `tk_get_otm` - Refer system operating time
+* [x] `tk_get_otm` - Refer system operating time
 * [ ] `tk_get_otm_u` - Refer system operating time (microsecond unit)
 * [ ] `tk_get_reg` - Get task register
 * [ ] `tk_get_tid` - Refer task ID of running task

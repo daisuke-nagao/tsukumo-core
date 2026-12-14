@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 45 APIs that tsukumo-core implements with the
+This review compares the 46 APIs that tsukumo-core implements with the
 official Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 45 entries checked in [API support status](API_Support_Status.md),
+- The 46 entries checked in [API support status](API_Support_Status.md),
   cross-checked against their public declarations and their definitions.
   Findings about the shared declarations and the service profile apply to all
   of them.
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 45 implemented entries were reviewed. `tk_ref_mbf` has a documented
+- All 46 implemented entries were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
@@ -178,6 +178,7 @@ and the
 | --- | --- | --- |
 | `tk_set_utc` | Checked (Difference corrected 2026-11-11) / Defined choice | `kernel/timer.c`, `test/host/test_system_time.c`, `system-time`. Millisecond UTC values kept with their remainder, both words and the range 0 to 2^63 − 1, `E_PAR` for a NULL pointer or a negative `hi` before `E_CTX`, refusal in an ISR or without a current task with nothing changed, and timed waits unaffected by a set ([history](spec-conformance-history.md#no-time-representation-was-enabled)). |
 | `tk_get_utc` | Checked (Difference corrected 2026-11-11) / Defined choice | `kernel/timer.c`, `test/host/test_system_time.c`, `system-time`. The clock starts at 0 with the timer and advances 10 ms per tick, counts ticks whose interrupt is still pending exactly once, saturates at 2^63 − 1, and refuses an ISR or a missing current task without writing the output ([history](spec-conformance-history.md#no-time-representation-was-enabled)). |
+| `tk_get_otm` | Checked / Defined choice | `kernel/timer.c`, `test/host/test_system_time.c`, `system-time`. The operating time starts at 0 with the timer, advances 10 ms per tick as the system time does, counts ticks whose interrupt is still pending exactly once, is not moved by `tk_set_utc` in either direction, `E_PAR` for a NULL pointer before `E_CTX`, and refuses an ISR or a missing current task without writing the output. |
 
 The refusal in an ISR, the refusal of negative times and the saturation at
 2^63 − 1 ms are listed under
@@ -280,14 +281,14 @@ the review found the kernel's choice permitted.
 | `tk_ext_tsk`, `tk_exd_tsk` | A call from an invalid context does not return. | [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) |
 | `tk_def_int`, `EnableInt`, `DisableInt` | [Interrupts](interrupts.md) describes how these calls behave where the specification leaves the behavior open, for example for a bad interrupt number or level. | [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html) |
 | `in_d`, `out_d` | A 64-bit access is split into two 32-bit volatile accesses, lower half first. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
-| `tk_set_utc`, `tk_get_utc` | A call from an ISR, or before the first task starts, returns `E_CTX` after the argument checks and changes nothing. `tk_set_utc` returns `E_PAR` for a negative time, and the clock stops at 2^63 − 1 ms (see [kernel behavior](behavior.md#system-time-utc)). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); see [The system time calls](#the-system-time-calls) below. |
+| `tk_set_utc`, `tk_get_utc`, `tk_get_otm` | A call from an ISR, or before the first task starts, returns `E_CTX` after the argument checks and changes nothing. `tk_set_utc` returns `E_PAR` for a negative time, and the clock stops at 2^63 − 1 ms (see [kernel behavior](behavior.md#system-time-utc)). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); see [The system time calls](#the-system-time-calls) below. |
 
 ### The system time calls
 
 The [time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html)
-marks `tk_set_utc` and `tk_get_utc` as not available in the task-independent
-portion, and the specification's notes on the API description format make
-detecting `E_CTX` implementation-dependent. `SYSTIM` is a signed 64-bit
+marks `tk_set_utc`, `tk_get_utc` and `tk_get_otm` as not available in the
+task-independent portion, and the specification's notes on the API
+description format make detecting `E_CTX` implementation-dependent. `SYSTIM` is a signed 64-bit
 millisecond count. The `E_PAR` of `tk_set_utc` covers an invalid time without
 defining which times are invalid, and the specification does not say what
 follows the largest value.
