@@ -56,7 +56,7 @@ typedef struct WaitInfo {
 typedef struct TCB {
   tkmc_list_head head;
   ID tskid;
-  PRI itskpri;
+  PRI tskpri; // Current priority; the ready queue and the wait queues use it.
   UINT tskstat;
   UW tskwait;
   void *sp;
@@ -89,7 +89,7 @@ extern TCB *tkmc_get_highest_priority_task(void);
 
 /**
  * @brief Put a task on the wait queue of an object: at the end, or by priority
- * before the first task of a lower priority (a greater itskpri), so that tasks
+ * before the first task of a lower priority (a greater tskpri), so that tasks
  * of one priority stay in the order they began to wait.
  *
  * The caller decides the order from the attribute of the object (TA_TPRI).

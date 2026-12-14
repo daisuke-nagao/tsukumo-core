@@ -188,8 +188,7 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
       (semcb->sematr & TA_CNT) == 0) {
     const TCB *head =
         tkmc_list_first_entry(&semcb->wait_queue, TCB, winfo.wait_queue);
-    may_take =
-        (semcb->sematr & TA_TPRI) != 0 && current->itskpri < head->itskpri;
+    may_take = (semcb->sematr & TA_TPRI) != 0 && current->tskpri < head->tskpri;
   }
   if (may_take) {
     semcb->semcnt -= cnt;

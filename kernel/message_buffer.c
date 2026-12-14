@@ -232,7 +232,7 @@ static BOOL may_send_at_once(CONST MBFCB *mbfcb, INT msgsz) {
   if (!tkmc_list_empty(&mbfcb->send_queue)) {
     const TCB *first =
         tkmc_list_first_entry(&mbfcb->send_queue, TCB, winfo.wait_queue);
-    if ((mbfcb->mbfatr & TA_TPRI) == 0 || current->itskpri >= first->itskpri) {
+    if ((mbfcb->mbfatr & TA_TPRI) == 0 || current->tskpri >= first->tskpri) {
       return FALSE;
     }
   }

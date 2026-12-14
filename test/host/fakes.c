@@ -328,8 +328,8 @@ static void check_priority_order(const tkmc_list_head *queue) {
     const TCB *tcb =
         tkmc_list_entry((tkmc_list_head *)pos, TCB, winfo.wait_queue);
     TEST_ASSERT_GREATER_OR_EQUAL_INT_MESSAGE(
-        before, tcb->itskpri, "a TA_TPRI wait queue is out of priority order");
-    before = tcb->itskpri;
+        before, tcb->tskpri, "a TA_TPRI wait queue is out of priority order");
+    before = tcb->tskpri;
   }
 }
 
@@ -390,7 +390,7 @@ void host_check_kernel_queues(void) {
       UINT count = count_in_ring(&tkmc_ready_queue[prio], &tcb->head);
       on_ready += count;
       TEST_ASSERT_TRUE_MESSAGE(
-          count == 0 || (UINT)tcb->itskpri == prio + 1,
+          count == 0 || (UINT)tcb->tskpri == prio + 1,
           "a task is on the ready queue of another priority");
     }
     UINT on_timer = count_in_ring(&tkmc_timer_queue, &tcb->head);

@@ -30,7 +30,7 @@ TCB *next = NULL;
 
 // Clears everything but tskid, which a TCB keeps for its whole life.
 static void reset_tcb(TCB *tcb) {
-  tcb->itskpri = 0;
+  tcb->tskpri = 0;
   tcb->tskstat = 0;
   tcb->tskwait = 0;
   tcb->sp = NULL;
@@ -223,7 +223,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     new_tcb->sp = stack_end;         // Set stack pointer
     new_tcb->initial_sp = stack_end; // Store initial stack pointer
     new_tcb->task = task;            // Assign task function
-    new_tcb->itskpri = itskpri;      // Assign task priority
+    new_tcb->tskpri = itskpri;       // Assign task priority
     new_tcb->exinf = exinf;          // Store user-defined extended information
   }
 
@@ -257,7 +257,7 @@ void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb, BOOL by_priority) {
   if (by_priority) {
     TCB *pos;
     tkmc_list_for_each_entry(pos, queue, winfo.wait_queue) {
-      if (tcb->itskpri < pos->itskpri) {
+      if (tcb->tskpri < pos->tskpri) {
         before = &pos->winfo.wait_queue;
         break;
       }
@@ -303,7 +303,7 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   tcb->tskwait = 0;
   tcb->wupcause = cause;
   tcb->tskstat = TTS_RDY;
-  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->itskpri - 1]);
+  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->tskpri - 1]);
 
   // A semaphore waiter that leaves without its units may have held back the
   // waiters behind it (TA_FIRST); they get the units now. Not after E_OK: the
@@ -379,7 +379,7 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   tkmc_init_list_head(&tcb->winfo.wait_queue);
 
   /* The previous run used this frame as ordinary stack space. */
-  PRI itskpri = tcb->itskpri;
+  PRI tskpri = tcb->tskpri;
   StashedRegisters *regs = (StashedRegisters *)tcb->sp;
   for (UINT i = 0; i < sizeof(regs->array) / sizeof(regs->array[0]); ++i) {
     regs->array[i] = 0xdeadbeef;
@@ -390,7 +390,7 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   regs->registers.a1 = (UINT)tcb->exinf; // Set a1 register
   tcb->tskstat = TTS_RDY;
   tkmc_init_list_head(&tcb->head);
-  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[itskpri - 1]);
+  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
 
   tkmc_dispatch_if_needed();
   EI(intsts);
@@ -411,13 +411,13 @@ BOOL tkmc_idle_can_halt(void) {
  */
 void tkmc_yield(void) {
   TCB *tmp = current;
-  PRI itskpri = tmp->itskpri;
+  PRI tskpri = tmp->tskpri;
   UINT intsts = 0;
 
   /* Disable interrupts to ensure atomic operations */
   DI(intsts);
   tkmc_list_del(&tmp->head);
-  tkmc_list_add_tail(&tmp->head, &tkmc_ready_queue[itskpri - 1]);
+  tkmc_list_add_tail(&tmp->head, &tkmc_ready_queue[tskpri - 1]);
 
   tkmc_dispatch_if_needed();
   EI(intsts);
