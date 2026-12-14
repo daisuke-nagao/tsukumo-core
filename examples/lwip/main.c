@@ -96,9 +96,18 @@ static BOOL ping_gateway(void) {
   return replied;
 }
 
-enum { ECHO_PORT = 7, ECHO_STACK_BYTES = 4096, ECHO_PRIORITY = 8 };
+enum {
+  ECHO_PORT = 7,
+  ECHO_STACK_BYTES = 4096,
+  ECHO_PRIORITY = 8,
+  // The largest UDP payload of one Ethernet frame: 1500 - 20 (IP) - 8 (UDP).
+  // recvfrom drops what does not fit, and IP_REASSEMBLY is off.
+  ECHO_DATAGRAM_BYTES = 1472
+};
 static UW s_echo_stack[ECHO_STACK_BYTES / sizeof(UW)]
     __attribute__((aligned(16)));
+// Not on the task's stack: only the one echo task uses it.
+static u8_t s_datagram[ECHO_DATAGRAM_BYTES];
 
 // Sends every UDP datagram that arrives at port 7 back to its sender.
 static void echo_task(INT stacd, void *exinf) {
@@ -113,14 +122,13 @@ static void echo_task(INT stacd, void *exinf) {
     lwip_port_puts(":FAIL:the echo socket did not bind\n");
     tk_exd_tsk();
   }
-  u8_t datagram[1024];
   for (;;) {
     struct sockaddr_in from;
     socklen_t from_length = sizeof(from);
-    int length = lwip_recvfrom(sock, datagram, sizeof(datagram), 0,
+    int length = lwip_recvfrom(sock, s_datagram, sizeof(s_datagram), 0,
                                (struct sockaddr *)&from, &from_length);
     if (length >= 0) {
-      lwip_sendto(sock, datagram, (size_t)length, 0, (struct sockaddr *)&from,
+      lwip_sendto(sock, s_datagram, (size_t)length, 0, (struct sockaddr *)&from,
                   from_length);
     }
   }

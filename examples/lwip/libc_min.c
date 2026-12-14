@@ -56,25 +56,6 @@ int strncmp(const char *a, const char *b, size_t n) {
   return 0;
 }
 
-int strcmp(const char *a, const char *b) {
-  while (*a != '\0' && *a == *b) {
-    ++a;
-    ++b;
-  }
-  return (unsigned char)*a - (unsigned char)*b;
-}
-
-char *strncpy(char *dest, const char *src, size_t n) {
-  size_t i = 0;
-  for (; i < n && src[i] != '\0'; ++i) {
-    dest[i] = src[i];
-  }
-  for (; i < n; ++i) {
-    dest[i] = '\0';
-  }
-  return dest;
-}
-
 // The decimal number at the start of s, which lwIP reads from the name of a
 // network interface ("vn0"): digits only, no sign or space.
 int atoi(const char *s) {
@@ -83,14 +64,4 @@ int atoi(const char *s) {
     value = value * 10 + (*s - '0');
   }
   return value;
-}
-
-char *strstr(const char *haystack, const char *needle) {
-  size_t length = strlen(needle);
-  for (; *haystack != '\0'; ++haystack) {
-    if (strncmp(haystack, needle, length) == 0) {
-      return (char *)haystack;
-    }
-  }
-  return length == 0 ? (char *)haystack : NULL;
 }

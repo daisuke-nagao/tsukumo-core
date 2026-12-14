@@ -99,32 +99,94 @@ def case_pings_the_gateway(guest, host_port):
     return None
 
 
-def case_echoes_udp_datagrams(guest, host_port):
-    """A datagram sent to the forwarded port comes back unchanged from UDP port 7.
+def echo(host_port, payload, timeout):
+    """Sends payload to the guest's port 7 until the echo comes.
 
-    UDP gives no notice when the guest is not listening yet, so the datagram is
-    sent again every half second until the echo comes.
+    Returns the reply, or None on timeout. UDP gives no notice when the guest
+    is not listening yet, so the datagram is sent again every half second.
     """
-    payload = b"tsukumo-core lwip echo"
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.settimeout(0.5)
-        deadline = time.monotonic() + ECHO_TIMEOUT_S
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             s.sendto(payload, ("127.0.0.1", host_port))
             try:
                 data, _ = s.recvfrom(2048)
             except socket.timeout:
                 continue
+            return data
+    return None
+
+
+def case_echoes_udp_datagrams(guest, host_port):
+    """A datagram sent to the forwarded port comes back unchanged from UDP port 7."""
+    payload = b"tsukumo-core lwip echo"
+    data = echo(host_port, payload, ECHO_TIMEOUT_S)
+    if data is None:
+        return "no echo within %.0f s" % ECHO_TIMEOUT_S
+    if data != payload:
+        return "the echo is %r, not %r" % (data, payload)
+    return None
+
+
+# One byte, the sizes around the guest's old 1024-byte buffer, and the largest
+# datagram that fits one Ethernet frame (1500 - 20 IP - 8 UDP).
+MTU_PAYLOAD_SIZES = [1, 1024, 1025, 1472]
+
+
+def case_echoes_datagrams_of_every_size(guest, host_port):
+    """The echo returns the whole datagram, up to one full Ethernet frame."""
+    for size in MTU_PAYLOAD_SIZES:
+        payload = bytes(i % 251 for i in range(size))
+        data = echo(host_port, payload, ECHO_TIMEOUT_S)
+        if data is None:
+            return "no echo for %d bytes" % size
+        if data != payload:
+            return "the echo of %d bytes has %d bytes or other contents" % (
+                size,
+                len(data),
+            )
+    return None
+
+
+MANY_DATAGRAMS = 40
+
+
+def case_echoes_many_datagrams_in_a_row(guest, host_port):
+    """Every datagram of a long run is echoed once, so no buffer leaks.
+
+    The run is longer than the driver's rings and the pbuf pool, and no
+    datagram is sent again: a lost one fails the case.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(2.0)
+        for n in range(MANY_DATAGRAMS):
+            payload = b"datagram %03d " % n + bytes([n]) * (n * 7)
+            s.sendto(payload, ("127.0.0.1", host_port))
+            try:
+                data, _ = s.recvfrom(2048)
+            except socket.timeout:
+                return "no echo for datagram %d" % n
             if data != payload:
-                return "the echo is %r, not %r" % (data, payload)
-            return None
-    return "no echo within %.0f s" % ECHO_TIMEOUT_S
+                return "the echo of datagram %d differs" % n
+    return None
+
+
+def case_guest_reports_no_failure(guest, host_port):
+    """The guest never wrote a line with :FAIL: (the guest checks itself too)."""
+    # The wait gives lines that are still on the way a moment to arrive.
+    if guest.wait_for(":FAIL:", 0.5):
+        return next(line for line in guest.lines if ":FAIL:" in line)
+    return None
 
 
 CASES = [
     case_boots_and_reports_ready,
     case_pings_the_gateway,
     case_echoes_udp_datagrams,
+    case_echoes_datagrams_of_every_size,
+    case_echoes_many_datagrams_in_a_row,
+    case_guest_reports_no_failure,
 ]
 
 

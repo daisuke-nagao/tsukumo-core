@@ -18,7 +18,7 @@ a guest:
 
 - It sends an ICMP echo request to the gateway `10.0.2.2` and prints `PING OK`
   when the reply comes.
-- It echoes every UDP datagram that arrives at port 7. QEMU forwards a port of
+- It echoes every UDP datagram that arrives at port 7, up to 1472 bytes. QEMU forwards a port of
   the host to it (`hostfwd`), so the host can talk to it.
 
 The features of lwIP are IPv4, ARP, ICMP, UDP and the socket API. TCP, DHCP
@@ -29,18 +29,22 @@ of RAM that the board's linker script gives.
 
 lwIP is not part of this repository. Clone it and check out the tag
 `STABLE-2_2_1_RELEASE`, then give the directory to CMake as `LWIP_DIR`. The
-path of the toolchain file must be absolute.
+path of the toolchain file must be absolute. The build directory is outside
+the repository, like the build directories of the presets. Configuring writes
+two files of the lwIP clone (`src/include/lwip/init.h` and
+`doc/doxygen/lwip.Doxyfile`), because lwIP's `Filelists.cmake` does; the clone
+must be writable, and `git status` there shows the two files as modified.
 
 ```sh
-cmake -S examples/lwip -B build/lwip -G Ninja \
+cmake -S examples/lwip -B ../build/lwip -G Ninja \
   --toolchain /path/to/tsukumo-core/cmake/toolchain.cmake \
   -DCMAKE_BUILD_TYPE=Debug -DLWIP_DIR=/path/to/lwip
-cmake --build build/lwip
+cmake --build ../build/lwip
 qemu-system-riscv32 -machine virt -bios none -nographic \
   -global virtio-mmio.force-legacy=false \
   -netdev user,id=n0,hostfwd=udp:127.0.0.1:5007-:7 \
   -device virtio-net-device,netdev=n0 \
-  -kernel build/lwip/lwip.elf
+  -kernel ../build/lwip/lwip.elf
 ```
 
 The serial port shows `LWIP READY` and then `PING OK`. From another terminal,
@@ -51,10 +55,12 @@ there.
 ## Test
 
 [test/echo.py](test/echo.py) starts QEMU, reads the serial port and sends a
-datagram to the forwarded port. It checks three promises: the example boots
-and prints `LWIP READY`, the guest gets a reply from the gateway, and a UDP
-datagram comes back unchanged. When `LWIP_DIR` is set at the configuration of
-this repository's build, ctest runs it as `lwip-configure`, `lwip-build` and
+datagram to the forwarded port. It checks these promises: the example boots
+and prints `LWIP READY`, the guest gets a reply from the gateway, datagrams of
+1, 1024, 1025 and 1472 bytes (one full Ethernet frame) come back unchanged, 40
+datagrams in a row all come back, and the guest never prints a line with
+`:FAIL:`. When `LWIP_DIR` is set at the configuration of this repository's
+build and QEMU is found, ctest runs it as `lwip-configure`, `lwip-build` and
 `qemu-lwip`:
 
 ```sh
@@ -75,6 +81,8 @@ The CI of this repository does not run it, because it needs the lwIP clone.
 | [sys_arch.c](sys_arch.c) | Semaphores, mailboxes, threads, time and critical sections on the kernel (below). |
 | [virtio_net.c](virtio_net.c) | The driver of QEMU's virtio-net: queues, interrupt handler, the task that passes frames to lwIP. |
 | [libc_min.c](libc_min.c), [libc/](libc) | The few C library functions and headers that lwIP needs, since there is no C library. |
+| [virtio_net.h](virtio_net.h) | The interface of the driver: the function that initializes the network interface. |
+| [test/echo.py](test/echo.py) | The test on QEMU (see Test). |
 | [main.c](main.c) | `usermain()`, the network interface, the ping and the echo task. |
 
 The kernel has no mutex and no bounded queue of pointers, so `sys_arch.c`

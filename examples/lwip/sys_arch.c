@@ -201,8 +201,9 @@ static void *take(struct sys_mbox *m) {
 
 void sys_mbox_post(sys_mbox_t *mbox, void *msg) {
   struct sys_mbox *m = *mbox;
-  tk_wai_sem(m->space, 1, TMO_FEVR);
-  put(m, msg);
+  if (tk_wai_sem(m->space, 1, TMO_FEVR) == E_OK) {
+    put(m, msg);
+  }
 }
 
 err_t sys_mbox_trypost(sys_mbox_t *mbox, void *msg) {
@@ -214,8 +215,12 @@ err_t sys_mbox_trypost(sys_mbox_t *mbox, void *msg) {
   return ERR_OK;
 }
 
+// A handler cannot poll a semaphore, and nothing in this example posts from
+// one, so this always reports a full mailbox.
 err_t sys_mbox_trypost_fromisr(sys_mbox_t *mbox, void *msg) {
-  return sys_mbox_trypost(mbox, msg);
+  (void)mbox;
+  (void)msg;
+  return ERR_MEM;
 }
 
 u32_t sys_arch_mbox_fetch(sys_mbox_t *mbox, void **msg, u32_t timeout) {

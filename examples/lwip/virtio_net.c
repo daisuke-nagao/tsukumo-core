@@ -152,7 +152,11 @@ static void tx_reclaim(void) {
   sys_prot_t protect = sys_arch_protect();
   while (s_tx_seen != s_tx.used.idx) {
     fence();
-    s_tx_free |= 1u << s_tx.used.ring[s_tx_seen % QSZ].id;
+    uint32_t id = s_tx.used.ring[s_tx_seen % QSZ].id;
+    if (id <
+        QSZ) { // The device writes the ring, so its values are not trusted.
+      s_tx_free |= 1u << id;
+    }
     ++s_tx_seen;
   }
   sys_arch_unprotect(protect);
@@ -200,7 +204,7 @@ static void interrupt_handler(UINT intno) {
 }
 
 static void deliver(uint16_t id, uint32_t length) {
-  if (length <= NET_HEADER) {
+  if (length <= NET_HEADER || length > BUFFER_SIZE) {
     return;
   }
   uint16_t frame = (uint16_t)(length - NET_HEADER);
@@ -223,12 +227,14 @@ static void input_task(INT stacd, void *exinf) {
     BOOL given = FALSE;
     while (s_rx_seen != s_rx.used.idx) {
       fence();
-      uint16_t id = (uint16_t)s_rx.used.ring[s_rx_seen % QSZ].id;
+      uint32_t id = s_rx.used.ring[s_rx_seen % QSZ].id;
       uint32_t length = s_rx.used.ring[s_rx_seen % QSZ].len;
       ++s_rx_seen;
-      deliver(id, length);
-      rx_give(id);
-      given = TRUE;
+      if (id < QSZ) {
+        deliver((uint16_t)id, length);
+        rx_give((uint16_t)id);
+        given = TRUE;
+      }
     }
     if (given) {
       notify(QUEUE_RX);
