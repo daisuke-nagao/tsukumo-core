@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tsukumo_config.h`: an application sets the `CFN_*` values that differ from the defaults in `include/sys/config.h`
+  by defining them in a file of that name in the directory `TSUKUMO_CONFIG_DIR`, which the kernel library puts on its
+  include path; a value it does not define keeps its default
 - Add `tk_cre_cyc`, `tk_del_cyc`, `T_CCYC`, `TA_STA` and `TA_PHS` for up to four cyclic handlers that the timer
   interrupt calls at their phase and cycle (see [cyclic handlers](docs/kernel/behavior.md#cyclic-handlers))
 - Add `tk_sta_cyc` and `tk_stp_cyc`, which start and stop a cyclic handler, also from an interrupt handler; with

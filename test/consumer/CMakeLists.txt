@@ -20,6 +20,10 @@ configure_file(board/linker.ld.in ${CMAKE_CURRENT_BINARY_DIR}/board/linker.ld
                @ONLY)
 set(TSUKUMO_BOARD_DIR ${CMAKE_CURRENT_BINARY_DIR}/board)
 
+# The configuration of the kernel: a tsukumo_config.h that sets the CFN_* values
+# that differ from the defaults.
+set(TSUKUMO_CONFIG_DIR ${CMAKE_CURRENT_SOURCE_DIR}/config)
+
 add_subdirectory(${TSUKUMO_CORE_SOURCE_DIR} tsukumo-core)
 
 add_executable(consumer.elf main.c)

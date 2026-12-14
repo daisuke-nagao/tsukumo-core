@@ -32,6 +32,17 @@ if(NOT EXISTS ${TSUKUMO_BOARD_DIR}/board.h)
   message(FATAL_ERROR "TSUKUMO_BOARD_DIR (${TSUKUMO_BOARD_DIR}) has no board.h")
 endif()
 
+# The configuration: a directory with the tsukumo_config.h of the application,
+# which sets the CFN_* values that differ from the defaults in include/sys/
+# config.h. Optional. It is put on the include path of the kernel library for
+# everyone who links it, so that the kernel and the application read the same
+# values.
+if(NOT DEFINED TSUKUMO_CONFIG_DIR)
+  set(TSUKUMO_CONFIG_DIR
+      ""
+      CACHE PATH "Directory of tsukumo_config.h, the configuration (optional)")
+endif()
+
 # Only a toolchain file makes this the RISC-V build (it sets
 # CMAKE_CROSSCOMPILING). Without one this is the PC build, which holds the unit
 # tests of the kernel logic and nothing else (see the host preset), so the
@@ -66,6 +77,10 @@ if(CMAKE_CROSSCOMPILING)
   target_include_directories(
     tsukumo-core-kernel PUBLIC include ${TSUKUMO_BOARD_DIR}
                                ${CMAKE_CURRENT_BINARY_DIR}/include/)
+
+  if(TSUKUMO_CONFIG_DIR)
+    target_include_directories(tsukumo-core-kernel PUBLIC ${TSUKUMO_CONFIG_DIR})
+  endif()
 
   # Set compile options for the kernel library
   target_compile_options(
