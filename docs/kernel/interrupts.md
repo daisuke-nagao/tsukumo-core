@@ -271,8 +271,8 @@ implements and applies the policy in the table to the others:
 
 | Call | In a handler |
 | --- | --- |
-| `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_sig_sem`, `tk_set_flg` | Required callable APIs; allowed by this kernel. |
-| `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx` | The specification makes availability implementation-dependent. This kernel allows these calls with valid arguments and their normal error returns. |
+| `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_ref_tsk`, `tk_sig_sem`, `tk_set_flg` | Required callable APIs; allowed by this kernel. |
+| `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx`, `tk_chg_pri` | The specification makes availability implementation-dependent. This kernel allows these calls with valid arguments and their normal error returns. `tk_chg_pri(TSK_SELF, ...)` is `E_ID`, as the specification says for the task-independent portion. |
 | `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
 | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |

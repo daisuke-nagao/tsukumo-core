@@ -7,7 +7,8 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks 51 of
-the provided APIs (`tk_ref_tsk` and `tk_chg_pri` are not yet in it) against the official
+the provided APIs (`tk_ref_tsk` and `tk_chg_pri` are not yet in it) against
+the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -394,8 +395,8 @@ microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 
 `<tk/tkernel.h>` defines `TSK_SELF` as 0. Only APIs that explicitly support
 the alias can use it to identify the calling task. Only `tk_ref_tsk` and
-`tk_chg_pri` among the APIs provided by tsukumo-core accept the alias. Semaphore, event flag, mailbox
-and message buffer IDs of 0 return `E_ID`.
+`tk_chg_pri` among the APIs provided by tsukumo-core accept the alias.
+Semaphore, event flag, mailbox and message buffer IDs of 0 return `E_ID`.
 
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |
