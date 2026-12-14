@@ -1,0 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+/* The linker script of the consumer test: that of QEMU virt, with a symbol that
+ * main.c looks for, so that the test fails to link if the application is linked
+ * with another script. */
+INCLUDE "@TSUKUMO_CORE_SOURCE_DIR@/boards/qemu-virt/linker.ld"
+PROVIDE(consumer_board_marker = 0x600d);

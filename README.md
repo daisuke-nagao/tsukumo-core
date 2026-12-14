@@ -24,7 +24,7 @@ exist. The goal is to implement more of the μT-Kernel 3.0 API.
 ## Requirements
 
 - Windows or Linux
-- Clang, with the LLD linker (`toolchain.cmake` links with `-fuse-ld=lld`). On
+- Clang, with the LLD linker (`cmake/toolchain.cmake` links with `-fuse-ld=lld`). On
   Ubuntu 26.04, the Kernel CI image installs `clang-21`, `lld-21`, and `llvm-21`.
 - CMake 3.22 or later
 - Ninja (the presets use the Ninja generator)

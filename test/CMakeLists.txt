@@ -31,6 +31,8 @@ function(add_bare_metal_executable exec_name)
   target_compile_options(
     ${exec_name} PRIVATE $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS} -fstack-usage>)
   target_compile_features(${exec_name} PRIVATE c_std_11)
+  target_link_options(${exec_name} PRIVATE
+                      LINKER:-T,${TSUKUMO_BOARD_DIR}/linker.ld)
 endfunction()
 
 # Make Unity available
@@ -568,6 +570,40 @@ add_test_suite(wakeup-context SOURCES suites/wakeup_context.c panic_fail.c WRAP
 # Which trap makes a task switch: the test-only link wrap of schedule() keeps
 # the mcause of the trap that ran it.
 add_test_suite(timer-switch SOURCES suites/timer_switch.c WRAP schedule)
+
+# An application outside this build that takes the kernel in with
+# add_subdirectory() and gives it a board of its own (test/consumer). It is a
+# CMake project of its own, configured and built by these tests with the
+# toolchain of this build, and run on QEMU like a suite. The three tests depend
+# on one another through a fixture, so a failed configure shows as one failed
+# test and the rest are not run.
+if(QEMU_EXECUTABLE)
+  set(consumer_dir ${CMAKE_CURRENT_BINARY_DIR}/consumer)
+  add_test(
+    NAME consumer-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/consumer -B
+      ${consumer_dir} -G ${CMAKE_GENERATOR}
+      -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE})
+  add_test(NAME consumer-build COMMAND ${CMAKE_COMMAND} --build ${consumer_dir})
+  add_test(NAME qemu-consumer COMMAND ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
+                                      ${consumer_dir}/consumer.elf)
+  set_tests_properties(consumer-configure PROPERTIES FIXTURES_SETUP
+                                                     consumer-configured)
+  set_tests_properties(
+    consumer-build PROPERTIES FIXTURES_REQUIRED consumer-configured
+                              FIXTURES_SETUP consumer-built)
+  set_tests_properties(
+    qemu-consumer
+    PROPERTIES ${QEMU_TEST_PROPERTIES}
+               FIXTURES_REQUIRED
+               consumer-built
+               PASS_REGULAR_EXPRESSION
+               "CONSUMER OK"
+               FAIL_REGULAR_EXPRESSION
+               ":FAIL:")
+endif()
 
 if(NOT QEMU_EXECUTABLE)
   message(

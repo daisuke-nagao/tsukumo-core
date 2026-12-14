@@ -1,0 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+/* The board of the consumer test: QEMU virt, with a marker that main.c looks
+ * for, so that the test fails if the kernel read another board.h. */
+#define CONSUMER_BOARD_MARKER 1
+#include "@TSUKUMO_CORE_SOURCE_DIR@/boards/qemu-virt/board.h"

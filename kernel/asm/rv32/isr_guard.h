@@ -14,10 +14,11 @@ extern "C" {
 #endif /* __cplusplus */
 
 /*
- * The guard below the interrupt stack (linker.ld): TKMC_ISR_STACK_GUARD_BYTES
- * at _isr_stack_guard, each word TKMC_ISR_STACK_GUARD_WORD. With
- * TKERNEL_CHECK_ISR_STACK the start code writes it, and each outermost return
- * checks it (start.S and the public assembly interrupt header).
+ * The guard below the interrupt stack (the board's linker.ld):
+ * TKMC_ISR_STACK_GUARD_BYTES at _isr_stack_guard, each word
+ * TKMC_ISR_STACK_GUARD_WORD. With TKERNEL_CHECK_ISR_STACK the start code writes
+ * it, and each outermost return checks it (start.S and the public assembly
+ * interrupt header).
  *
  * The word is neither 0, which a skipped write would leave in RAM that the
  * loader cleared, nor the paint of test/isr_stack.h.

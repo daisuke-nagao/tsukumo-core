@@ -22,8 +22,10 @@ tkmc_list_head tkmc_timer_queue;
 #define CLINT_MTIME_ADDRESS (CLINT_BASE_ADDRESS + CLINT_MTIME_OFFSET)
 #define CLINT_MTIMECMP_ADDRESS (CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET)
 
-/* One kernel tick (10 ms) in machine timer counts (10 MHz) */
-enum { TICK_COUNTS = 100000 };
+/* One kernel tick (10 ms) in machine timer counts */
+_Static_assert(TKMC_BOARD_MTIME_FREQUENCY % 100 == 0,
+               "the mtime frequency must be a multiple of 100 Hz");
+enum { TICK_COUNTS = TKMC_BOARD_MTIME_FREQUENCY / 100 };
 
 /* Static variable to store the next timer compare value */
 static UD s_mtimecmp;

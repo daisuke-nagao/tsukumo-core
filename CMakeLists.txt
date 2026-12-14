@@ -17,6 +17,21 @@ if(TSUKUMO_CORE_BUILD_TESTS)
   enable_testing()
 endif()
 
+# The board: a directory with board.h, which the kernel includes as <board.h>
+# (where the CLINT and the PLIC are, the frequency of mtime), and linker.ld, the
+# linker script that the application links with (-T). An application sets this
+# before add_subdirectory(), or with -D, to use a board of its own; the default
+# is the QEMU virt machine. The library does not link with linker.ld itself: the
+# linker script is a property of the executable.
+if(NOT DEFINED TSUKUMO_BOARD_DIR)
+  set(TSUKUMO_BOARD_DIR
+      ${CMAKE_CURRENT_SOURCE_DIR}/boards/qemu-virt
+      CACHE PATH "Directory of the board: board.h and linker.ld")
+endif()
+if(NOT EXISTS ${TSUKUMO_BOARD_DIR}/board.h)
+  message(FATAL_ERROR "TSUKUMO_BOARD_DIR (${TSUKUMO_BOARD_DIR}) has no board.h")
+endif()
+
 # Only a toolchain file makes this the RISC-V build (it sets
 # CMAKE_CROSSCOMPILING). Without one this is the PC build, which holds the unit
 # tests of the kernel logic and nothing else (see the host preset), so the
@@ -49,7 +64,8 @@ if(CMAKE_CROSSCOMPILING)
 
   # Set include paths for the kernel library
   target_include_directories(
-    tsukumo-core-kernel PUBLIC include ${CMAKE_CURRENT_BINARY_DIR}/include/)
+    tsukumo-core-kernel PUBLIC include ${TSUKUMO_BOARD_DIR}
+                               ${CMAKE_CURRENT_BINARY_DIR}/include/)
 
   # Set compile options for the kernel library
   target_compile_options(
