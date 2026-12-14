@@ -311,7 +311,8 @@ that frame and nothing more, however deep a handler calls. The one exception
 is the first call of a cyclic handler that `tk_cre_cyc` makes itself, with
 `TA_STA` and a phase of 0: it runs on the stack of the creating task.
 
-The interrupt stack is the `.isr_stack` section of `linker.ld`, 2048 bytes,
+The interrupt stack is the `.isr_stack` section of the board's `linker.ld`
+(`boards/qemu-virt/linker.ld`), 2048 bytes,
 placed after the boot stack (`.stack`, the stack the kernel starts on). Stacks
 grow down, so an overflow runs into the boot stack, which nothing uses after
 boot, and not into the kernel's tables. The two stacks are also separate
@@ -349,7 +350,7 @@ off for Release).
 
 For the same reason nothing protects memory at run time. All code, the kernel,
 the handlers and every task, runs in machine mode, and without a PMP all of RAM
-can be written and executed. `linker.ld` declares the one RAM region `wxa`
+can be written and executed. `boards/qemu-virt/linker.ld` declares the one RAM region `wxa`
 (writable, executable, allocated) and places code and data in it.
 
 ### Stack size and nesting

@@ -7,7 +7,7 @@ The tables come from the
 [RISC-V calling convention](https://riscv.org/wp-content/uploads/2024/12/riscv-calling.pdf).
 
 The kernel is built for RV32 (`rv32imac` with the `ilp32` ABI, set in
-`toolchain.cmake`). That target has no floating-point extension, so the `f`
+`cmake/toolchain.cmake`). That target has no floating-point extension, so the `f`
 registers below do not exist on it.
 
 ## C data types and alignment

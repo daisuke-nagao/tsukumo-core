@@ -5,8 +5,11 @@
 # Compile and link the same two translation units as both public include forms.
 function(add_public_declarations_check name)
   add_executable(${name} definitions.c consumer.c)
-  target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/include
-                                             ${PROJECT_BINARY_DIR}/include)
+  # The board's directory is there because tk/asm/rv32/interrupt.h includes
+  # <board.h>, which an application gets from the kernel library.
+  target_include_directories(
+    ${name} PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_BINARY_DIR}/include
+                    ${TSUKUMO_BOARD_DIR})
   target_compile_features(${name} PRIVATE c_std_11)
   target_compile_options(${name} PRIVATE -fno-common -Wno-macro-redefined)
   if(NOT CMAKE_CROSSCOMPILING)
@@ -22,6 +25,8 @@ function(add_public_declarations_check name)
   endif()
 
   if(CMAKE_CROSSCOMPILING)
+    target_link_options(${name} PRIVATE
+                        LINKER:-T,${TSUKUMO_BOARD_DIR}/linker.ld)
     # Match the repository's QEMU-gated RV32 test availability.
     if(QEMU_EXECUTABLE)
       add_test(NAME ${name}-link COMMAND ${CMAKE_COMMAND} --build

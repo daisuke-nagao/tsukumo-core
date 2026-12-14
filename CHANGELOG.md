@@ -112,6 +112,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Take the board out of the kernel: the CLINT and PLIC base addresses, the number of PLIC sources, the highest PLIC
+  priority and the frequency of `mtime` (the kernel tick is derived from it) are in `board.h` of the board directory
+  `TSUKUMO_BOARD_DIR`, by default `boards/qemu-virt`, which the kernel library puts on its include path. `linker.ld`
+  moved there, `toolchain.cmake` moved to `cmake/` and no longer passes `-T`: an executable that links the kernel
+  library chooses its linker script. The `consumer-*` and `qemu-consumer` tests build and run an application outside the
+  repository's own build with a board of its own
 - Run the Kernel CI host and RV32 jobs in the Kernel CI tool image, pinned by digest, instead of installing the tools with
   `apt-get` in each job; CMake and Ninja now come from Ubuntu 26.04 instead of the runner image
 - Run the RV32 test suite in Release builds with and without link-time optimization

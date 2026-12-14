@@ -39,7 +39,8 @@ add_library(
 target_include_directories(
   kernel-host
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shadow ${PROJECT_SOURCE_DIR}/include
-         ${CMAKE_BINARY_DIR}/include ${PROJECT_SOURCE_DIR}/kernel)
+         ${TSUKUMO_BOARD_DIR} ${CMAKE_BINARY_DIR}/include
+         ${PROJECT_SOURCE_DIR}/kernel)
 target_compile_definitions(kernel-host PUBLIC TKERNEL_CHECK_CONST)
 target_compile_features(kernel-host PUBLIC c_std_11)
 target_compile_options(
