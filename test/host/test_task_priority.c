@@ -184,15 +184,49 @@ static void test_tk_chg_pri_without_peers_does_not_switch(void) {
   host_disarm_wait();
 }
 
-static void test_tk_chg_pri_works_from_a_handler_on_another_task(void) {
+// The specification does not let the task-independent portion call it. The
+// checks of the arguments come first, as for the other calls it refuses there,
+// and a refusal changes nothing.
+static void test_tk_chg_pri_from_a_handler_checks_arguments_then_refuses(void) {
   ID running = host_make_task(LEVEL_B);
   ID ready = host_make_task(LEVEL_C);
   host_set_current(running);
+  ID missing = ready == CFN_MAX_TSKID ? ready - 1 : ready + 1;
+  TEST_ASSERT_EQUAL_UINT(TTS_NOEXS, host_tcb(missing)->tskstat);
+
+  enum { LITERAL, READY, RUNNING, MISSING };
+  static const struct {
+    const char *name;
+    int which;
+    ID id; // Used by LITERAL
+    PRI tskpri;
+    ER expected;
+  } rows[] = {
+      {"an ID past the table", LITERAL, CFN_MAX_TSKID + 1, LEVEL_A, E_ID},
+      {"TSK_SELF", LITERAL, TSK_SELF, LEVEL_A, E_ID},
+      {"a priority past the lowest", READY, 0, CFN_MAX_PRI + 1, E_PAR},
+      {"a task and a priority that are valid", READY, 0, LEVEL_A, E_CTX},
+      {"TPRI_INI", READY, 0, TPRI_INI, E_CTX},
+      {"the interrupted task", RUNNING, 0, LEVEL_A, E_CTX},
+      {"a task that does not exist", MISSING, 0, LEVEL_A, E_CTX},
+  };
+  host_snapshot_t before;
+  host_take_snapshot(&before);
   host_context_t entered = host_enter(TRUE, FALSE);
-  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(ready, LEVEL_A));
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    ID id = rows[i].id;
+    if (rows[i].which == READY) {
+      id = ready;
+    } else if (rows[i].which == RUNNING) {
+      id = running;
+    } else if (rows[i].which == MISSING) {
+      id = missing;
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, tk_chg_pri(id, rows[i].tskpri),
+                              rows[i].name);
+  }
   host_leave(entered);
-  assert_priorities(ready, LEVEL_A, LEVEL_A);
-  TEST_ASSERT_EQUAL_PTR(host_tcb(ready), next);
+  host_assert_unchanged(&before, "a refused tk_chg_pri changes nothing");
   host_check_kernel_state();
 }
 
@@ -568,7 +602,7 @@ test_tk_chg_pri_only_changes_the_priority_of_unordered_waiters(void) {
 }
 
 // TSK_SELF names the running task in every context of a task, and no task from
-// a handler. A handler can still name the task it interrupted by its ID.
+// a handler, which may not call tk_chg_pri at all.
 static void test_tk_chg_pri_tsk_self_in_each_context(void) {
   // The caller is not task 1, and not the task that is next in line.
   ID other = host_make_task(LEVEL_A);
@@ -587,7 +621,7 @@ static void test_tk_chg_pri_tsk_self_in_each_context(void) {
     host_context_t by_id_context = host_enter(in_isr, (mode & 2) != 0);
     const ER by_id = tk_chg_pri(self, LEVEL_B);
     host_leave(by_id_context);
-    TEST_ASSERT_EQUAL_MESSAGE(E_OK, by_id, "the task's ID");
+    TEST_ASSERT_EQUAL_MESSAGE(in_isr ? E_CTX : E_OK, by_id, "the task's ID");
     assert_priorities(self, LEVEL_B, LEVEL_B);
   }
   host_check_kernel_state();
@@ -638,7 +672,7 @@ void run_task_priority_tests(void) {
       test_tk_chg_pri_lowering_the_running_task_below_a_ready_one_switches);
   RUN_TEST(test_tk_chg_pri_to_the_same_priority_yields_to_peers);
   RUN_TEST(test_tk_chg_pri_without_peers_does_not_switch);
-  RUN_TEST(test_tk_chg_pri_works_from_a_handler_on_another_task);
+  RUN_TEST(test_tk_chg_pri_from_a_handler_checks_arguments_then_refuses);
   RUN_TEST(test_tk_chg_pri_on_a_dormant_task_is_used_by_the_next_start);
   RUN_TEST(test_tk_chg_pri_with_tpri_ini_restores_the_creation_priority);
   RUN_TEST(test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue);

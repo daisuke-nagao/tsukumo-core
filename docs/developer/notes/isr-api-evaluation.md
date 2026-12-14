@@ -101,16 +101,6 @@ interleaving.
   and the deletions with no waiter. See
   [Calls from a handler](../../kernel/interrupts.md#calls-from-a-handler).
   Deeper nests are not tested.
-* `tk_chg_pri`, which the kernel gained after this evaluation, is a ninth
-  implementation-dependent call and is allowed in a handler too. It is not in
-  the table or in the `interrupt-depth-<n>` suites. It runs its whole body
-  between `DI()` and `EI()` like the eight, and the switch it may cause waits
-  for the outermost trap exit. Its longest work with interrupts off is moving
-  the task within one wait queue (a scan of up to 32 waiters), then serving
-  the waiters of a semaphore (up to 32) or, for a message buffer sender,
-  sending the messages of the senders behind it, as described in
-  [mbf-di-budget.md](mbf-di-budget.md). The PC tests call it from a handler
-  (`test_task_priority.c`).
 * Deletion with waiters from a handler is not tested. That is a gap in the
   tests, not a reason for a restriction.
 * The cost on hardware. The numbers above are QEMU instruction counts measured

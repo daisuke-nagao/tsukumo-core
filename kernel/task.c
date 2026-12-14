@@ -730,16 +730,16 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
  * priority gives up the processor to the tasks of its level. The change lasts
  * until the task ends, and a dormant task starts with it.
  *
- * Any context may call it, an ISR on the task it interrupted too (the
- * specification's table lists the independent part as not allowed, but its text
- * gives E_ID for TSK_SELF from there, as the reference implementation does,
- * which allows the rest).
+ * An ISR may not call it (the specification's context table). It still gets
+ * the specification's E_ID for TSK_SELF, and the arguments are checked before
+ * E_CTX, as for the other calls that an ISR may not make.
  *
  * @param tskid The task, or TSK_SELF from a task.
  * @param tskpri 1 to CFN_MAX_PRI, or TPRI_INI for the priority of tk_cre_tsk().
  * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
- *         before the first task; E_PAR for a priority out of range (checked
- *         before E_NOEXS); E_NOEXS. A refusal changes nothing.
+ *         before the first task; E_PAR for a priority out of range; E_CTX in an
+ *         ISR; E_NOEXS. They are checked in this order. A refusal changes
+ *         nothing.
  */
 ER tk_chg_pri(ID tskid, PRI tskpri) {
   if (tskid == TSK_SELF) {
@@ -751,6 +751,9 @@ ER tk_chg_pri(ID tskid, PRI tskpri) {
   }
   if (tskpri != TPRI_INI && (tskpri < 1 || tskpri > CFN_MAX_PRI)) {
     return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
   }
 
   UINT intsts = 0;

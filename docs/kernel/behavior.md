@@ -267,13 +267,14 @@ means the priority given to `tk_cre_tsk`.
   happens in the call, so the time with interrupts disabled grows with the
   bytes sent, as for a time-out (see
   [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)).
-- Any context may call it, an ISR on the task it interrupted too. The
-  specification's table lists the independent part as not allowed, but its
-  text gives `E_ID` for `TSK_SELF` from there, which only makes sense if the
-  call is allowed; the reference implementation allows it.
+- An ISR may not call it: the specification's context table does not list the
+  task-independent portion. From there `TSK_SELF` is `E_ID`, as the
+  specification's text says, and any other call returns `E_CTX` and changes
+  nothing. A task may call it with interrupts enabled or disabled.
 
-`tskid` is checked first (`E_ID`), then `tskpri` (`E_PAR`), then whether the
-task exists (`E_NOEXS`). A refusal changes nothing. `E_ILUSE`, for a priority
+`tskid` is checked first (`E_ID`), then `tskpri` (`E_PAR`), then the context
+(`E_CTX`), then whether the task exists (`E_NOEXS`). A refusal changes
+nothing. `E_ILUSE`, for a priority
 above the ceiling of a mutex the task holds or waits for, comes with mutexes.
 
 Tests: `test/host/test_task_priority.c` on the PC, and the `task-priority`
