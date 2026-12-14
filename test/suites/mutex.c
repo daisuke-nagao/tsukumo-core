@@ -5,10 +5,12 @@
  */
 
 // Tests of mutexes from a task: creating and deleting them (tk_cre_mtx,
-// tk_del_mtx), and locking and unlocking them (tk_loc_mtx, tk_unl_mtx) between
-// tasks. The PC unit tests check every refusal and the queues; these cases
-// check that the calls work on the target: the order in which waiting tasks
-// get a mutex, how a wait ends, and a mutex that a task holds when it ends.
+// tk_del_mtx), locking and unlocking them (tk_loc_mtx, tk_unl_mtx) between
+// tasks, tk_ref_mtx, and the priority that a holder runs at under TA_CEILING
+// and TA_INHERIT. The PC unit tests check every refusal and the queues; these
+// cases check that the calls work on the target: the order in which waiting
+// tasks get a mutex, how a wait ends, a mutex that a task holds when it ends,
+// and a priority inversion that TA_INHERIT ends.
 //
 // Every case deletes the mutexes it creates. A case that stops at a failed
 // assert leaves them behind, and the kernel has CFN_MAX_MTXID.
@@ -18,7 +20,17 @@
 
 #include "runner.h"
 
-enum { OUTRANKS_CASE = 2, ALSO_OUTRANKS_CASE = 3, CLEANUP = -1 };
+enum {
+  OUTRANKS_CASE = 2,
+  ALSO_OUTRANKS_CASE = 3,
+  CLEANUP = -1,
+  // A sleep of the case, for the tasks below it to run up to their first wait.
+  LET_CHILDREN_RUN_MS = 20,
+  // The limit of the wait that ends by time-out; the wait takes at least this
+  // less one tick, since it may begin just before an edge.
+  LOCK_LIMIT_MS = 30,
+  TICK_MS = 10
+};
 _Static_assert(ALSO_OUTRANKS_CASE < TEST_CASE_PRIORITY,
                "the children must run before the case resumes");
 
@@ -87,6 +99,31 @@ static void mutex_task_with_interrupts_disabled_creates_and_deletes(void) {
   TEST_ASSERT_TRUE(off_after_delete);
 }
 
+// A wait call is refused with interrupts disabled, even for a free mutex, and
+// refusing it changes nothing; tk_unl_mtx() is not a wait call, and works.
+static void
+mutex_with_interrupts_disabled_refuses_a_lock_and_allows_an_unlock(void) {
+  const ID mtxid = create_mutex(TA_TFIFO, 0);
+  TEST_ASSERT_GREATER_THAN(E_OK, mtxid);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(mtxid, TMO_POL));
+  UINT intsts;
+  DI(intsts);
+  const ER unlocked = tk_unl_mtx(mtxid);
+  const BOOL off_after_unlock = !test_irq_enabled();
+  const ER locked = tk_loc_mtx(mtxid, TMO_POL);
+  const BOOL off_after_lock = !test_irq_enabled();
+  EI(intsts);
+
+  TEST_ASSERT_EQUAL(E_OK, unlocked);
+  TEST_ASSERT_TRUE(off_after_unlock);
+  TEST_ASSERT_EQUAL(E_CTX, locked);
+  TEST_ASSERT_TRUE(off_after_lock);
+  // The refused lock left the mutex free.
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(mtxid));
+}
+
 static ID s_mtxid;
 static const UINT s_tag[3] = {0, 1, 2};
 static volatile UINT s_order[4];
@@ -106,7 +143,7 @@ static void claim_in_turn(void *arg) {
 // outranks the second by less (a greater number) or by more, and the unlock
 // hands the mutex over as the queue goes.
 static void check_hand_over_order(ATR mtxatr, UINT first, UINT second) {
-  s_mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = mtxatr, .ceilpri = 1});
+  s_mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = mtxatr});
   TEST_ASSERT_GREATER_THAN(E_OK, s_mtxid);
   TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtxid, TMO_POL));
   s_taken = 0;
@@ -134,7 +171,7 @@ static void mutex_tpri_goes_to_waiters_in_priority_order(void) {
 
 static void lock_for(void *arg) {
   const UINT slot = *(const UINT *)arg;
-  s_result[slot] = tk_loc_mtx(s_mtxid, slot == 0 ? 30 : TMO_FEVR);
+  s_result[slot] = tk_loc_mtx(s_mtxid, slot == 0 ? LOCK_LIMIT_MS : TMO_FEVR);
   test_checkpoint();
 }
 
@@ -172,7 +209,8 @@ static void mutex_wait_ends_by_time_out(void) {
   test_spawn(lock_for, OUTRANKS_CASE, (void *)&s_tag[0]);
   test_join_expect(1);
   TEST_ASSERT_EQUAL(E_TMOUT, s_result[0]);
-  TEST_ASSERT_GREATER_OR_EQUAL_UINT((UW)20 * TEST_MTIME_PER_MS,
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT((UW)(LOCK_LIMIT_MS - TICK_MS) *
+                                        TEST_MTIME_PER_MS,
                                     (UW)(test_mtime() - start));
   // The time-out left the mutex with the case.
   TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(s_mtxid));
@@ -342,7 +380,7 @@ static void mutex_ceiling_raises_the_holder_until_the_unlock(void) {
 
   const ID holder = test_spawn(hold_the_ceiling_mutex, HOLDER_BASE, NULL);
   // The holder is below the case: it runs while the case sleeps.
-  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(20));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(LET_CHILDREN_RUN_MS));
   TEST_ASSERT_EQUAL_INT(CEILING, s_seen[0].tskpri);
   TEST_ASSERT_EQUAL_INT(HOLDER_BASE, s_seen[0].tskbpri);
 
@@ -400,7 +438,7 @@ static void check_inversion(ATR mtxatr, const UINT expected[3]) {
   s_taken = 0;
   const ID holder = test_spawn(inherit_holder, INHERIT_LOW, NULL);
   // The holder is below the case: it runs while the case sleeps.
-  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(20));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(LET_CHILDREN_RUN_MS));
   test_spawn(medium_task, INHERIT_MEDIUM, NULL);
   test_spawn(inherit_waiter, ALSO_OUTRANKS_CASE, NULL);
 
@@ -516,6 +554,7 @@ static const test_case_t s_cases[] = {
     CASE(mutex_slots_run_out_and_come_back_on_delete),
     CASE(mutex_refuses_unsupported_attributes_and_ceilings),
     CASE(mutex_task_with_interrupts_disabled_creates_and_deletes),
+    CASE(mutex_with_interrupts_disabled_refuses_a_lock_and_allows_an_unlock),
     CASE(mutex_tfifo_goes_to_waiters_in_arrival_order),
     CASE(mutex_tpri_goes_to_waiters_in_priority_order),
     CASE(mutex_refuses_a_second_lock_and_an_unlock_by_another_task),

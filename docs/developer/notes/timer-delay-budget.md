@@ -37,6 +37,11 @@ suites count instructions, for this note and the other measurement notes.
   behind it. The largest call measured with those is 28756 instructions (92%),
   in `debug`, ending 31 such waits 31 ticks late (see
   [semaphore waits under TA_FIRST](#semaphore-waits-under-ta_first)).
+- A time-out of a mutex waiter makes the handler walk the holders of the
+  `TA_INHERIT` chain again. The largest call measured with those is 24291
+  instructions (78%), in `debug`, ending the time-outs of 13 waiters for the
+  top mutex of a 4-hop chain, each at its own level (see
+  [mutex-di-budget.md](mutex-di-budget.md)). `qemu-mutex-cost` measures it.
 
 ## The budget
 

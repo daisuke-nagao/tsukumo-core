@@ -750,15 +750,16 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
  * priority gives up the processor to the tasks of its level. The change lasts
  * until the task ends, and a dormant task starts with it.
  *
+ * A task that a mutex keeps above the new base priority runs at the priority
+ * that the mutexes give it, and does not yield: the specification applies the
+ * change of order only when the current priority is the base priority.
+ *
  * An ISR may not call it (the specification's context table). It still gets
  * the specification's E_ID for TSK_SELF, and the arguments are checked before
  * E_CTX, as for the other calls that an ISR may not make.
  *
  * @param tskid The task, or TSK_SELF from a task.
  * @param tskpri 1 to CFN_MAX_PRI, or TPRI_INI for the priority of tk_cre_tsk().
- * A task that runs above its base priority because of a mutex keeps the
- * priority of the mutex, and does not yield (the specification applies the
- * change of order only when the current priority is the base priority).
  *
  * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
  *         before the first task; E_PAR for a priority out of range; E_CTX in an

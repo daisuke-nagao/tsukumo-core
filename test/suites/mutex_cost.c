@@ -16,6 +16,12 @@
 // should not depend on the waiters, is compared with one that has a single
 // waiter instead. See docs/developer/notes/mutex-di-budget.md.
 //
+// The last case measures the timer handler: a time-out of a mutex waiter ends
+// the wait with the walk of the holders as for tk_rel_wai(), and a tick that
+// ends many of them in one call runs the walk for each, in the handler. The
+// link wrap of tkmc_timer_handler() reads the counter around the call on the
+// trap path, as timer-cost does.
+//
 // Every measured call is followed by checks that it did what the case means it
 // to do: a case that measured a call that took another path would otherwise
 // pass for the wrong reason.
@@ -25,6 +31,9 @@
 
 #include "cost.h"
 #include "runner.h"
+#include "task.h"
+
+extern void __real_tkmc_timer_handler(void);
 
 enum {
   // The longest chain the mutexes allow: each hop is a task that holds one
@@ -42,17 +51,29 @@ enum {
   // A waiter that goes behind the others.
   LAST_PRIORITY = 6,
   // What the unlock may cost more with many waiters than with one.
-  SLACK = 100
+  SLACK = 100,
+  // The waiters of the time-out case have a level of their own each, from the
+  // best one the case lets run (the runner has 1) down to the level of the
+  // chain, so that each time-out that ends the first wait of the queue changes
+  // the priority of the holders, which is what makes the walk go on.
+  TIMEOUT_FIRST_PRIORITY = 2,
+  TIMEOUT_WAITERS = CHAIN_LOW_PRIORITY - TIMEOUT_FIRST_PRIORITY,
+  // The limit of every waiter of the time-out case, in ms: 5 ticks.
+  TIMEOUT_MS = 50
 };
+_Static_assert(CHAIN_LOW_PRIORITY - CHAIN_DEPTH > TEST_CASE_PRIORITY,
+               "the chain tasks must stay below the case");
+_Static_assert(TIMEOUT_FIRST_PRIORITY > TEST_RUNNER_PRIORITY,
+               "a waiter must not outrank the runner");
+_Static_assert(3 + CHAIN_DEPTH + 1 + TIMEOUT_WAITERS <= CFN_MAX_TSKID,
+               "the idle task, the runner, the case, the chain and the waiters "
+               "of the time-out case must fit in the tasks the kernel has");
 
 // Waits for a tick edge, so that no tick handler runs inside the measurement
 // that follows: the next tick is 10 ms, far more than any call here, away.
 static void start_on_a_tick_edge(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(1));
 }
-
-static const UINT s_slot[CHAIN_DEPTH + 1] = {0, 1, 2, 3, 4};
-_Static_assert(CHAIN_DEPTH == 4, "s_slot has one entry for each task");
 
 // The checkpoints of the running case: test_join_expect() counts them from the
 // start of the case, and a case measures more than once.
@@ -70,7 +91,7 @@ static UINT s_depth;
 // Task i of a chain holds mutex i, and waits for mutex i-1; task 0 sleeps, and
 // the top task holds nothing.
 static void chain_task(void *arg) {
-  const UINT i = *(const UINT *)arg;
+  const UINT i = (UINT)(UW)arg;
   if (i < s_depth) {
     TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtx[i], TMO_POL));
   }
@@ -84,15 +105,16 @@ static void chain_task(void *arg) {
 
 // Builds a chain of depth+1 tasks over depth TA_INHERIT mutexes. Each task is
 // below the case, so it runs while the case sleeps, in the order of the calls.
-static void build_chain(UINT depth) {
+// Task i has the priority CHAIN_LOW_PRIORITY - i * step.
+static void build_chain(UINT depth, PRI step) {
   s_depth = depth;
   for (UINT i = 0; i < depth; ++i) {
     s_mtx[i] = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_INHERIT});
     TEST_ASSERT_GREATER_THAN(E_OK, s_mtx[i]);
   }
   for (UINT i = 0; i <= depth; ++i) {
-    s_task[i] =
-        test_spawn(chain_task, CHAIN_LOW_PRIORITY - (PRI)i, (void *)&s_slot[i]);
+    s_task[i] = test_spawn(chain_task, CHAIN_LOW_PRIORITY - (PRI)i * step,
+                           (void *)(UW)i);
     start_on_a_tick_edge();
   }
 }
@@ -137,7 +159,7 @@ static void report(const char *label, UINT count, UW used) {
 // The instructions of tk_chg_pri() on the top task of a chain, which lifts
 // every holder of it.
 static UW instructions_to_lift_a_chain(UINT depth) {
-  build_chain(depth);
+  build_chain(depth, 1);
   assert_holders_run_at(depth, CHAIN_LOW_PRIORITY - (PRI)depth);
 
   start_on_a_tick_edge();
@@ -154,7 +176,7 @@ static UW instructions_to_lift_a_chain(UINT depth) {
 // The instructions of tk_rel_wai() on the top task of a chain, which lowers
 // every holder of it again.
 static UW instructions_to_lower_a_chain(UINT depth) {
-  build_chain(depth);
+  build_chain(depth, 1);
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(s_task[depth], CHAIN_RAISED_PRIORITY));
   assert_holders_run_at(depth, CHAIN_RAISED_PRIORITY);
 
@@ -327,12 +349,142 @@ static void tk_del_mtx_with_many_waiters_stays_within_budget(void) {
       "deleting a mutex with every task waiting is over the budget");
 }
 
+// What the wrapper of the timer handler saw. The counts are taken outside the
+// instruction count.
+static volatile BOOL s_active;
+static volatile UW s_worst;   // Instructions of the most expensive call.
+static volatile UINT s_ended; // The most waiters of the case one call ended.
+// The level of the holders before and after the call that ended the most.
+static volatile PRI s_holder_before;
+static volatile PRI s_holder_after;
+static UINT s_timed_count;
+static ID s_timed[TIMEOUT_WAITERS];
+static ER s_result[TIMEOUT_WAITERS];
+static ID s_signal;
+static ID s_done;
+
+static UINT timed_waiters_in_wait(void) {
+  UINT waiting = 0;
+  for (UINT i = 0; i < s_timed_count; ++i) {
+    const volatile TCB *tcb = &tkmc_tcbs[s_timed[i] - 1];
+    if (tcb->tskstat == TTS_WAI && tcb->tskwait == TTW_MTX) {
+      ++waiting;
+    }
+  }
+  return waiting;
+}
+
+void __wrap_tkmc_timer_handler(void) {
+  if (!s_active) {
+    __real_tkmc_timer_handler();
+    return;
+  }
+  const UINT waiting_before = timed_waiters_in_wait();
+  const PRI holder_before = tkmc_tcbs[s_task[0] - 1].tskpri;
+  const UW before = test_instret();
+  __real_tkmc_timer_handler();
+  const UW used = test_instret() - before;
+  if (used > s_worst) {
+    s_worst = used;
+  }
+  const UINT ended = waiting_before - timed_waiters_in_wait();
+  if (ended > s_ended) {
+    s_ended = ended;
+    s_holder_before = holder_before;
+    s_holder_after = tkmc_tcbs[s_task[0] - 1].tskpri;
+  }
+}
+
+// Begins a wait for the mutex of the top hop, with a limit, right after the
+// signal.
+static void timed_waiter(void *arg) {
+  const UINT i = (UINT)(UW)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_wai_sem(s_signal, 1, TMO_FEVR));
+  s_result[i] = tk_loc_mtx(s_mtx[CHAIN_DEPTH - 1], TIMEOUT_MS);
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_done, 1));
+  test_checkpoint();
+}
+
+static ID create_counting_semaphore(UINT count) {
+  const ID id = tk_cre_sem(&(T_CSEM){
+      .exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = (INT)count});
+  TEST_ASSERT_GREATER_THAN(E_OK, id);
+  return id;
+}
+
+// The case builds a chain whose tasks all have the lowest level, and `count`
+// waiters of one level each for the mutex of its top hop, which begin their
+// waits in one tick. The best one is the first of the timer queue, and so the
+// first to end, as every wait has the same limit: each time-out leaves the
+// next waiter at the head of the mutex, and the holders move down one level,
+// through every hop. The wrapper checks that one call ended every wait and
+// that it took the holders from the best level to the level of the chain.
+// Returns the instructions of the worst call of the handler, which is the one
+// that ends them all.
+static UW instructions_for_timeouts(UINT count) {
+  build_chain(CHAIN_DEPTH, 0);
+  s_signal = create_counting_semaphore(count);
+  s_done = create_counting_semaphore(count);
+  s_timed_count = count;
+  s_worst = 0;
+  s_ended = 0;
+  for (UINT i = 0; i < count; ++i) {
+    s_timed[i] = test_spawn(timed_waiter, TIMEOUT_FIRST_PRIORITY + (PRI)i,
+                            (void *)(UW)i);
+  }
+  // The waiters below the case run now, and wait for the signal. The edge
+  // makes the burst after the signal fit in the tick that follows.
+  start_on_a_tick_edge();
+
+  s_active = TRUE;
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_signal, (INT)count));
+  // The case waits without a time limit, so that its own wait is not one of
+  // the time-outs of the call.
+  TEST_ASSERT_EQUAL(E_OK, tk_wai_sem(s_done, (INT)count, TMO_FEVR));
+  s_active = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_signal));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_done));
+
+  for (UINT i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, s_result[i],
+                              "a waiter did not end by time-out");
+  }
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(count, s_ended,
+                                 "the time-outs did not end in one call");
+  TEST_ASSERT_EQUAL_INT_MESSAGE(
+      TIMEOUT_FIRST_PRIORITY, s_holder_before,
+      "the holders were not at the level of the best waiter");
+  TEST_ASSERT_EQUAL_INT_MESSAGE(
+      CHAIN_LOW_PRIORITY, s_holder_after,
+      "the holders did not go back to the level of the chain");
+  // The waiters end together with the chain, which end_chain() joins.
+  s_reached += count;
+  end_chain(CHAIN_DEPTH);
+  return s_worst;
+}
+
+static void
+time_outs_of_many_waiters_in_one_handler_call_stay_within_budget(void) {
+  s_reached = 0;
+  const UW one = instructions_for_timeouts(1);
+  const UW used = instructions_for_timeouts(TIMEOUT_WAITERS);
+  report("the timer handler ending time-outs", 1, one);
+  report("the timer handler ending time-outs", TIMEOUT_WAITERS, used);
+  TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(0, one, "minstret does not count");
+  TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(
+      one, used, "the handler did not grow with the time-outs it ended");
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(
+      BUDGET_INSTRUCTIONS, used,
+      "the time-outs of the most waiters in one call are over the budget");
+}
+
 static const test_case_t s_cases[] = {
     CASE(tk_chg_pri_of_top_of_longest_chain_stays_within_budget),
     CASE(tk_rel_wai_of_top_of_longest_chain_stays_within_budget),
     CASE(tk_chg_pri_behind_many_waiters_stays_within_budget),
     CASE(tk_unl_mtx_costs_same_with_any_number_of_waiters),
     CASE(tk_del_mtx_with_many_waiters_stays_within_budget),
+    CASE(time_outs_of_many_waiters_in_one_handler_call_stay_within_budget),
 };
 
 TEST_SUITE_MAIN("mutex-cost", s_cases, 20000)

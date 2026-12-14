@@ -536,8 +536,11 @@ add_test_suite(mailbox-cost ICOUNT_ONLY SOURCES suites/mailbox_cost.c)
 
 # How long a mutex call keeps interrupts disabled, from the guest's
 # retired-instruction counter: the walk of priority inheritance along a chain of
-# holders, a move in a wait queue, an unlock and a delete with many waiters.
-add_test_suite(mutex-cost ICOUNT_ONLY SOURCES suites/mutex_cost.c)
+# holders, a move in a wait queue, an unlock and a delete with many waiters. The
+# test-only link wrap of the timer handler reads the counter around it on the
+# trap path, for the time-outs of many mutex waiters that end in one tick.
+add_test_suite(mutex-cost ICOUNT_ONLY SOURCES suites/mutex_cost.c WRAP
+               tkmc_timer_handler)
 
 # How long a message buffer send or receive keeps interrupts disabled, from the
 # guest's retired-instruction counter, and how long the timer handler runs when

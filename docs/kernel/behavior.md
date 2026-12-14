@@ -257,10 +257,13 @@ means the priority given to `tk_cre_tsk`.
   the task is dormant is the one the next start uses.
 - A ready or running task goes to the end of the ready queue of the new
   priority. A task that passes its own priority therefore gives up the
-  processor to the tasks of its level, and does nothing if it has no peer. A
-  task that runs above its base priority because of a mutex does not move: it
-  keeps the priority of the mutex, as the specification applies the change of
-  order only when the two priorities are equal after the call.
+  processor to the tasks of its level, and does nothing if it has no peer. The
+  move to the end happens only when the current priority is the new base
+  priority after the call, as the specification applies the change of order
+  only when the two priorities are equal. A task that a mutex keeps above the
+  new base priority runs at the priority the mutexes give it: it does not move
+  if that priority stays, and, if it changes, the task goes where a mutex puts
+  it (see "Locking and unlocking mutexes").
 - A task that waits on a queue in the order of priority (`TA_TPRI` semaphores,
   event flags and mailboxes, the send queue of a `TA_TPRI` message buffer, and
   mutexes other than `TA_TFIFO`)
@@ -325,14 +328,16 @@ Under `TA_CEILING` a task whose base priority is above the ceiling gets
 `E_ILUSE` as well, with any limit and also when the mutex is held. A task that
 holds a `TA_CEILING` mutex runs at the ceiling if that is above its priority
 (the strict rule of the specification). The current priority of a task is
-always the highest of its base priority and the ceilings of the `TA_CEILING`
-mutexes that it holds, so each unlock, the delete of a held mutex, the hand-over
-to a waiter and `tk_chg_pri` work it out again; a task that ends is not worked
-out, since it goes back to the priority of `tk_cre_tsk`. A task that runs keeps
-the processor against the tasks of the level that a mutex moves it to (the
-specification leaves that order open, and the other order is a task switch for
-nothing). A
-ready task goes to the end of its new level.
+always the highest of its base priority, the ceilings of the `TA_CEILING`
+mutexes that it holds and the first waiters of the `TA_INHERIT` mutexes that it
+holds (below), so each unlock, the delete of a held mutex, the hand-over to a
+waiter, a time-out or release of a waiter and `tk_chg_pri` work it out again; a
+task that ends is not worked out, since it goes back to the priority of
+`tk_cre_tsk`. A task that runs keeps the processor against the tasks of the
+level that a mutex moves it to (the specification leaves that order open, and
+the other order is a task switch for nothing). A ready task goes to the end of
+its new level.
+
 `tk_unl_mtx` is not a wait call, so a task with interrupts disabled may call
 it. It checks the ID (`E_ID`), the context (`E_CTX` in an ISR), whether the
 mutex exists (`E_NOEXS`), and that the caller holds it (`E_ILUSE`). The unlock
