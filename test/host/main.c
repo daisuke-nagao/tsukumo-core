@@ -30,6 +30,7 @@ void run_memset_tests(void);
 void run_object_id_tests(void);
 void run_semaphore_tests(void);
 void run_system_time_tests(void);
+void run_task_priority_tests(void);
 void run_task_ref_tests(void);
 void run_task_tests(void);
 void run_timeout_ticks_tests(void);
@@ -56,6 +57,7 @@ int main(void) {
   run_object_id_tests();
   run_semaphore_tests();
   run_system_time_tests();
+  run_task_priority_tests();
   run_task_ref_tests();
   run_task_tests();
   run_timeout_ticks_tests();

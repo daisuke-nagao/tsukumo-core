@@ -64,6 +64,9 @@ _Static_assert(_Generic(&tk_ref_mbf, ER (*)(ID, T_RMBF *): 1, default: 0),
                "tk_ref_mbf() must return ER and take a mutable packet");
 _Static_assert(_Generic(&tk_ref_tsk, ER (*)(ID, T_RTSK *): 1, default: 0),
                "tk_ref_tsk() must return ER and take a mutable packet");
+_Static_assert(_Generic(&tk_chg_pri, ER (*)(ID, PRI): 1, default: 0),
+               "tk_chg_pri() must return ER and take an ID and a priority");
+_Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 #if defined(__riscv) && __riscv_xlen == 32
 _Static_assert(sizeof(T_RMBF) == 24 && offsetof(T_RMBF, exinf) == 0 &&
                    offsetof(T_RMBF, wtsk) == 4 && offsetof(T_RMBF, stsk) == 8 &&

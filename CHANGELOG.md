@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_chg_pri` and `TPRI_INI`, which change the priority of a task until it ends: a ready task goes to the end of
+  its new level, a task on a wait queue in the order of priority goes behind the tasks of its new priority, and a
+  waiter that now comes first takes its semaphore units or sends its message (see
+  [changing the priority of a task](docs/kernel/behavior.md#changing-the-priority-of-a-task-with-tk_chg_pri))
 - Add `tk_ref_tsk` and `T_RTSK`, which report a task's current and base priority, state, wait factor, the ID of the
   object it waits for and its queued wake-up requests, also from an interrupt handler (see
   [referring to a task](docs/kernel/behavior.md#referring-to-a-task-with-tk_ref_tsk)). It is the first API to accept

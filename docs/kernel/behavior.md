@@ -245,6 +245,40 @@ names the calling task; from an ISR or before the first task it returns `E_ID`.
 
 Tests: `test/host/test_task_ref.c`, on the PC.
 
+## Changing the priority of a task with tk_chg_pri
+
+`tk_chg_pri` sets the base priority of a task, and its current priority with
+it (the two differ only once mutexes change the current one). `TPRI_INI` (0)
+means the priority given to `tk_cre_tsk`.
+
+- The priority lasts until the task ends. A task that ends, by `tk_ext_tsk` or
+  by returning, is back at the priority of `tk_cre_tsk`. A priority set while
+  the task is dormant is the one the next start uses.
+- A ready or running task goes to the end of the ready queue of the new
+  priority. A task that passes its own priority therefore gives up the
+  processor to the tasks of its level, and does nothing if it has no peer.
+- A task that waits on a queue in the order of priority (`TA_TPRI` semaphores,
+  event flags and mailboxes, and the send queue of a `TA_TPRI` message buffer)
+  goes behind the tasks of its new priority on that queue. A queue under
+  `TA_TFIFO` keeps its order.
+- A new first task can go on where the old one held the others back: under
+  `TA_FIRST`, a semaphore waiter whose request now fits takes its units at
+  once, and a message buffer sender whose message now fits sends it. This
+  happens in the call, so the time with interrupts disabled grows with the
+  bytes sent, as for a time-out (see
+  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)).
+- Any context may call it, an ISR on the task it interrupted too. The
+  specification's table lists the independent part as not allowed, but its
+  text gives `E_ID` for `TSK_SELF` from there, which only makes sense if the
+  call is allowed; the reference implementation allows it.
+
+`tskid` is checked first (`E_ID`), then `tskpri` (`E_PAR`), then whether the
+task exists (`E_NOEXS`). A refusal changes nothing. `E_ILUSE`, for a priority
+above the ceiling of a mutex the task holds or waits for, comes with mutexes.
+
+Tests: `test/host/test_task_priority.c` on the PC, and the `task-priority`
+QEMU suite for the priority of a task that has ended.
+
 ## Making a task ready before the first task
 
 Before the first task starts there is no current task, and the start-up code

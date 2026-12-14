@@ -32,6 +32,7 @@ TCB *next = NULL;
 static void reset_tcb(TCB *tcb) {
   tcb->tskpri = 0;
   tcb->bpri = 0;
+  tcb->itskpri = 0;
   tcb->tskstat = 0;
   tcb->tskwait = 0;
   tcb->wid = 0;
@@ -227,6 +228,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     new_tcb->task = task;            // Assign task function
     new_tcb->tskpri = itskpri;       // Assign task priority
     new_tcb->bpri = itskpri;
+    new_tcb->itskpri = itskpri;
     new_tcb->exinf = exinf; // Store user-defined extended information
   }
 
@@ -267,6 +269,36 @@ void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb, BOOL by_priority) {
     }
   }
   tkmc_list_add_tail(&tcb->winfo.wait_queue, before);
+  tcb->winfo.queue = queue;
+  tcb->winfo.by_priority = by_priority;
+}
+
+// See task.h.
+void tkmc_change_priority(TCB *tcb, PRI tskpri) {
+  tcb->tskpri = tskpri;
+  if (tcb->tskstat == TTS_RDY || tcb->tskstat == TTS_RUN) {
+    tkmc_list_del(&tcb->head);
+    tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
+    return;
+  }
+  if (tcb->tskstat != TTS_WAI || tkmc_list_empty(&tcb->winfo.wait_queue) ||
+      !tcb->winfo.by_priority) {
+    return; // A dormant task, or a wait that has no order of priority.
+  }
+
+  tkmc_list_del(&tcb->winfo.wait_queue);
+  tkmc_insert_waiter(tcb->winfo.queue, tcb, TRUE);
+  // The task may now be the first of its queue. The first waiter is the one
+  // that holds the others back, so a wait queue that holds waiters back may
+  // have a waiter that can go on.
+  if (tcb->tskwait == TTW_SEM) {
+    SEMCB *semcb = tcb->winfo.semaphore.semcb;
+    if ((semcb->sematr & TA_CNT) == 0) {
+      tkmc_sem_serve_waiters(semcb);
+    }
+  } else if (tcb->tskwait == TTW_SMBF) {
+    (void)tkmc_mbf_send_waiting_messages(tcb->winfo.message_buffer.mbfcb);
+  }
 }
 
 /*
@@ -462,6 +494,8 @@ void tk_ext_tsk(void) {
   /* Set the task state to "dormant" */
   tmp->tskstat = TTS_DMT;
   tmp->tskwait = 0;
+  // A priority that tk_chg_pri() set lasts until the task ends.
+  tmp->tskpri = tmp->bpri = tmp->itskpri;
 
   next = tkmc_get_highest_priority_task();
   tkmc_force_dispatch();
@@ -682,6 +716,55 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->waitmask = 0;
   pk_rtsk->texmask = 0;
   pk_rtsk->tskevent = 0;
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Change the base priority of a task.
+ *
+ * The task gets the new priority as its current one too, and goes to the end of
+ * the ready queue of that priority, or of the wait queue that is in the order
+ * of priority (see tkmc_change_priority()). So a task that passes its own
+ * priority gives up the processor to the tasks of its level. The change lasts
+ * until the task ends, and a dormant task starts with it.
+ *
+ * Any context may call it, an ISR on the task it interrupted too (the
+ * specification's table lists the independent part as not allowed, but its text
+ * gives E_ID for TSK_SELF from there, as the reference implementation does,
+ * which allows the rest).
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param tskpri 1 to CFN_MAX_PRI, or TPRI_INI for the priority of tk_cre_tsk().
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_PAR for a priority out of range (checked
+ *         before E_NOEXS); E_NOEXS. A refusal changes nothing.
+ */
+ER tk_chg_pri(ID tskid, PRI tskpri) {
+  if (tskid == TSK_SELF) {
+    if (current == NULL || tkmc_in_isr()) {
+      return E_ID;
+    }
+  } else if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
+    return E_ID;
+  }
+  if (tskpri != TPRI_INI && (tskpri < 1 || tskpri > CFN_MAX_PRI)) {
+    return E_PAR;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  if (tcb->tskstat == TTS_NOEXS) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if (tskpri == TPRI_INI) {
+    tskpri = tcb->itskpri;
+  }
+  tcb->bpri = tskpri;
+  tkmc_change_priority(tcb, tskpri);
+  tkmc_dispatch_if_needed();
   EI(intsts);
   return E_OK;
 }

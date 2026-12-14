@@ -468,6 +468,7 @@ add_test_suite(bss-clear SOURCES bss_dirty_entry.S suites/bss_clear.c
 # Kernel tests, one ELF and one ctest per feature.
 add_test_suite(task-timer SOURCES suites/task_timer.c)
 add_test_suite(task-restart SOURCES suites/task_restart.c)
+add_test_suite(task-priority SOURCES suites/task_priority.c)
 add_test_suite(task-create SOURCES suites/task_create.c)
 add_test_suite(timer-wrap SOURCES suites/timer_wrap.c)
 # tk_set_utc()/tk_get_utc()/tk_get_otm(); the wrap of tkmc_timer_handler() runs

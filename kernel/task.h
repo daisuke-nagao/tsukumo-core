@@ -44,6 +44,11 @@ typedef struct MessageBufferInfo {
 
 typedef struct WaitInfo {
   tkmc_list_head wait_queue;
+  // The queue wait_queue is linked on and whether it is in the order of
+  // priority, kept by tkmc_insert_waiter() so that a change of priority can put
+  // the task in its new place. Valid while wait_queue is linked.
+  tkmc_list_head *queue;
+  BOOL by_priority;
   union {
     EventFlagInfo event_flag;
     SemaphoreInfo semaphore;
@@ -56,8 +61,10 @@ typedef struct WaitInfo {
 typedef struct TCB {
   tkmc_list_head head;
   ID tskid;
-  PRI tskpri; // Current priority; the ready queue and the wait queues use it.
-  PRI bpri;   // Base priority; tskpri is never lower (a greater number).
+  PRI tskpri;  // Current priority; the ready queue and the wait queues use it.
+  PRI bpri;    // Base priority; tskpri is never lower (a greater number).
+  PRI itskpri; // The priority given to tk_cre_tsk(). A task that ends goes back
+               // to it, whatever tk_chg_pri() set.
   UINT tskstat;
   UW tskwait;
   ID wid; // The object waited for; valid only while tskwait is not 0.
@@ -97,13 +104,31 @@ extern TCB *tkmc_get_highest_priority_task(void);
  * The caller decides the order from the attribute of the object (TA_TPRI).
  * Interrupts must be disabled.
  *
- * @param queue The wait queue, linked through winfo.wait_queue.
+ * @param queue The wait queue, linked through winfo.wait_queue. The task keeps
+ *        it in winfo.queue.
  * @param tcb The task, on no wait queue.
  * @param by_priority TRUE for the order of priority, FALSE for the order the
  *        tasks began to wait.
  */
 extern void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb,
                                BOOL by_priority);
+
+/**
+ * @brief Give a task a new current priority and put it in its new place: at the
+ * end of the ready queue of its priority if it is ready or running, and, if it
+ * waits on a queue in the order of priority, behind the tasks of its priority
+ * on that queue.
+ *
+ * A wait queue that has a new first task may serve it (a semaphore waiter under
+ * TA_FIRST whose request now fits, a message buffer sender whose message now
+ * fits), which can make tasks ready. The caller owns the rest: the base
+ * priority, and the scheduling (tkmc_dispatch_if_needed()). Interrupts must be
+ * disabled.
+ *
+ * @param tcb A task that exists.
+ * @param tskpri The new current priority, 1 to CFN_MAX_PRI.
+ */
+extern void tkmc_change_priority(TCB *tcb, PRI tskpri);
 
 // Ends the wait of a task and makes it ready, with the given wake-up cause. It
 // takes the task off the timer queue and off the wait queue of the object it
