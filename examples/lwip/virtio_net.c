@@ -153,8 +153,8 @@ static void tx_reclaim(void) {
   while (s_tx_seen != s_tx.used.idx) {
     fence();
     uint32_t id = s_tx.used.ring[s_tx_seen % QSZ].id;
-    if (id <
-        QSZ) { // The device writes the ring, so its values are not trusted.
+    // The device writes the ring, so its values are not trusted.
+    if (id < QSZ) {
       s_tx_free |= 1u << id;
     }
     ++s_tx_seen;

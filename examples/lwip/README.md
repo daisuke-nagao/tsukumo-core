@@ -32,8 +32,9 @@ lwIP is not part of this repository. Clone it and check out the tag
 path of the toolchain file must be absolute. The build directory is outside
 the repository, like the build directories of the presets. Configuring writes
 two files of the lwIP clone (`src/include/lwip/init.h` and
-`doc/doxygen/lwip.Doxyfile`), because lwIP's `Filelists.cmake` does; the clone
-must be writable, and `git status` there shows the two files as modified.
+`doc/doxygen/lwip.Doxyfile`), because lwIP's `Filelists.cmake` generates them
+there; the clone must be writable, and `git status` there may show the two
+files as modified (for example when the line endings differ).
 
 ```sh
 cmake -S examples/lwip -B ../build/lwip -G Ninja \

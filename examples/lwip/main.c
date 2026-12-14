@@ -101,7 +101,8 @@ enum {
   ECHO_STACK_BYTES = 4096,
   ECHO_PRIORITY = 8,
   // The largest UDP payload of one Ethernet frame: 1500 - 20 (IP) - 8 (UDP).
-  // recvfrom drops what does not fit, and IP_REASSEMBLY is off.
+  // recvfrom cuts a datagram that does not fit, so a larger one (lwIP
+  // reassembles fragments) comes back cut to this size.
   ECHO_DATAGRAM_BYTES = 1472
 };
 static UW s_echo_stack[ECHO_STACK_BYTES / sizeof(UW)]

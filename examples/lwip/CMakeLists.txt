@@ -24,7 +24,7 @@ add_subdirectory(${TSUKUMO_CORE_SOURCE_DIR} tsukumo-core)
 # lwIP as a library: the core, the IPv4 part, the sequential and socket APIs and
 # Ethernet. The file lists come from lwIP itself; lwipopts.h and arch/ of this
 # directory are its port. TCP, DHCP and DNS are off (lwipopts.h), so their
-# sources compile to nothing. Filelists.cmake also rewrites two files of the
+# sources compile to nothing. Filelists.cmake also generates two files in the
 # lwIP clone (src/include/lwip/init.h and doc/doxygen/lwip.Doxyfile) at
 # configure time. Unlike the kernel, lwIP and this directory are built without
 # -nostdinc: they include the compiler's <stddef.h>, <stdint.h> and <limits.h>.

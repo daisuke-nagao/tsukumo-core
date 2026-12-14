@@ -129,7 +129,7 @@ def case_echoes_udp_datagrams(guest, host_port):
     return None
 
 
-# One byte, the sizes around the guest's old 1024-byte buffer, and the largest
+# One byte, the sizes on both sides of 1024, and the largest
 # datagram that fits one Ethernet frame (1500 - 20 IP - 8 UDP).
 MTU_PAYLOAD_SIZES = [1, 1024, 1025, 1472]
 
