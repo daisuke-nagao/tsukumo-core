@@ -1,56 +1,12 @@
-# Running the kernel and its test suites on QEMU
+# Running the test suites on QEMU
 
-This page is a reference for developers who run the kernel image or its test
-suites on QEMU, the emulator the project uses in place of RISC-V hardware. It
-lists the launch scripts that the build writes, the QEMU command lines the
-tests use, and what each test suite checks. For the steps to build and run all
-tests, the presets and the PC unit tests, see [Testing](../testing.md). For the
-kernel rules that the suites check, see
+This page is a reference for developers who run the kernel's test suites on
+QEMU, the emulator the project uses in place of RISC-V hardware. It lists the
+QEMU command lines the tests use and what each test suite checks. The kernel is
+a library, so the build makes no kernel image to boot; every ELF is a test suite.
+For the steps to build and run all tests, the presets and the PC unit tests, see
+[Testing](../testing.md). For the kernel rules that the suites check, see
 [Kernel behavior](../../kernel/behavior.md).
-
-## Run the kernel image
-
-The kernel image `tsukumo-core.elf` carries no tests: its `usermain()`, the
-function that the kernel's initial task calls, is empty (`kernel/usermain.c`).
-Booted on QEMU, it idles until you stop QEMU with Ctrl+A, then X. The tests
-are separate ELFs; see [How the test suites run](#how-the-test-suites-run).
-
-### Launch scripts
-
-When CMake finds QEMU at configure time, it writes four launch scripts into the
-build directory (`../build/debug` for the `debug` preset). Each script starts
-QEMU on the `tsukumo-core.elf` of that build directory.
-
-| Script | Host | What it does |
-| --- | --- | --- |
-| `run_qemu.sh` | Linux | Boots the kernel image. |
-| `run_qemu_debug.sh` | Linux | Boots the kernel image in debug mode, with instruction-level tracing (`-d in_asm`). |
-| `run_qemu.bat` | Windows | Boots the kernel image. Run it from Command Prompt. |
-| `run_qemu_debug.bat` | Windows | Boots the kernel image with instruction-level tracing. Run it from Command Prompt. |
-
-On Linux, run a script from the build directory:
-
-```sh
-./run_qemu.sh
-```
-
-```sh
-./run_qemu_debug.sh
-```
-
-CMake writes the `.sh` scripts without the execute permission. Before the
-first run, make them executable with `chmod +x run_qemu.sh run_qemu_debug.sh`,
-or start them with `sh run_qemu.sh`.
-
-### QEMU options in the scripts
-
-| Option | Effect |
-| --- | --- |
-| `-machine virt` | Emulates QEMU's `virt` board. |
-| `-kernel tsukumo-core.elf` | Loads the kernel image. |
-| `-nographic` | Opens no window and connects the serial console to the terminal. |
-| `-bios none` | Loads no firmware, so QEMU starts the kernel image directly. |
-| `-d in_asm` | Debug scripts only. Writes an instruction-level assembly log of the guest code, for debugging. |
 
 ## How the test suites run
 
