@@ -102,6 +102,7 @@ test_tk_chg_pri_refuses_in_order_id_then_priority_then_existence(void) {
 static void test_tk_chg_pri_accepts_tsk_self_only_from_a_task(void) {
   TEST_ASSERT_EQUAL(E_ID, tk_chg_pri(TSK_SELF, LEVEL_A));
 
+  ID other = host_make_task(LEVEL_A);
   ID self = host_make_task(LEVEL_B);
   host_set_current(self);
   host_context_t entered = host_enter(TRUE, FALSE);
@@ -111,6 +112,7 @@ static void test_tk_chg_pri_accepts_tsk_self_only_from_a_task(void) {
 
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(TSK_SELF, LEVEL_C));
   assert_priorities(self, LEVEL_C, LEVEL_C);
+  assert_priorities(other, LEVEL_A, LEVEL_A);
   host_check_kernel_state();
 }
 
@@ -462,6 +464,35 @@ test_tk_chg_pri_sends_nothing_when_the_new_first_sender_does_not_fit(void) {
   host_check_kernel_state();
 }
 
+// The head that holds the others back can also be the sender that changes:
+// the one behind it then sends its message.
+static void
+test_tk_chg_pri_sends_the_message_of_a_sender_behind_a_head_that_gives_way(
+    void) {
+  ID mbfid = create_small_ring();
+  host_set_current(host_make_task(LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_bytes, 1, TMO_POL));
+  ID big = wait_as(LEVEL_A, wait_to_send_four_bytes, mbfid);
+  ID small = wait_as(LEVEL_B, wait_to_send_one_byte, mbfid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+  TEST_ASSERT_FALSE(is_ready(small));
+
+  T_RMBF state;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &state));
+  TEST_ASSERT_EQUAL_INT(big, state.stsk);
+  const SZ free_before = state.frbufsz;
+
+  host_tcb(small)->wupcause = E_SYS;
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(big, LEVEL_C));
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &state));
+  TEST_ASSERT_EQUAL_INT(big, state.stsk);
+  TEST_ASSERT_EQUAL_UINT(free_before - 5, state.frbufsz);
+  TEST_ASSERT_TRUE(is_ready(small));
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(small)->wupcause);
+  TEST_ASSERT_FALSE(is_ready(big));
+  host_check_kernel_state();
+}
+
 static void wait_to_sleep_forever(ID unused) {
   (void)unused;
   HOST_EXPECT_WAIT(tk_slp_tsk(TMO_FEVR));
@@ -539,15 +570,23 @@ test_tk_chg_pri_only_changes_the_priority_of_unordered_waiters(void) {
 // TSK_SELF names the running task in every context of a task, and no task from
 // a handler. A handler can still name the task it interrupted by its ID.
 static void test_tk_chg_pri_tsk_self_in_each_context(void) {
+  // The caller is not task 1, and not the task that is next in line.
+  ID other = host_make_task(LEVEL_A);
   ID self = host_make_task(LEVEL_B);
   host_set_current(self);
   for (UINT mode = 0; mode < 4; ++mode) {
     const BOOL in_isr = (mode & 1) != 0;
     host_context_t entered = host_enter(in_isr, (mode & 2) != 0);
     const ER by_self = tk_chg_pri(TSK_SELF, LEVEL_C);
-    const ER by_id = tk_chg_pri(self, LEVEL_B);
     host_leave(entered);
     TEST_ASSERT_EQUAL_MESSAGE(in_isr ? E_ID : E_OK, by_self, "TSK_SELF");
+    assert_priorities(self, in_isr ? LEVEL_B : LEVEL_C,
+                      in_isr ? LEVEL_B : LEVEL_C);
+    assert_priorities(other, LEVEL_A, LEVEL_A);
+
+    host_context_t by_id_context = host_enter(in_isr, (mode & 2) != 0);
+    const ER by_id = tk_chg_pri(self, LEVEL_B);
+    host_leave(by_id_context);
     TEST_ASSERT_EQUAL_MESSAGE(E_OK, by_id, "the task's ID");
     assert_priorities(self, LEVEL_B, LEVEL_B);
   }
@@ -574,8 +613,8 @@ static void test_tk_chg_pri_accepts_the_highest_and_the_lowest_priority(void) {
   host_check_kernel_state();
 }
 
-// tk_chg_pri accepts the idle task like any other, and idle must still not
-// halt while a task of its own priority is ready.
+// tk_chg_pri can move the idle task off the lowest priority, and idle must
+// still not halt while a task of its own priority is ready.
 static void test_idle_halts_only_when_no_peer_shares_its_priority(void) {
   ID idle = host_make_task(LEVEL_B);
   host_set_current(idle);
@@ -613,5 +652,7 @@ void run_task_priority_tests(void) {
   RUN_TEST(test_tk_chg_pri_only_changes_the_priority_of_unordered_waiters);
   RUN_TEST(
       test_tk_chg_pri_sends_nothing_when_the_new_first_sender_does_not_fit);
+  RUN_TEST(
+      test_tk_chg_pri_sends_the_message_of_a_sender_behind_a_head_that_gives_way);
   RUN_TEST(test_tk_chg_pri_sends_the_message_of_a_sender_that_now_comes_first);
 }

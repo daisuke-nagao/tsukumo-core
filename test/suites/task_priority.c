@@ -55,19 +55,19 @@ static void tk_chg_pri_lasts_until_the_task_ends(void) {
 
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
   check_task(id, TTS_WAI, CHANGED_PRIORITY, CHANGED_PRIORITY);
-  // A wake-up request that a waiting task never used is dropped when it ends:
-  // a dormant task has none to report.
+  // A wake-up request that the task never used does not carry over to its
+  // next start.
   TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
   T_RTSK state;
   TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(id, &state));
   TEST_ASSERT_EQUAL_INT(1, state.wupcnt);
   TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_gate, 1));
   check_task(id, TTS_DMT, CHILD_PRIORITY, CHILD_PRIORITY);
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(id, &state));
-  TEST_ASSERT_EQUAL_INT(0, state.wupcnt);
 
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
   check_task(id, TTS_WAI, CHILD_PRIORITY, CHILD_PRIORITY);
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(id, &state));
+  TEST_ASSERT_EQUAL_INT(0, state.wupcnt);
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(id, CHANGED_PRIORITY));
   check_task(id, TTS_WAI, CHANGED_PRIORITY, CHANGED_PRIORITY);
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(id, TPRI_INI));

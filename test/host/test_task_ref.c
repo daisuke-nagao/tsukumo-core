@@ -261,6 +261,8 @@ static void test_tk_ref_tsk_accepts_tsk_self_only_from_a_task(void) {
 // TSK_SELF names the running task in every context of a task, interrupts on or
 // off, and no task from a handler.
 static void test_tk_ref_tsk_tsk_self_in_each_context(void) {
+  // The caller is not task 1, and each task has a priority of its own.
+  host_make_task(HOST_LOW_PRIORITY);
   ID self = host_make_task(HOST_HIGH_PRIORITY);
   host_set_current(self);
   for (UINT mode = 0; mode < 4; ++mode) {
