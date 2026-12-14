@@ -278,7 +278,9 @@ nothing. `E_ILUSE`, for a priority above the ceiling of a mutex the task holds
 or waits for, comes with mutexes.
 
 Tests: `test/host/test_task_priority.c` on the PC, and the `task-priority`
-QEMU suite for the priority of a task that has ended.
+QEMU suite for the priority of a task that has ended, the switch to a task
+that `tk_chg_pri` raises above the caller, the switch to a peer when a task
+passes its own priority, and a semaphore wait that the change ends.
 
 ## Making a task ready before the first task
 

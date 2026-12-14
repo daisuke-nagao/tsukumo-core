@@ -649,6 +649,52 @@ test_a_raised_task_goes_ahead_of_the_first_sender_in_tk_snd_mbf(void) {
   host_check_kernel_state();
 }
 
+// A task that comes later is ranked against the priority a waiter has now, not
+// the one it was created with. A waiter that was raised above the newcomer
+// stays ahead of it.
+static void test_a_later_task_queues_behind_a_raised_waiter(void) {
+  ID semid = create_semaphore(TA_TPRI, 0);
+  ID raised = wait_as(LEVEL_C, wait_for_one_unit, semid);
+  ID signaller = host_make_task(CFN_MAX_PRI);
+  host_set_current(signaller);
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(raised, LEVEL_A));
+  ID later = wait_as(LEVEL_B, wait_for_one_unit, semid);
+  host_set_current(signaller);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 1));
+  TEST_ASSERT_TRUE(is_ready(raised));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(later)->tskstat);
+  host_check_kernel_state();
+}
+
+// The head of a TA_FIRST queue that was raised above a task holds that task
+// back, though the task outranks the priority the head was created with.
+static void test_a_raised_head_holds_back_a_task_in_tk_wai_sem(void) {
+  ID semid = create_semaphore(TA_TPRI | TA_FIRST, 0);
+  ID head = wait_as(LEVEL_C, wait_for_three_units, semid);
+  ID signaller = host_make_task(CFN_MAX_PRI);
+  host_set_current(signaller);
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(head, LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 1));
+
+  host_set_current(host_make_task(LEVEL_B));
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_wai_sem(semid, 1, TMO_POL));
+  host_check_kernel_state();
+}
+
+static void test_a_raised_first_sender_holds_back_a_task_in_tk_snd_mbf(void) {
+  ID mbfid = create_small_ring();
+  host_set_current(host_make_task(LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_bytes, 1, TMO_POL));
+  ID first = wait_as(LEVEL_C, wait_to_send_four_bytes, mbfid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(first, LEVEL_A));
+
+  host_set_current(host_make_task(LEVEL_B));
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_snd_mbf(mbfid, s_bytes, 1, TMO_POL));
+  host_check_kernel_state();
+}
+
 // TSK_SELF names the running task in every context of a task, and no task from
 // a handler, which may not call tk_chg_pri at all.
 static void test_tk_chg_pri_tsk_self_in_each_context(void) {
@@ -658,16 +704,22 @@ static void test_tk_chg_pri_tsk_self_in_each_context(void) {
   host_set_current(self);
   for (UINT mode = 0; mode < 4; ++mode) {
     const BOOL in_isr = (mode & 1) != 0;
-    host_context_t entered = host_enter(in_isr, (mode & 2) != 0);
+    const BOOL interrupts_off = (mode & 2) != 0;
+    host_context_t entered = host_enter(in_isr, interrupts_off);
     const ER by_self = tk_chg_pri(TSK_SELF, LEVEL_C);
+    // The call leaves interrupts as the caller had them.
+    TEST_ASSERT_EQUAL_MESSAGE(interrupts_off, !host_interrupts_enabled(),
+                              "TSK_SELF");
     host_leave(entered);
     TEST_ASSERT_EQUAL_MESSAGE(in_isr ? E_ID : E_OK, by_self, "TSK_SELF");
     assert_priorities(self, in_isr ? LEVEL_B : LEVEL_C,
                       in_isr ? LEVEL_B : LEVEL_C);
     assert_priorities(other, LEVEL_A, LEVEL_A);
 
-    host_context_t by_id_context = host_enter(in_isr, (mode & 2) != 0);
+    host_context_t by_id_context = host_enter(in_isr, interrupts_off);
     const ER by_id = tk_chg_pri(self, LEVEL_B);
+    TEST_ASSERT_EQUAL_MESSAGE(interrupts_off, !host_interrupts_enabled(),
+                              "the task's ID");
     host_leave(by_id_context);
     TEST_ASSERT_EQUAL_MESSAGE(in_isr ? E_CTX : E_OK, by_id, "the task's ID");
     assert_priorities(self, LEVEL_B, LEVEL_B);
@@ -765,4 +817,7 @@ void run_task_priority_tests(void) {
   RUN_TEST(test_tk_chg_pri_does_not_requeue_a_sleeper_that_once_waited);
   RUN_TEST(test_a_raised_task_goes_ahead_of_the_head_in_tk_wai_sem);
   RUN_TEST(test_a_raised_task_goes_ahead_of_the_first_sender_in_tk_snd_mbf);
+  RUN_TEST(test_a_later_task_queues_behind_a_raised_waiter);
+  RUN_TEST(test_a_raised_head_holds_back_a_task_in_tk_wai_sem);
+  RUN_TEST(test_a_raised_first_sender_holds_back_a_task_in_tk_snd_mbf);
 }

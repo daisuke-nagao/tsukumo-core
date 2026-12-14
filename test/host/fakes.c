@@ -180,13 +180,13 @@ UD host_in(INT port, UINT width) {
   return value;
 }
 
-// Same contract as the DI()/EI() of the real header: DI returns a value that
-// EI uses to put the previous state back, whatever the state is when EI runs,
-// and EI(0) enables interrupts.
 static void (*s_before_next_di)(void);
 
 void host_run_before_next_di(void (*fn)(void)) { s_before_next_di = fn; }
 
+// Same contract as the DI()/EI() of the real header: DI returns a value that
+// EI uses to put the previous state back, whatever the state is when EI runs,
+// and EI(0) enables interrupts.
 UINT host_di(void) {
   if (s_before_next_di != NULL) {
     void (*hook)(void) = s_before_next_di;
