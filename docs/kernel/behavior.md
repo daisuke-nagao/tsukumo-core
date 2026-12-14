@@ -274,8 +274,8 @@ means the priority given to `tk_cre_tsk`.
 
 `tskid` is checked first (`E_ID`), then `tskpri` (`E_PAR`), then the context
 (`E_CTX`), then whether the task exists (`E_NOEXS`). A refusal changes
-nothing. `E_ILUSE`, for a priority
-above the ceiling of a mutex the task holds or waits for, comes with mutexes.
+nothing. `E_ILUSE`, for a priority above the ceiling of a mutex the task holds
+or waits for, comes with mutexes.
 
 Tests: `test/host/test_task_priority.c` on the PC, and the `task-priority`
 QEMU suite for the priority of a task that has ended.

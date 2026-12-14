@@ -279,7 +279,8 @@ implements and applies the policy in the table to the others:
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 | `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc` | Required callable APIs; allowed by this kernel. |
 
-Every rule in this table is verified for calls from a single-level handler.
+Every rule in this table is verified for calls from a single-level handler,
+except those of `tk_ref_tsk` and `tk_chg_pri`, which only the PC tests check.
 The calls of the first, second and fourth rows, and the waits of the third
 row, are also verified from the inner handler of a nest of two levels, a
 `TA_HLNG` handler of an external interrupt that interrupts another one. That
