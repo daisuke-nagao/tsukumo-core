@@ -6,9 +6,8 @@ kernel provides the API through its public header `<tk/tkernel.h>`; an empty
 box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
-[specification conformance review](spec-conformance-review.md) checks 51 of
-the provided APIs (`tk_ref_tsk` and `tk_chg_pri` are not yet in it) against
-the official
+[specification conformance review](spec-conformance-review.md) checks all
+58 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -38,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 37 | 113 |
+| μT-Kernel/OS | 42 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 53 | 236 |
+| Total | 58 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -56,7 +55,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_cre_mbx` - Create mailbox
 * [ ] `tk_cre_mpf` - Create fixed-size memory pool
 * [ ] `tk_cre_mpl` - Create variable-size memory pool
-* [ ] `tk_cre_mtx` - Create mutex
+* [x] `tk_cre_mtx` - Create mutex
 * [x] `tk_cre_sem` - Create semaphore
 * [x] `tk_cre_tsk` - Create task
 * [x] `tk_def_int` - Define interrupt handler
@@ -69,7 +68,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_del_mbx` - Delete mailbox
 * [ ] `tk_del_mpf` - Delete fixed-size memory pool
 * [ ] `tk_del_mpl` - Delete variable-size memory pool
-* [ ] `tk_del_mtx` - Delete mutex
+* [x] `tk_del_mtx` - Delete mutex
 * [x] `tk_del_sem` - Delete semaphore
 * [ ] `tk_del_tsk` - Delete task
 * [ ] `tk_dis_dsp` - Disable dispatch
@@ -98,7 +97,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_get_tim_u` - Refer system time (TRON expression, microsecond unit)
 * [x] `tk_get_utc` - Refer system time
 * [ ] `tk_get_utc_u` - Refer system time (microsecond unit)
-* [ ] `tk_loc_mtx` - Lock mutex
+* [x] `tk_loc_mtx` - Lock mutex
 * [ ] `tk_loc_mtx_u` - Lock mutex (microsecond unit)
 * [ ] `tk_ras_tex` - Raise task exception
 * [x] `tk_rcv_mbf` - Receive from message buffer
@@ -114,7 +113,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_ref_mbx` - Refer mailbox state
 * [ ] `tk_ref_mpf` - Refer fixed-size memory pool state
 * [ ] `tk_ref_mpl` - Refer variable-size memory pool state
-* [ ] `tk_ref_mtx` - Refer mutex state
+* [x] `tk_ref_mtx` - Refer mutex state
 * [ ] `tk_ref_sem` - Refer semaphore state
 * [ ] `tk_ref_ssy` - Refer subsystem definition information
 * [ ] `tk_ref_sys` - Refer system state
@@ -150,7 +149,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_stp_cyc` - Stop cyclic handler
 * [ ] `tk_sus_tsk` - Transition other task to forced wait state
 * [ ] `tk_ter_tsk` - Force terminate other task
-* [ ] `tk_unl_mtx` - Unlock mutex
+* [x] `tk_unl_mtx` - Unlock mutex
 * [x] `tk_wai_flg` - Wait for event flag
 * [ ] `tk_wai_flg_u` - Wait for event flag (microsecond unit)
 * [x] `tk_wai_sem` - Acquire semaphore resource
@@ -391,12 +390,23 @@ With `tk_ref_mbf`, the kernel provides all five message buffer APIs:
 `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` and `tk_ref_mbf`. The
 microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 
+## Mutexes
+
+The kernel provides all five mutex APIs, `tk_cre_mtx`, `tk_del_mtx`,
+`tk_loc_mtx`, `tk_unl_mtx` and `tk_ref_mtx`; the microsecond form
+`tk_loc_mtx_u` is not provided. `tk_cre_mtx` accepts the four protocols of the
+specification, `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`, and
+returns `E_RSATR` for `TA_DSNAME` and `TA_NODISWAI`. `TA_CEILING` and `TA_INHERIT` change the
+priority of the holder by the strict rule of the specification (see
+[locking and unlocking mutexes](behavior.md#locking-and-unlocking-mutexes)).
+The kernel has `CFN_MAX_MTXID` (4) mutexes.
+
 ## TSK_SELF
 
 `<tk/tkernel.h>` defines `TSK_SELF` as 0. Only APIs that explicitly support
 the alias can use it to identify the calling task. Only `tk_ref_tsk` and
 `tk_chg_pri` among the APIs provided by tsukumo-core accept the alias.
-Semaphore, event flag, mailbox and message buffer IDs of 0 return `E_ID`.
+Semaphore, event flag, mailbox, message buffer and mutex IDs of 0 return `E_ID`.
 
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |

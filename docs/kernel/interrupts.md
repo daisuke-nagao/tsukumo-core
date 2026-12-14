@@ -273,16 +273,17 @@ implements and applies the policy in the table to the others:
 | --- | --- |
 | `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_ref_tsk`, `tk_sig_sem`, `tk_set_flg` | Required callable APIs; allowed by this kernel. |
 | `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx` | The specification makes availability implementation-dependent. This kernel allows these calls with valid arguments and their normal error returns. |
-| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
-| `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
+| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
+| `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
 | `tk_chg_pri` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`, as its text says; a priority out of range is `E_PAR`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 | `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc` | Required callable APIs; allowed by this kernel. |
 
 Every rule in this table is verified for calls from a single-level handler,
-except those of `tk_ref_tsk` and `tk_chg_pri`, which only the PC tests check.
-Apart from them, the calls of the first, second and fourth rows, and the waits
-of the third row, are also verified from the inner handler of a nest of two levels, a
+except those of `tk_ref_tsk`, `tk_chg_pri` and the five mutex calls, which only
+the PC tests check. Apart from them, the calls of the first, second and fourth
+rows, and the waits of the third row, are also verified from the inner handler
+of a nest of two levels, a
 `TA_HLNG` handler of an external interrupt that interrupts another one. That
 handler runs the same check as the timer trap and must get the same results.
 The check shows that `tk_sta_tsk`, `tk_rel_wai` and `tk_wup_tsk` each request a

@@ -48,6 +48,8 @@ extern "C" {
 
 #define TA_TFIFO 0x00000000    /* Manage waiting tasks in FIFO order */
 #define TA_TPRI 0x00000001     /* Manage waiting tasks in order of priority */
+#define TA_INHERIT 0x00000002  /* Mutex: priority inheritance protocol */
+#define TA_CEILING 0x00000003  /* Mutex: priority ceiling protocol */
 #define TA_WSGL 0x00000000     /* Do not allow waiting of multiple tasks */
 #define TA_WMUL 0x00000008     /* Allow waiting of multiple tasks */
 #define TA_NODISWAI 0x00000080 /* Prohibit wait disable */
@@ -253,6 +255,28 @@ extern ID tk_cre_mbx(CONST T_CMBX *pk_cmbx);
 extern ER tk_del_mbx(ID mbxid);
 extern ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg);
 extern ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout);
+
+// ceilpri is read only under TA_CEILING. The two low bits of mtxatr are the
+// protocol (TA_TFIFO, TA_TPRI, TA_INHERIT, TA_CEILING); TA_DSNAME and
+// TA_NODISWAI are refused with E_RSATR, and an ISR gets E_CTX.
+typedef struct T_CMTX {
+  void *exinf; // Extended information
+  ATR mtxatr;  // Mutex attributes
+  PRI ceilpri; // Ceiling priority of the mutex
+} T_CMTX;
+
+extern ID tk_cre_mtx(CONST T_CMTX *pk_cmtx);
+extern ER tk_del_mtx(ID mtxid);
+extern ER tk_loc_mtx(ID mtxid, TMO tmout);
+extern ER tk_unl_mtx(ID mtxid);
+
+typedef struct T_RMTX {
+  void *exinf; // Extended information
+  ID htsk;     // Task that holds the mutex, or 0
+  ID wtsk;     // First task waiting for the mutex, or 0
+} T_RMTX;
+
+extern ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx);
 
 typedef struct T_CMBF {
   void *exinf;  // Extended information

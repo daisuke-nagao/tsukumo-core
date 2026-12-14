@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_cre_mtx`, `tk_del_mtx`, `T_CMTX`, `TA_INHERIT`, `TA_CEILING` and `CFN_MAX_MTXID` (default 4), which create
+  and delete mutexes with the four protocols (see
+  [creating and deleting mutexes](docs/kernel/behavior.md#creating-and-deleting-mutexes))
+- Add `tk_loc_mtx` and `tk_unl_mtx`: a task locks a mutex (with polling, a time limit or without one), and an unlock
+  hands it to the first waiting task. A task that ends frees every mutex it holds (see
+  [locking and unlocking mutexes](docs/kernel/behavior.md#locking-and-unlocking-mutexes))
+- Support `TA_INHERIT` mutexes: a task that waits for one lifts the holder to its priority, through a chain of holders
+  that wait for mutexes too, and the holder goes down again when the waiter leaves, changes its priority, or the mutex
+  is unlocked or deleted (see
+  [locking and unlocking mutexes](docs/kernel/behavior.md#locking-and-unlocking-mutexes))
+- Support `TA_CEILING` mutexes: the holder runs at the ceiling priority until it unlocks, a task whose base priority is
+  above the ceiling gets `E_ILUSE` from `tk_loc_mtx`, and `tk_chg_pri` refuses (`E_ILUSE`) a base priority above the
+  ceiling of a mutex the task holds or waits for (see
+  [locking and unlocking mutexes](docs/kernel/behavior.md#locking-and-unlocking-mutexes))
+- Add `tk_ref_mtx` and `T_RMTX`, which report the exinf of a mutex, the task that holds it and the first task that
+  waits for it; a task with interrupts disabled may call it, an interrupt handler may not
 - Add `tk_chg_pri` and `TPRI_INI`, which change the priority of a task until it ends: a ready task goes to the end of
   its new level, a task on a wait queue in the order of priority goes behind the tasks of its new priority, and a
   waiter that now comes first takes its semaphore units or sends its message. An interrupt handler may not call it
@@ -17,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   object it waits for and its queued wake-up requests, also from an interrupt handler (see
   [referring to a task](docs/kernel/behavior.md#referring-to-a-task-with-tk_ref_tsk)). It is the first API to accept
   `TSK_SELF`
+- Add the `mutex-cost` QEMU suite, which counts the instructions that the mutex calls with the longest work spend with
+  interrupts disabled (a lift along a chain of holders, a waiter moved in a queue, an unlock and a delete with many
+  waiters, and the timer handler ending the time-outs of many waiters in one tick), and the
+  [interrupt-disabled budget note](docs/developer/notes/mutex-di-budget.md) that records the numbers. With every task
+  but idle waiting with a time limit, that handler call is over the budget in the unoptimized presets (34868
+  instructions in `debug`), and the suite holds it to the budget in optimized builds only
 - Add `tsukumo_config.h`: an application sets the `CFN_*` values that differ from the defaults in `include/sys/config.h`
   by defining them in a file of that name in the directory `TSUKUMO_CONFIG_DIR`, which the kernel library puts on its
   include path and announces with `TKM_HAS_CONFIG`; a value it does not define keeps its default

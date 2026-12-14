@@ -166,6 +166,18 @@ static ID wait_to_receive_with_limit(void) {
   return mbfid;
 }
 
+// Another task holds the mutex that the running task then waits for.
+static ID wait_for_mutex(void) {
+  ID mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_TFIFO});
+  TEST_ASSERT_GREATER_THAN(0, mtxid);
+  const ID waiter = (ID)(current - tkmc_tcbs) + 1;
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(mtxid, TMO_FEVR));
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_loc_mtx(mtxid, TMO_FEVR));
+  return mtxid;
+}
+
 static const wait_row_t s_waits[] = {
     {"tk_slp_tsk", TTW_SLP, wait_to_sleep},
     {"tk_dly_tsk", TTW_DLY, wait_to_delay},
@@ -174,6 +186,7 @@ static const wait_row_t s_waits[] = {
     {"tk_rcv_mbx", TTW_MBX, wait_for_mailbox},
     {"tk_snd_mbf", TTW_SMBF, wait_to_send},
     {"tk_rcv_mbf", TTW_RMBF, wait_to_receive},
+    {"tk_loc_mtx", TTW_MTX, wait_for_mutex},
     {"tk_wai_sem with a limit", TTW_SEM, wait_for_semaphore_with_limit},
     {"tk_rcv_mbf with a limit", TTW_RMBF, wait_to_receive_with_limit},
 };

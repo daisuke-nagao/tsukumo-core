@@ -125,7 +125,7 @@ ID create_worker(void) {
 ## Context rules for wait calls
 
 The wait calls are `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`,
-`tk_rcv_mbx`, `tk_snd_mbf` and `tk_rcv_mbf`. Each needs all of the following
+`tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf` and `tk_loc_mtx`. Each needs all of the following
 when it is called:
 
 - a current task,
@@ -160,8 +160,9 @@ Tests: the `wait-context` QEMU suite calls each wait call with interrupts
 disabled. The `task-context-*` QEMU suites call them from a real timer
 interrupt and before the first task starts, when there is no current task. In
 the timer handler they also clear every enable bit in `mie`, turn `MIE` on, and
-check that each wait call still returns `E_CTX` and changes nothing. The PC
-unit tests cover the same contexts.
+check that each wait call still returns `E_CTX` and changes nothing. These
+suites do not call `tk_loc_mtx`; the PC unit tests cover it in the same contexts
+as the others, and the `mutex` QEMU suite covers the waits.
 
 ## Waiting for event flags
 
@@ -256,9 +257,16 @@ means the priority given to `tk_cre_tsk`.
   the task is dormant is the one the next start uses.
 - A ready or running task goes to the end of the ready queue of the new
   priority. A task that passes its own priority therefore gives up the
-  processor to the tasks of its level, and does nothing if it has no peer.
+  processor to the tasks of its level, and does nothing if it has no peer. The
+  move to the end happens only when the current priority is the new base
+  priority after the call, as the specification applies the change of order
+  only when the two priorities are equal. A task that a mutex keeps above the
+  new base priority runs at the priority the mutexes give it: it does not move
+  if that priority stays, and, if it changes, the task goes where a mutex puts
+  it (see "Locking and unlocking mutexes").
 - A task that waits on a queue in the order of priority (`TA_TPRI` semaphores,
-  event flags and mailboxes, and the send queue of a `TA_TPRI` message buffer)
+  event flags and mailboxes, the send queue of a `TA_TPRI` message buffer, and
+  mutexes other than `TA_TFIFO`)
   goes behind the tasks of its new priority on that queue. A queue under
   `TA_TFIFO` keeps its order.
 - A new first task can go on where the old one held the others back: under
@@ -274,13 +282,99 @@ means the priority given to `tk_cre_tsk`.
 
 `tskid` is checked first (`E_ID`), then `tskpri` (`E_PAR`), then the context
 (`E_CTX`), then whether the task exists (`E_NOEXS`). A refusal changes
-nothing. `E_ILUSE`, for a priority above the ceiling of a mutex the task holds
-or waits for, comes with mutexes.
+nothing. `E_ILUSE` follows `E_NOEXS`: the priority is above the ceiling of a
+`TA_CEILING` mutex that the task holds or waits for (see
+[locking and unlocking mutexes](#locking-and-unlocking-mutexes)).
 
 Tests: `test/host/test_task_priority.c` on the PC, and the `task-priority`
 QEMU suite for the priority of a task that has ended, the switch to a task
 that `tk_chg_pri` raises above the caller, the switch to a peer when a task
 passes its own priority, and a semaphore wait that the change ends.
+
+## Creating and deleting mutexes
+
+`tk_cre_mtx` checks, in this order: the packet (`E_PAR` for NULL), the
+attributes (`E_RSATR`), the ceiling (`E_PAR`), the context (`E_CTX` in an ISR)
+and the number of mutexes (`E_LIMIT`). The two low bits of `mtxatr` are the
+protocol: `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` or `TA_CEILING`. `TA_DSNAME` and
+`TA_NODISWAI` are `E_RSATR`, since the service profile supports neither. The
+ceiling must be 1 to `CFN_MAX_PRI` under `TA_CEILING` and is not read under the
+other protocols.
+
+`tk_del_mtx` checks the ID (`E_ID`), then the context (`E_CTX` in an ISR), then
+whether the mutex exists (`E_NOEXS`). Both calls are allowed in a task with
+interrupts disabled, and change nothing when they refuse. As for message
+buffers, the specification lists the task-independent portion as not allowed
+for either.
+
+A mutex that tasks wait for is deleted with `E_DLT` for each of them, and its
+holder stops holding it.
+
+Tests: `test/host/test_mutex.c` on the PC, and the `mutex` QEMU suite.
+
+## Locking and unlocking mutexes
+
+`tk_loc_mtx` checks, in this order: the ID (`E_ID`), the time limit (`E_PAR` for
+a value below `TMO_FEVR`), the context (`E_CTX` in an ISR, with interrupts
+disabled, or before the first task), and whether the mutex exists (`E_NOEXS`).
+A task that holds the mutex already gets `E_ILUSE`, also with `TMO_POL` and
+`TMO_FEVR`; it would wait for itself. A free mutex is locked at once. Otherwise
+`TMO_POL` returns `E_TMOUT`, and the task waits in the queue of the mutex
+(by arrival for `TA_TFIFO`, by priority for the other protocols) until it gets
+the mutex (`E_OK`), the limit passes (`E_TMOUT`), `tk_rel_wai` ends the wait
+(`E_RLWAI`) or `tk_del_mtx` deletes the mutex (`E_DLT`).
+
+Under `TA_CEILING` a task whose base priority is above the ceiling gets
+`E_ILUSE` as well, with any limit and also when the mutex is held. A task that
+holds a `TA_CEILING` mutex runs at the ceiling if that is above its priority
+(the strict rule of the specification). The current priority of a task is
+always the highest of its base priority, the ceilings of the `TA_CEILING`
+mutexes that it holds and the first waiters of the `TA_INHERIT` mutexes that it
+holds (below), so each unlock, the delete of a held mutex, the hand-over to a
+waiter, a time-out or release of a waiter and `tk_chg_pri` work it out again; a
+task that ends is not worked out, since it goes back to the priority of
+`tk_cre_tsk`. A task that runs keeps the processor against the tasks of the
+level that a mutex moves it to (the specification leaves that order open, and
+the other order is a task switch for nothing). A ready task goes to the end of
+its new level.
+
+`tk_unl_mtx` is not a wait call, so a task with interrupts disabled may call
+it. It checks the ID (`E_ID`), the context (`E_CTX` in an ISR), whether the
+mutex exists (`E_NOEXS`), and that the caller holds it (`E_ILUSE`). The unlock
+gives the mutex to the first task in the queue at the same time as it ends the
+wait of that task, and switches to it if it now outranks the caller. A mutex
+that nobody waits for becomes free. A refused call changes nothing.
+
+A task that ends with `tk_ext_tsk` or `tk_exd_tsk` unlocks every mutex it holds
+(`tkmc_mtx_unlock_all`). Each goes to its first waiter as for `tk_unl_mtx`.
+
+Under `TA_INHERIT` the holder also runs at the priority of the first waiter
+of the mutex, which is the best one, as long as that is above its own. A task
+that begins to wait lifts the holder; a waiter that leaves without the mutex
+(time limit, `tk_rel_wai`) or changes its priority (`tk_chg_pri`) moves the
+holder again, and the delete of the mutex lets it go. The effect is
+transitive: when the holder itself waits for an inheriting mutex, its new
+priority is passed on to the holder of that mutex, and so on. The walk stops
+where a priority does not change, and after at most `CFN_MAX_TSKID` tasks. Tasks
+that wait for each other's mutexes are deadlocked, which the kernel does not
+look for; the walk still ends, but each task keeps the best priority of the
+others until a time limit or `tk_rel_wai` frees one. A waiter whose priority
+changes moves in the wait queue of the mutex (behind the tasks of its new
+priority). All this happens in the call, with interrupts disabled, so the time
+grows with the length of the chain and with the mutexes that a task holds (see
+[mutex-di-budget.md](../developer/notes/mutex-di-budget.md)).
+
+`tk_ref_mtx` checks the ID (`E_ID`), the packet (`E_PAR` for NULL), the context
+(`E_CTX` in an ISR) and whether the mutex exists (`E_NOEXS`), and a refusal
+writes nothing into the packet. It reports `exinf` as created, `htsk` (the task
+that holds the mutex, or 0) and `wtsk` (the first task in the wait queue, which
+the next unlock serves, or 0). It is not a wait call: a task with interrupts
+disabled, which stay disabled, and start-up code before the first task may call
+it.
+
+Tests: `test/host/test_mutex.c` on the PC (every refusal, the hand-over order of
+each protocol, the end of a wait and of a task, and the queue and holder checks
+of `host_check_kernel_queues`), and the `mutex` QEMU suite.
 
 ## Making a task ready before the first task
 

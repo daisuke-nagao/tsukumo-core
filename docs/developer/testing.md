@@ -195,7 +195,7 @@ The cache variable `QEMU_ICOUNT_SHIFT` selects the clock:
 | Empty (`-DQEMU_ICOUNT_SHIFT=`) | The host clock | Yes | Not registered | Not registered |
 
 The instruction-count suites are `idle-halt`, `mailbox-cost`, `mbf-cost`,
-`timer-cost` and `timer-cost-max`. They read `minstret`, the RISC-V counter of
+`mutex-cost`, `timer-cost` and `timer-cost-max`. They read `minstret`, the RISC-V counter of
 retired instructions. QEMU counts instructions in `minstret` only under `-icount`; on
 the host clock the counter returns host timer ticks, which are not comparable.
 These suites therefore have no `-hostclock` run. They also depend on how many

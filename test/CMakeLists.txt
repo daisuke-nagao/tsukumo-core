@@ -480,6 +480,7 @@ add_test_suite(semaphore SOURCES suites/semaphore.c)
 add_test_suite(semaphore-wait-release SOURCES suites/semaphore_wait_release.c)
 add_test_suite(mailbox SOURCES suites/mailbox.c)
 add_test_suite(message-buffer SOURCES suites/message_buffer.c)
+add_test_suite(mutex SOURCES suites/mutex.c)
 add_test_suite(wait-context SOURCES suites/wait_context.c)
 add_test_suite(interrupt-state SOURCES suites/interrupt_state.c)
 # External interrupts through the PLIC, and the stack the traps run on. The
@@ -532,6 +533,14 @@ add_test_suite(idle-halt ICOUNT_ONLY SOURCES suites/idle_halt.c)
 # How long a mailbox call keeps interrupts disabled, from the guest's
 # retired-instruction counter.
 add_test_suite(mailbox-cost ICOUNT_ONLY SOURCES suites/mailbox_cost.c)
+
+# How long a mutex call keeps interrupts disabled, from the guest's
+# retired-instruction counter: the walk of priority inheritance along a chain of
+# holders, a move in a wait queue, an unlock and a delete with many waiters. The
+# test-only link wrap of the timer handler reads the counter around it on the
+# trap path, for the time-outs of many mutex waiters that end in one tick.
+add_test_suite(mutex-cost ICOUNT_ONLY SOURCES suites/mutex_cost.c WRAP
+               tkmc_timer_handler)
 
 # How long a message buffer send or receive keeps interrupts disabled, from the
 # guest's retired-instruction counter, and how long the timer handler runs when

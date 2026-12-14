@@ -32,6 +32,7 @@
 #include "list.h"
 #include "mailbox.h"
 #include "message_buffer.h"
+#include "mutex.h"
 #include "panic.h"
 #include "semaphore.h"
 #include "task.h"
@@ -85,7 +86,7 @@ extern MBXCB tkmc_mbxcbs[CFN_MAX_MBXID];
 extern CYCCB tkmc_cyccbs[CFN_MAX_CYCID];
 
 // Everything the kernel keeps, as bytes: every task, ready queue, the timer
-// queue, every semaphore, event flag, mailbox, message buffer and cyclic
+// queue, every semaphore, event flag, mailbox, message buffer, mutex and cyclic
 // handler, the current
 // and next task, and the number of context switch requests (writes to the
 // software interrupt register; its level is no use, setup may have left it
@@ -100,6 +101,8 @@ typedef struct {
   unsigned char mbxs[sizeof(tkmc_mbxcbs)];
   unsigned char mbfs[sizeof(tkmc_mbfcbs)];
   unsigned char free_mbf[sizeof(tkmc_free_mbfcb)];
+  unsigned char mtxs[sizeof(tkmc_mtxcbs)];
+  unsigned char free_mtx[sizeof(tkmc_free_mtxcb)];
   unsigned char cycs[sizeof(tkmc_cyccbs)];
   TCB *current;
   TCB *next;

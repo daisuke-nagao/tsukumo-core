@@ -9,6 +9,7 @@
 #include "dispatch.h"
 #include "memset.h"
 #include "message_buffer.h"
+#include "mutex.h"
 #include "object_id.h"
 #include "panic.h"
 #include "semaphore.h"
@@ -47,6 +48,7 @@ static void reset_tcb(TCB *tcb) {
 
   tkmc_init_list_head(&tcb->head);
   tkmc_init_list_head(&tcb->winfo.wait_queue);
+  tkmc_init_list_head(&tcb->held_mtx);
 }
 
 // Checks the task ID of tk_sta_tsk(), tk_wup_tsk() and tk_rel_wai(), none of
@@ -274,11 +276,15 @@ void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb, BOOL by_priority) {
 }
 
 // See task.h.
-void tkmc_change_priority(TCB *tcb, PRI tskpri) {
+void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
   tcb->tskpri = tskpri;
   if (tcb->tskstat == TTS_RDY || tcb->tskstat == TTS_RUN) {
     tkmc_list_del(&tcb->head);
-    tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
+    if (to_the_end || tcb->tskstat != TTS_RUN) {
+      tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
+    } else {
+      tkmc_list_add(&tcb->head, &tkmc_ready_queue[tskpri - 1]);
+    }
     return;
   }
   if (tcb->tskstat != TTS_WAI || tkmc_list_empty(&tcb->winfo.wait_queue) ||
@@ -366,6 +372,13 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   // docs/developer/notes/timer-delay-budget.md).
   if (first_of != NULL) {
     (void)tkmc_mbf_send_waiting_messages(first_of);
+  }
+
+  // A mutex waiter that leaves without the mutex no longer lifts the holder.
+  // Not after E_OK: the waiter is the new holder. Not after E_DLT: the mutex
+  // is being deleted, and tk_del_mtx() looks after the holder.
+  if (tskwait == TTW_MTX && (cause == E_TMOUT || cause == E_RLWAI)) {
+    tkmc_mtx_wait_left(tcb->winfo.mutex.mtxcb);
   }
 }
 
@@ -490,6 +503,10 @@ void tk_ext_tsk(void) {
   }
   TCB *tmp = current;
 
+  // The mutexes it holds go to the tasks waiting for them, which may outrank
+  // the next task chosen below.
+  tkmc_mtx_unlock_all(tmp);
+
   /* Remove the current task from the ready queue */
   tkmc_list_del(&tmp->head);
 
@@ -522,6 +539,8 @@ void tk_exd_tsk(void) {
     tkmc_fatal_context(TKMC_CONTEXT_EXD_TSK);
   }
   TCB *tmp = current;
+
+  tkmc_mtx_unlock_all(tmp);
 
   /* Remove the current task from the ready queue */
   tkmc_list_del(&tmp->head);
@@ -731,16 +750,22 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
  * priority gives up the processor to the tasks of its level. The change lasts
  * until the task ends, and a dormant task starts with it.
  *
+ * A task that a mutex keeps above the new base priority runs at the priority
+ * that the mutexes give it, and does not yield: the specification applies the
+ * change of order only when the current priority is the base priority.
+ *
  * An ISR may not call it (the specification's context table). It still gets
  * the specification's E_ID for TSK_SELF, and the arguments are checked before
  * E_CTX, as for the other calls that an ISR may not make.
  *
  * @param tskid The task, or TSK_SELF from a task.
  * @param tskpri 1 to CFN_MAX_PRI, or TPRI_INI for the priority of tk_cre_tsk().
+ *
  * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
  *         before the first task; E_PAR for a priority out of range; E_CTX in an
- *         ISR; E_NOEXS. They are checked in this order. A refusal changes
- *         nothing.
+ *         ISR; E_NOEXS; E_ILUSE for a priority above the ceiling of a
+ *         TA_CEILING mutex that the task holds or waits for. They are checked
+ *         in this order. A refusal changes nothing.
  */
 ER tk_chg_pri(ID tskid, PRI tskpri) {
   if (tskid == TSK_SELF) {
@@ -767,8 +792,18 @@ ER tk_chg_pri(ID tskid, PRI tskpri) {
   if (tskpri == TPRI_INI) {
     tskpri = tcb->itskpri;
   }
+  if (!tkmc_mtx_allows_base_priority(tcb, tskpri)) {
+    EI(intsts);
+    return E_ILUSE;
+  }
   tcb->bpri = tskpri;
-  tkmc_change_priority(tcb, tskpri);
+  const PRI effective = tkmc_mtx_priority(tcb);
+  if (effective == tskpri) {
+    tkmc_change_priority(tcb, tskpri, TRUE);
+  } else if (effective != tcb->tskpri) {
+    tkmc_change_priority(tcb, effective, FALSE);
+  }
+  tkmc_mtx_waiter_priority_changed(tcb);
   tkmc_dispatch_if_needed();
   EI(intsts);
   return E_OK;

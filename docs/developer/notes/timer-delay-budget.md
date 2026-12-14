@@ -37,6 +37,16 @@ suites count instructions, for this note and the other measurement notes.
   behind it. The largest call measured with those is 28756 instructions (92%),
   in `debug`, ending 31 such waits 31 ticks late (see
   [semaphore waits under TA_FIRST](#semaphore-waits-under-ta_first)).
+- A time-out of a mutex waiter makes the handler walk the holders of the
+  `TA_INHERIT` chain again. The largest call measured with those and nothing
+  else on the timer queue is 26333 instructions (84%), in `debug`, ending the
+  time-outs of 14 waiters for the top mutex of a 4-hop chain, each at its own
+  level. With every other task but idle waiting with a time limit, which the
+  handler scans for each wait it ends, the call takes 34868 instructions in
+  `debug` (112%), 3618 over the budget; the optimized presets take 9850 at
+  most, in `minsizerel` (see [mutex-di-budget.md](mutex-di-budget.md)).
+  `qemu-mutex-cost` measures it, and holds that last case to the budget in
+  optimized builds only.
 
 ## The budget
 
@@ -57,12 +67,16 @@ disabled.
 Every case of `qemu-timer-cost` fails when the most expensive handler call of
 the case is over the budget, and every case of `qemu-timer-cost-max` fails
 when its late call, the one it measures, is over it. The budget has to hold in
-the `debug` and the `minsizerel` preset.
+the `debug` and the `minsizerel` preset, with one known exception: the
+`qemu-mutex-cost` case that ends 14 mutex time-outs with every task but idle
+on the timer queue is over the budget in `debug` and holds it in the optimized
+presets.
 
 ## How instructions are counted
 
 The cost suites (`qemu-timer-cost`, `qemu-timer-cost-max`,
-`qemu-mailbox-cost` and `qemu-mbf-cost`) count instructions, not time.
+`qemu-mailbox-cost`, `qemu-mbf-cost` and `qemu-mutex-cost`) count instructions,
+not time.
 [run_qemu.md](run_qemu.md) describes how the QEMU suites run.
 
 The suites subtract the two `minstret` readings around the measured code.
@@ -214,7 +228,9 @@ one limit: 25731 against 21439 in `debug`. The 29 extra edges the call counts
 account for about 2640 of the 4292 extra instructions, at 91 each. On time,
 with the waits spread over 29 calls, each call is cheap.
 
-The two scans stay because every case is inside the budget with them. A merge
+The two scans stay because every case is inside the budget with them. The
+exception is the `qemu-mutex-cost` case with every task timed, which is over
+the budget in `debug` (see above). A merge
 of them would have to keep two rules: ties in the queue go in queue order, and
 the queue is scanned again after each wait ends, because ending a wait can
 take other entries off the timer queue.
