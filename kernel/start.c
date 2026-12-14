@@ -15,6 +15,7 @@
 #include "mailbox.h"
 #include "memset.h"
 #include "message_buffer.h"
+#include "mutex.h"
 #include "panic.h"
 #include "semaphore.h"
 #include "task.h"
@@ -60,6 +61,7 @@ void tkmc_start(int a0, const void *dtb) {
   tkmc_init_timer();
   tkmc_init_mbxcb();
   tkmc_init_mbfcb();
+  tkmc_init_mtxcb();
   tkmc_init_cyccb();
   tkmc_init_intctl();
 

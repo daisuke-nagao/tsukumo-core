@@ -68,7 +68,9 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
  * TICK_COUNTS in timer.c and tkmc_ms_to_ticks in timer.h. */
 // #define CFN_TIMER_PERIOD 10
 /* Maximum number of mutexes */
-// #define CFN_MAX_MTXID 4
+#ifndef CFN_MAX_MTXID
+#define CFN_MAX_MTXID 4
+#endif
 /* Maximum number of message buffers */
 #ifndef CFN_MAX_MBFID
 #define CFN_MAX_MBFID 8

@@ -24,6 +24,8 @@ _Static_assert(_Generic(&tk_set_utc, ER (*)(const SYSTIM *): 1, default: 0),
                "CONST must make the tk_set_utc() parameter const");
 _Static_assert(_Generic(&tk_cre_mbf, ID (*)(const T_CMBF *): 1, default: 0),
                "CONST must make the tk_cre_mbf() parameter const");
+_Static_assert(_Generic(&tk_cre_mtx, ID (*)(const T_CMTX *): 1, default: 0),
+               "CONST must make the tk_cre_mtx() parameter const");
 _Static_assert(_Generic(&tk_snd_mbf,
                    ER (*)(ID, const void *, INT, TMO): 1,
                    default: 0),
@@ -37,6 +39,8 @@ _Static_assert(_Generic(&tk_set_utc, ER (*)(SYSTIM *): 1, default: 0),
                "disabled CONST must leave the tk_set_utc() parameter mutable");
 _Static_assert(_Generic(&tk_cre_mbf, ID (*)(T_CMBF *): 1, default: 0),
                "disabled CONST must leave the tk_cre_mbf() parameter mutable");
+_Static_assert(_Generic(&tk_cre_mtx, ID (*)(T_CMTX *): 1, default: 0),
+               "disabled CONST must leave the tk_cre_mtx() parameter mutable");
 _Static_assert(_Generic(&tk_snd_mbf,
                    ER (*)(ID, void *, INT, TMO): 1,
                    default: 0),
@@ -67,6 +71,11 @@ _Static_assert(_Generic(&tk_ref_tsk, ER (*)(ID, T_RTSK *): 1, default: 0),
 _Static_assert(_Generic(&tk_chg_pri, ER (*)(ID, PRI): 1, default: 0),
                "tk_chg_pri() must return ER and take an ID and a priority");
 _Static_assert(TPRI_INI == 0, "TPRI_INI changed");
+_Static_assert(_Generic(&tk_del_mtx, ER (*)(ID): 1, default: 0),
+               "tk_del_mtx() must return ER and take an ID");
+_Static_assert(TA_TFIFO == 0x0 && TA_TPRI == 0x1 && TA_INHERIT == 0x2 &&
+                   TA_CEILING == 0x3,
+               "mutex protocol values changed");
 #if defined(__riscv) && __riscv_xlen == 32
 _Static_assert(sizeof(T_RMBF) == 24 && offsetof(T_RMBF, exinf) == 0 &&
                    offsetof(T_RMBF, wtsk) == 4 && offsetof(T_RMBF, stsk) == 8 &&
@@ -88,6 +97,10 @@ _Static_assert(sizeof(T_CMBF) == 20 && offsetof(T_CMBF, exinf) == 0 &&
                    offsetof(T_CMBF, maxmsz) == 12 &&
                    offsetof(T_CMBF, bufptr) == 16,
                "RV32 T_CMBF layout changed");
+_Static_assert(sizeof(T_CMTX) == 12 && offsetof(T_CMTX, exinf) == 0 &&
+                   offsetof(T_CMTX, mtxatr) == 4 &&
+                   offsetof(T_CMTX, ceilpri) == 8,
+               "RV32 T_CMTX layout changed");
 _Static_assert(sizeof(T_CCYC) == 20 && offsetof(T_CCYC, exinf) == 0 &&
                    offsetof(T_CCYC, cycatr) == 4 &&
                    offsetof(T_CCYC, cychdr) == 8 &&

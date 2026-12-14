@@ -7,8 +7,8 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks 51 of
-the provided APIs (`tk_ref_tsk` and `tk_chg_pri` are not yet in it) against
-the official
+the provided APIs (`tk_ref_tsk`, `tk_chg_pri`, `tk_cre_mtx` and `tk_del_mtx` are
+not yet in it) against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -38,10 +38,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 37 | 113 |
+| μT-Kernel/OS | 39 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 53 | 236 |
+| Total | 55 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -56,7 +56,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_cre_mbx` - Create mailbox
 * [ ] `tk_cre_mpf` - Create fixed-size memory pool
 * [ ] `tk_cre_mpl` - Create variable-size memory pool
-* [ ] `tk_cre_mtx` - Create mutex
+* [x] `tk_cre_mtx` - Create mutex
 * [x] `tk_cre_sem` - Create semaphore
 * [x] `tk_cre_tsk` - Create task
 * [x] `tk_def_int` - Define interrupt handler
@@ -69,7 +69,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_del_mbx` - Delete mailbox
 * [ ] `tk_del_mpf` - Delete fixed-size memory pool
 * [ ] `tk_del_mpl` - Delete variable-size memory pool
-* [ ] `tk_del_mtx` - Delete mutex
+* [x] `tk_del_mtx` - Delete mutex
 * [x] `tk_del_sem` - Delete semaphore
 * [ ] `tk_del_tsk` - Delete task
 * [ ] `tk_dis_dsp` - Disable dispatch
@@ -390,6 +390,13 @@ nothing into the packet when it refuses.
 With `tk_ref_mbf`, the kernel provides all five message buffer APIs:
 `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` and `tk_ref_mbf`. The
 microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
+
+## Mutexes
+
+The kernel provides `tk_cre_mtx` and `tk_del_mtx` so far. `tk_cre_mtx` accepts
+the four protocols of the specification, `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT`
+and `TA_CEILING`, and returns `E_RSATR` for `TA_DSNAME` and `TA_NODISWAI`. The
+kernel has `CFN_MAX_MTXID` (4) mutexes.
 
 ## TSK_SELF
 

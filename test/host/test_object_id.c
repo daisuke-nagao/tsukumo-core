@@ -48,6 +48,7 @@ static ER call_snd_mbx(ID id) { return tk_snd_mbx(id, &s_message); }
 static ER call_rcv_mbx(ID id) { return tk_rcv_mbx(id, &s_received, TMO_POL); }
 static ER call_del_mbx(ID id) { return tk_del_mbx(id); }
 static ER call_del_mbf(ID id) { return tk_del_mbf(id); }
+static ER call_del_mtx(ID id) { return tk_del_mtx(id); }
 static unsigned char s_bytes[1];
 static ER call_snd_mbf(ID id) { return tk_snd_mbf(id, s_bytes, 1, TMO_POL); }
 static ER call_rcv_mbf(ID id) { return tk_rcv_mbf(id, s_bytes, TMO_POL); }
@@ -77,6 +78,7 @@ static const api_t s_apis[] = {
     {"tk_snd_mbx", call_snd_mbx, CFN_MAX_MBXID, FALSE, FALSE},
     {"tk_rcv_mbx", call_rcv_mbx, CFN_MAX_MBXID, TRUE, FALSE},
     {"tk_del_mbx", call_del_mbx, CFN_MAX_MBXID, FALSE, FALSE},
+    {"tk_del_mtx", call_del_mtx, CFN_MAX_MTXID, FALSE, FALSE},
     {"tk_del_mbf", call_del_mbf, CFN_MAX_MBFID, FALSE, FALSE},
     {"tk_snd_mbf", call_snd_mbf, CFN_MAX_MBFID, TRUE, FALSE},
     {"tk_rcv_mbf", call_rcv_mbf, CFN_MAX_MBFID, TRUE, FALSE},

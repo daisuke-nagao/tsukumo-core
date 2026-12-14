@@ -93,6 +93,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/semaphore.c
     kernel/mailbox.c
     kernel/message_buffer.c
+    kernel/mutex.c
     kernel/cyclic.c
     kernel/intctl.c
     kernel/panic.c)

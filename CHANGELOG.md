@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_cre_mtx`, `tk_del_mtx`, `T_CMTX`, `TA_INHERIT`, `TA_CEILING` and `CFN_MAX_MTXID` (default 4), which create
+  and delete mutexes with the four protocols; locking comes next (see
+  [creating and deleting mutexes](docs/kernel/behavior.md#creating-and-deleting-mutexes))
 - Add `tk_chg_pri` and `TPRI_INI`, which change the priority of a task until it ends: a ready task goes to the end of
   its new level, a task on a wait queue in the order of priority goes behind the tasks of its new priority, and a
   waiter that now comes first takes its semaphore units or sends its message. An interrupt handler may not call it

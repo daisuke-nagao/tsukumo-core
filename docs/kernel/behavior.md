@@ -282,6 +282,24 @@ QEMU suite for the priority of a task that has ended, the switch to a task
 that `tk_chg_pri` raises above the caller, the switch to a peer when a task
 passes its own priority, and a semaphore wait that the change ends.
 
+## Creating and deleting mutexes
+
+`tk_cre_mtx` checks, in this order: the packet (`E_PAR` for NULL), the
+attributes (`E_RSATR`), the ceiling (`E_PAR`), the context (`E_CTX` in an ISR)
+and the number of mutexes (`E_LIMIT`). The two low bits of `mtxatr` are the
+protocol: `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` or `TA_CEILING`. `TA_DSNAME` and
+`TA_NODISWAI` are `E_RSATR`, since the service profile supports neither. The
+ceiling must be 1 to `CFN_MAX_PRI` under `TA_CEILING` and is not read under the
+other protocols.
+
+`tk_del_mtx` checks the ID (`E_ID`), then the context (`E_CTX` in an ISR), then
+whether the mutex exists (`E_NOEXS`). Both calls are allowed in a task with
+interrupts disabled, and change nothing when they refuse. As for message
+buffers, the specification lists the task-independent portion as not allowed
+for either.
+
+Tests: `test/host/test_mutex.c` on the PC, and the `mutex` QEMU suite.
+
 ## Making a task ready before the first task
 
 Before the first task starts there is no current task, and the start-up code
