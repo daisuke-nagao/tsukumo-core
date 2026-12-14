@@ -62,12 +62,14 @@ When tsukumo-core is not the top-level project, its tests are off. Set
 A board is a directory with two files. `TSUKUMO_BOARD_DIR` names it, and its
 default is [boards/qemu-virt](../../boards/qemu-virt), the QEMU `virt` machine
 with one RV32 hart. The library puts the directory on its include path, so the
-kernel and the application both find `<tsukumo_board.h>`. CMake stops with an error if
+kernel and the application both find `<tsukumo_board.h>`. The path must be absolute,
+as the example above writes it, and CMake stops with an error if it is relative or if
 the directory has no `tsukumo_board.h`.
 
 ### tsukumo_board.h
 
-The file holds `#define` lines only, because the assembly files include it.
+The file holds `#define` lines of plain integer literals, because the assembly files include it: the
+assembler takes no suffix such as `UL` and no cast.
 
 | Macro | Meaning |
 | --- | --- |
@@ -113,7 +115,7 @@ The limits of the kernel are the `CFN_*` macros of
 [include/sys/config.h](../../include/sys/config.h), such as `CFN_MAX_TSKID`
 (tasks) and `CFN_MAX_CYCID` (cyclic handlers). To change one, put a
 `tsukumo_config.h` in a directory, name it with `TSUKUMO_CONFIG_DIR`, and define
-the values there:
+the values there (the path is absolute, like `TSUKUMO_BOARD_DIR`):
 
 ```c
 #define CFN_MAX_TSKID 8

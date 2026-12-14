@@ -28,11 +28,14 @@ if(NOT DEFINED TSUKUMO_BOARD_DIR)
       ${CMAKE_CURRENT_SOURCE_DIR}/boards/qemu-virt
       CACHE PATH "Directory of the board: tsukumo_board.h and linker.ld")
 endif()
-# A relative path is taken from the top-level source directory. It is made
-# absolute here because the include path and -T read a relative path from
-# different directories.
-cmake_path(ABSOLUTE_PATH TSUKUMO_BOARD_DIR BASE_DIRECTORY ${CMAKE_SOURCE_DIR}
-           NORMALIZE)
+# The path must be absolute: the include path and the application's -T would
+# read a relative one from different directories, and a variable made absolute
+# in this directory scope would not reach the application's scope.
+if(NOT IS_ABSOLUTE "${TSUKUMO_BOARD_DIR}")
+  message(
+    FATAL_ERROR
+      "TSUKUMO_BOARD_DIR (${TSUKUMO_BOARD_DIR}) must be an absolute path")
+endif()
 if(NOT EXISTS ${TSUKUMO_BOARD_DIR}/tsukumo_board.h)
   message(
     FATAL_ERROR
@@ -44,17 +47,20 @@ endif()
 # config.h. Optional. The kernel library puts it on the include path and defines
 # TKM_HAS_CONFIG for everyone who links it, so that the kernel and the
 # application read the same values. config.h includes the file on that
-# definition and not on __has_include, which would let a file in the wrong
-# include directory, or a misspelled directory, change the values for some
-# translation units only.
+# definition and not on __has_include, which would read a tsukumo_config.h that
+# happens to lie on an include path when no directory is given, and would let a
+# misspelled directory fall back to the defaults without an error.
 if(NOT DEFINED TSUKUMO_CONFIG_DIR)
   set(TSUKUMO_CONFIG_DIR
       ""
       CACHE PATH "Directory of tsukumo_config.h, the configuration (optional)")
 endif()
 if(TSUKUMO_CONFIG_DIR)
-  cmake_path(ABSOLUTE_PATH TSUKUMO_CONFIG_DIR BASE_DIRECTORY
-             ${CMAKE_SOURCE_DIR} NORMALIZE)
+  if(NOT IS_ABSOLUTE "${TSUKUMO_CONFIG_DIR}")
+    message(
+      FATAL_ERROR
+        "TSUKUMO_CONFIG_DIR (${TSUKUMO_CONFIG_DIR}) must be an absolute path")
+  endif()
   if(NOT EXISTS ${TSUKUMO_CONFIG_DIR}/tsukumo_config.h)
     message(
       FATAL_ERROR
