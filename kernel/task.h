@@ -57,8 +57,10 @@ typedef struct TCB {
   tkmc_list_head head;
   ID tskid;
   PRI tskpri; // Current priority; the ready queue and the wait queues use it.
+  PRI bpri;   // Base priority; tskpri is never lower (a greater number).
   UINT tskstat;
   UW tskwait;
+  ID wid; // The object waited for; valid only while tskwait is not 0.
   void *sp;
   void *initial_sp;
   FP task;

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_ref_tsk` and `T_RTSK`, which report a task's current and base priority, state, wait factor, the ID of the
+  object it waits for and its queued wake-up requests, also from an interrupt handler (see
+  [referring to a task](docs/kernel/behavior.md#referring-to-a-task-with-tk_ref_tsk)). It is the first API to accept
+  `TSK_SELF`
 - Add `tsukumo_config.h`: an application sets the `CFN_*` values that differ from the defaults in `include/sys/config.h`
   by defining them in a file of that name in the directory `TSUKUMO_CONFIG_DIR`, which the kernel library puts on its
   include path and announces with `TKM_HAS_CONFIG`; a value it does not define keeps its default

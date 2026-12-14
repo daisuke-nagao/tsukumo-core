@@ -224,6 +224,27 @@ Tests: the `wakeup-context` QEMU suite calls `tk_wup_tsk` from the real timer
 interrupt. [wakeup-context-mutation.md](../developer/notes/wakeup-context-mutation.md)
 records which faults in this check the tests detect.
 
+## Referring to a task with tk_ref_tsk
+
+`tk_ref_tsk` fills a `T_RTSK` packet with the state of a task. It is not a wait
+call: a task may call it with interrupts disabled, an ISR may call it, and it
+changes nothing.
+
+| Field | Value |
+| --- | --- |
+| `exinf` | As given to `tk_cre_tsk`. |
+| `tskpri`, `tskbpri` | The current and the base priority. They are equal until a mutex raises the current one. |
+| `tskstat` | `TTS_RUN`, `TTS_RDY`, `TTS_WAI` or `TTS_DMT`. An ISR that asks about the task it interrupted gets `TTS_RUN`, even when the task has begun a wait that the switch has not taken yet. |
+| `tskwait`, `wid` | The wait factor and the ID of the object waited for, 0 when the task does not wait. `tk_slp_tsk` and `tk_dly_tsk` have no object, so `wid` is 0 for them. |
+| `wupcnt` | The queued wake-up requests, 0 for a dormant task. |
+| `suscnt`, `waitmask`, `texmask`, `tskevent` | Always 0: the kernel has no forced wait, wait disabling, task exception or task event. |
+
+`tskid` is checked first (`E_ID`), then the packet (`E_PAR`), then whether the
+task exists (`E_NOEXS`). A refusal writes nothing into the packet. `TSK_SELF`
+names the calling task; from an ISR or before the first task it returns `E_ID`.
+
+Tests: `test/host/test_task_ref.c`, on the PC.
+
 ## Making a task ready before the first task
 
 Before the first task starts there is no current task, and the start-up code

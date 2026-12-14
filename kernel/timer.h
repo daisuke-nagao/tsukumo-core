@@ -28,7 +28,8 @@ extern void tkmc_start_timer(void);
  */
 extern UD tkmc_now_ms(void);
 extern void tkmc_init_timer(void);
-extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait);
+extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait,
+                                ID wid);
 
 /**
  * @brief Take the running task off the ready queue to wait as tskwait, on the
@@ -43,8 +44,10 @@ extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait);
  *        ends the wait with E_TMOUT, or TMO_FEVR to wait until something ends
  *        it.
  * @param tskwait The wait factor (TTW_xxx) the task waits with.
+ * @param wid The ID of the object the task waits for, 0 for a wait for none
+ *        (tk_slp_tsk(), tk_dly_tsk()).
  */
-extern void tkmc_start_wait(TMO tmout, UINT tskwait);
+extern void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid);
 
 /**
  * @brief Convert a time limit or a delay in milliseconds to the ticks a wait

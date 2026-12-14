@@ -206,7 +206,7 @@ ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
 
   tkmc_insert_waiter(&flgcb->wait_queue, tcb, (flgcb->flgatr & TA_TPRI) != 0);
 
-  tkmc_start_wait(tmout, TTW_FLG);
+  tkmc_start_wait(tmout, TTW_FLG, flgid);
 
   EI(intsts);
 

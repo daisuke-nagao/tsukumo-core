@@ -31,8 +31,10 @@ TCB *next = NULL;
 // Clears everything but tskid, which a TCB keeps for its whole life.
 static void reset_tcb(TCB *tcb) {
   tcb->tskpri = 0;
+  tcb->bpri = 0;
   tcb->tskstat = 0;
   tcb->tskwait = 0;
+  tcb->wid = 0;
   tcb->sp = NULL;
   tcb->initial_sp = NULL;
   tcb->task = NULL;
@@ -224,7 +226,8 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     new_tcb->initial_sp = stack_end; // Store initial stack pointer
     new_tcb->task = task;            // Assign task function
     new_tcb->tskpri = itskpri;       // Assign task priority
-    new_tcb->exinf = exinf;          // Store user-defined extended information
+    new_tcb->bpri = itskpri;
+    new_tcb->exinf = exinf; // Store user-defined extended information
   }
 
   /* Re-enable interrupts */
@@ -623,4 +626,62 @@ ER tk_wup_tsk(ID tskid) {
   EI(intsts);
 
   return ercd;
+}
+
+/**
+ * @brief Refer to the state of a task.
+ *
+ * Writes into pk_rtsk the state the packet T_RTSK describes. The kernel has no
+ * forced wait, wait disabling, task exception or task event, so suscnt,
+ * waitmask, texmask and tskevent are 0. tskwait and wid are 0 unless the task
+ * waits, and wupcnt is 0 for a dormant task. An ISR that asks about the task it
+ * interrupted gets TTS_RUN, even if that task has called a wait call that asked
+ * for the switch and is not yet switched out (see tk_wup_tsk()).
+ *
+ * Not a wait call: any context may call it, with interrupts disabled too; it
+ * changes nothing.
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param pk_rtsk Where to write the state.
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_PAR for a NULL pk_rtsk; E_NOEXS for a task
+ *         that does not exist. A refusal writes nothing into pk_rtsk.
+ */
+ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
+  const BOOL in_isr = tkmc_in_isr();
+  if (tskid == TSK_SELF) {
+    if (current == NULL || in_isr) {
+      return E_ID;
+    }
+  } else if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
+    return E_ID;
+  }
+  if (pk_rtsk == NULL) {
+    return E_PAR;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  const TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  UINT tskstat = tcb->tskstat;
+  if (tskstat == TTS_NOEXS) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if (in_isr && tcb == current) {
+    tskstat = TTS_RUN;
+  }
+  pk_rtsk->exinf = tcb->exinf;
+  pk_rtsk->tskpri = tcb->tskpri;
+  pk_rtsk->tskbpri = tcb->bpri;
+  pk_rtsk->tskstat = tskstat;
+  pk_rtsk->tskwait = tskstat == TTS_WAI ? tcb->tskwait : 0;
+  pk_rtsk->wid = tskstat == TTS_WAI ? tcb->wid : 0;
+  pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;
+  pk_rtsk->suscnt = 0;
+  pk_rtsk->waitmask = 0;
+  pk_rtsk->texmask = 0;
+  pk_rtsk->tskevent = 0;
+  EI(intsts);
+  return E_OK;
 }

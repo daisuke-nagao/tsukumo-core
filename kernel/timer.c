@@ -194,10 +194,11 @@ void tkmc_timer_handler(void) {
  * is pending are added to the count: the handler takes them off every waiting
  * task when it runs, and they came before this wait began.
  */
-void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait) {
+void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait, ID wid) {
   UD mtimecmp = s_mtimecmp;
   tcb->tskstat = TTS_WAI;
   tcb->tskwait = tskwait;
+  tcb->wid = wid;
   tcb->delay_ticks = delay_ticks + pass_elapsed_periods(&mtimecmp);
   tkmc_list_del(&tcb->head);
   tkmc_list_add_tail(&tcb->head, &tkmc_timer_queue);
@@ -209,13 +210,14 @@ void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait) {
 
 // See timer.h. Not inline: no cost suite measures a wait entry, so one copy of
 // the code beats a copy at each caller.
-void tkmc_start_wait(TMO tmout, UINT tskwait) {
+void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid) {
   TCB *tcb = current;
   if (tmout > 0) {
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait);
+    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait, wid);
   } else {
     tcb->tskstat = TTS_WAI;
     tcb->tskwait = tskwait;
+    tcb->wid = wid;
     tcb->delay_ticks = 0;
     tkmc_list_del(&tcb->head);
     tkmc_init_list_head(&tcb->head);
@@ -257,7 +259,7 @@ ER tk_dly_tsk(RELTIM dlytm) {
   }
 
   /* Move the task to the timer queue with the specified timeout */
-  tkmc_schedule_timer(current, tkmc_ms_to_ticks(dlytm), TTW_DLY);
+  tkmc_schedule_timer(current, tkmc_ms_to_ticks(dlytm), TTW_DLY, 0);
   EI(intsts);
   // wait to be awaken
   DI(intsts);
@@ -311,7 +313,7 @@ ER tk_slp_tsk(TMO tmout) {
       EI(intsts);
       return E_TMOUT;
     }
-    tkmc_start_wait(tmout, TTW_SLP);
+    tkmc_start_wait(tmout, TTW_SLP, 0);
     EI(intsts);
     // wait to be awaken
     DI(intsts);

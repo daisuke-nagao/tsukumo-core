@@ -6,8 +6,8 @@ kernel provides the API through its public header `<tk/tkernel.h>`; an empty
 box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
-[specification conformance review](spec-conformance-review.md) checks each of
-the 51 provided APIs against the official
+[specification conformance review](spec-conformance-review.md) checks 51 of
+the provided APIs (`tk_ref_tsk` is not yet in it) against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 35 | 113 |
+| μT-Kernel/OS | 36 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 51 | 236 |
+| Total | 52 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -118,7 +118,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_ref_ssy` - Refer subsystem definition information
 * [ ] `tk_ref_sys` - Refer system state
 * [ ] `tk_ref_tex` - Refer task exception state
-* [ ] `tk_ref_tsk` - Refer task state
+* [x] `tk_ref_tsk` - Refer task state
 * [ ] `tk_ref_ver` - Refer version
 * [ ] `tk_rel_mpf` - Return fixed-size memory block
 * [ ] `tk_rel_mpl` - Return variable-size memory block
@@ -393,12 +393,13 @@ microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 ## TSK_SELF
 
 `<tk/tkernel.h>` defines `TSK_SELF` as 0. Only APIs that explicitly support
-the alias can use it to identify the calling task. No API currently provided
-by tsukumo-core accepts the alias. Semaphore, event flag, mailbox and message
-buffer IDs of 0 return `E_ID`.
+the alias can use it to identify the calling task. Only `tk_ref_tsk` among the
+APIs provided by tsukumo-core accepts the alias. Semaphore, event flag, mailbox
+and message buffer IDs of 0 return `E_ID`.
 
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |
+| `tk_ref_tsk` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. |
 | `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 
 When a running task calls `tk_wup_tsk` or `tk_rel_wai` with its own real ID,

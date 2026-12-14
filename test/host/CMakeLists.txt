@@ -76,6 +76,7 @@ add_executable(
   test_semaphore.c
   test_system_time.c
   test_task.c
+  test_task_ref.c
   test_timeout_ticks.c
   test_timer.c
   test_wait.c
