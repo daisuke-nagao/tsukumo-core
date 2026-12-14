@@ -101,6 +101,9 @@ jobs:
               "qemu-system-time",
               "qemu-system-time-hostclock",
               "qemu-interrupt-completion-trace",
+              "consumer-configure",
+              "consumer-build",
+              "qemu-consumer",
           }
           # These suites break the guard below the interrupt stack and pass only
           # if TKERNEL_CHECK_ISR_STACK stops the system.

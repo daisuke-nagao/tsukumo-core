@@ -59,6 +59,23 @@ explains how to configure without it.
    cmake --build --preset debug
    ```
 
+## Use the kernel in your project
+
+The kernel is a library for your CMake project. Take it in with
+`add_subdirectory()`, link `tsukumo-core::kernel`, define `usermain()`, and link
+your executable with the linker script of your board:
+
+```cmake
+set(TSUKUMO_BOARD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/board)    # optional
+set(TSUKUMO_CONFIG_DIR ${CMAKE_CURRENT_SOURCE_DIR}/config)  # optional
+add_subdirectory(external/tsukumo-core)
+target_link_libraries(my-app.elf PRIVATE tsukumo-core::kernel)
+```
+
+The board (`board.h` and `linker.ld`, QEMU virt by default), the kernel limits
+(`tsukumo_config.h`) and the toolchain are yours to choose. See
+[Using tsukumo-core as a library](docs/developer/library-structure.md).
+
 ## Run the tests
 
 The kernel is a library, so the build makes no kernel image to boot. Each test
