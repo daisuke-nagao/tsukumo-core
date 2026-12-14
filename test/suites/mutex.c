@@ -427,7 +427,8 @@ static void mutex_tpri_lets_a_medium_task_delay_the_holder(void) {
 
 // When a task ends, the waiter that gets its mutex outranks a ready task of the
 // ending task's priority, so the waiter runs first: the next task is chosen
-// after the mutexes are handed over.
+// after the mutexes are handed over. tk_exd_tsk() and tk_ext_tsk() each choose
+// it, so each gets a case.
 static ID s_peer;
 
 static void ending_holder(void *arg) {
@@ -453,6 +454,18 @@ static void sleeping_peer(void *arg) {
   test_checkpoint();
 }
 
+// Wakes the holder, which ends after it wakes the peer, and checks who ran
+// first. `checkpoints` is the number of children that report to the case.
+static void check_the_waiter_runs_first(ID holder, UINT checkpoints) {
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(holder));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(s_peer));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(holder));
+  test_join_expect(checkpoints);
+  TEST_ASSERT_EQUAL_UINT(2, s_taken);
+  TEST_ASSERT_EQUAL_UINT(EVENT_WAITER_GOT, s_order[0]);
+  TEST_ASSERT_EQUAL_UINT(EVENT_MEDIUM_RAN, s_order[1]);
+}
+
 static void mutex_of_an_ending_task_runs_its_waiter_before_a_peer(void) {
   s_mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_TFIFO});
   TEST_ASSERT_GREATER_THAN(E_OK, s_mtxid);
@@ -460,14 +473,41 @@ static void mutex_of_an_ending_task_runs_its_waiter_before_a_peer(void) {
   const ID holder = test_spawn(ending_holder, ALSO_OUTRANKS_CASE, NULL);
   test_spawn(ending_waiter, OUTRANKS_CASE, NULL);
   s_peer = test_spawn(sleeping_peer, ALSO_OUTRANKS_CASE, NULL);
-  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(holder));
-  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(s_peer));
+  check_the_waiter_runs_first(holder, 3);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_mtxid));
+}
 
-  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(holder));
-  test_join_expect(3);
-  TEST_ASSERT_EQUAL_UINT(2, s_taken);
-  TEST_ASSERT_EQUAL_UINT(EVENT_WAITER_GOT, s_order[0]);
-  TEST_ASSERT_EQUAL_UINT(EVENT_MEDIUM_RAN, s_order[1]);
+// The holder of this case ends with tk_ext_tsk(), which the runner's tasks do
+// not, so it is created here and does not report to the case.
+static void ext_holder(INT stacd, void *exinf) {
+  (void)exinf;
+  if (stacd == CLEANUP) {
+    tk_exd_tsk();
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_FEVR));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_peer));
+  tk_ext_tsk();
+}
+
+static void mutex_of_an_exiting_task_runs_its_waiter_before_a_peer(void) {
+  s_mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_TFIFO});
+  TEST_ASSERT_GREATER_THAN(E_OK, s_mtxid);
+  s_taken = 0;
+  const ID holder = tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                                         .tskatr = TA_HLNG | TA_USERBUF,
+                                         .task = (FP)ext_holder,
+                                         .itskpri = ALSO_OUTRANKS_CASE,
+                                         .stksz = sizeof(s_stack),
+                                         .bufptr = s_stack});
+  TEST_ASSERT_GREATER_THAN(E_OK, holder);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(holder, 0));
+  test_spawn(ending_waiter, OUTRANKS_CASE, NULL);
+  s_peer = test_spawn(sleeping_peer, ALSO_OUTRANKS_CASE, NULL);
+  check_the_waiter_runs_first(holder, 2);
+  TEST_ASSERT_EQUAL_UINT(TTS_DMT, test_task_state(holder));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(holder, CLEANUP));
   TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_mtxid));
 }
 
@@ -488,6 +528,7 @@ static const test_case_t s_cases[] = {
     CASE(mutex_inherit_ends_a_priority_inversion),
     CASE(mutex_tpri_lets_a_medium_task_delay_the_holder),
     CASE(mutex_of_an_ending_task_runs_its_waiter_before_a_peer),
+    CASE(mutex_of_an_exiting_task_runs_its_waiter_before_a_peer),
 };
 
 TEST_SUITE_MAIN("mutex", s_cases, 5000)

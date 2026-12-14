@@ -329,8 +329,9 @@ always the highest of its base priority and the ceilings of the `TA_CEILING`
 mutexes that it holds, so each unlock, the delete of a held mutex, the hand-over
 to a waiter and `tk_chg_pri` work it out again; a task that ends is not worked
 out, since it goes back to the priority of `tk_cre_tsk`. A task that runs keeps
-the processor against the tasks of the level it moves to (the specification
-leaves that order open, and the other order is a task switch for nothing). A
+the processor against the tasks of the level that a mutex moves it to (the
+specification leaves that order open, and the other order is a task switch for
+nothing). A
 ready task goes to the end of its new level.
 `tk_unl_mtx` is not a wait call, so a task with interrupts disabled may call
 it. It checks the ID (`E_ID`), the context (`E_CTX` in an ISR), whether the

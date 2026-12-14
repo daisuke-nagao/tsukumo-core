@@ -1180,6 +1180,25 @@ static void test_tk_chg_pri_on_a_lifted_holder_stops_at_the_best_waiter(void) {
   host_check_kernel_state();
 }
 
+// A ready holder that a waiter lifts keeps its place in the queue of that level
+// when its base priority changes to another level below the waiter: its
+// current priority does not change, so it does not move.
+static void test_tk_chg_pri_keeps_the_place_of_a_lifted_ready_holder(void) {
+  const ID mtxid = create_mutex(TA_INHERIT, 0);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  wait_as(LEVEL_B, mtxid, TMO_FEVR);
+  const ID peer = host_make_task(LEVEL_B);
+  host_set_current(peer);
+  host_tcb(holder)->tskstat = TTS_RDY;
+  check_priorities(holder, LEVEL_B, LEVEL_C, "before");
+  TEST_ASSERT_TRUE(first_in_ready_queue(holder));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(holder, LEVEL_C - 1));
+  check_priorities(holder, LEVEL_B, LEVEL_C - 1, "after");
+  TEST_ASSERT_TRUE(first_in_ready_queue(holder));
+  host_check_kernel_state();
+}
+
 // Deleting a mutex ends the waits of tasks that may outrank the caller, and
 // lowers a holder that may leave the processor to another task: both ask for a
 // task switch.
@@ -1277,6 +1296,7 @@ void run_mutex_tests(void) {
   RUN_TEST(test_a_deadlock_does_not_loop_the_inheritance);
   RUN_TEST(test_a_lifted_task_may_lock_a_ceiling_below_its_priority);
   RUN_TEST(test_tk_chg_pri_on_a_lifted_holder_stops_at_the_best_waiter);
+  RUN_TEST(test_tk_chg_pri_keeps_the_place_of_a_lifted_ready_holder);
   RUN_TEST(test_tk_del_mtx_asks_for_a_switch_when_a_waiter_outranks);
   RUN_TEST(test_tk_del_mtx_lowering_the_holder_lets_another_task_run);
   RUN_TEST(test_tk_unl_mtx_lowering_the_holder_lets_another_task_run);
