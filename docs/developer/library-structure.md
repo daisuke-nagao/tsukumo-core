@@ -33,6 +33,8 @@ target_link_options(my-app.elf PRIVATE LINKER:-T,${TSUKUMO_BOARD_DIR}/linker.ld)
 variables work with it. [test/consumer](../../test/consumer) is a complete
 example that the tests build and run on QEMU (`consumer-configure`,
 `consumer-build` and `qemu-consumer`), with `add_subdirectory()`.
+[examples/lwip](../../examples/lwip) is a larger one: the lwIP network stack on
+the kernel, which answers a UDP echo on QEMU's user-mode network.
 
 The library is built only for RISC-V: configure with a toolchain file that
 makes CMake cross-compile. The toolchain is the application's choice.

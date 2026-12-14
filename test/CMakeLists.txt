@@ -1253,6 +1253,50 @@ if(QEMU_EXECUTABLE)
                host-clock)
 endif()
 
+# The lwIP example (examples/lwip), built like the consumer and run on QEMU with
+# user-mode networking by test/echo.py of the example. lwIP is not part of this
+# repository: the tests exist only if LWIP_DIR names a clone of it. The run is
+# in real time (a network has no instruction counter), so it takes the host
+# clock and runs alone, like the tests that carry the host-clock label.
+set(LWIP_DIR
+    ""
+    CACHE PATH
+          "A clone of lwIP: with it, the lwip-* tests of examples/lwip run")
+find_program(UV_EXECUTABLE uv)
+if(QEMU_EXECUTABLE
+   AND LWIP_DIR
+   AND UV_EXECUTABLE)
+  set(lwip_example_dir ${CMAKE_CURRENT_SOURCE_DIR}/../examples/lwip)
+  set(lwip_dir ${CMAKE_CURRENT_BINARY_DIR}/lwip)
+  add_test(
+    NAME lwip-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${lwip_example_dir} -B ${lwip_dir} -G
+      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DLWIP_DIR=${LWIP_DIR})
+  add_test(NAME lwip-build COMMAND ${CMAKE_COMMAND} --build ${lwip_dir})
+  add_test(
+    NAME qemu-lwip
+    COMMAND
+      ${UV_EXECUTABLE} run --offline --no-project
+      ${lwip_example_dir}/test/echo.py ${QEMU_EXECUTABLE} ${lwip_dir}/lwip.elf)
+  set_tests_properties(lwip-configure PROPERTIES FIXTURES_SETUP lwip-configured)
+  set_tests_properties(lwip-build PROPERTIES FIXTURES_REQUIRED lwip-configured
+                                             FIXTURES_SETUP lwip-built)
+  set_tests_properties(
+    qemu-lwip
+    PROPERTIES FIXTURES_REQUIRED
+               lwip-built
+               RUN_SERIAL
+               TRUE
+               TIMEOUT
+               90
+               LABELS
+               host-clock
+               FAIL_REGULAR_EXPRESSION
+               ":FAIL:")
+endif()
+
 if(NOT QEMU_EXECUTABLE)
   message(
     WARNING
