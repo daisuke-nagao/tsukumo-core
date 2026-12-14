@@ -156,6 +156,8 @@ void tkmc_timer_handler(void) {
    * semaphores that walk the wait queue, and the qemu-mutex-cost suite with
    * the walk of the holders that a mutex time-out repeats (see
    * docs/developer/notes/timer-delay-budget.md), so revisit when that fails.
+   * The one case that fails it is the qemu-mutex-cost case with every task
+   * timed, in the unoptimized presets, where it is not held to the budget.
    * A time-out of the first sender of a message buffer also copies the
    * messages behind it into the ring, so the call grows with those bytes too,
    * which only the ring bounds. */

@@ -316,9 +316,10 @@ disabled.
   link wrap `--wrap=tkmc_timer_handler` reads `minstret` around the handler on
   the trap path; the case checks that one call ended every wait and moved the
   holders from the best level to the level of the chain, and holds that call
-  to the budget. A second case adds sleepers with time limits for every other
-  task, which the handler scans for each wait it ends; it holds the call to
-  the budget in optimized builds only, since an unoptimized one is over it.
+  to the budget. A second case puts every task but idle on the timer queue with
+  a time limit, which the handler scans for each wait it ends; it holds the
+  call to the budget in optimized builds only, since an unoptimized one is
+  over it.
 
 See [mutex-di-budget.md](mutex-di-budget.md) for the budget and the
 measurements.
