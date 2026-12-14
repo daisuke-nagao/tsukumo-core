@@ -21,12 +21,14 @@ for each configuration and check `CMAKE_HOME_DIRECTORY` in its
 
 ```shell
 cmake --preset relwithdebinfo -B ../build/division-relwithdebinfo
-cmake --build ../build/division-relwithdebinfo --target tsukumo-core.elf
+cmake --build ../build/division-relwithdebinfo --target tsukumo-core-test-timer-wrap.elf
 cmake --preset release -B ../build/division-release-lto -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON
-cmake --build ../build/division-release-lto --target tsukumo-core.elf
+cmake --build ../build/division-release-lto --target tsukumo-core-test-timer-wrap.elf
 ```
 
-Repeat with the assembly restored to confirm a successful link.
+Repeat with the assembly restored to confirm a successful link. The results
+below were measured with `tsukumo-core.elf`, an image that no longer exists; a
+test ELF links the same kernel code.
 
 | Preset with the assembly removed | Kernel ELF link |
 | --- | --- |
@@ -71,7 +73,8 @@ the guard and 1882 bytes with it. The unguarded build failed before producing a 
 - Providing compiler-rt builtins or a local `__udivdi3` would add a runtime
   component and its maintenance to a kernel that currently has no C runtime.
   The timer does not need that dependency when it can count edges in the loop.
-- Keep the freestanding kernel ELF link as the check. It fails at the point
+- Keep the freestanding link of a test ELF, which contains the kernel, as the
+  check. It fails at the point
   where an unsupported helper is introduced, so no separate symbol scan is
   needed.
 

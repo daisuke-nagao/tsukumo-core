@@ -7,7 +7,7 @@
 #ifndef UUID_01A1D5FE_C1A4_7E72_B4E2_B3322A1E0993
 #define UUID_01A1D5FE_C1A4_7E72_B4E2_B3322A1E0993
 
-#include <board.h>
+#include <tsukumo_board.h>
 
 /* RV32 context-record layout shared with kernel/intctl.h. */
 #define TKMC_IRQCTX_PREVIOUS 0
@@ -28,9 +28,9 @@
 
 #define TKMC_ISR_STACK_GUARD_WORD 0x15a5c0de
 
-/* The RV32 PLIC. Its base is the board's (board.h); C checks the offsets
- * against address.h. */
-#define TKMC_PLIC_BASE_ADDRESS TKMC_BOARD_PLIC_BASE_ADDRESS
+/* The RV32 PLIC. Its base is the board's (tsukumo_board.h); C checks the
+ * offsets against address.h. */
+#define TKMC_PLIC_BASE_ADDRESS TKM_BOARD_PLIC_BASE_ADDRESS
 #define TKMC_PLIC_ENABLE_OFFSET 0x2000
 #define TKMC_PLIC_THRESHOLD_OFFSET 0x200000
 #define TKMC_PLIC_CLAIM_OFFSET 0x200004

@@ -9,7 +9,7 @@ kernel rules that the tests check are in
 
 | Kind | What it is | Preset | Run with |
 | --- | --- | --- | --- |
-| QEMU tests | One RISC-V program per test suite (`tsukumo-core-test-<suite>.elf`). QEMU runs each one, and the suite ends the run by itself. | `debug` or another RISC-V preset | `ctest --test-dir <build dir> --output-on-failure --no-tests=error` |
+| QEMU tests | One RISC-V program per test suite (`tsukumo-core-test-<suite>.elf`, in `<build dir>/test`). QEMU runs each one, and the suite ends the run by itself. | `debug` or another RISC-V preset | `ctest --test-dir <build dir> --output-on-failure --no-tests=error` |
 | PC unit tests | One program for the PC, `host-tests`, that compiles the kernel's logic and runs it without QEMU. The preset also runs the three [public-declaration checks](#other-ctest-tests). | `host` | `ctest --preset host` |
 
 Each preset builds in its own directory, `../build/<preset>`, beside the
@@ -24,6 +24,9 @@ Before you start, check the following:
   case, configure again with
   `-DQEMU_EXECUTABLE=<path to qemu-system-riscv32>`.
 - `ctest` does not rebuild anything, so build first.
+- A build directory made before the linker script moved to `boards/qemu-virt`
+  caches the old linker flags and the old toolchain path, and the build fails.
+  Configure it again from scratch with `cmake --fresh --preset <preset>`.
 
 From the root of the repository:
 
@@ -94,9 +97,10 @@ tests:
 | --- | --- |
 | `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-interrupt-depth-<n>-trace` | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the PLIC completions of each case against the set it keeps for the suite. |
 | `interrupt-completion-trace-self-test` | The self-test of that script. It runs no QEMU. |
+| `consumer-configure`, `consumer-build`, `qemu-consumer` | An application in `test/consumer`, a CMake project of its own, takes the kernel in with `add_subdirectory()`, with a board and a `tsukumo_config.h` of its own, and runs on QEMU. It fails to compile without that board's `tsukumo_board.h`, to link without its `linker.ld`, and fails at run time unless the kernel uses its configuration. The three depend on one another, so a failed configure shows as one failed test. See [Using tsukumo-core as a library](library-structure.md). |
 | `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on` | Two translation units that include the public headers directly, through the umbrella header, and through it with `TKERNEL_CHECK_CONST`, compile and link. The `host` preset runs each as a program. The RISC-V presets register each as `<name>-link`, which builds it, one at a time. |
 
-The trace tests, the self-test and the `-link` checks are registered only when
+The trace tests, the self-test, the consumer tests and the `-link` checks are registered only when
 CMake finds QEMU, like the suites.
 
 ### Building with TKERNEL_CHECK_CONST off

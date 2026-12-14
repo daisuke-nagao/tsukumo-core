@@ -2,7 +2,7 @@
 
 This index lists the documents of tsukumo-core by what you want to do, with the
 question each one answers. Start with the [README](../README.md) to build the
-kernel and run it on QEMU.
+kernel and run its tests on QEMU.
 
 ## Use the kernel
 
@@ -12,6 +12,7 @@ kernel and run it on QEMU.
 | [Kernel behavior](kernel/behavior.md) | What happens when startup fails, which calls work in which context, how long do mailbox calls keep interrupts disabled, and which rules does this kernel set where the specification leaves the choice to the implementation? |
 | [Assembly entries](kernel/assembly-entry.md) | How do assembly tasks and external-interrupt handlers enter, call C and return? |
 | [Interrupts](kernel/interrupts.md) | How do I use `DI()` and `EI()`, define an interrupt handler, and size stacks for traps and nested interrupts? |
+| [Using tsukumo-core as a library](developer/library-structure.md) | How do I take the kernel into my CMake project, choose a board and the kernel limits, and what must my linker script define? |
 
 ## Understand behavior and specification conformance
 

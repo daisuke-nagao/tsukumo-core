@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `tsukumo_config.h`: an application sets the `CFN_*` values that differ from the defaults in `include/sys/config.h`
   by defining them in a file of that name in the directory `TSUKUMO_CONFIG_DIR`, which the kernel library puts on its
-  include path; a value it does not define keeps its default
+  include path and announces with `TKM_HAS_CONFIG`; a value it does not define keeps its default
 - Add `tk_cre_cyc`, `tk_del_cyc`, `T_CCYC`, `TA_STA` and `TA_PHS` for up to four cyclic handlers that the timer
   interrupt calls at their phase and cycle (see [cyclic handlers](docs/kernel/behavior.md#cyclic-handlers))
 - Add `tk_sta_cyc` and `tk_stp_cyc`, which start and stop a cyclic handler, also from an interrupt handler; with
@@ -116,11 +116,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Take the board out of the kernel: the CLINT and PLIC base addresses, the number of PLIC sources, the highest PLIC
-  priority and the frequency of `mtime` (the kernel tick is derived from it) are in `board.h` of the board directory
-  `TSUKUMO_BOARD_DIR`, by default `boards/qemu-virt`, which the kernel library puts on its include path. `linker.ld`
-  moved there, `toolchain.cmake` moved to `cmake/` and no longer passes `-T`: an executable that links the kernel
-  library chooses its linker script. The `consumer-*` and `qemu-consumer` tests build and run an application outside the
-  repository's own build with a board of its own
+  priority and the frequency of `mtime` (the kernel tick is derived from it) are `TKM_BOARD_*` macros in the
+  `tsukumo_board.h` of the board directory `TSUKUMO_BOARD_DIR` (an absolute path), by default `boards/qemu-virt`,
+  which the kernel library puts on its include path. `linker.ld` moved there, `toolchain.cmake` moved to `cmake/`
+  and no longer passes `-T`: an executable that links the kernel library chooses its linker script. A build
+  directory made before this change needs `cmake --fresh`. The `consumer-*` and `qemu-consumer` tests build and
+  run an application outside the repository's own build with a board of its own
 - Run the Kernel CI host and RV32 jobs in the Kernel CI tool image, pinned by digest, instead of installing the tools with
   `apt-get` in each job; CMake and Ninja now come from Ubuntu 26.04 instead of the runner image
 - Run the RV32 test suite in Release builds with and without link-time optimization
