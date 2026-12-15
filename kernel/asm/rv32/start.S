@@ -458,6 +458,9 @@ tkmc_isr_stack_overflow:
   .weak tkmc_prepare_external_interrupt
   .weak tkmc_finish_external_interrupt
   .weak tkmc_invalid_ret_int
+  .type tkmc_prepare_external_interrupt, @function
+  .type tkmc_finish_external_interrupt, @function
+  .type tkmc_invalid_ret_int, @function
   .balign 4
 tkmc_prepare_external_interrupt:
 tkmc_finish_external_interrupt:
