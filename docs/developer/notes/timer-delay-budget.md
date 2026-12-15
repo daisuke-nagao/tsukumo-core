@@ -269,7 +269,7 @@ the maximum lateness the original handler could handle within its budget.
    test only with `-V`. The pattern matches both suites:
 
    ```shell
-   ctest --test-dir ../build/debug -R qemu-timer-cost -V
+   ctest --test-dir build/debug -R qemu-timer-cost -V
    ```
 
    For the other presets in the [single-sample measurements](#single-sample-measurements),

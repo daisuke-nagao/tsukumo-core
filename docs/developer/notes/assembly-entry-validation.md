@@ -86,7 +86,7 @@ executable available to CMake.
 ```sh
 cmake --preset debug -DQEMU_ICOUNT_SHIFT=5
 cmake --build --preset debug
-ctest --test-dir ../build/debug --output-on-failure
+ctest --test-dir build/debug --output-on-failure
 ```
 
 Repeat for the five other cross presets. The normal CTest registration

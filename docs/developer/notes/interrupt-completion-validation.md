@@ -109,7 +109,7 @@ build it and run its registered tests.
 ```sh
 cmake --preset debug -DQEMU_ICOUNT_SHIFT=5
 cmake --build --preset debug
-ctest --test-dir ../build/debug --output-on-failure
+ctest --test-dir build/debug --output-on-failure
 ```
 
 Repeat for the other five cross presets. The trace test needs QEMU's

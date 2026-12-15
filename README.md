@@ -53,8 +53,8 @@ explains how to configure without it.
    cmake --preset debug
    ```
 
-3. Build the project. The build directory is `../build/debug`, beside the
-   repository.
+3. Build the project. The build directory is `build/debug`, inside the
+   repository and ignored by Git.
 
    ```shell
    cmake --build --preset debug
@@ -86,7 +86,7 @@ suite is an ELF that runs on QEMU.
 After the build above, run the QEMU tests:
 
 ```shell
-ctest --test-dir ../build/debug --output-on-failure --no-tests=error
+ctest --test-dir build/debug --output-on-failure --no-tests=error
 ```
 
 To run the PC unit tests, which need no QEMU and no RISC-V toolchain:

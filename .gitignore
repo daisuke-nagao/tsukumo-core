@@ -60,3 +60,6 @@ CMakeUserPresets.json
 
 # Python virtual environment for pre-commit (see CONTRIBUTING.md)
 .venv/
+
+# Build directories of the CMake presets
+/build/

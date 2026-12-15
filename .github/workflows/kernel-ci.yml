@@ -82,12 +82,12 @@ jobs:
         if: matrix.preset == 'debug-const-off'
         env:
           PRESET: ${{ matrix.preset }}
-        run: python3 test/check_const_off_build.py "../build/$PRESET"
+        run: python3 test/check_const_off_build.py "build/$PRESET"
       - name: Verify QEMU test registration
         env:
           PRESET: ${{ matrix.preset }}
         run: |
-          build_dir="../build/$PRESET"
+          build_dir="build/$PRESET"
           ctest --test-dir "$build_dir" --show-only=json-v1 > "$RUNNER_TEMP/ctest-tests.json"
           python3 - <<'PY'
           import json
@@ -130,7 +130,7 @@ jobs:
       - name: Run RV32 tests
         env:
           PRESET: ${{ matrix.preset }}
-        run: ctest --test-dir "../build/$PRESET" --output-on-failure --no-tests=error
+        run: ctest --test-dir "build/$PRESET" --output-on-failure --no-tests=error
 
   pre-commit:
     name: Pre-commit (all tracked files)

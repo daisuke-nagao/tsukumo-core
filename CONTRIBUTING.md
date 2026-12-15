@@ -64,7 +64,7 @@ expand the failed step. Build output and CTest's `--output-on-failure` output
 show the command and failing test. Reproduce locally with the matching command
 from the testing guide: use `ctest --preset host` for host failures; for an
 RV32 failure, configure and build the named preset with
-`-DQEMU_ICOUNT_SHIFT=5`, then run CTest in `../build/<preset>` with
+`-DQEMU_ICOUNT_SHIFT=5`, then run CTest in `build/<preset>` with
 `--output-on-failure --no-tests=error`. This runs the shift-5 tests, host-clock
 tests and registered completion traces. For formatting or lint failures,
 install the hooks as above and run `pre-commit run --all-files`.
@@ -83,7 +83,7 @@ install the hooks as above and run `pre-commit run --all-files`.
 5. From the root of the repository, run both sets of tests:
    - the PC tests: `ctest --preset host`
    - the QEMU tests:
-     `ctest --test-dir ../build/debug --output-on-failure --no-tests=error`
+     `ctest --test-dir build/debug --output-on-failure --no-tests=error`
 
    If CMake did not find QEMU when it configured the build, it registers no
    QEMU tests, and `--no-tests=error` makes the second command fail.
@@ -127,15 +127,15 @@ dependency. It keeps the document as the `spdx-document` artifact of each run.
 To write it yourself, run these commands with [uv](https://docs.astral.sh/uv/):
 
 ```sh
-mkdir -p ../build/spdx
-uv run --no-project --with "reuse[charset-normalizer]==6.2.0" reuse spdx -o ../build/spdx/reuse.spdx
-uv run --no-project python test/spdx_document.py write ../build/spdx/reuse.spdx test/CMakeLists.txt ../build/spdx/tsukumo-core.spdx
-uv run --no-project --with "spdx-tools==0.8.5" pyspdxtools -i ../build/spdx/tsukumo-core.spdx
-uv run --no-project python test/spdx_document.py check ../build/spdx/tsukumo-core.spdx test/CMakeLists.txt
+mkdir -p build/spdx
+uv run --no-project --with "reuse[charset-normalizer]==6.2.0" reuse spdx -o build/spdx/reuse.spdx
+uv run --no-project python test/spdx_document.py write build/spdx/reuse.spdx test/CMakeLists.txt build/spdx/tsukumo-core.spdx
+uv run --no-project --with "spdx-tools==0.8.5" pyspdxtools -i build/spdx/tsukumo-core.spdx
+uv run --no-project python test/spdx_document.py check build/spdx/tsukumo-core.spdx test/CMakeLists.txt
 ```
 
-The documents go to `../build/spdx`, outside the repository, so that they are
-never committed. When you change `GIT_TAG` of Unity in `test/CMakeLists.txt`, read
+The documents go to `build/spdx`, which Git ignores, so that they are never
+committed. When you change `GIT_TAG` of Unity in `test/CMakeLists.txt`, read
 the license of that release and add it to `REVIEWED_UNITY_LICENSES` in
 `test/spdx_document.py`; until then `write`, `check` and the CI job fail.
 Only the SPDX document needs uv. The check in `git commit` runs in the

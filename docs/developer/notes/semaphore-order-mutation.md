@@ -168,7 +168,7 @@ Use a clean, disposable checkout with the build tools that
    cmake --build --preset host
    ctest --preset host
    cmake --build --preset debug
-   ctest --test-dir ../build/debug -R "^qemu-semaphore" --output-on-failure --no-tests=error
+   ctest --test-dir build/debug -R "^qemu-semaphore" --output-on-failure --no-tests=error
    ```
 
 4. Record the failing test names. Then undo the edit before you try another

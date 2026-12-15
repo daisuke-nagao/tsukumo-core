@@ -34,7 +34,7 @@ Build a preset and run the depth suites with CTest:
 ```sh
 cmake --preset debug
 cmake --build --preset debug
-ctest --test-dir ../build/debug -R interrupt-depth --output-on-failure
+ctest --test-dir build/debug -R interrupt-depth --output-on-failure
 ```
 
 Each depth registers three tests:
@@ -259,7 +259,7 @@ append (16) and list insertion (32). The written high-water is 1972 bytes.
 To inspect the same frames, build the corresponding preset and use its ELF:
 
 ```sh
-llvm-objdump -d --no-show-raw-insn ../build/debug/test/tsukumo-core-test-interrupt-depth-7.elf
+llvm-objdump -d --no-show-raw-insn build/debug/test/tsukumo-core-test-interrupt-depth-7.elf
 ```
 
 Trace the fixed frames below each context base through `level_handler` or

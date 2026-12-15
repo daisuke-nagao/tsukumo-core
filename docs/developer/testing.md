@@ -12,8 +12,8 @@ kernel rules that the tests check are in
 | QEMU tests | One RISC-V program per test suite (`tsukumo-core-test-<suite>.elf`, in `<build dir>/test`). QEMU runs each one, and the suite ends the run by itself. | `debug` or another RISC-V preset | `ctest --test-dir <build dir> --output-on-failure --no-tests=error` |
 | PC unit tests | One program for the PC, `host-tests`, that compiles the kernel's logic and runs it without QEMU. The preset also runs the three [public-declaration checks](#other-ctest-tests). | `host` | `ctest --preset host` |
 
-Each preset builds in its own directory, `../build/<preset>`, beside the
-repository.
+Each preset builds in its own directory, `build/<preset>`, inside the
+repository. Git ignores `build/`.
 
 ## Run the QEMU tests
 
@@ -45,7 +45,7 @@ From the root of the repository:
 3. Run the tests:
 
    ```shell
-   ctest --test-dir ../build/debug --output-on-failure --no-tests=error
+   ctest --test-dir build/debug --output-on-failure --no-tests=error
    ```
 
    `--no-tests=error` makes `ctest` fail when no test was registered, for
@@ -117,7 +117,7 @@ CMake 3.22 minimum.
 ```shell
 cmake --preset debug-const-off
 cmake --build --preset debug-const-off
-ctest --test-dir ../build/debug-const-off --output-on-failure --no-tests=error
+ctest --test-dir build/debug-const-off --output-on-failure --no-tests=error
 ```
 
 With the option off, a `const` packet passed to a system call loses its
@@ -143,7 +143,7 @@ that goes back to a task check the guard below the interrupt stack (see
 ```shell
 cmake --preset debug-isr-stack-check-off
 cmake --build --preset debug-isr-stack-check-off
-ctest --test-dir ../build/debug-isr-stack-check-off --output-on-failure --no-tests=error
+ctest --test-dir build/debug-isr-stack-check-off --output-on-failure --no-tests=error
 ```
 
 The `panic-isr-stack-timer`, `panic-isr-stack-software` and
@@ -223,7 +223,7 @@ For example, for `relwithdebinfo-lto`:
 ```shell
 cmake --preset relwithdebinfo-lto
 cmake --build --preset relwithdebinfo-lto
-ctest --test-dir ../build/relwithdebinfo-lto --output-on-failure --no-tests=error
+ctest --test-dir build/relwithdebinfo-lto --output-on-failure --no-tests=error
 ```
 
 At `-O0`, clang does not optimize functions across files, so `debug-lto` builds
