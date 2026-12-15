@@ -581,6 +581,55 @@ add_test_suite(wakeup-context SOURCES suites/wakeup_context.c panic_fail.c WRAP
 # the mcause of the trap that ran it.
 add_test_suite(timer-switch SOURCES suites/timer_switch.c WRAP schedule)
 
+# An application that uses task APIs only boots and runs; it has no test runner
+# (the runner calls tk_cre_mbx()), so its ELF links only what the application
+# refers to. The kernel modules it does not use must leave no symbol in that
+# ELF. check_linked_symbols.cmake reads the symbols with llvm-nm, which has to
+# come with the compiler: an unreadable ELF must fail the test, not pass it.
+add_test_suite(minimal-app SOURCES suites/minimal_app.c OUTPUT_REGEX
+               "MINIMAL APP OK")
+if(QEMU_EXECUTABLE)
+  get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
+  find_program(
+    LLVM_NM llvm-nm
+    HINTS "${compiler_dir}" "C:/Program Files/LLVM/bin"
+    NO_CMAKE_FIND_ROOT_PATH)
+  if(NOT LLVM_NM)
+    message(
+      FATAL_ERROR
+        "llvm-nm not found. The tests minimal-app-symbols* read the symbols of "
+        "the ELFs with it; put it in the directory of ${CMAKE_C_COMPILER} or "
+        "pass -DLLVM_NM=<path>.")
+  endif()
+
+  # Every symbol that the source file of an optional kernel module defines,
+  # including its private ones, so that the module is shown absent as a whole. A
+  # ticket that makes another module optional adds its symbol list here and to
+  # the list unused_module_symbols, which minimal-app-symbols reads.
+  set(unused_module_symbols "")
+
+  # The ELFs are built by the normal build and these tests only read them, so
+  # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
+  add_test(
+    NAME minimal-app-symbols
+    COMMAND
+      ${CMAKE_COMMAND}
+      -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-minimal-app.elf> -DNM=${LLVM_NM}
+      -DMODE=absent "-DSYMBOLS=${unused_module_symbols}" -DREQUIRED=tk_cre_tsk
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+  # The control: the event-flag suite uses event flags and the runner uses
+  # mailboxes, so these symbols are defined in its ELF. It shows that the absent
+  # check above can see them, so that its pass is not a vacuous one.
+  add_test(
+    NAME minimal-app-symbols-control
+    COMMAND
+      ${CMAKE_COMMAND} -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-event-flag.elf>
+      -DNM=${LLVM_NM} -DMODE=present
+      "-DSYMBOLS=tk_cre_flg;tkmc_flgcbs;tk_cre_mbx;tkmc_mbxcbs"
+      -DREQUIRED=tk_cre_tsk -P
+      ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+endif()
+
 # An application outside this build that takes the kernel in with
 # add_subdirectory() and gives it a board of its own (test/consumer). It is a
 # CMake project of its own, configured and built by these tests with the
