@@ -160,11 +160,13 @@ __launch_task:
   RESTORE_FRAME
   mret
 
-  .global tk_ret_int, @function
+  /* Called with MIE off at boot, by tkmc_init_intctl(). */
+  .global tkmc_enable_external_interrupt, @function
   .balign 4
-tk_ret_int:
-  mv a0, sp
-  tail tkmc_ret_int_from_sp
+tkmc_enable_external_interrupt:
+  li t0, 1<<11
+  csrs mie, t0
+  ret
 
   .global tkmc_restore_external_interrupt_frame, @function
   .balign 4
@@ -199,8 +201,11 @@ _start:
   addi t0, t0, 1
   csrw mtvec, t0
 
-  /* Enable software, timer and external interrupts */
-  li t0, (1<<3) | (1<<7) | (1<<11)
+  /* Firmware may leave MEIE set. Only the linked interrupt management
+     module may enable external interrupts, after initializing the PLIC. */
+  li t0, 1<<11
+  csrc mie, t0
+  li t0, (1<<3) | (1<<7)
   csrs mie, t0
 
   la sp, _stack_end
@@ -436,6 +441,34 @@ tkmc_isr_stack_overflow:
   wfi
   j 1b
 #endif
+
+  /*
+   * Defaults of the calls that external_interrupt makes into the interrupt
+   * management module (intctl.c).
+   * The module is linked only when the application calls one of its APIs, and
+   * these weak definitions let this file refer to the calls without linking it:
+   * when the module is linked, its strong definitions replace them. Without
+   * the module no handler is defined, and MEIE is not set (see
+   * tkmc_enable_external_interrupt), so nothing reaches them. They stop the
+   * system in case something does.
+   *
+   * Do not make these definitions strong, or move them out of this file: a
+   * default in another object file is itself taken out of the library, in an
+   * order that decides which definition the linker keeps.
+   */
+  .weak tkmc_prepare_external_interrupt
+  .weak tkmc_finish_external_interrupt
+  .weak tkmc_invalid_ret_int
+  .type tkmc_prepare_external_interrupt, @function
+  .type tkmc_finish_external_interrupt, @function
+  .type tkmc_invalid_ret_int, @function
+  .balign 4
+tkmc_prepare_external_interrupt:
+tkmc_finish_external_interrupt:
+tkmc_invalid_ret_int:
+1:
+  wfi
+  j 1b
 
   .balign 4
 default_handler:

@@ -82,6 +82,7 @@ if(CMAKE_CROSSCOMPILING)
     tsukumo-core-kernel STATIC
     kernel/asm/rv32/start.S
     kernel/asm/rv32/idl_tsk.S
+    kernel/asm/rv32/ret_int.S
     kernel/start.c
     kernel/context.c
     kernel/task.c

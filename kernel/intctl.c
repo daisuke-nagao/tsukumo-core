@@ -194,6 +194,7 @@ void tkmc_init_intctl(void) {
     out_w(PLIC_ENABLE(32 * word), 0);
   }
   out_w(PLIC_THRESHOLD, 0);
+  tkmc_enable_external_interrupt();
 }
 
 // Not done: E_NOMEM. The table is static, so no definition can run out of

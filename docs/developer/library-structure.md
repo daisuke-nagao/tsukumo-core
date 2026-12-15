@@ -123,6 +123,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` or `tk_ref_mbf` |
 | Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` or `tk_ref_mtx` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc` or `tk_ref_cyc` |
+| Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` or `EndOfInt` |
 
 The application needs no setting for this, and its CMake stays
 `add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` calls the
@@ -135,8 +136,18 @@ ending task, and to change a priority); `kernel/task.c` defines a weak default
 of each call, which does nothing, or answers for a task that holds no mutex, so
 that task.c does not link the modules. The timer handler calls into the cyclic
 handler module on every tick; `kernel/timer.c` defines a weak default of that
-call, which does nothing, so that timer.c does not link the module. The other
-modules (tasks, the timer and interrupt management) are still always linked.
+call, which does nothing, so that timer.c does not link the module. The
+external-interrupt entry in `kernel/asm/rv32/start.S` calls into the interrupt
+management module; `start.S` defines a weak default of each call, which stops
+the system, and `tk_ret_int` has an object file of its own (`ret_int.S`) so that
+calling it links the module. The tasks, the timer and the dispatch are still
+always linked.
+
+Enter `_start` with global interrupts disabled (`mstatus.MIE` clear), as at
+reset. The boot code clears `mie.MEIE` even if firmware left it set, then sets
+`mie.MSIE` and `mie.MTIE`. Only `tkmc_init_intctl()` enables external interrupts,
+after initializing the PLIC. Without the interrupt management module,
+`mie.MEIE` stays clear. `DI()` and `EI()` are inline and do not link the module.
 
 Linking the kernel with `--whole-archive`, or compiling its sources into your
 executable, links every module.

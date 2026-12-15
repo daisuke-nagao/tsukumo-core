@@ -625,8 +625,16 @@ add_test_suite(timer-switch SOURCES suites/timer_switch.c WRAP schedule)
 # refers to. The kernel modules it does not use must leave no symbol in that
 # ELF. check_linked_symbols.cmake reads the symbols with llvm-nm, which has to
 # come with the compiler: an unreadable ELF must fail the test, not pass it.
-add_test_suite(minimal-app NO_RUNNER SOURCES suites/minimal_app.c OUTPUT_REGEX
-               "MINIMAL APP OK")
+add_test_suite(
+  minimal-app
+  NO_RUNNER
+  SOURCES
+  suites/minimal_app.c
+  suites/minimal_boot.S
+  OUTPUT_REGEX
+  "MINIMAL APP OK")
+target_link_options(${PROJECT_NAME}-test-minimal-app.elf PRIVATE
+                    LINKER:--entry=minimal_boot)
 if(QEMU_EXECUTABLE)
   get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
   find_program(
@@ -740,6 +748,31 @@ if(QEMU_EXECUTABLE)
     call_handler_as_isr
     first_time_after)
 
+  # kernel/intctl.c, and tk_ret_int of kernel/asm/rv32/ret_int.S, which refers
+  # to it. The hooks that start.S calls (tkmc_prepare_external_interrupt,
+  # tkmc_finish_external_interrupt and tkmc_invalid_ret_int) are listed: start.S
+  # defines a weak default of each, which has the type W in the ELF even under
+  # LTO, and the checker ignores weak symbols.
+  set(intctl_symbols
+      tk_def_int
+      EnableInt
+      DisableInt
+      CheckInt
+      ClearInt
+      EndOfInt
+      tkmc_active_interrupt_context
+      tkmc_prepare_external_interrupt
+      tkmc_finish_external_interrupt
+      tkmc_invalid_ret_int
+      tk_ret_int
+      tkmc_ret_int_from_sp
+      tkmc_complete_external_interrupt
+      is_enabled
+      is_intno
+      s_handlers
+      set_enabled)
+  list(APPEND unused_module_symbols ${intctl_symbols})
+
   # The hooks that task.c and timer.c call into these modules
   # (tkmc_sem_serve_waiters, tkmc_mbf_send_waiting_messages, tkmc_mtx_* and
   # tkmc_run_cyclic_handlers) are not listed, for the reason the initializers
@@ -768,9 +801,13 @@ if(QEMU_EXECUTABLE)
   # suite of the module has the module's API and table in its ELF.
   foreach(
     control IN
-    ITEMS "semaphore|tk_cre_sem;tkmc_semcbs"
-          "message-buffer|tk_cre_mbf;tkmc_mbfcbs"
-          "mutex|tk_cre_mtx;tkmc_mtxcbs" "cyclic|tk_cre_cyc;tkmc_cyccbs")
+    ITEMS
+      "semaphore|tk_cre_sem;tkmc_semcbs"
+      "message-buffer|tk_cre_mbf;tkmc_mbfcbs"
+      "mutex|tk_cre_mtx;tkmc_mtxcbs"
+      "cyclic|tk_cre_cyc;tkmc_cyccbs"
+      "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"
+  )
     string(REPLACE "|" ";" control "${control}")
     list(GET control 0 control_suite)
     list(REMOVE_AT control 0)
@@ -783,14 +820,15 @@ if(QEMU_EXECUTABLE)
         -DREQUIRED=tk_cre_tsk -P
         ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
   endforeach()
-  # An application that uses one of these modules does not link the other two:
-  # the suite of a module calls the APIs of that module only. (Every suite with
-  # the runner links mailboxes, so the mailbox symbols are not checked here.)
+  # An application that uses one of these modules does not link the other two,
+  # nor the interrupt management module: the suite of a module calls the APIs of
+  # that module only. (Every suite with the runner links mailboxes, so the
+  # mailbox symbols are not checked here.)
   foreach(
     independence IN
-    ITEMS "semaphore|message_buffer_symbols;mutex_symbols"
-          "message-buffer|semaphore_symbols;mutex_symbols"
-          "mutex|semaphore_symbols;message_buffer_symbols")
+    ITEMS "semaphore|message_buffer_symbols;mutex_symbols;intctl_symbols"
+          "message-buffer|semaphore_symbols;mutex_symbols;intctl_symbols"
+          "mutex|semaphore_symbols;message_buffer_symbols;intctl_symbols")
     string(REPLACE "|" ";" independence "${independence}")
     list(GET independence 0 independence_suite)
     list(REMOVE_AT independence 0)

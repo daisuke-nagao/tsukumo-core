@@ -228,6 +228,12 @@ BOOL host_capture_ei(host_ei_fn restore, UINT intsts) {
 
 BOOL host_interrupts_enabled(void) { return s_interrupts_enabled != 0; }
 
+static UINT s_external_interrupt_enables;
+UINT host_external_interrupt_enable_count(void) {
+  return s_external_interrupt_enables;
+}
+void tkmc_enable_external_interrupt(void) { ++s_external_interrupt_enables; }
+
 // The switch of a task that ends, which the PC cannot make (it would need the
 // task's stack). No test here ends a task in a valid context, so a call is a
 // test that went somewhere it did not mean to.
@@ -543,6 +549,7 @@ void host_reset(void) {
   tkmc_isr_depth = 0;
   host_log_count = 0;
   s_interrupts_enabled = 1;
+  s_external_interrupt_enables = 0;
   s_msip = s_mtimecmp_low = s_mtimecmp_high = 0;
   memset(s_plic_enable, 0, sizeof(s_plic_enable));
   memset(s_plic_pending, 0, sizeof(s_plic_pending));
