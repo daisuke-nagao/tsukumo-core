@@ -28,7 +28,7 @@
  * application calls an API of a module, the linker takes in the module's object
  * file, and its strong definition replaces the empty one: the module is linked,
  * and initialized below, only if the application uses it. An application that
- * uses neither module carries none of their code and control blocks.
+ * uses none of them carries none of their code and control blocks.
  *
  * Do not make these definitions strong: an application that uses a module
  * would then fail to link, with a duplicate symbol.
@@ -38,6 +38,7 @@ __attribute__((weak)) void tkmc_init_mbxcb(void) {}
 __attribute__((weak)) void tkmc_init_semcb(void) {}
 __attribute__((weak)) void tkmc_init_mbfcb(void) {}
 __attribute__((weak)) void tkmc_init_mtxcb(void) {}
+__attribute__((weak)) void tkmc_init_cyccb(void) {}
 
 /*
  * Clears the .bss section by setting all memory within the section to zero.

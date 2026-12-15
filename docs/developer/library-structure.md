@@ -122,6 +122,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Semaphores (`semaphore.c`) | `tk_cre_sem`, `tk_del_sem`, `tk_sig_sem` or `tk_wai_sem` |
 | Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` or `tk_ref_mbf` |
 | Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` or `tk_ref_mtx` |
+| Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc` or `tk_ref_cyc` |
 
 The application needs no setting for this, and its CMake stays
 `add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` calls the
@@ -132,8 +133,10 @@ empty one. The task code calls into the semaphore, message buffer and mutex
 modules too (to serve the waiters after a time-out, to release the mutexes of an
 ending task, and to change a priority); `kernel/task.c` defines a weak default
 of each call, which does nothing, or answers for a task that holds no mutex, so
-that task.c does not link the modules. The other modules (tasks, the timer,
-cyclic handlers and interrupt management) are still always linked.
+that task.c does not link the modules. The timer handler calls into the cyclic
+handler module on every tick; `kernel/timer.c` defines a weak default of that
+call, which does nothing, so that timer.c does not link the module. The other
+modules (tasks, the timer and interrupt management) are still always linked.
 
 Linking the kernel with `--whole-archive`, or compiling its sources into your
 executable, links every module.
