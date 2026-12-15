@@ -30,7 +30,8 @@
  * and initialized below, only if the application uses it. An application that
  * uses neither module carries none of their code and control blocks.
  *
- * Do not make these definitions strong: that links the modules in always.
+ * Do not make these definitions strong: an application that uses a module
+ * would then fail to link, with a duplicate symbol.
  */
 __attribute__((weak)) void tkmc_init_flgcb(void) {}
 __attribute__((weak)) void tkmc_init_mbxcb(void) {}
