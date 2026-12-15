@@ -693,9 +693,24 @@ if(QEMU_EXECUTABLE)
       waits_by_priority)
   list(APPEND unused_module_symbols ${mutex_symbols})
 
-  # The hooks that task.c calls into these modules (tkmc_sem_serve_waiters,
-  # tkmc_mbf_send_waiting_messages and tkmc_mtx_*) are not listed, for the
-  # reason the initializers are not: task.c defines a weak default of each.
+  # kernel/cyclic.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_cyc
+    tk_del_cyc
+    tk_ref_cyc
+    tk_sta_cyc
+    tk_stp_cyc
+    tkmc_cyccbs
+    call_handler
+    call_handler_as_isr
+    first_time_after)
+
+  # The hooks that task.c and timer.c call into these modules
+  # (tkmc_sem_serve_waiters, tkmc_mbf_send_waiting_messages, tkmc_mtx_* and
+  # tkmc_run_cyclic_handlers) are not listed, for the reason the initializers
+  # are not: task.c and timer.c define a weak default of each.
 
   # The ELFs are built by the normal build and these tests only read them, so
   # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
@@ -722,7 +737,7 @@ if(QEMU_EXECUTABLE)
     control IN
     ITEMS "semaphore|tk_cre_sem;tkmc_semcbs"
           "message-buffer|tk_cre_mbf;tkmc_mbfcbs"
-          "mutex|tk_cre_mtx;tkmc_mtxcbs")
+          "mutex|tk_cre_mtx;tkmc_mtxcbs" "cyclic|tk_cre_cyc;tkmc_cyccbs")
     string(REPLACE "|" ";" control "${control}")
     list(GET control 0 control_suite)
     list(REMOVE_AT control 0)

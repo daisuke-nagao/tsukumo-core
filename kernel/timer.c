@@ -122,6 +122,20 @@ static TCB *first_deadline(void) {
 }
 
 /*
+ * Default of the call that the timer handler makes into the cyclic handler
+ * module. The module is linked only when the application calls one of its APIs
+ * (see tkmc_init_flgcb() in start.c), and this weak definition lets timer.c
+ * refer to it without linking the module: when the module is linked, its
+ * strong definition replaces the default here. Without the module, no cyclic
+ * handler exists, so the call has nothing to do.
+ *
+ * Do not make this definition strong, or move it out of this file: a default
+ * in another object file is itself taken out of the library, in an order that
+ * decides which definition the linker keeps.
+ */
+__attribute__((weak)) void tkmc_run_cyclic_handlers(UD now_ms) { (void)now_ms; }
+
+/*
  * Timer interrupt handler.
  * - Counts the tick edges that have passed since the last compare value, and
  *   sets the compare value to the next edge ahead. An interrupt that came late
