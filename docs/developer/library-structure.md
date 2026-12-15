@@ -119,14 +119,21 @@ kernel uses this to leave out the modules that the application does not use:
 | --- | --- |
 | Event flags (`event_flag.c`) | `tk_cre_flg`, `tk_set_flg`, `tk_clr_flg` or `tk_wai_flg` |
 | Mailboxes (`mailbox.c`) | `tk_cre_mbx`, `tk_del_mbx`, `tk_snd_mbx` or `tk_rcv_mbx` |
+| Semaphores (`semaphore.c`) | `tk_cre_sem`, `tk_del_sem`, `tk_sig_sem` or `tk_wai_sem` |
+| Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` or `tk_ref_mbf` |
+| Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` or `tk_ref_mtx` |
 
 The application needs no setting for this, and its CMake stays
 `add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` calls the
 initializer of each of these modules. `kernel/start.c` defines an empty weak
 version of each initializer, which does not make the linker take the module in;
 when the application uses the module, the module's own definition replaces the
-empty one. The other modules (tasks, the timer, semaphores, message buffers,
-mutexes, cyclic handlers and interrupt management) are still always linked.
+empty one. The task code calls into the semaphore, message buffer and mutex
+modules too (to serve the waiters after a time-out, to release the mutexes of an
+ending task, and to change a priority); `kernel/task.c` defines a weak default
+of each call, which does nothing, or answers for a task that holds no mutex, so
+that task.c does not link the modules. The other modules (tasks, the timer,
+cyclic handlers and interrupt management) are still always linked.
 
 Linking the kernel with `--whole-archive`, or compiling its sources into your
 executable, links every module.

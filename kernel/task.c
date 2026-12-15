@@ -29,6 +29,44 @@ TCB *current = NULL;
 /* Pointer to the next task to be scheduled */
 TCB *next = NULL;
 
+/*
+ * Defaults of the calls that the task code makes into the semaphore, message
+ * buffer and mutex modules. The modules are linked only when the application
+ * calls one of their APIs (see tkmc_init_flgcb() in start.c), and these weak
+ * definitions let task.c refer to them without linking them: when a module is
+ * linked, its strong definition replaces the default here.
+ *
+ * Without a module, no task waits for its objects and no task holds a mutex,
+ * so the calls that follow a wait or a release have nothing to do, and the
+ * mutex calls that tk_chg_pri() makes answer for a task with no mutex.
+ *
+ * Do not make these definitions strong, or move them out of this file: a
+ * default in another object file is itself taken out of the library, in an
+ * order that decides which definition the linker keeps.
+ */
+__attribute__((weak)) void tkmc_sem_serve_waiters(SEMCB *semcb) { (void)semcb; }
+
+__attribute__((weak)) BOOL tkmc_mbf_send_waiting_messages(MBFCB *mbfcb) {
+  (void)mbfcb;
+  return FALSE;
+}
+
+__attribute__((weak)) PRI tkmc_mtx_priority(TCB *tcb) { return tcb->bpri; }
+
+__attribute__((weak)) void tkmc_mtx_waiter_priority_changed(TCB *waiter) {
+  (void)waiter;
+}
+
+__attribute__((weak)) void tkmc_mtx_wait_left(MTXCB *mtxcb) { (void)mtxcb; }
+
+__attribute__((weak)) BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
+  (void)tcb;
+  (void)bpri;
+  return TRUE;
+}
+
+__attribute__((weak)) void tkmc_mtx_unlock_all(TCB *tcb) { (void)tcb; }
+
 // Clears everything but tskid, which a TCB keeps for its whole life.
 static void reset_tcb(TCB *tcb) {
   tcb->tskpri = 0;

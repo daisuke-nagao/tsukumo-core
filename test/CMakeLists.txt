@@ -647,6 +647,62 @@ if(QEMU_EXECUTABLE)
     msg_link
     pop_waiting_receiver)
 
+  # kernel/semaphore.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_sem
+    tk_del_sem
+    tk_sig_sem
+    tk_wai_sem
+    tkmc_semcbs
+    tkmc_free_semcb)
+
+  # kernel/message_buffer.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_mbf
+    tk_del_mbf
+    tk_rcv_mbf
+    tk_ref_mbf
+    tk_snd_mbf
+    tkmc_mbfcbs
+    tkmc_free_mbfcb
+    copy_bytes
+    first_task_id
+    may_send_at_once
+    release_all
+    ring_get
+    ring_peek_size
+    ring_put
+    ring_read
+    ring_write
+    wait_to_receive)
+
+  # kernel/mutex.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_mtx
+    tk_del_mtx
+    tk_loc_mtx
+    tk_ref_mtx
+    tk_unl_mtx
+    tkmc_mtxcbs
+    tkmc_free_mtxcb
+    has_ceiling
+    inherited_holder
+    inherits
+    lock
+    unlock
+    update_priority
+    waits_by_priority)
+
+  # The hooks that task.c calls into these modules (tkmc_sem_serve_waiters,
+  # tkmc_mbf_send_waiting_messages and tkmc_mtx_*) are not listed, for the
+  # reason the initializers are not: task.c defines a weak default of each.
+
   # The ELFs are built by the normal build and these tests only read them, so
   # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
   add_test(
@@ -666,6 +722,25 @@ if(QEMU_EXECUTABLE)
       -DNM=${LLVM_NM} -DMODE=present
       "-DSYMBOLS=tk_cre_flg;tkmc_flgcbs;tkmc_mbxcbs" -DREQUIRED=tk_cre_tsk -P
       ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+  # The same control for each module that the suite above does not link: the
+  # suite of the module has the module's API and table in its ELF.
+  foreach(
+    control IN
+    ITEMS "semaphore|tk_cre_sem;tkmc_semcbs"
+          "message-buffer|tk_cre_mbf;tkmc_mbfcbs"
+          "mutex|tk_cre_mtx;tkmc_mtxcbs")
+    string(REPLACE "|" ";" control "${control}")
+    list(GET control 0 control_suite)
+    list(REMOVE_AT control 0)
+    add_test(
+      NAME minimal-app-symbols-control-${control_suite}
+      COMMAND
+        ${CMAKE_COMMAND}
+        -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-${control_suite}.elf>
+        -DNM=${LLVM_NM} -DMODE=present "-DSYMBOLS=${control}"
+        -DREQUIRED=tk_cre_tsk -P
+        ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+  endforeach()
 endif()
 
 # An application outside this build that takes the kernel in with
