@@ -145,6 +145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The kernel links the event flag module (`event_flag.c`) and the mailbox module (`mailbox.c`) only when the
+  application calls one of their APIs. `tkmc_start()` initializes a module only if it is linked, so an application that
+  uses neither carries none of their code and control blocks, and a board's linker script must keep `.got` out of
+  `.bss` (see [Kernel modules that are linked only when used](docs/developer/library-structure.md#kernel-modules-that-are-linked-only-when-used))
 - The CMake presets build in `build/<preset>` inside the repository, which Git ignores, instead of `../build/<preset>`
   beside it, so clones and worktrees that share a parent directory no longer share build directories
 - Take the board out of the kernel: the CLINT and PLIC base addresses, the number of PLIC sources, the highest PLIC
