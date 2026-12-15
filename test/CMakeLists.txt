@@ -608,10 +608,11 @@ if(QEMU_EXECUTABLE)
         "pass -DLLVM_NM=<path>.")
   endif()
 
-  # Every symbol that the source file of an optional kernel module defines,
-  # including its private ones, so that the module is shown absent as a whole. A
-  # ticket that makes another module optional adds its symbol list here and to
-  # the list unused_module_symbols, which minimal-app-symbols reads.
+  # The symbols that the source file of an optional kernel module defines: its
+  # API, its table and free list, and the private names that no other file
+  # defines. An object file is linked whole, so one of them shows the module
+  # linked. A ticket that makes another module optional adds its symbol list
+  # here, to the list unused_module_symbols, which minimal-app-symbols reads.
   set(unused_module_symbols "")
 
   # The initializers tkmc_init_flgcb and tkmc_init_mbxcb are not listed:
