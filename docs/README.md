@@ -13,6 +13,7 @@ kernel and run its tests on QEMU.
 | [Assembly entries](kernel/assembly-entry.md) | How do assembly tasks and external-interrupt handlers enter, call C and return? |
 | [Interrupts](kernel/interrupts.md) | How do I use `DI()` and `EI()`, define an interrupt handler, and size stacks for traps and nested interrupts? |
 | [Using tsukumo-core as a library](developer/library-structure.md) | How do I take the kernel into my CMake project, choose a board and the kernel limits, and what must my linker script define? |
+| [TASKBALLS graphics demo](../examples/taskballs/README.md) | What do task priorities and periods look like on screen, and how do I show graphics on QEMU's `ramfb` display? |
 
 ## Understand behavior and specification conformance
 

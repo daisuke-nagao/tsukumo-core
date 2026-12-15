@@ -10,7 +10,7 @@ kernel rules that the tests check are in
 | Kind | What it is | Preset | Run with |
 | --- | --- | --- | --- |
 | QEMU tests | One RISC-V program per test suite (`tsukumo-core-test-<suite>.elf`, in `<build dir>/test`). QEMU runs each one, and the suite ends the run by itself. | `debug` or another RISC-V preset | `ctest --test-dir <build dir> --output-on-failure --no-tests=error` |
-| PC unit tests | One program for the PC, `host-tests`, that compiles the kernel's logic and runs it without QEMU. The preset also runs `sysconf-limits-test` and the three [public-declaration checks](#other-ctest-tests). | `host` | `ctest --preset host` |
+| PC unit tests | `host-tests`, which compiles the kernel's logic and runs it without QEMU, and the unit tests of the graphics demo (`taskballs-*-tests`). The preset also runs `sysconf-limits-test` and the three [public-declaration checks](#other-ctest-tests). | `host` | `ctest --preset host` |
 
 Each preset builds in its own directory, `build/<preset>`, inside the
 repository. Git ignores `build/`.
@@ -100,9 +100,11 @@ tests:
 | `consumer-configure`, `consumer-build`, `qemu-consumer` | An application in `test/consumer`, a CMake project of its own, takes the kernel in with `add_subdirectory()`, with a board and a `tsukumo_config.h` of its own, and runs on QEMU. It fails to compile without that board's `tsukumo_board.h`, to link without its `linker.ld`, and fails at run time unless the kernel uses its configuration. The three depend on one another, so a failed configure shows as one failed test. See [Using tsukumo-core as a library](library-structure.md). |
 | `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*` | `llvm-nm` reads the ELF of the `minimal-app` suite, an application that calls task APIs only, and `test/check_linked_symbols.cmake` fails if the ELF defines a symbol of an optional kernel module (event flags, mailboxes, semaphores, message buffers, mutexes, fixed-size and variable-size memory pools, task events, task exceptions, subsystems, cyclic handlers, alarm handlers, interrupt management). The `minimal-app` suite also fails if its task reads `mie` and finds the external interrupt enabled. The controls read an ELF that links the modules and fail unless it defines their API and tables: `minimal-app-symbols-control` reads the `event-flag` suite (event flags, and mailboxes through the runner), and one control each reads the `semaphore`, `message-buffer`, `mutex`, `fixed-memory-pool`, `variable-memory-pool`, `cyclic`, `alarm`, `task-event`, `task-exception`, `subsystem` and `interrupt` suites, so that the names in `unused_module_symbols` are known to match how `llvm-nm` writes them. `module-independence-<suite>` reads the `semaphore`, `message-buffer`, `mutex`, `fixed-memory-pool` and `variable-memory-pool` suites and fails if one of them defines a symbol of another of the five modules or of the interrupt management module. `cost-suite-links-cyclic-<suite>` and `cost-suite-links-alarm-<suite>` read the ELF of each cost suite that measures the timer handler (`mutex-cost`, `mbf-cost`, `timer-cost`, `timer-cost-max`) and fail unless it defines the cyclic handler table or the alarm handler table, because the budget has to hold with the scan of those tables (see `NEEDS` in `add_test_suite()`). When a kernel module becomes optional, add its symbols to `unused_module_symbols` in `test/CMakeLists.txt`. |
 | `sysconf-limits-test` | `kernel/sysconf.c` built again, with a different limit for every `CFN_MAX_*ID`, into a program of its own, `test/host/test_sysconf_limits.c`. The default limits repeat, so `host-tests` cannot tell a name that reports the limit of another object. It is a separate program because the limits are compile definitions. Run by the `host` preset. |
+| `taskballs-configure`, `taskballs-build`, `taskballs-play` | The [graphics demo](../../examples/taskballs/README.md) is built like the consumer, then played on QEMU with the ramfb display (see [Example applications](notes/run_qemu.md#example-applications)). The three depend on one another like the consumer tests, and the demo is built with the options of the preset (`TKERNEL_CHECK_CONST`, `TKERNEL_CHECK_ISR_STACK`, LTO, warnings as errors). |
 | `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on` | Two translation units that include the public headers directly, through the umbrella header, and through it with `TKERNEL_CHECK_CONST`, compile and link. The `host` preset runs each as a program. The RISC-V presets register each as `<name>-link`, which builds it, one at a time. |
 
-The trace tests, the self-test, the consumer tests, the `minimal-app-symbols`,
+The trace tests, the self-test, the consumer tests, the `taskballs-configure`,
+`taskballs-build` and `taskballs-play` tests, the `minimal-app-symbols`,
 `module-independence-*` and `cost-suite-links-*` tests and the `-link`
 checks are registered only when CMake finds QEMU, like the suites.
 
@@ -185,9 +187,11 @@ that is meant to pass also runs once on the host clock, as
 qemu-system-riscv32 -machine virt -bios none -nographic -kernel <suite ELF>
 ```
 
-These tests carry the label `host-clock`: `ctest -L host-clock` runs only them,
-and `ctest -LE host-clock` skips them. They run one at a time (CTest
-`RUN_SERIAL`), because a stalled host would stretch the guest's waits.
+These tests carry the label `host-clock`, and so does the graphics demo's
+`taskballs-play`, which runs only on the host clock.
+`ctest -L host-clock` runs only these tests, and `ctest -LE host-clock` skips
+them. They run one at a time (CTest `RUN_SERIAL`), because a stalled host
+would stretch the guest's waits.
 
 The cache variable `QEMU_ICOUNT_SHIFT` selects the clock:
 
