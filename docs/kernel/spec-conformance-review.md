@@ -101,7 +101,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 | PC unit test | A test case in `test/host/`, written with the Unity C test framework. The `host` preset builds it for the PC with AddressSanitizer and UBSan. It runs the kernel sources on a fake machine (`test/host/fakes.h`) that cannot switch stacks, so it checks kernel state and queues but not the values a woken task returns. The [testing guide](../developer/testing.md) explains how to run these tests. |
 | QEMU suite | A test program from `test/suites/` that runs the kernel on QEMU's RV32 `virt` machine. Suite `task-create` comes from `test/suites/task_create.c` and runs as the CTest `qemu-task-create`; the other names follow the same pattern. `task-context` stands for the fifteen `task-context-<case>` suites built from `test/suites/task_context.c`. |
 | Instruction-count clock, host clock | The two clocks QEMU runs the suites on, explained in [Guest clock and host-clock runs](../developer/testing.md#guest-clock-and-host-clock-runs). "Both clocks" means both runs. |
-| Preset | A configuration in `CMakePresets.json`. `debug` (`-O0`), `relwithdebinfo` (`-O2`) and `minsizerel` (`-Os`) build for RV32, and each has an `-lto` twin with link-time optimization. `host` builds the PC unit tests. Preset `<p>` builds in `../build/<p>`. |
+| Preset | A configuration in `CMakePresets.json`. `debug` (`-O0`), `relwithdebinfo` (`-O2`) and `minsizerel` (`-Os`) build for RV32, and each has an `-lto` twin with link-time optimization. `host` builds the PC unit tests. Preset `<p>` builds in `build/<p>`. |
 | Probe | A short program written for the review, in addition to the committed tests, to observe one behavior. |
 
 ## API inventory
@@ -359,7 +359,7 @@ presets and test commands in more detail.
    ```shell
    cmake --preset debug
    cmake --build --preset debug
-   ctest --test-dir ../build/debug --output-on-failure --no-tests=error
+   ctest --test-dir build/debug --output-on-failure --no-tests=error
    ```
 
 3. For focused target checks, run only the suites the inventory names:
@@ -379,10 +379,10 @@ configure the `debug` preset, save the snippet as `consumer.c`, and run from
 the repository root.
 
 ```shell
-clang --target=riscv32-unknown-none-elf -march=rv32imac -mabi=ilp32 -ffreestanding -nostdinc -Iinclude -I../build/debug/include -fsyntax-only consumer.c
+clang --target=riscv32-unknown-none-elf -march=rv32imac -mabi=ilp32 -ffreestanding -nostdinc -Iinclude -Ibuild/debug/include -fsyntax-only consumer.c
 ```
 
-`-I../build/debug/include` finds the generated `tk/typedef.h`. Each snippet
+`-Ibuild/debug/include` finds the generated `tk/typedef.h`. Each snippet
 reports the diagnostic its section describes. The interrupt-profile consumer
 in the [history](spec-conformance-history.md#the-interrupt-profile-flags-disagreed-with-the-exported-calls)
 now compiles. The history also has the standalone probe that reproduced the

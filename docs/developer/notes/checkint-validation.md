@@ -96,7 +96,7 @@ cmake --build --preset host
 ctest --preset host --output-on-failure
 cmake --preset debug -DQEMU_ICOUNT_SHIFT=5
 cmake --build --preset debug
-ctest --test-dir ../build/debug --output-on-failure
+ctest --test-dir build/debug --output-on-failure
 ```
 
 Repeat the cross build and CTest commands for the other five presets. To

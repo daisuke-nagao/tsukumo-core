@@ -145,6 +145,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The CMake presets build in `build/<preset>` inside the repository, which Git ignores, instead of `../build/<preset>`
+  beside it, so clones and worktrees that share a parent directory no longer share build directories
 - Take the board out of the kernel: the CLINT and PLIC base addresses, the number of PLIC sources, the highest PLIC
   priority and the frequency of `mtime` (the kernel tick is derived from it) are `TKM_BOARD_*` macros in the
   `tsukumo_board.h` of the board directory `TSUKUMO_BOARD_DIR` (an absolute path), by default `boards/qemu-virt`,

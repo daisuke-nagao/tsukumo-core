@@ -180,7 +180,7 @@ After configuring the `debug` preset, build the probe from the repository root
 and run it on the host clock and on the instruction-count clock:
 
 ```shell
-clang --target=riscv32-unknown-none-elf -march=rv32imac -mabi=ilp32 -mcmodel=medany -mno-relax -ffreestanding -nostdlib -nostdinc -O0 -Iinclude -I../build/debug/include -fuse-ld=lld -Wl,-T,ei-probe.ld ei-probe.c -o ei-probe.elf
+clang --target=riscv32-unknown-none-elf -march=rv32imac -mabi=ilp32 -mcmodel=medany -mno-relax -ffreestanding -nostdlib -nostdinc -O0 -Iinclude -Ibuild/debug/include -fuse-ld=lld -Wl,-T,ei-probe.ld ei-probe.c -o ei-probe.elf
 qemu-system-riscv32 -machine virt -bios none -nographic -kernel ei-probe.elf
 qemu-system-riscv32 -machine virt -bios none -nographic -kernel ei-probe.elf -icount shift=5,sleep=off
 ```

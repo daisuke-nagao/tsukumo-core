@@ -182,8 +182,8 @@ cmake --preset debug
 cmake --build --preset host
 ctest --preset host -V
 cmake --build --preset debug
-ctest --test-dir ../build/debug -R "^qemu-task-timer" -V --output-on-failure --no-tests=error
-ctest --test-dir ../build/debug -R "^qemu-wakeup-context" -V --output-on-failure --no-tests=error
+ctest --test-dir build/debug -R "^qemu-task-timer" -V --output-on-failure --no-tests=error
+ctest --test-dir build/debug -R "^qemu-wakeup-context" -V --output-on-failure --no-tests=error
 ```
 
 Keep `QEMU_ICOUNT_SHIFT=5`, the default, so that CTest registers both clocks.

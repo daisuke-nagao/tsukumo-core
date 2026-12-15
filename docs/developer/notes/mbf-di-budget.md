@@ -169,7 +169,7 @@ from a waiting sender, be longer.
 ```shell
 cmake --preset debug
 cmake --build --preset debug
-ctest --test-dir ../build/debug -V -R '^qemu-mbf-cost$'
+ctest --test-dir build/debug -V -R '^qemu-mbf-cost$'
 ```
 
 Each `mbf-cost:` line of the output is one count.

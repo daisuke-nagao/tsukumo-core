@@ -155,7 +155,7 @@ of the presets. The counts are the same in every run of a build.
 ```shell
 cmake --preset debug
 cmake --build --preset debug
-ctest --test-dir ../build/debug -V -R '^qemu-mutex-cost$'
+ctest --test-dir build/debug -V -R '^qemu-mutex-cost$'
 ```
 
 Each `mutex-cost:` line of the output is one count.

@@ -20,10 +20,10 @@ for each configuration and check `CMAKE_HOME_DIRECTORY` in its
 `CMakeCache.txt` to verify the source root. For example:
 
 ```shell
-cmake --preset relwithdebinfo -B ../build/division-relwithdebinfo
-cmake --build ../build/division-relwithdebinfo --target tsukumo-core-test-timer-wrap.elf
-cmake --preset release -B ../build/division-release-lto -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON
-cmake --build ../build/division-release-lto --target tsukumo-core-test-timer-wrap.elf
+cmake --preset relwithdebinfo -B build/division-relwithdebinfo
+cmake --build build/division-relwithdebinfo --target tsukumo-core-test-timer-wrap.elf
+cmake --preset release -B build/division-release-lto -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON
+cmake --build build/division-release-lto --target tsukumo-core-test-timer-wrap.elf
 ```
 
 Repeat with the assembly restored to confirm a successful link. The results

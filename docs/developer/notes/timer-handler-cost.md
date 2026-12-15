@@ -109,10 +109,10 @@ waits and the runner's one takes about 6.9% of a tick in `debug` and 2.1% in
    `qemu-timer-cost-max`, whose lines start with `timer-cost-max:`:
 
    ```shell
-   ctest --test-dir ../build/debug -R qemu-timer-cost -V
+   ctest --test-dir build/debug -R qemu-timer-cost -V
    ```
 
-   For `minsizerel`, use that preset name and `../build/minsizerel`.
+   For `minsizerel`, use that preset name and `build/minsizerel`.
 
 The suite is registered only when CMake finds QEMU at configure time and
 `QEMU_ICOUNT_SHIFT` is a number of 8 or less. The default is 5. Like
