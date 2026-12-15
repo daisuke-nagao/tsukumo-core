@@ -11,10 +11,12 @@
 # -DSYMBOLS=<;-list> [-DREQUIRED=<;-list>] -P check_linked_symbols.cmake
 #
 # The symbols are those that `llvm-nm --defined-only` lists for the ELF, of any
-# type, compared by name without the ".<suffix>" that the compiler may append. A
-# function that the link-time optimizer inlines everywhere leaves no symbol, so
-# list a symbol that stays (a table, an initializer) when a module has to be
-# shown present.
+# type but weak (W, w, V, v), compared by name without the ".<suffix>" that the
+# compiler may append. A weak symbol is no proof that a module is linked:
+# kernel/start.c defines an empty weak initializer for each optional module, and
+# the module's own strong definition replaces it. A function that the link-time
+# optimizer inlines everywhere leaves no symbol, so list a symbol that stays (a
+# table, an initializer) when a module has to be shown present.
 #
 # MODE=absent fails if the ELF defines any symbol of SYMBOLS; MODE=present fails
 # if it lacks any of them. Both list every offender. Every symbol of REQUIRED
@@ -33,6 +35,12 @@ if(NOT MODE STREQUAL "absent" AND NOT MODE STREQUAL "present")
   message(
     FATAL_ERROR
       "check_linked_symbols: MODE is \"${MODE}\", not \"absent\" or \"present\""
+  )
+endif()
+if(NOT SYMBOLS)
+  message(
+    FATAL_ERROR
+      "check_linked_symbols: SYMBOLS is empty, so the check would pass for nothing"
   )
 endif()
 if(NOT EXISTS "${ELF}")
@@ -58,9 +66,15 @@ endif()
 set(defined "")
 string(REGEX MATCHALL "[^\r\n]+" lines "${listing}")
 foreach(line IN LISTS lines)
-  if(line MATCHES "([^ ]+)$")
-    string(REGEX REPLACE "\\..*$" "" name "${CMAKE_MATCH_1}")
-    list(APPEND defined "${name}")
+  # The two patterns are not joined with AND: a MATCHES in a condition
+  # overwrites CMAKE_MATCH_n.
+  if(line MATCHES "^[0-9a-fA-F]+ ([A-Za-z]) ([^ ]+)$")
+    set(type "${CMAKE_MATCH_1}")
+    set(symbol "${CMAKE_MATCH_2}")
+    if(NOT type MATCHES "[WwVv]")
+      string(REGEX REPLACE "\\..*$" "" name "${symbol}")
+      list(APPEND defined "${name}")
+    endif()
   endif()
 endforeach()
 list(LENGTH defined count)
