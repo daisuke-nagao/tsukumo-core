@@ -98,10 +98,12 @@ tests:
 | `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-interrupt-depth-<n>-trace` | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the PLIC completions of each case against the set it keeps for the suite. |
 | `interrupt-completion-trace-self-test` | The self-test of that script. It runs no QEMU. |
 | `consumer-configure`, `consumer-build`, `qemu-consumer` | An application in `test/consumer`, a CMake project of its own, takes the kernel in with `add_subdirectory()`, with a board and a `tsukumo_config.h` of its own, and runs on QEMU. It fails to compile without that board's `tsukumo_board.h`, to link without its `linker.ld`, and fails at run time unless the kernel uses its configuration. The three depend on one another, so a failed configure shows as one failed test. See [Using tsukumo-core as a library](library-structure.md). |
+| `minimal-app-symbols`, `minimal-app-symbols-control` | `llvm-nm` reads the ELF of the `minimal-app` suite, an application that calls task APIs only, and `test/check_linked_symbols.cmake` fails if the ELF defines a symbol of an optional kernel module (event flags, mailboxes). The control reads the ELF of the `event-flag` suite and fails unless it defines symbols of both modules, so that the first test cannot pass because it reads no symbols. When a kernel module becomes optional, add its symbols to `unused_module_symbols` in `test/CMakeLists.txt`. |
 | `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on` | Two translation units that include the public headers directly, through the umbrella header, and through it with `TKERNEL_CHECK_CONST`, compile and link. The `host` preset runs each as a program. The RISC-V presets register each as `<name>-link`, which builds it, one at a time. |
 
-The trace tests, the self-test, the consumer tests and the `-link` checks are registered only when
-CMake finds QEMU, like the suites.
+The trace tests, the self-test, the consumer tests, the `minimal-app-symbols`
+tests and the `-link` checks are registered only when CMake finds QEMU, like the
+suites.
 
 ### Building with TKERNEL_CHECK_CONST off
 

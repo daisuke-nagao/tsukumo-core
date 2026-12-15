@@ -62,10 +62,14 @@ target_compile_options(
 target_compile_features(test-runner PRIVATE c_std_11)
 
 # add_test_suite(<name> SOURCES <files>... [WRAP <symbols>...] [ICOUNT_ONLY]
-# [EXPECT_FAIL OUTPUT_REGEX <regex> [FAIL_REGEX <regex>]])
+# [NO_RUNNER] [EXPECT_FAIL OUTPUT_REGEX <regex> [FAIL_REGEX <regex>]])
 #
 # WRAP links the ELF with --wrap for each symbol, for a suite that replaces a
 # kernel function with a test-only wrapper (__wrap_<symbol>).
+#
+# NO_RUNNER does not link the test runner and Unity into the ELF. The runner
+# calls tk_cre_mbx(), and an OBJECT library is linked whole, so a suite that
+# needs an ELF without the mailbox module cannot link it.
 #
 # ICOUNT_ONLY is for a suite that reads minstret. QEMU counts instructions in
 # minstret only under -icount; on the host clock it returns host timer ticks, a
@@ -89,7 +93,7 @@ target_compile_features(test-runner PRIVATE c_std_11)
 #   the summary. It is one regex because PASS_REGULAR_EXPRESSION entries are
 #   alternatives, not a conjunction; chain the expected lines with ".*".
 function(add_test_suite name)
-  cmake_parse_arguments(SUITE "EXPECT_FAIL;ICOUNT_ONLY"
+  cmake_parse_arguments(SUITE "EXPECT_FAIL;ICOUNT_ONLY;NO_RUNNER"
                         "OUTPUT_REGEX;FAIL_REGEX" "SOURCES;WRAP" ${ARGN})
   # An empty or misspelled OUTPUT_REGEX would register a -output test that
   # passes on any output, which is worse than no test.
@@ -102,7 +106,9 @@ function(add_test_suite name)
   endif()
   set(elf ${PROJECT_NAME}-test-${name}.elf)
   add_bare_metal_executable(${elf} SOURCES ${SUITE_SOURCES})
-  target_link_libraries(${elf} PRIVATE test-runner unity::framework)
+  if(NOT SUITE_NO_RUNNER)
+    target_link_libraries(${elf} PRIVATE test-runner unity::framework)
+  endif()
   # The shared test headers (runner.h, qemu_virt.h, ...), by bare name.
   target_include_directories(${elf} BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   # panic.h, for the suites that replace tkmc_panic().
@@ -580,6 +586,87 @@ add_test_suite(wakeup-context SOURCES suites/wakeup_context.c panic_fail.c WRAP
 # Which trap makes a task switch: the test-only link wrap of schedule() keeps
 # the mcause of the trap that ran it.
 add_test_suite(timer-switch SOURCES suites/timer_switch.c WRAP schedule)
+
+# An application that uses task APIs only boots and runs; it has no test runner
+# (the runner calls tk_cre_mbx()), so its ELF links only what the application
+# refers to. The kernel modules it does not use must leave no symbol in that
+# ELF. check_linked_symbols.cmake reads the symbols with llvm-nm, which has to
+# come with the compiler: an unreadable ELF must fail the test, not pass it.
+add_test_suite(minimal-app NO_RUNNER SOURCES suites/minimal_app.c OUTPUT_REGEX
+               "MINIMAL APP OK")
+if(QEMU_EXECUTABLE)
+  get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
+  find_program(
+    LLVM_NM llvm-nm
+    HINTS "${compiler_dir}" "C:/Program Files/LLVM/bin"
+    NO_CMAKE_FIND_ROOT_PATH)
+  if(NOT LLVM_NM)
+    message(
+      FATAL_ERROR
+        "llvm-nm not found. The tests minimal-app-symbols* read the symbols of "
+        "the ELFs with it; put it in the directory of ${CMAKE_C_COMPILER} or "
+        "pass -DLLVM_NM=<path>.")
+  endif()
+
+  # Every symbol that the source file of an optional kernel module defines,
+  # including its private ones, so that the module is shown absent as a whole. A
+  # ticket that makes another module optional adds its symbol list here and to
+  # the list unused_module_symbols, which minimal-app-symbols reads.
+  set(unused_module_symbols "")
+
+  # The initializers tkmc_init_flgcb and tkmc_init_mbxcb are not listed:
+  # kernel/start.c defines an empty weak one for each module, so an ELF has the
+  # name whether or not the module is linked, as a local symbol under LTO.
+
+  # kernel/event_flag.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_flg
+    tk_set_flg
+    tk_clr_flg
+    tk_wai_flg
+    tkmc_flgcbs
+    tkmc_free_flgcb
+    check_ptn)
+
+  # kernel/mailbox.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_mbx
+    tk_del_mbx
+    tk_snd_mbx
+    tk_rcv_mbx
+    tkmc_mbxcbs
+    tkmc_free_mbxcb
+    insert_msg_fifo
+    insert_msg_pri
+    make_waiter_ready
+    msg_from_link
+    msg_link
+    pop_waiting_receiver)
+
+  # The ELFs are built by the normal build and these tests only read them, so
+  # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
+  add_test(
+    NAME minimal-app-symbols
+    COMMAND
+      ${CMAKE_COMMAND}
+      -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-minimal-app.elf> -DNM=${LLVM_NM}
+      -DMODE=absent "-DSYMBOLS=${unused_module_symbols}" -DREQUIRED=tk_cre_tsk
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+  # The control: the event-flag suite uses event flags and the runner uses
+  # mailboxes, so these symbols are defined in its ELF. It shows that the absent
+  # check above can see them, so that its pass is not a vacuous one.
+  add_test(
+    NAME minimal-app-symbols-control
+    COMMAND
+      ${CMAKE_COMMAND} -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-event-flag.elf>
+      -DNM=${LLVM_NM} -DMODE=present
+      "-DSYMBOLS=tk_cre_flg;tkmc_flgcbs;tkmc_mbxcbs" -DREQUIRED=tk_cre_tsk -P
+      ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+endif()
 
 # An application outside this build that takes the kernel in with
 # add_subdirectory() and gives it a board of its own (test/consumer). It is a

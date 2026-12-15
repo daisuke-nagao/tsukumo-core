@@ -22,6 +22,21 @@
 #include "timer.h"
 
 /*
+ * Empty weak definitions of the initializers of the optional modules. The
+ * linker takes an object file out of a static library only to define a symbol
+ * that is still undefined, so these definitions do not link the modules. If the
+ * application calls an API of a module, the linker takes in the module's object
+ * file, and its strong definition replaces the empty one: the module is linked,
+ * and initialized below, only if the application uses it. An application that
+ * uses neither module carries none of their code and control blocks.
+ *
+ * Do not make these definitions strong: an application that uses a module
+ * would then fail to link, with a duplicate symbol.
+ */
+__attribute__((weak)) void tkmc_init_flgcb(void) {}
+__attribute__((weak)) void tkmc_init_mbxcb(void) {}
+
+/*
  * Clears the .bss section by setting all memory within the section to zero.
  * This ensures that uninitialized global and static variables are set to their
  * default values.

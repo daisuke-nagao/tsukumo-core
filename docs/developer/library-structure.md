@@ -109,6 +109,32 @@ To write a board of your own, copy the files of `boards/qemu-virt` and change
 them. The consumer test shows a board that includes the QEMU `virt` files and
 adds a marker to each.
 
+## Kernel modules that are linked only when used
+
+The kernel library is a static library, and the linker takes an object file out
+of a static library only when the application refers to a symbol in it. The
+kernel uses this to leave out the modules that the application does not use:
+
+| Module | Linked when the application calls |
+| --- | --- |
+| Event flags (`event_flag.c`) | `tk_cre_flg`, `tk_set_flg`, `tk_clr_flg` or `tk_wai_flg` |
+| Mailboxes (`mailbox.c`) | `tk_cre_mbx`, `tk_del_mbx`, `tk_snd_mbx` or `tk_rcv_mbx` |
+
+The application needs no setting for this, and its CMake stays
+`add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` calls the
+initializer of each of these modules. `kernel/start.c` defines an empty weak
+version of each initializer, which does not make the linker take the module in;
+when the application uses the module, the module's own definition replaces the
+empty one. The other modules (tasks, the timer, semaphores, message buffers,
+mutexes, cyclic handlers and interrupt management) are still always linked.
+
+Linking the kernel with `--whole-archive`, or compiling its sources into your
+executable, links every module.
+
+The `minimal-app-symbols` test checks that an application that calls task APIs
+only has none of these modules' symbols (see
+[Other CTest tests](testing.md#other-ctest-tests)).
+
 ## The configuration
 
 The limits of the kernel are the `CFN_*` macros of
