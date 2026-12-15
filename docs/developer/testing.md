@@ -101,9 +101,9 @@ tests:
 | `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*` | `llvm-nm` reads the ELF of the `minimal-app` suite, an application that calls task APIs only, and `test/check_linked_symbols.cmake` fails if the ELF defines a symbol of an optional kernel module (event flags, mailboxes, semaphores, message buffers, mutexes, cyclic handlers). The controls read an ELF that links the modules and fail unless it defines their API and tables: `minimal-app-symbols-control` reads the `event-flag` suite (event flags, and mailboxes through the runner), and one control each reads the `semaphore`, `message-buffer`, `mutex` and `cyclic` suites, so that the names in `unused_module_symbols` are known to match how `llvm-nm` writes them. `module-independence-<suite>` reads the `semaphore`, `message-buffer` and `mutex` suites and fails if one of them defines a symbol of another of the three modules. `cost-suite-links-cyclic-<suite>` reads the ELF of each cost suite that measures the timer handler (`mutex-cost`, `mbf-cost`, `timer-cost`, `timer-cost-max`) and fails unless it defines the cyclic handler table, because the budget has to hold with the scan of that table (see `NEEDS` in `add_test_suite()`). When a kernel module becomes optional, add its symbols to `unused_module_symbols` in `test/CMakeLists.txt`. |
 | `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on` | Two translation units that include the public headers directly, through the umbrella header, and through it with `TKERNEL_CHECK_CONST`, compile and link. The `host` preset runs each as a program. The RISC-V presets register each as `<name>-link`, which builds it, one at a time. |
 
-The trace tests, the self-test, the consumer tests, the `minimal-app-symbols`
-tests and the `-link` checks are registered only when CMake finds QEMU, like the
-suites.
+The trace tests, the self-test, the consumer tests, the `minimal-app-symbols`,
+`module-independence-*` and `cost-suite-links-cyclic-*` tests and the `-link`
+checks are registered only when CMake finds QEMU, like the suites.
 
 ### Building with TKERNEL_CHECK_CONST off
 

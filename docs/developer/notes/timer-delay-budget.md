@@ -56,9 +56,10 @@ kernel tick at the default instruction-clock shift of 5. The cost suites
 count only the instructions in the handler. Trap entry, register saves,
 `schedule()` and task switches are outside the measurement, and so are the
 cyclic handlers that the handler calls: the cases create none, so only the
-scan of the empty cyclic handler table is counted. The cost suites link the
-cyclic handler module for that scan, which the kernel leaves out of an
-application that creates no cyclic handler (`cost-suite-links-cyclic-*` checks
+scan of the empty cyclic handler table is counted. The suites that measure the
+timer handler (`mutex-cost`, `mbf-cost`, `timer-cost` and `timer-cost-max`)
+link the cyclic handler module for that scan, which the kernel leaves out of an
+application that calls none of its APIs (`cost-suite-links-cyclic-*` checks
 it).
 
 The budget is that count at any `-icount` shift. The handler spends the same

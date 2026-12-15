@@ -70,7 +70,9 @@ target_compile_features(test-runner PRIVATE c_std_11)
 #
 # NEEDS links the ELF with -u for each symbol, which takes in the kernel module
 # that defines it although the suite never calls it (see the optional modules
-# below).
+# below). The tests cost-suite-links-cyclic-* read tkmc_cyccbs as the sign that
+# the strong tkmc_run_cyclic_handlers is linked, which holds because both are
+# defined in kernel/cyclic.c.
 #
 # NO_RUNNER does not link the test runner and Unity into the ELF. The runner
 # calls tk_cre_mbx(), and an OBJECT library is linked whole, so a suite that
