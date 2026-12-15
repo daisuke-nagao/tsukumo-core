@@ -121,24 +121,15 @@ kernel uses this to leave out the modules that the application does not use:
 | Mailboxes (`mailbox.c`) | `tk_cre_mbx`, `tk_del_mbx`, `tk_snd_mbx` or `tk_rcv_mbx` |
 
 The application needs no setting for this, and its CMake stays
-`add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` refers to the
-initializer of each of these modules weakly, which does not make the linker
-take the module in, and calls the initializer only if the module is linked. The
-other modules (tasks, the timer, semaphores, message buffers, mutexes, cyclic
-handlers and interrupt management) are still always linked.
+`add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` calls the
+initializer of each of these modules. `kernel/start.c` defines an empty weak
+version of each initializer, which does not make the linker take the module in;
+when the application uses the module, the module's own definition replaces the
+empty one. The other modules (tasks, the timer, semaphores, message buffers,
+mutexes, cyclic handlers and interrupt management) are still always linked.
 
-Two things break this:
-
-- Linking the kernel with `--whole-archive`, or compiling its sources into your
-  executable, links every module.
-- A weak function's address is loaded through a `.got` entry. The entry must
-  hold the address when the kernel starts, or the kernel skips the
-  initialization of a linked module and its API fails. So keep `.got` outside
-  the range from `_bss_start` to `_bss_end`, which the kernel clears at boot,
-  and load it with the rest of the image: a board that copies only `.data`
-  from ROM to RAM must copy `.got` too. `boards/qemu-virt/linker.ld` has no
-  `.got` rule, so the linker places the section after the last output section,
-  and QEMU loads it with the ELF.
+Linking the kernel with `--whole-archive`, or compiling its sources into your
+executable, links every module.
 
 The `minimal-app-symbols` test checks that an application that calls task APIs
 only has none of these modules' symbols (see

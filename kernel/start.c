@@ -22,20 +22,18 @@
 #include "timer.h"
 
 /*
- * The initializer of an optional module is a weak reference. The linker takes
- * an object file out of the static library only for a strong reference, so the
- * module is linked, and initialized here, only if the application calls one of
- * its APIs. Otherwise the address is 0 and the module's code and control
- * blocks stay out of the image. Do not call an initializer without the check,
- * and do not make the reference strong: either links the module in always.
+ * Empty weak definitions of the initializers of the optional modules. The
+ * linker takes an object file out of a static library only to define a symbol
+ * that is still undefined, so these definitions do not link the modules. If the
+ * application calls an API of a module, the linker takes in the module's object
+ * file, and its strong definition replaces the empty one: the module is linked,
+ * and initialized below, only if the application uses it. An application that
+ * uses neither module carries none of their code and control blocks.
  *
- * The compiler loads the address of a weak function through a .got entry, and
- * the linker script places .got outside .bss. If a board's linker script put
- * .got inside .bss, clear_bss() would zero the entry and the initializer of a
- * linked module would be skipped.
+ * Do not make these definitions strong: that links the modules in always.
  */
-#pragma weak tkmc_init_flgcb
-#pragma weak tkmc_init_mbxcb
+__attribute__((weak)) void tkmc_init_flgcb(void) {}
+__attribute__((weak)) void tkmc_init_mbxcb(void) {}
 
 /*
  * Clears the .bss section by setting all memory within the section to zero.
@@ -72,14 +70,10 @@ void tkmc_start(int a0, const void *dtb) {
 
   /* Initialize the Task Control Block (TCB) system. */
   tkmc_init_tcb();
-  if (tkmc_init_flgcb) {
-    tkmc_init_flgcb();
-  }
+  tkmc_init_flgcb();
   tkmc_init_semcb();
   tkmc_init_timer();
-  if (tkmc_init_mbxcb) {
-    tkmc_init_mbxcb();
-  }
+  tkmc_init_mbxcb();
   tkmc_init_mbfcb();
   tkmc_init_mtxcb();
   tkmc_init_cyccb();
