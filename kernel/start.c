@@ -35,6 +35,9 @@
  */
 __attribute__((weak)) void tkmc_init_flgcb(void) {}
 __attribute__((weak)) void tkmc_init_mbxcb(void) {}
+__attribute__((weak)) void tkmc_init_semcb(void) {}
+__attribute__((weak)) void tkmc_init_mbfcb(void) {}
+__attribute__((weak)) void tkmc_init_mtxcb(void) {}
 
 /*
  * Clears the .bss section by setting all memory within the section to zero.

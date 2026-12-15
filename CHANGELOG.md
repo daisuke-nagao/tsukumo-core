@@ -145,9 +145,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The kernel links the event flag module (`event_flag.c`) and the mailbox module (`mailbox.c`) only when the
-  application calls one of their APIs. `tkmc_start()` initializes a module only if it is linked, so an application that
-  uses neither carries none of their code and control blocks (see
+- The kernel links the event flag, mailbox, semaphore, message buffer and mutex modules (`event_flag.c`, `mailbox.c`,
+  `semaphore.c`, `message_buffer.c` and `mutex.c`) only when the application calls one of their APIs. `tkmc_start()`
+  initializes a module only if it is linked, and the task code does not call into the semaphore, message buffer and
+  mutex modules unless they are linked, so an application that uses none of them carries none of their code and control
+  blocks (see
   [Kernel modules that are linked only when used](docs/developer/library-structure.md#kernel-modules-that-are-linked-only-when-used))
 - The CMake presets build in `build/<preset>` inside the repository, which Git ignores, instead of `../build/<preset>`
   beside it, so clones and worktrees that share a parent directory no longer share build directories
