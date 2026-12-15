@@ -35,6 +35,7 @@
  * linked module would be skipped.
  */
 #pragma weak tkmc_init_flgcb
+#pragma weak tkmc_init_mbxcb
 
 /*
  * Clears the .bss section by setting all memory within the section to zero.
@@ -76,7 +77,9 @@ void tkmc_start(int a0, const void *dtb) {
   }
   tkmc_init_semcb();
   tkmc_init_timer();
-  tkmc_init_mbxcb();
+  if (tkmc_init_mbxcb) {
+    tkmc_init_mbxcb();
+  }
   tkmc_init_mbfcb();
   tkmc_init_mtxcb();
   tkmc_init_cyccb();

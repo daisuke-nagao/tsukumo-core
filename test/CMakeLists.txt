@@ -62,10 +62,14 @@ target_compile_options(
 target_compile_features(test-runner PRIVATE c_std_11)
 
 # add_test_suite(<name> SOURCES <files>... [WRAP <symbols>...] [ICOUNT_ONLY]
-# [EXPECT_FAIL OUTPUT_REGEX <regex> [FAIL_REGEX <regex>]])
+# [NO_RUNNER] [EXPECT_FAIL OUTPUT_REGEX <regex> [FAIL_REGEX <regex>]])
 #
 # WRAP links the ELF with --wrap for each symbol, for a suite that replaces a
 # kernel function with a test-only wrapper (__wrap_<symbol>).
+#
+# NO_RUNNER does not link the test runner and Unity into the ELF. The runner
+# calls tk_cre_mbx(), and an OBJECT library is linked whole, so a suite that
+# needs an ELF without the mailbox module cannot link it.
 #
 # ICOUNT_ONLY is for a suite that reads minstret. QEMU counts instructions in
 # minstret only under -icount; on the host clock it returns host timer ticks, a
@@ -89,7 +93,7 @@ target_compile_features(test-runner PRIVATE c_std_11)
 #   the summary. It is one regex because PASS_REGULAR_EXPRESSION entries are
 #   alternatives, not a conjunction; chain the expected lines with ".*".
 function(add_test_suite name)
-  cmake_parse_arguments(SUITE "EXPECT_FAIL;ICOUNT_ONLY"
+  cmake_parse_arguments(SUITE "EXPECT_FAIL;ICOUNT_ONLY;NO_RUNNER"
                         "OUTPUT_REGEX;FAIL_REGEX" "SOURCES;WRAP" ${ARGN})
   # An empty or misspelled OUTPUT_REGEX would register a -output test that
   # passes on any output, which is worse than no test.
@@ -102,7 +106,9 @@ function(add_test_suite name)
   endif()
   set(elf ${PROJECT_NAME}-test-${name}.elf)
   add_bare_metal_executable(${elf} SOURCES ${SUITE_SOURCES})
-  target_link_libraries(${elf} PRIVATE test-runner unity::framework)
+  if(NOT SUITE_NO_RUNNER)
+    target_link_libraries(${elf} PRIVATE test-runner unity::framework)
+  endif()
   # The shared test headers (runner.h, qemu_virt.h, ...), by bare name.
   target_include_directories(${elf} BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   # panic.h, for the suites that replace tkmc_panic().
@@ -586,7 +592,7 @@ add_test_suite(timer-switch SOURCES suites/timer_switch.c WRAP schedule)
 # refers to. The kernel modules it does not use must leave no symbol in that
 # ELF. check_linked_symbols.cmake reads the symbols with llvm-nm, which has to
 # come with the compiler: an unreadable ELF must fail the test, not pass it.
-add_test_suite(minimal-app SOURCES suites/minimal_app.c OUTPUT_REGEX
+add_test_suite(minimal-app NO_RUNNER SOURCES suites/minimal_app.c OUTPUT_REGEX
                "MINIMAL APP OK")
 if(QEMU_EXECUTABLE)
   get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
@@ -620,6 +626,24 @@ if(QEMU_EXECUTABLE)
     tkmc_free_flgcb
     tkmc_init_flgcb
     check_ptn)
+
+  # kernel/mailbox.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_mbx
+    tk_del_mbx
+    tk_snd_mbx
+    tk_rcv_mbx
+    tkmc_mbxcbs
+    tkmc_free_mbxcb
+    tkmc_init_mbxcb
+    insert_msg_fifo
+    insert_msg_pri
+    make_waiter_ready
+    msg_from_link
+    msg_link
+    pop_waiting_receiver)
 
   # The ELFs are built by the normal build and these tests only read them, so
   # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
