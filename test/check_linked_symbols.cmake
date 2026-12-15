@@ -16,7 +16,7 @@
 # kernel/start.c defines an empty weak initializer for each optional module, and
 # the module's own strong definition replaces it. A function that the link-time
 # optimizer inlines everywhere leaves no symbol, so list a symbol that stays (a
-# table, an initializer) when a module has to be shown present.
+# table) when a module has to be shown present.
 #
 # MODE=absent fails if the ELF defines any symbol of SYMBOLS; MODE=present fails
 # if it lacks any of them. Both list every offender. Every symbol of REQUIRED

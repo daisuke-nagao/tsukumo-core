@@ -664,8 +664,7 @@ if(QEMU_EXECUTABLE)
     COMMAND
       ${CMAKE_COMMAND} -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-event-flag.elf>
       -DNM=${LLVM_NM} -DMODE=present
-      "-DSYMBOLS=tk_cre_flg;tkmc_flgcbs;tkmc_init_flgcb;tkmc_mbxcbs;tkmc_init_mbxcb"
-      -DREQUIRED=tk_cre_tsk -P
+      "-DSYMBOLS=tk_cre_flg;tkmc_flgcbs;tkmc_mbxcbs" -DREQUIRED=tk_cre_tsk -P
       ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
 endif()
 
