@@ -145,11 +145,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The kernel links the event flag, mailbox, semaphore, message buffer, mutex and cyclic handler modules
-  (`event_flag.c`, `mailbox.c`, `semaphore.c`, `message_buffer.c`, `mutex.c` and `cyclic.c`) only when the application
-  calls one of their APIs. `tkmc_start()` initializes a module only if it is linked, and the task code and the timer
-  handler do not call into the semaphore, message buffer, mutex and cyclic handler modules unless they are linked, so an
-  application that uses none of them carries none of their code and control blocks (see
+- The kernel links the event flag, mailbox, semaphore, message buffer, mutex, cyclic handler and interrupt management
+  modules (`event_flag.c`, `mailbox.c`, `semaphore.c`, `message_buffer.c`, `mutex.c`, `cyclic.c` and `intctl.c`) only
+  when the application calls one of their APIs. `tkmc_start()` initializes a module only if it is linked, and the task
+  code, the timer handler and the external-interrupt entry do not call into the semaphore, message buffer, mutex, cyclic
+  handler and interrupt management modules unless they are linked, so an application that uses none of them carries none
+  of their code and control blocks. The boot code no longer enables the external interrupt (`mie.MEIE`): the interrupt
+  management module does, so a system without it accepts no external interrupt (see
   [Kernel modules that are linked only when used](docs/developer/library-structure.md#kernel-modules-that-are-linked-only-when-used))
 - The CMake presets build in `build/<preset>` inside the repository, which Git ignores, instead of `../build/<preset>`
   beside it, so clones and worktrees that share a parent directory no longer share build directories

@@ -740,6 +740,32 @@ if(QEMU_EXECUTABLE)
     call_handler_as_isr
     first_time_after)
 
+  # kernel/intctl.c. The hooks that start.S calls
+  # (tkmc_prepare_external_interrupt, tkmc_finish_external_interrupt and
+  # tkmc_invalid_ret_int) are listed: start.S defines a weak default of each,
+  # which has the type W in the ELF even under LTO, and the checker ignores weak
+  # symbols.
+  list(
+    APPEND
+    unused_module_symbols
+    tk_def_int
+    EnableInt
+    DisableInt
+    CheckInt
+    ClearInt
+    EndOfInt
+    tkmc_active_interrupt_context
+    tkmc_prepare_external_interrupt
+    tkmc_finish_external_interrupt
+    tkmc_invalid_ret_int
+    tk_ret_int
+    tkmc_ret_int_from_sp
+    tkmc_complete_external_interrupt
+    is_enabled
+    is_intno
+    s_handlers
+    set_enabled)
+
   # The hooks that task.c and timer.c call into these modules
   # (tkmc_sem_serve_waiters, tkmc_mbf_send_waiting_messages, tkmc_mtx_* and
   # tkmc_run_cyclic_handlers) are not listed, for the reason the initializers
@@ -770,7 +796,9 @@ if(QEMU_EXECUTABLE)
     control IN
     ITEMS "semaphore|tk_cre_sem;tkmc_semcbs"
           "message-buffer|tk_cre_mbf;tkmc_mbfcbs"
-          "mutex|tk_cre_mtx;tkmc_mtxcbs" "cyclic|tk_cre_cyc;tkmc_cyccbs")
+          "mutex|tk_cre_mtx;tkmc_mtxcbs"
+          "cyclic|tk_cre_cyc;tkmc_cyccbs"
+          "interrupt|tk_def_int;tkmc_active_interrupt_context")
     string(REPLACE "|" ";" control "${control}")
     list(GET control 0 control_suite)
     list(REMOVE_AT control 0)

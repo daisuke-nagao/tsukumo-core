@@ -70,6 +70,10 @@ extern UD host_mtime_advance_after_low_read;
 // found them, on every path out.
 extern BOOL host_interrupts_enabled(void);
 
+// How many times the kernel has enabled the external interrupt in mie since
+// host_reset() (tkmc_enable_external_interrupt(), which start.S defines).
+extern UINT host_external_interrupt_enable_count(void);
+
 // Compatibility C entry for host interrupt tests. The RV32 trap entry calls
 // prepare/finish directly.
 extern void host_external_interrupt(void);

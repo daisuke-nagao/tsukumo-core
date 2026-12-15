@@ -19,6 +19,12 @@
 
 enum { QUIET_SOURCE = 12 };
 
+// start.S leaves mie.MEIE off, so that a system without this module accepts no
+// external interrupt; boot turns it on here, once.
+static void test_init_intctl_enables_the_external_interrupt_once(void) {
+  TEST_ASSERT_EQUAL_UINT(1, host_external_interrupt_enable_count());
+}
+
 static void
 test_external_interrupt_with_no_source_calls_no_handler_and_completes_nothing(
     void) {
@@ -330,6 +336,7 @@ void run_intctl_tests(void) {
   RUN_TEST(test_enable_int_sets_source_at_its_level_for_profile_driver);
   RUN_TEST(test_enable_int_ignores_bad_number_or_level_without_register_access);
   RUN_TEST(test_tk_def_int_refused_definition_keeps_old_handler);
+  RUN_TEST(test_init_intctl_enables_the_external_interrupt_once);
   RUN_TEST(test_tk_def_int_refuses_call_in_isr_state);
   RUN_TEST(test_disable_int_in_handler_still_completes_source);
   RUN_TEST(test_default_handler_completes_source_before_switching_it_off);
