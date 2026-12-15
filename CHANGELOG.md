@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add TASKBALLS, an example graphics demo on QEMU's `ramfb` display in which each ball is a task, with a linker
   script of its own that adds a `.framebuffer` section to the board's (see
   [examples/taskballs/README.md](examples/taskballs/README.md))
+- Add HOSHIFURI, an example terminal game that runs on QEMU and combines the UART receive interrupt, mailboxes,
+  event flags, semaphores and the UTC system time (see [examples/hoshifuri/README.md](examples/hoshifuri/README.md))
 
 ## [0.1.0] - 2026-12-22
 

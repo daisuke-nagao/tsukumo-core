@@ -5,8 +5,8 @@
 # The tests of tsukumo-core. The top-level CMakeLists.txt adds this directory
 # when TSUKUMO_CORE_BUILD_TESTS is on. A toolchain file makes it the RISC-V
 # build, with a QEMU ELF for each suite; without one it is the PC build, which
-# holds the unit tests of the kernel logic and of the graphics demo's
-# kernel-free modules (see the host preset).
+# holds the unit tests of the kernel logic and of the kernel-free modules of the
+# graphics demo and the example game (see the host preset).
 
 # download external libraries by using FetchContent
 include(FetchContent)
@@ -23,6 +23,10 @@ if(NOT CMAKE_CROSSCOMPILING)
   # Unity and the tk/typedef.h that host/ has made available.
   add_subdirectory(${PROJECT_SOURCE_DIR}/examples/taskballs/test
                    ${CMAKE_CURRENT_BINARY_DIR}/taskballs)
+  # The PC unit tests of the example game's kernel-free modules. They use the
+  # Unity and the tk/typedef.h that host/ has made available.
+  add_subdirectory(${PROJECT_SOURCE_DIR}/examples/hoshifuri/test
+                   ${CMAKE_CURRENT_BINARY_DIR}/hoshifuri)
   return()
 endif()
 
@@ -1198,6 +1202,51 @@ if(QEMU_EXECUTABLE)
                taskballs-built
                TIMEOUT
                90
+               RUN_SERIAL
+               TRUE
+               LABELS
+               host-clock)
+endif()
+
+# The example game (examples/hoshifuri), built like the consumer and played on
+# QEMU with scripted keyboard input by its test/play.cmake. The play runs on the
+# host clock (the game reads the RTC), so it carries the host-clock label and
+# runs alone, like the other host-clock tests. The game is built with the
+# options of this build's preset (constness check, interrupt stack check, LTO,
+# warnings as errors), so that each preset checks it as it checks the suites.
+if(QEMU_EXECUTABLE)
+  set(hoshifuri_example_dir ${CMAKE_CURRENT_SOURCE_DIR}/../examples/hoshifuri)
+  set(hoshifuri_dir ${CMAKE_CURRENT_BINARY_DIR}/hoshifuri)
+  add_test(
+    NAME hoshifuri-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${hoshifuri_example_dir} -B ${hoshifuri_dir} -G
+      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
+      -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
+      -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
+  add_test(NAME hoshifuri-build COMMAND ${CMAKE_COMMAND} --build
+                                        ${hoshifuri_dir})
+  add_test(
+    NAME hoshifuri-quit-from-title
+    COMMAND
+      ${CMAKE_COMMAND} -DQEMU=${QEMU_EXECUTABLE}
+      -DELF=${hoshifuri_dir}/hoshifuri.elf -DKEYS=q
+      -DINPUT=${hoshifuri_dir}/quit-keys.txt -P
+      ${hoshifuri_example_dir}/test/play.cmake)
+  set_tests_properties(hoshifuri-configure PROPERTIES FIXTURES_SETUP
+                                                      hoshifuri-configured)
+  set_tests_properties(
+    hoshifuri-build PROPERTIES FIXTURES_REQUIRED hoshifuri-configured
+                               FIXTURES_SETUP hoshifuri-built)
+  set_tests_properties(
+    hoshifuri-quit-from-title
+    PROPERTIES FIXTURES_REQUIRED
+               hoshifuri-built
+               TIMEOUT
+               30
                RUN_SERIAL
                TRUE
                LABELS
