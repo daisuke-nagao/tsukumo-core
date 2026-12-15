@@ -614,6 +614,10 @@ if(QEMU_EXECUTABLE)
   # the list unused_module_symbols, which minimal-app-symbols reads.
   set(unused_module_symbols "")
 
+  # The initializers tkmc_init_flgcb and tkmc_init_mbxcb are not listed:
+  # kernel/start.c defines an empty weak one for each module, so an ELF has the
+  # name whether or not the module is linked, as a local symbol under LTO.
+
   # kernel/event_flag.c
   list(
     APPEND
@@ -624,7 +628,6 @@ if(QEMU_EXECUTABLE)
     tk_wai_flg
     tkmc_flgcbs
     tkmc_free_flgcb
-    tkmc_init_flgcb
     check_ptn)
 
   # kernel/mailbox.c
@@ -637,7 +640,6 @@ if(QEMU_EXECUTABLE)
     tk_rcv_mbx
     tkmc_mbxcbs
     tkmc_free_mbxcb
-    tkmc_init_mbxcb
     insert_msg_fifo
     insert_msg_pri
     make_waiter_ready
