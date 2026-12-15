@@ -11,7 +11,10 @@
 # -DSYMBOLS=<;-list> [-DREQUIRED=<;-list>] -P check_linked_symbols.cmake
 #
 # The symbols are those that `llvm-nm --defined-only` lists for the ELF, of any
-# type, compared by exact name.
+# type, compared by name without the ".<suffix>" that the compiler may append. A
+# function that the link-time optimizer inlines everywhere leaves no symbol, so
+# list a symbol that stays (a table, an initializer) when a module has to be
+# shown present.
 #
 # MODE=absent fails if the ELF defines any symbol of SYMBOLS; MODE=present fails
 # if it lacks any of them. Both list every offender. Every symbol of REQUIRED
@@ -47,12 +50,17 @@ if(NOT status EQUAL 0)
       "check_linked_symbols: ${NM} failed on ${ELF} (${status}):\n${errors}")
 endif()
 
-# A line is "<address> <type letter> <name>"; the name is the last field.
+# A line is "<address> <type letter> <name>"; the name is the last field. The
+# compiler appends ".<suffix>" to some names: the link-time optimizer renames a
+# static variable to "tkmc_free_flgcb.llvm.<hash>", and a static local variable
+# is "tk_cre_flg.VALID_FLGATR". A C identifier has no dot, so the part before
+# the first dot is the name the source gives.
 set(defined "")
 string(REGEX MATCHALL "[^\r\n]+" lines "${listing}")
 foreach(line IN LISTS lines)
   if(line MATCHES "([^ ]+)$")
-    list(APPEND defined "${CMAKE_MATCH_1}")
+    string(REGEX REPLACE "\\..*$" "" name "${CMAKE_MATCH_1}")
+    list(APPEND defined "${name}")
   endif()
 endforeach()
 list(LENGTH defined count)

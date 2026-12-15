@@ -608,6 +608,19 @@ if(QEMU_EXECUTABLE)
   # the list unused_module_symbols, which minimal-app-symbols reads.
   set(unused_module_symbols "")
 
+  # kernel/event_flag.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_flg
+    tk_set_flg
+    tk_clr_flg
+    tk_wai_flg
+    tkmc_flgcbs
+    tkmc_free_flgcb
+    tkmc_init_flgcb
+    check_ptn)
+
   # The ELFs are built by the normal build and these tests only read them, so
   # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
   add_test(
@@ -625,7 +638,7 @@ if(QEMU_EXECUTABLE)
     COMMAND
       ${CMAKE_COMMAND} -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-event-flag.elf>
       -DNM=${LLVM_NM} -DMODE=present
-      "-DSYMBOLS=tk_cre_flg;tkmc_flgcbs;tk_cre_mbx;tkmc_mbxcbs"
+      "-DSYMBOLS=tk_cre_flg;tkmc_flgcbs;tkmc_init_flgcb;tkmc_mbxcbs;tkmc_init_mbxcb"
       -DREQUIRED=tk_cre_tsk -P
       ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
 endif()

@@ -22,6 +22,21 @@
 #include "timer.h"
 
 /*
+ * The initializer of an optional module is a weak reference. The linker takes
+ * an object file out of the static library only for a strong reference, so the
+ * module is linked, and initialized here, only if the application calls one of
+ * its APIs. Otherwise the address is 0 and the module's code and control
+ * blocks stay out of the image. Do not call an initializer without the check,
+ * and do not make the reference strong: either links the module in always.
+ *
+ * The compiler loads the address of a weak function through a .got entry, and
+ * the linker script places .got outside .bss. If a board's linker script put
+ * .got inside .bss, clear_bss() would zero the entry and the initializer of a
+ * linked module would be skipped.
+ */
+#pragma weak tkmc_init_flgcb
+
+/*
  * Clears the .bss section by setting all memory within the section to zero.
  * This ensures that uninitialized global and static variables are set to their
  * default values.
@@ -56,7 +71,9 @@ void tkmc_start(int a0, const void *dtb) {
 
   /* Initialize the Task Control Block (TCB) system. */
   tkmc_init_tcb();
-  tkmc_init_flgcb();
+  if (tkmc_init_flgcb) {
+    tkmc_init_flgcb();
+  }
   tkmc_init_semcb();
   tkmc_init_timer();
   tkmc_init_mbxcb();
