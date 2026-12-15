@@ -625,8 +625,16 @@ add_test_suite(timer-switch SOURCES suites/timer_switch.c WRAP schedule)
 # refers to. The kernel modules it does not use must leave no symbol in that
 # ELF. check_linked_symbols.cmake reads the symbols with llvm-nm, which has to
 # come with the compiler: an unreadable ELF must fail the test, not pass it.
-add_test_suite(minimal-app NO_RUNNER SOURCES suites/minimal_app.c OUTPUT_REGEX
-               "MINIMAL APP OK")
+add_test_suite(
+  minimal-app
+  NO_RUNNER
+  SOURCES
+  suites/minimal_app.c
+  suites/minimal_boot.S
+  OUTPUT_REGEX
+  "MINIMAL APP OK")
+target_link_options(${PROJECT_NAME}-test-minimal-app.elf PRIVATE
+                    LINKER:--entry=minimal_boot)
 if(QEMU_EXECUTABLE)
   get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
   find_program(

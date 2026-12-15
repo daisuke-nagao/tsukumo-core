@@ -201,9 +201,10 @@ _start:
   addi t0, t0, 1
   csrw mtvec, t0
 
-  /* Enable software and timer interrupts. The external one is enabled by
-     tkmc_enable_external_interrupt, which the interrupt management module
-     calls when it is linked. */
+  /* Firmware may leave MEIE set. Only the linked interrupt management
+     module may enable external interrupts, after initializing the PLIC. */
+  li t0, 1<<11
+  csrc mie, t0
   li t0, (1<<3) | (1<<7)
   csrs mie, t0
 

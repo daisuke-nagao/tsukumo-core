@@ -143,10 +143,11 @@ the system, and `tk_ret_int` has an object file of its own (`ret_int.S`) so that
 calling it links the module. The tasks, the timer and the dispatch are still
 always linked.
 
-The boot code sets `mie.MSIE` and `mie.MTIE` only. `tkmc_init_intctl()` sets
-`mie.MEIE`, so a system that does not link the interrupt management module
-accepts no external interrupt: nothing in it could handle one. `DI()` and `EI()`
-are inline and do not link the module.
+Enter `_start` with global interrupts disabled (`mstatus.MIE` clear), as at
+reset. The boot code clears `mie.MEIE` even if firmware left it set, then sets
+`mie.MSIE` and `mie.MTIE`. Only `tkmc_init_intctl()` enables external interrupts,
+after initializing the PLIC. Without the interrupt management module,
+`mie.MEIE` stays clear. `DI()` and `EI()` are inline and do not link the module.
 
 Linking the kernel with `--whole-archive`, or compiling its sources into your
 executable, links every module.

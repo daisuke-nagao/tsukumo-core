@@ -104,6 +104,22 @@ jobs:
               "consumer-configure",
               "consumer-build",
               "qemu-consumer",
+              "qemu-minimal-app",
+              "qemu-minimal-app-hostclock",
+              "minimal-app-symbols",
+              "minimal-app-symbols-control",
+              "minimal-app-symbols-control-semaphore",
+              "minimal-app-symbols-control-message-buffer",
+              "minimal-app-symbols-control-mutex",
+              "minimal-app-symbols-control-cyclic",
+              "minimal-app-symbols-control-interrupt",
+              "module-independence-semaphore",
+              "module-independence-message-buffer",
+              "module-independence-mutex",
+              "cost-suite-links-cyclic-mutex-cost",
+              "cost-suite-links-cyclic-mbf-cost",
+              "cost-suite-links-cyclic-timer-cost",
+              "cost-suite-links-cyclic-timer-cost-max",
           }
           # These suites break the guard below the interrupt stack and pass only
           # if TKERNEL_CHECK_ISR_STACK stops the system.
