@@ -150,10 +150,10 @@ ID tk_cre_mbx(CONST T_CMBX *pk_cmbx) {
   }
 
   const ATR mbxatr = pk_cmbx->mbxatr;
-  // TA_DSNAME and TA_NODISWAI are left out: the kernel has neither object
-  // names nor wait disabling (TK_SUPPORT_DSNAME, TK_SUPPORT_DISWAI), and the
-  // other objects refuse them too.
-  static const ATR VALID_MBXATR = TA_TFIFO | TA_TPRI | TA_MFIFO | TA_MPRI;
+  // TA_DSNAME is left out: the kernel has no object names (TK_SUPPORT_DSNAME),
+  // and the other objects refuse it too.
+  static const ATR VALID_MBXATR =
+      TA_TFIFO | TA_TPRI | TA_MFIFO | TA_MPRI | TA_NODISWAI;
 
   if ((mbxatr & ~VALID_MBXATR) != 0) {
     return E_RSATR; // Return error for invalid attributes.
@@ -322,6 +322,11 @@ ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg) {
  * interrupts are disabled (see tk_slp_tsk()). The context check comes before
  * the mailbox is looked at, so even a queued message is refused; nothing is
  * changed and *ppk_msg is not written.
+ *
+ * Returns E_DISWAI if the caller disabled TTW_MBX with tk_dis_wai() and the
+ * mailbox was not made with TA_NODISWAI. That check follows E_NOEXS and comes
+ * before the message is looked at: even a queued message and a poll are
+ * refused, and nothing is changed.
  */
 ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
   if (!tkmc_id_in_range(mbxid, CFN_MAX_MBXID)) {
@@ -342,6 +347,11 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
   if ((mbxcb->mbxid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
+  }
+
+  if (tkmc_wait_disabled(current, TTW_MBX, mbxcb->mbxatr)) {
+    EI(intsts);
+    return E_DISWAI;
   }
 
   if (!tkmc_list_empty(&mbxcb->mbx_queue)) {

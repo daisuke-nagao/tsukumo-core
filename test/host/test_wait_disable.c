@@ -379,12 +379,16 @@ static ID s_other;
 static ID s_semid;
 static ID s_flgid;
 static UINT s_flgptn;
+static ID s_mbxid;
+static T_MSG s_message;
+static T_MSG s_sentinel;
+static T_MSG *s_received;
 
 // Two tasks of one priority, the first one running: a call that wrongly yields
 // would change a snapshot. Every call has what it needs to succeed at once: a
 // wake-up request is queued for the running task, the semaphore has its one
-// unit and bit 0 of the flag is set. The objects are made with objatr besides
-// their own attributes.
+// unit, bit 0 of the flag is set and the mailbox holds a message. The objects
+// are made with objatr besides their own attributes.
 static void fresh(ATR objatr) {
   host_reset();
   s_self = host_make_task(HOST_HIGH_PRIORITY);
@@ -398,6 +402,10 @@ static void fresh(ATR objatr) {
   s_flgid = tk_cre_flg(
       &(T_CFLG){.flgatr = TA_TFIFO | TA_WMUL | objatr, .iflgptn = 0x1});
   TEST_ASSERT_GREATER_THAN(0, s_flgid);
+  s_received = &s_sentinel; // Likewise.
+  s_mbxid = tk_cre_mbx(&(T_CMBX){.mbxatr = TA_TFIFO | TA_MFIFO | objatr});
+  TEST_ASSERT_GREATER_THAN(0, s_mbxid);
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbx(s_mbxid, &s_message));
 }
 
 typedef struct {
@@ -432,12 +440,19 @@ static ER call_flg(BOOL missing, TMO tmo) {
 static ER call_flg_without_pattern(TMO tmo) {
   return tk_wai_flg(s_flgid, 0, TWF_ORW, &s_flgptn, tmo);
 }
+static ER call_mbx(BOOL missing, TMO tmo) {
+  return tk_rcv_mbx(missing ? UNUSED_ID : s_mbxid, &s_received, tmo);
+}
+static ER call_mbx_without_output(TMO tmo) {
+  return tk_rcv_mbx(s_mbxid, NULL, tmo);
+}
 
 static const wait_api_t APIS[] = {
     {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL},
     {"tk_dly_tsk", TTW_DLY, call_dly, FALSE, FALSE, NULL},
     {"tk_wai_sem", TTW_SEM, call_sem, TRUE, TRUE, call_sem_too_many},
     {"tk_wai_flg", TTW_FLG, call_flg, TRUE, TRUE, call_flg_without_pattern},
+    {"tk_rcv_mbx", TTW_MBX, call_mbx, TRUE, TRUE, call_mbx_without_output},
 };
 
 // The time limits to try: a poll, which never waits, and one that may.
@@ -462,6 +477,7 @@ test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed(
 
       host_assert_unchanged(&before, label);
       TEST_ASSERT_EQUAL_HEX32_MESSAGE(FLAG_SENTINEL, s_flgptn, label);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, s_received, label);
       host_check_kernel_state();
     }
   }
@@ -596,6 +612,9 @@ static ID create_semaphore(ATR attributes) {
 static ID create_flag(ATR attributes) {
   return tk_cre_flg(&(T_CFLG){.flgatr = attributes, .iflgptn = 0});
 }
+static ID create_mailbox(ATR attributes) {
+  return tk_cre_mbx(&(T_CMBX){.mbxatr = attributes});
+}
 
 static const struct {
   const char *name;
@@ -603,6 +622,7 @@ static const struct {
 } CREATORS[] = {
     {"tk_cre_sem", create_semaphore},
     {"tk_cre_flg", create_flag},
+    {"tk_cre_mbx", create_mailbox},
 };
 
 // TA_NODISWAI is one of the attributes of an object, with the others.
