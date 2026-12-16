@@ -763,8 +763,8 @@ static void test_tk_get_and_rel_mpf_track_which_blocks_are_out(void) {
   UINT seed = 1;
 
   for (UINT step = 0; step < 2000; ++step) {
-    seed = seed * 1664525u + 1013904223u;
-    const UINT pick = seed >> 16;
+    // The low bits of this generator repeat after a few hundred steps.
+    const UINT pick = host_next_random(&seed) >> 8;
     if (held < BLOCK_COUNT && (held == 0 || (pick & 1) == 0)) {
       void *blf = &s_unwritten;
       TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_get_mpf(mpfid, &blf, TMO_POL),
