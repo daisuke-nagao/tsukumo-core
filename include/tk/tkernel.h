@@ -201,6 +201,8 @@ typedef struct T_CALM {
 
 extern ID tk_cre_alm(CONST T_CALM *pk_calm);
 extern ER tk_del_alm(ID almid);
+extern ER tk_sta_alm(ID almid, RELTIM almtim);
+extern ER tk_stp_alm(ID almid);
 
 typedef struct T_DINT {
   ATR intatr; /* Interrupt handler attribute */

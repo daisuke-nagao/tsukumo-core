@@ -18,9 +18,23 @@ typedef struct ALMCB {
   void *exinf; // Extended information
   ATR almatr;  // Alarm handler attributes
   FP almhdr;   // Alarm handler address
+  BOOL active; // TRUE while the handler is started (TALM_STA)
+  UD due_ms;   // Operating time (ms) the handler is called at, while started
 } ALMCB;
 
 extern void tkmc_init_almcb(void);
+
+/**
+ * @brief Call each started alarm handler that is due at now_ms, from the timer
+ * interrupt, once, and stop it first.
+ *
+ * Interrupts must be disabled; the handlers run with them disabled and must
+ * not turn them on, and a call they make that readies a task asks for the
+ * switch itself.
+ *
+ * @param now_ms The operating time of the tick being handled, in ms.
+ */
+extern void tkmc_run_alarm_handlers(UD now_ms);
 
 #ifdef __cplusplus
 } /* extern "C" */

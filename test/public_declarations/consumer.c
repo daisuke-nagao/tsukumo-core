@@ -70,6 +70,10 @@ _Static_assert(TCYC_STP == 0x00 && TCYC_STA == 0x01,
                "cyclic handler status values changed");
 _Static_assert(_Generic(&tk_del_alm, ER (*)(ID): 1, default: 0),
                "tk_del_alm() must return ER and take an ID");
+_Static_assert(_Generic(&tk_sta_alm, ER (*)(ID, RELTIM): 1, default: 0),
+               "tk_sta_alm() must return ER and take an ID and a RELTIM");
+_Static_assert(_Generic(&tk_stp_alm, ER (*)(ID): 1, default: 0),
+               "tk_stp_alm() must return ER and take an ID");
 _Static_assert(_Generic(&tk_del_flg, ER (*)(ID): 1, default: 0),
                "tk_del_flg() must return ER and take an ID");
 _Static_assert(_Generic(&tk_ref_flg, ER (*)(ID, T_RFLG *): 1, default: 0),

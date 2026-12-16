@@ -8,6 +8,7 @@
 
 #include "context.h"
 #include "object_id.h"
+#include "timer.h"
 
 // The alarm handler control blocks, the slot of ID n at index n - 1.
 ALMCB tkmc_almcbs[CFN_MAX_ALMID];
@@ -22,6 +23,22 @@ void tkmc_init_almcb(void) {
 
 static BOOL exists(const ALMCB *almcb) {
   return (almcb->almid & TKMC_NOEXS_MASK) == 0;
+}
+
+// TA_ASM handlers are called the same way: as a function that takes exinf.
+static void call_handler(const ALMCB *almcb) {
+  ((void (*)(void *))almcb->almhdr)(almcb->exinf);
+}
+
+/*
+ * Run the handler in the task-independent portion from a task, as the timer
+ * trap would: the calls it makes see an ISR, and the switches they ask for wait
+ * until interrupts are enabled again. Interrupts must be disabled.
+ */
+static void call_handler_as_isr(const ALMCB *almcb) {
+  tkmc_isr_depth += 1;
+  call_handler(almcb);
+  tkmc_isr_depth -= 1;
 }
 
 /**
@@ -96,6 +113,83 @@ ER tk_del_alm(ID almid) {
     return E_NOEXS;
   }
   *almcb = (ALMCB){.almid = (ID)(almid | TKMC_NOEXS_MASK)};
+  EI(intsts);
+  return E_OK;
+}
+
+// See alarm.h. A started handler is stopped before its call, so that it can
+// start itself again.
+void tkmc_run_alarm_handlers(UD now_ms) {
+  for (UINT i = 0; i < CFN_MAX_ALMID; ++i) {
+    // A block is read when the scan reaches it, after the calls for the slots
+    // before it: those handlers can start or stop this alarm.
+    ALMCB *almcb = &tkmc_almcbs[i];
+    if (exists(almcb) && almcb->active && almcb->due_ms <= now_ms) {
+      almcb->active = FALSE;
+      call_handler(almcb);
+    }
+  }
+}
+
+/**
+ * @brief Start an alarm handler: it is called once, almtim ms after the next
+ * tick edge, as the call can come at any time before that edge, and stopped.
+ *
+ * A started handler is started again: the time it has is replaced. With an
+ * almtim of 0 the handler is stopped, and called before this returns, in the
+ * task-independent portion with interrupts disabled, on the stack of the
+ * calling task, which must have room for the handler. A handler must not turn
+ * interrupts on: neither the timer trap that calls it nor this call can take a
+ * nested trap. An ISR may call it.
+ *
+ * @param almtim 0 to UINT_MAX ms.
+ * @return E_OK; E_ID for an ID out of range, then E_NOEXS if it is not
+ *         created. A refusal changes nothing.
+ */
+ER tk_sta_alm(ID almid, RELTIM almtim) {
+  if (!tkmc_id_in_range(almid, CFN_MAX_ALMID)) {
+    return E_ID;
+  }
+  ALMCB *almcb = &tkmc_almcbs[almid - 1];
+
+  UINT intsts;
+  DI(intsts);
+  if (!exists(almcb)) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if (almtim == 0) {
+    almcb->active = FALSE;
+    call_handler_as_isr(almcb);
+  } else {
+    almcb->due_ms = tkmc_now_ms() + TKMC_TICK_MS + almtim;
+    almcb->active = TRUE;
+  }
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Stop an alarm handler: it is not called until it is started again. An
+ * ISR may call it.
+ *
+ * @return E_OK, also for a handler that is stopped already; E_ID for an ID out
+ *         of range, then E_NOEXS if it is not created. A refusal changes
+ *         nothing.
+ */
+ER tk_stp_alm(ID almid) {
+  if (!tkmc_id_in_range(almid, CFN_MAX_ALMID)) {
+    return E_ID;
+  }
+  ALMCB *almcb = &tkmc_almcbs[almid - 1];
+
+  UINT intsts;
+  DI(intsts);
+  if (!exists(almcb)) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  almcb->active = FALSE;
   EI(intsts);
   return E_OK;
 }
