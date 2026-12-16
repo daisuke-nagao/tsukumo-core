@@ -111,7 +111,7 @@ static ID s_mbfid;
 static UINT s_pattern;
 static T_MSG *s_message;
 static T_MSG s_sentinel;
-static const UB s_mbf_message[MBF_MESSAGE_BYTES] = {1, 2, 3, 4};
+static CONST UB s_mbf_message[MBF_MESSAGE_BYTES] = {1, 2, 3, 4};
 static UB s_mbf_received[MBF_MESSAGE_BYTES];
 
 static ER call_slp(void) { return tk_slp_tsk(WAIT_LIMIT_MS); }
