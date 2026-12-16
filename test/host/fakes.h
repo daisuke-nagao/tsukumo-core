@@ -193,6 +193,11 @@ static inline TCB *host_tcb(ID tskid) { return &tkmc_tcbs[tskid - 1]; }
 extern BOOL host_in_queue(const tkmc_list_head *head,
                           const tkmc_list_head *node);
 
+// The task at the head and at the end of the ready queue of a priority. The
+// queue must not be empty.
+extern TCB *host_first_ready(PRI tskpri);
+extern TCB *host_last_ready(PRI tskpri);
+
 // Makes a task at HOST_HIGH_PRIORITY the running one and lets it sleep for
 // ticks (2 or more), counted as tkmc_ms_to_ticks() does. Returns its ID.
 extern ID host_sleep_for(UINT ticks);

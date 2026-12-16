@@ -661,6 +661,14 @@ BOOL host_in_queue(const tkmc_list_head *head, const tkmc_list_head *node) {
   return FALSE;
 }
 
+TCB *host_first_ready(PRI tskpri) {
+  return tkmc_list_first_entry(&tkmc_ready_queue[tskpri - 1], TCB, head);
+}
+
+TCB *host_last_ready(PRI tskpri) {
+  return tkmc_list_entry(tkmc_ready_queue[tskpri - 1].prev, TCB, head);
+}
+
 ID host_sleep_for(UINT ticks) {
   ID id = host_make_task(HOST_HIGH_PRIORITY);
   host_set_current(id);

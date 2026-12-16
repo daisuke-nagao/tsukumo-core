@@ -24,16 +24,6 @@ static void assert_priorities(ID tskid, PRI tskpri, PRI tskbpri) {
   TEST_ASSERT_EQUAL_INT(tskbpri, packet.tskbpri);
 }
 
-// The task at the head of the ready queue of a priority.
-static TCB *first_ready(PRI tskpri) {
-  return tkmc_list_first_entry(&tkmc_ready_queue[tskpri - 1], TCB, head);
-}
-
-// The task at the end of the ready queue of a priority.
-static TCB *last_ready(PRI tskpri) {
-  return tkmc_list_entry(tkmc_ready_queue[tskpri - 1].prev, TCB, head);
-}
-
 static void
 test_tk_chg_pri_refuses_in_order_id_then_priority_then_existence(void) {
   ID existing = host_make_task(LEVEL_B);
@@ -111,8 +101,8 @@ static void test_tk_chg_pri_moves_a_ready_task_behind_its_new_peers(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(mover, LEVEL_A));
   assert_priorities(mover, LEVEL_A, LEVEL_A);
   TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_ready_queue[LEVEL_B - 1]));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_one), first_ready(LEVEL_A));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), last_ready(LEVEL_A));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_one), host_first_ready(LEVEL_A));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), host_last_ready(LEVEL_A));
   TEST_ASSERT_EQUAL_PTR(
       host_tcb(peer_two),
       tkmc_list_entry(host_tcb(peer_one)->head.next, TCB, head));
@@ -231,7 +221,7 @@ static void test_tk_chg_pri_on_a_dormant_task_is_used_by_the_next_start(void) {
 
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
   assert_priorities(id, LEVEL_A, LEVEL_A);
-  TEST_ASSERT_EQUAL_PTR(host_tcb(id), first_ready(LEVEL_A));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(id), host_first_ready(LEVEL_A));
   host_check_kernel_state();
 }
 
@@ -739,11 +729,11 @@ static void test_tk_chg_pri_accepts_the_highest_and_the_lowest_priority(void) {
 
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(mover, 1));
   assert_priorities(mover, 1, 1);
-  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), last_ready(1));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_top), first_ready(1));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), host_last_ready(1));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_top), host_first_ready(1));
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(mover, CFN_MAX_PRI));
   assert_priorities(mover, CFN_MAX_PRI, CFN_MAX_PRI);
-  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), last_ready(CFN_MAX_PRI));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), host_last_ready(CFN_MAX_PRI));
   TEST_ASSERT_TRUE(host_in_queue(&tkmc_ready_queue[CFN_MAX_PRI - 1],
                                  &host_tcb(peer_bottom)->head));
   host_check_kernel_state();
