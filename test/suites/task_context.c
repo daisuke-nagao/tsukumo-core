@@ -257,7 +257,6 @@ static void isr_context_compatible_calls_work_in_real_isr_then_dispatch(void) {
   TEST_ASSERT_TRUE_MESSAGE(quiet_return,
                            "no timer return without dispatch observed");
 
-  // The kernel has no tk_del_flg(), so the fixture flag and probe_flag stay.
   require(isr_probes_delete_objects());
 }
 

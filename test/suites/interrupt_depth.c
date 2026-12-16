@@ -776,7 +776,6 @@ static void nested_interrupt_asm_odd_c_even_levels_with_direct_return(void) {
 // for a handler of the timer trap. The tasks that the probes and the two levels
 // made ready wait for the outermost exit, also after the inner handler returned
 // to the outer one, and have all run when the case gets back from the chain.
-// The two event flags of the probes stay: the kernel has no tk_del_flg().
 static void
 nested_interrupt_c_handler_calls_match_single_level_and_defer_dispatch(void) {
   static const chain_case_t chain = {.levels = PROBE_LEVELS, .probes = TRUE};
