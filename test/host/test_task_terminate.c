@@ -35,7 +35,8 @@ static ID create_dormant_or_error(void) {
 }
 
 // What a task that has ended looks like: dormant, at the priority of
-// tk_cre_tsk(), waiting for nothing. where names the case in a failure.
+// tk_cre_tsk(), waiting for nothing and with no forced-wait request. where
+// names the case in a failure.
 static void assert_dormant(ID tskid, PRI itskpri, const char *where) {
   const T_RTSK state = host_refer(tskid);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_DMT, state.tskstat, where);
@@ -43,6 +44,7 @@ static void assert_dormant(ID tskid, PRI itskpri, const char *where) {
   TEST_ASSERT_EQUAL_INT_MESSAGE(itskpri, state.tskbpri, where);
   TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, state.tskwait, where);
   TEST_ASSERT_EQUAL_INT_MESSAGE(0, state.wid, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, state.suscnt, where);
 }
 
 // The entry of a deleted task goes back to the table: a table that was full has
@@ -242,6 +244,29 @@ static void test_tk_ter_tsk_makes_ready_task_dormant_and_startable(void) {
   const T_RTSK restarted = host_refer(target);
   TEST_ASSERT_EQUAL_UINT(TTS_RDY, restarted.tskstat);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, restarted.tskpri);
+  host_check_kernel_state();
+}
+
+// A suspended task that ends is no longer suspended, however many requests were
+// nested: it is dormant, and when it starts again it is an ordinary ready task.
+static void
+test_tk_ter_tsk_ends_suspended_task_with_all_its_forced_wait_requests(void) {
+  const ID caller = host_make_task(LEVEL_A);
+  const ID target = host_make_task(LEVEL_C);
+  host_set_current(caller);
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(target));
+  }
+  TEST_ASSERT_EQUAL_INT(3, host_refer(target).suscnt);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(target));
+  assert_dormant(target, LEVEL_C, "a suspended task that ended");
+  host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(target, 0));
+  const T_RTSK restarted = host_refer(target);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, restarted.tskstat);
+  TEST_ASSERT_EQUAL_INT(0, restarted.suscnt);
   host_check_kernel_state();
 }
 
@@ -712,6 +737,8 @@ void run_task_terminate_tests(void) {
   RUN_TEST(test_tk_del_tsk_keeps_interrupts_off_in_task_di);
   RUN_TEST(test_task_end_calls_refuse_bad_calls_and_change_nothing);
   RUN_TEST(test_tk_ter_tsk_makes_ready_task_dormant_and_startable);
+  RUN_TEST(
+      test_tk_ter_tsk_ends_suspended_task_with_all_its_forced_wait_requests);
   RUN_TEST(test_tk_ter_tsk_leaves_task_that_tk_del_tsk_deletes);
   RUN_TEST(test_tk_ter_tsk_picks_next_task_again_when_it_ends_chosen_one);
   RUN_TEST(

@@ -459,6 +459,9 @@ static ID make_wakeup_target(UINT state) {
   ID target = host_make_task(state == TTS_WAI ? HOST_HIGH_PRIORITY - 1
                                               : HOST_HIGH_PRIORITY + 1);
   host_set_current(caller);
+  if (state == TTS_SUS) {
+    TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(target));
+  }
   if (state == TTS_WAI) {
     ID semid =
         tk_cre_sem(&(T_CSEM){.sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
@@ -497,9 +500,9 @@ static void check_wakeup_limit(UINT state, UINT count, BOOL interrupts_off,
 }
 
 static void
-test_tk_wup_tsk_bounds_wakeup_count_for_ready_and_non_sleep_waiting_tasks(
+test_tk_wup_tsk_bounds_wakeup_count_for_ready_suspended_and_non_sleep_waiting_tasks(
     void) {
-  const UINT states[] = {TTS_RDY, TTS_WAI};
+  const UINT states[] = {TTS_RDY, TTS_SUS, TTS_WAI};
   const UINT counts[] = {0, WAKEUP_LIMIT - 1, WAKEUP_LIMIT};
   // Another task may be woken from a task or an ISR, with interrupts on or off.
   for (UINT s = 0; s < HOST_COUNT(states); ++s) {
@@ -510,6 +513,28 @@ test_tk_wup_tsk_bounds_wakeup_count_for_ready_and_non_sleep_waiting_tasks(
         }
       }
     }
+  }
+}
+
+// A dormant task takes no request, whoever asks and with interrupts on or off.
+static void test_tk_wup_tsk_refuses_dormant_task_and_changes_nothing(void) {
+  for (UINT i = 0; i < 4; ++i) {
+    const BOOL interrupts_off = (i & 1) != 0;
+    const BOOL in_isr = (i & 2) != 0;
+    char where[64];
+    snprintf(where, sizeof(where), "%s, interrupts %s", in_isr ? "ISR" : "task",
+             interrupts_off ? "off" : "on");
+
+    host_reset();
+    const host_scene_t scene = host_build_scene(HOST_CALLER_TASK);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const ER result = wake_in_context(scene.dormant, interrupts_off, in_isr);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OBJ, result, where);
+    host_assert_unchanged(&before, where);
+    host_check_kernel_state();
   }
 }
 
@@ -598,9 +623,9 @@ static void test_tk_wup_tsk_refuses_self_wake_with_interrupts_on_or_off(void) {
   }
 }
 
-// The count comes back, and only the count changes: for a ready, a waiting and
-// a running task, from a task with interrupts on or off. The running task is
-// the caller, named by its ID or by TSK_SELF.
+// The count comes back, and only the count changes: for a ready, a waiting, a
+// suspended and a running task, from a task with interrupts on or off. The
+// running task is the caller, named by its ID or by TSK_SELF.
 static void check_can_wup(UINT state, BOOL by_tsk_self, UINT count,
                           BOOL interrupts_off) {
   char where[96];
@@ -626,13 +651,14 @@ static void check_can_wup(UINT state, BOOL by_tsk_self, UINT count,
 }
 
 static void
-test_tk_can_wup_returns_count_and_clears_it_for_ready_waiting_and_running_tasks(
+test_tk_can_wup_returns_count_and_clears_it_for_ready_waiting_suspended_and_running_tasks(
     void) {
   const UINT counts[] = {0, 1, WAKEUP_LIMIT};
   for (UINT c = 0; c < HOST_COUNT(counts); ++c) {
     for (UINT off = 0; off < 2; ++off) {
       check_can_wup(TTS_RDY, FALSE, counts[c], off);
       check_can_wup(TTS_WAI, FALSE, counts[c], off);
+      check_can_wup(TTS_SUS, FALSE, counts[c], off);
       check_can_wup(TTS_RUN, FALSE, counts[c], off);
       check_can_wup(TTS_RUN, TRUE, counts[c], off);
     }
@@ -789,13 +815,14 @@ void run_task_tests(void) {
       test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error);
   RUN_TEST(test_tk_cre_tsk_refusals_do_not_use_up_task_capacity);
   RUN_TEST(
-      test_tk_wup_tsk_bounds_wakeup_count_for_ready_and_non_sleep_waiting_tasks);
+      test_tk_wup_tsk_bounds_wakeup_count_for_ready_suspended_and_non_sleep_waiting_tasks);
+  RUN_TEST(test_tk_wup_tsk_refuses_dormant_task_and_changes_nothing);
   RUN_TEST(test_tk_wup_tsk_bounds_wakeup_count_for_running_task_in_isr);
   RUN_TEST(test_tk_wup_tsk_wakes_sleeper_in_every_context);
   RUN_TEST(test_tk_slp_tsk_consuming_wakeup_makes_room_for_one_more_tk_wup_tsk);
   RUN_TEST(test_tk_wup_tsk_refuses_self_wake_with_interrupts_on_or_off);
   RUN_TEST(
-      test_tk_can_wup_returns_count_and_clears_it_for_ready_waiting_and_running_tasks);
+      test_tk_can_wup_returns_count_and_clears_it_for_ready_waiting_suspended_and_running_tasks);
   RUN_TEST(
       test_tk_can_wup_makes_room_for_tk_wup_tsk_and_leaves_no_request_for_tk_slp_tsk);
   RUN_TEST(test_tk_can_wup_refuses_bad_calls_and_changes_nothing);

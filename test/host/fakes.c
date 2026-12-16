@@ -395,7 +395,7 @@ static void check_mutexes(void) {
     const TCB *tcb = &tkmc_tcbs[i];
     check_ring(&tcb->held_mtx);
     if (tcb->tskstat == TTS_RDY || tcb->tskstat == TTS_RUN ||
-        tcb->tskstat == TTS_WAI) {
+        tcb->tskstat == TTS_WAI || tcb->tskstat == TTS_SUS) {
       // The strict rule: the current priority follows the mutexes at once.
       TEST_ASSERT_EQUAL_INT_MESSAGE(
           tkmc_mtx_priority((TCB *)tcb), tcb->tskpri,
@@ -500,6 +500,25 @@ void host_check_kernel_queues(void) {
       TEST_ASSERT_EQUAL_UINT_MESSAGE(0, on_ready + on_timer,
                                      "a task that is neither ready nor "
                                      "waiting is on a queue");
+    }
+
+    // A forced wait is undone one request at a time, so the count says whether
+    // the task is suspended. A suspended task that does not wait is on no
+    // queue, and has a ring of its own for tk_ter_tsk() to leave.
+    TEST_ASSERT_EQUAL_MESSAGE(
+        tcb->tskstat == TTS_SUS, tcb->suscnt != 0,
+        "a task has forced-wait requests exactly when it is suspended");
+    if (tcb->tskstat == TTS_SUS) {
+      TEST_ASSERT_TRUE_MESSAGE(
+          tkmc_list_empty(&tcb->head),
+          "a suspended task that does not wait is linked to a queue");
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(
+          0, tcb->delay_ticks + tcb->tskwait,
+          "a suspended task that does not wait still has a time limit or "
+          "something it waits for");
+      TEST_ASSERT_TRUE_MESSAGE(
+          tkmc_list_empty(&tcb->winfo.wait_queue),
+          "a suspended task that does not wait is still on a wait queue");
     }
   }
 }

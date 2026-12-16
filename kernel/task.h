@@ -81,6 +81,8 @@ typedef struct TCB {
   UINT delay_ticks;
   ER wupcause;
   UINT wupcnt;
+  UINT suscnt; // The tk_sus_tsk() calls that no tk_rsm_tsk() has undone: not 0
+               // exactly when the state is TTS_SUS or TTS_WAS.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;

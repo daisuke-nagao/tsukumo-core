@@ -129,7 +129,9 @@ extern void host_assert_unchanged(const host_snapshot_t *s, const char *what);
 // or RUNNING task is on the ready queue of its priority, waits for nothing,
 // is on no wait queue and has no time limit, a waiting task is on no ready
 // queue and is on the timer queue exactly when it has a time limit, every task
-// on the wait queue of an object is waiting for that kind of object, and a
+// on the wait queue of an object is waiting for that kind of object, a task has
+// forced-wait requests exactly when it is suspended, a suspended task that does
+// not wait is on no queue, waits for nothing and has no time limit, and a
 // message buffer with a waiting receiver holds no message.
 extern void host_check_kernel_queues(void);
 

@@ -41,6 +41,7 @@ static ER call_wup_tsk(ID id) { return tk_wup_tsk(id); }
 static ER call_del_tsk(ID id) { return tk_del_tsk(id); }
 static ER call_ter_tsk(ID id) { return tk_ter_tsk(id); }
 static ER call_can_wup(ID id) { return tk_can_wup(id); }
+static ER call_sus_tsk(ID id) { return tk_sus_tsk(id); }
 static ER call_wai_sem(ID id) { return tk_wai_sem(id, 1, TMO_POL); }
 static ER call_sig_sem(ID id) { return tk_sig_sem(id, 1); }
 static ER call_del_sem(ID id) { return tk_del_sem(id); }
@@ -96,6 +97,7 @@ static const api_t s_apis[] = {
     {"tk_ter_tsk", call_ter_tsk, CFN_MAX_TSKID, FALSE, TRUE},
     {"tk_can_wup", call_can_wup, CFN_MAX_TSKID, FALSE, TRUE,
      .accepts_tsk_self = TRUE},
+    {"tk_sus_tsk", call_sus_tsk, CFN_MAX_TSKID, FALSE, TRUE},
     {"tk_wai_sem", call_wai_sem, CFN_MAX_SEMID, TRUE, FALSE},
     {"tk_sig_sem", call_sig_sem, CFN_MAX_SEMID, FALSE, FALSE},
     {"tk_del_sem", call_del_sem, CFN_MAX_SEMID, FALSE, FALSE},
