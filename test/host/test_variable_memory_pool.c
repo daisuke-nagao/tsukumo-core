@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Variable-size memory pools, while no task waits: creation (argument
-// precedence, the attributes and the sizes and addresses that are accepted or
-// refused, the contexts in which the call is permitted), reference, deletion,
-// and the acquisition and release of blocks (how a pool splits and merges its
-// areas).
+// Variable-size memory pools: creation (argument precedence, the attributes and
+// the sizes and addresses that are accepted or refused, the contexts in which
+// the call is permitted), reference, deletion, the acquisition and release of
+// blocks (how a pool splits and merges its areas), and the tasks that wait for
+// a block.
 
 #include <limits.h>
 #include <stdint.h>
@@ -20,6 +20,7 @@
 
 #include "context.h"
 #include "fakes.h"
+#include "timer.h"
 
 // The buffer of a pool is a multiple of the unit of the areas, which is also
 // the alignment of the buffer, and holds at least a header and the smallest
@@ -1383,6 +1384,251 @@ static void test_tk_get_mpl_and_tk_rel_mpl_follow_a_model_of_the_areas(void) {
   TEST_ASSERT_GREATER_THAN_MESSAGE(0, merged_both, "merges with both areas");
 }
 
+// ---------------------------------------------------------------------------
+// tk_get_mpl(), for a task that waits for a block.
+
+// A pool with one block out, of blksz bytes, so that a request that the rest of
+// the buffer cannot hold waits. The running task must be set.
+static ID create_pool_with_a_block_out(void *buffer, ATR mplatr, SZ blksz) {
+  const ID mplid = create_pool(TA_USERBUF | mplatr, POOL_BYTES, buffer);
+  void *taken;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, blksz, &taken, TMO_POL));
+  return mplid;
+}
+
+// A new task of a priority asks the pool for a block and waits; *p_blk is where
+// the block would go. Returns the ID of the task, which stays the running one.
+static ID start_waiting_for_a_block(ID mplid, PRI priority, SZ blksz,
+                                    void **p_blk, TMO tmout) {
+  const ID tskid = host_make_task(priority);
+  host_set_current(tskid);
+  HOST_EXPECT_WAIT(tk_get_mpl(mplid, blksz, p_blk, tmout));
+  return tskid;
+}
+
+// A task that asks a pool for a block that no free area can hold waits: the
+// pool names it as its first waiter, its state says what it waits for, and the
+// pointer for the block is not written. A wait with a time limit ends with
+// E_TMOUT when the limit has run out and not a tick before; a wait with
+// TMO_FEVR does not end.
+static void
+test_tk_get_mpl_waits_until_its_time_limit_runs_out_if_no_free_area_holds_it(
+    void) {
+  enum { FIRST = 1, SECOND = 2, WHOLE = POOL_BYTES - UNIT };
+  static const struct {
+    const char *name;
+    TMO tmout;
+    ATR mplatr;
+    SZ taken;      // The block that is out
+    SZ requested;  // The block that the waiter asks for
+    UINT tskstat;  // as tk_ref_tsk() reports it
+    SZ free_bytes; // What is left of the pool, as frsz and as maxsz
+  } rows[] = {
+      {"a time limit, a pool with no free area", HOST_WAIT_MS, TA_TFIFO, WHOLE,
+       1, TTS_WAI, 0},
+      {"TMO_FEVR", TMO_FEVR, TA_TFIFO, WHOLE, 1, TTS_WAI, 0},
+      {"TMO_FEVR on a TA_NODISWAI pool", TMO_FEVR, TA_NODISWAI, WHOLE, 1,
+       TTS_WAI | TTS_NODISWAI, 0},
+      {"a time limit, a free area that is too small", HOST_WAIT_MS, TA_TFIFO,
+       200, 100, TTS_WAI, 40},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_LOW_PRIORITY));
+    TEST_ASSERT_EQUAL_MESSAGE(
+        FIRST, create_pool_with_a_block_out(s_pools[0], TA_TFIFO, WHOLE),
+        where);
+    TEST_ASSERT_EQUAL_MESSAGE(
+        SECOND,
+        create_pool_with_a_block_out(s_pools[1], rows[i].mplatr, rows[i].taken),
+        where);
+    void *blk = &s_unwritten;
+    const ID waiter = start_waiting_for_a_block(
+        SECOND, HOST_HIGH_PRIORITY, rows[i].requested, &blk, rows[i].tmout);
+
+    const T_RTSK task = host_refer(waiter);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(rows[i].tskstat, task.tskstat, where);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTW_MPL, task.tskwait, where);
+    TEST_ASSERT_EQUAL_MESSAGE(SECOND, task.wid, where);
+    check_state(FIRST, &s_extended_info, 0, 0, 0, where);
+    check_state(SECOND, &s_extended_info, waiter, rows[i].free_bytes,
+                rows[i].free_bytes, where);
+
+    // The last tick before the time limit runs out; for TMO_FEVR, twice as long
+    // as that limit.
+    const UINT ticks = tkmc_ms_to_ticks(HOST_WAIT_MS);
+    host_tick(rows[i].tmout == TMO_FEVR ? 2 * ticks : ticks - 1);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(rows[i].tskstat, host_refer(waiter).tskstat,
+                                  where);
+    check_state(SECOND, &s_extended_info, waiter, rows[i].free_bytes,
+                rows[i].free_bytes, where);
+
+    if (rows[i].tmout != TMO_FEVR) {
+      // A cause no wait ends with, so that a wait that ends without one fails.
+      host_tcb(waiter)->wupcause = E_SYS;
+      host_tick(1);
+      TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter).tskstat, where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, host_tcb(waiter)->wupcause, where);
+      check_state(SECOND, &s_extended_info, 0, rows[i].free_bytes,
+                  rows[i].free_bytes, where);
+    }
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blk, where);
+    host_check_kernel_state();
+  }
+}
+
+// tk_rel_wai() ends the wait with E_RLWAI. The task leaves the pool, and the
+// time limit goes with it: the limit that was left ends nothing afterwards.
+static void
+test_tk_get_mpl_wait_released_by_tk_rel_wai_leaves_pool_and_time_limit(void) {
+  static const struct {
+    const char *name;
+    TMO tmout;
+  } rows[] = {
+      {"a time limit", HOST_WAIT_MS},
+      {"TMO_FEVR", TMO_FEVR},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_LOW_PRIORITY));
+    const ID mplid =
+        create_pool_with_a_block_out(s_pools[0], TA_TFIFO, POOL_BYTES - UNIT);
+    void *blk = &s_unwritten;
+    const ID waiter = start_waiting_for_a_block(mplid, HOST_HIGH_PRIORITY, 1,
+                                                &blk, rows[i].tmout);
+    host_set_current(host_make_task(HOST_LOW_PRIORITY));
+    // A cause no wait ends with, so that a wait that ends without one fails.
+    host_tcb(waiter)->wupcause = E_SYS;
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(waiter), where);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter).tskstat, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_RLWAI, host_tcb(waiter)->wupcause, where);
+    check_state(mplid, &s_extended_info, 0, 0, 0, where);
+
+    host_tick(2 * tkmc_ms_to_ticks(HOST_WAIT_MS));
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter).tskstat, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_RLWAI, host_tcb(waiter)->wupcause, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blk, where);
+    host_check_kernel_state();
+  }
+}
+
+// Four tasks that come to wait for a block one after the other, at the
+// priorities 5, 4, 6 and 4, and the order in which a queue of each kind keeps
+// them, first waiter first, as indexes into the priorities: by arrival under
+// TA_TFIFO; by priority under TA_TPRI, where tasks of one priority keep the
+// order of arrival.
+enum { QUEUED = 4 };
+static const PRI s_queued_priorities[QUEUED] = {
+    HOST_LOW_PRIORITY, HOST_HIGH_PRIORITY, HOST_LOW_PRIORITY + 1,
+    HOST_HIGH_PRIORITY};
+static const struct {
+  const char *name;
+  ATR mplatr;
+  UINT order[QUEUED];
+} s_queue_orders[] = {
+    {"TA_TFIFO", TA_TFIFO, {0, 1, 2, 3}},
+    {"TA_TPRI", TA_TPRI, {1, 3, 0, 2}},
+};
+
+// The pool names the first waiter; each waiter leaves in turn, and the next one
+// is named.
+static void test_tk_get_mpl_queues_waiters_by_arrival_or_by_priority(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_queue_orders); ++i) {
+    const char *where = s_queue_orders[i].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_LOW_PRIORITY + 2));
+    const ID mplid = create_pool_with_a_block_out(
+        s_pools[0], s_queue_orders[i].mplatr, POOL_BYTES - UNIT);
+    ID waiter[QUEUED];
+    void *blk[QUEUED];
+    for (UINT k = 0; k < QUEUED; ++k) {
+      blk[k] = &s_unwritten;
+      waiter[k] = start_waiting_for_a_block(mplid, s_queued_priorities[k], 1,
+                                            &blk[k], TMO_FEVR);
+    }
+    host_set_current(host_make_task(HOST_LOW_PRIORITY + 2));
+
+    for (UINT k = 0; k < QUEUED; ++k) {
+      const ID first = waiter[s_queue_orders[i].order[k]];
+      check_state(mplid, &s_extended_info, first, 0, 0, where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(first), where);
+    }
+    check_state(mplid, &s_extended_info, 0, 0, 0, where);
+    host_check_kernel_state();
+  }
+}
+
+// The first waiter holds the others back: a task that comes while tasks wait
+// does not take a block ahead of them, even one that a free area could hold. It
+// takes one at once only if it would be the first waiter itself, which under
+// TA_TPRI is a task of a higher priority than the first waiter; a poll that
+// would not be first fails. Here the first waiter, at priority 5, asks for more
+// than the free area of 128 bytes holds, and the caller asks for less.
+static void test_tk_get_mpl_leaves_a_free_block_to_the_first_waiter(void) {
+  enum { HELD = 120, TOO_LARGE = 200, SMALL = 40 };
+  typedef enum { WAITS, TAKES_AT_ONCE, TIMES_OUT } outcome_t;
+  static const struct {
+    const char *name;
+    ATR mplatr;
+    PRI priority;
+    TMO tmout;
+    outcome_t outcome;
+  } rows[] = {
+      {"TA_TFIFO, a higher priority", TA_TFIFO, HOST_HIGH_PRIORITY, TMO_FEVR,
+       WAITS},
+      {"TA_TFIFO, a higher priority, a poll", TA_TFIFO, HOST_HIGH_PRIORITY,
+       TMO_POL, TIMES_OUT},
+      {"TA_TPRI, a higher priority", TA_TPRI, HOST_HIGH_PRIORITY, TMO_FEVR,
+       TAKES_AT_ONCE},
+      {"TA_TPRI, a higher priority, a poll", TA_TPRI, HOST_HIGH_PRIORITY,
+       TMO_POL, TAKES_AT_ONCE},
+      {"TA_TPRI, the same priority", TA_TPRI, HOST_LOW_PRIORITY, TMO_FEVR,
+       WAITS},
+      {"TA_TPRI, the same priority, a poll", TA_TPRI, HOST_LOW_PRIORITY,
+       TMO_POL, TIMES_OUT},
+      {"TA_TPRI, a lower priority", TA_TPRI, HOST_LOW_PRIORITY + 1, TMO_FEVR,
+       WAITS},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_LOW_PRIORITY + 2));
+    fill_buffers();
+    const ID mplid =
+        create_pool_with_a_block_out(s_pools[0], rows[i].mplatr, HELD);
+    void *first_blk = &s_unwritten;
+    const ID first = start_waiting_for_a_block(mplid, HOST_LOW_PRIORITY,
+                                               TOO_LARGE, &first_blk, TMO_FEVR);
+    check_state(mplid, &s_extended_info, first, 120, 120, where);
+
+    void *blk = &s_unwritten;
+    const ID caller = host_make_task(rows[i].priority);
+    host_set_current(caller);
+    if (rows[i].outcome == WAITS) {
+      HOST_EXPECT_WAIT(tk_get_mpl(mplid, SMALL, &blk, rows[i].tmout));
+      TEST_ASSERT_EQUAL_HEX_MESSAGE(TTW_MPL, host_refer(caller).tskwait, where);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blk, where);
+      check_state(mplid, &s_extended_info, first, 120, 120, where);
+    } else if (rows[i].outcome == TIMES_OUT) {
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_TMOUT, tk_get_mpl(mplid, SMALL, &blk, rows[i].tmout), where);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blk, where);
+      check_state(mplid, &s_extended_info, first, 120, 120, where);
+    } else {
+      // The free area of 128 bytes serves it, and leaves 80.
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_OK, tk_get_mpl(mplid, SMALL, &blk, rows[i].tmout), where);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0] + 128 + UNIT, blk, where);
+      check_state(mplid, &s_extended_info, first, 72, 72, where);
+    }
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, first_blk, where);
+    host_check_kernel_state();
+  }
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -1415,4 +1661,10 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(test_tk_rel_mpl_allows_task_di_and_keeps_interrupts_off);
   RUN_TEST(test_tk_get_mpl_takes_the_smallest_free_area_that_fits);
   RUN_TEST(test_tk_get_mpl_and_tk_rel_mpl_follow_a_model_of_the_areas);
+  RUN_TEST(
+      test_tk_get_mpl_waits_until_its_time_limit_runs_out_if_no_free_area_holds_it);
+  RUN_TEST(
+      test_tk_get_mpl_wait_released_by_tk_rel_wai_leaves_pool_and_time_limit);
+  RUN_TEST(test_tk_get_mpl_queues_waiters_by_arrival_or_by_priority);
+  RUN_TEST(test_tk_get_mpl_leaves_a_free_block_to_the_first_waiter);
 }

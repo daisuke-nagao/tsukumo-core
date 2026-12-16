@@ -9,6 +9,7 @@
 #include "context.h"
 #include "object_id.h"
 #include "task.h"
+#include "timer.h"
 
 // <stdint.h> is out of reach (-nostdinc), and the pointers of the PC tests are
 // wider than UW: the arithmetic on addresses is done at their width.
@@ -241,24 +242,44 @@ static void use_area(tkmc_area *area, UW size) {
   area->used = 1;
 }
 
+// Whether a task that asked now would be the first waiter, and so may take
+// memory: nobody waits, or the queue is in the order of priority and the task
+// has a higher priority (a smaller number) than the first waiter.
+static BOOL would_be_first(const MPLCB *mplcb, const TCB *caller) {
+  if (tkmc_list_empty(&mplcb->wait_queue)) {
+    return TRUE;
+  }
+  const TCB *const first =
+      tkmc_list_first_entry(&mplcb->wait_queue, TCB, winfo.wait_queue);
+  return (mplcb->mplatr & TA_TPRI) != 0 && caller->tskpri < first->tskpri;
+}
+
 /**
  * @brief Takes a block from a variable-size memory pool.
  *
  * Writes the start address of a block of at least blksz bytes to *p_blk. The
  * address is a multiple of 8. The block is not cleared, so it holds whatever it
  * held. The call is for a task that may wait, so it is refused even when
- * memory is free if the caller could not wait (see tk_slp_tsk()). A poll
- * (TMO_POL) that finds no free area large enough returns E_TMOUT. A call that
- * finds none and does not poll returns E_SYS: a task cannot wait for a block
- * yet.
+ * memory is free if the caller could not wait (see tk_slp_tsk()). When no free
+ * area is large enough, a poll (TMO_POL) returns E_TMOUT, and any other call
+ * waits for tmout ms, counted as in tk_slp_tsk(), or for ever (TMO_FEVR). The
+ * waiting tasks queue in the order they came, or under TA_TPRI by priority,
+ * behind the waiters of their own priority.
+ *
+ * The first waiter has the first claim on memory, as the specification
+ * requires, so a task that finds tasks waiting does not take a block ahead of
+ * them, even one that a free area could hold: it waits, and a poll returns
+ * E_TMOUT. It takes a block at once only if it would be the first waiter,
+ * which under TA_TPRI is a task of a higher priority than the first waiter's.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blk, a
  * blksz below 1 or a tmout below TMO_FEVR, then E_CTX in an ISR, with
  * interrupts or dispatch disabled, or with no current task, then E_NOEXS if the
  * pool does not exist, then E_PAR if blksz is more than the pool can ever
  * hold, its size less the 8 bytes of a header (the specification names E_PAR
- * for tmout only: a task would wait for ever otherwise). Only E_OK writes
- * *p_blk, and a refusal changes nothing.
+ * for tmout only: a task would wait for ever otherwise). A wait ends with
+ * E_TMOUT when tmout has run out, or with E_RLWAI when tk_rel_wai() ended it.
+ * Only E_OK writes *p_blk, and a refusal changes nothing.
  */
 ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
@@ -285,10 +306,23 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
   }
 
   const UW size = area_size_for(blksz);
-  tkmc_area *const area = find_free_area(mplcb, size);
+  tkmc_area *const area =
+      would_be_first(mplcb, current) ? find_free_area(mplcb, size) : NULL;
   if (area == NULL) {
+    if (tmout == TMO_POL) {
+      EI(intsts);
+      return E_TMOUT;
+    }
+    tkmc_insert_waiter(&mplcb->wait_queue, current,
+                       (mplcb->mplatr & TA_TPRI) != 0);
+    tkmc_start_wait(tmout, TTW_MPL, mplid, mplcb->mplatr);
     EI(intsts);
-    return tmout == TMO_POL ? E_TMOUT : E_SYS;
+
+    // The task runs again here when its wait is over.
+    DI(intsts);
+    const ER ercd = tkmc_take_wakeup_cause(current);
+    EI(intsts);
+    return ercd;
   }
 
   use_area(area, size);
