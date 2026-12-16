@@ -243,9 +243,9 @@ static void alarm_handler_starts_itself_again_from_timer_trap(void) {
 // A handler in the timer trap stops another alarm that is due later. The
 // stopper is started first, with the shorter time, and both starts are made
 // with interrupts off, so the target is never due before the stopper whatever
-// time a stalled host takes between the starts. The stopper has the lower ID,
-// so it stops the target before the scan reaches it even when a stalled host
-// makes both due in the same tick.
+// time a stalled host takes between the starts. The stopper is created first,
+// so it has the lower ID: it stops the target before the scan reaches it even
+// when a stalled host makes both due in the same tick.
 static ID s_target;
 static volatile BOOL s_stopper_done;
 static volatile ER s_stop_result;

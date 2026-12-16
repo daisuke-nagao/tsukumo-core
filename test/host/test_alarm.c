@@ -362,6 +362,7 @@ static void test_tk_sta_alm_works_in_isr_and_in_own_handler(void) {
 static void start_second_alarm_now(void *exinf) {
   recorder(exinf);
   TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(2, 0));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(2, s_call_count, "not called in the call");
   TEST_ASSERT_TRUE(tkmc_in_isr());
   TEST_ASSERT_FALSE(host_interrupts_enabled());
 }
