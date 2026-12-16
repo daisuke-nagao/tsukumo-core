@@ -72,7 +72,8 @@ target_compile_features(test-runner PRIVATE c_std_11)
 # that defines it although the suite never calls it (see the optional modules
 # below). The tests cost-suite-links-cyclic-* read tkmc_cyccbs as the sign that
 # the strong tkmc_run_cyclic_handlers is linked, which holds because both are
-# defined in kernel/cyclic.c.
+# defined in kernel/cyclic.c; cost-suite-links-alarm-* read tkmc_almcbs for
+# tkmc_run_alarm_handlers the same way, from kernel/alarm.c.
 #
 # NO_RUNNER does not link the test runner and Unity into the ELF. The runner
 # calls tk_cre_mbx(), and an OBJECT library is linked whole, so a suite that
@@ -491,6 +492,7 @@ add_test_suite(timer-wrap SOURCES suites/timer_wrap.c)
 # tkmc_timer_handler() runs the calls in a real interrupt handler.
 add_test_suite(system-time SOURCES suites/system_time.c WRAP tkmc_timer_handler)
 add_test_suite(cyclic SOURCES suites/cyclic.c)
+add_test_suite(alarm SOURCES suites/alarm.c)
 add_test_suite(event-flag SOURCES suites/event_flag.c)
 add_test_suite(semaphore SOURCES suites/semaphore.c)
 add_test_suite(semaphore-wait-release SOURCES suites/semaphore_wait_release.c)
@@ -563,7 +565,8 @@ add_test_suite(
   WRAP
   tkmc_timer_handler
   NEEDS
-  tk_ref_cyc)
+  tk_ref_cyc
+  tk_ref_alm)
 
 # How long a message buffer send or receive keeps interrupts disabled, from the
 # guest's retired-instruction counter, and how long the timer handler runs when
@@ -577,7 +580,8 @@ add_test_suite(
   WRAP
   tkmc_timer_handler
   NEEDS
-  tk_ref_cyc)
+  tk_ref_cyc
+  tk_ref_alm)
 # The 56 timer measurements in this sweep can exceed the generic 30-second host
 # timeout on slow LTO builds.
 if(TEST qemu-mbf-cost)
@@ -595,7 +599,8 @@ add_test_suite(
   WRAP
   tkmc_timer_handler
   NEEDS
-  tk_ref_cyc)
+  tk_ref_cyc
+  tk_ref_alm)
 
 # The same at the kernel's limit, every task but idle waiting, with no runner:
 # the suite prints the marker itself when every check held.
@@ -609,7 +614,8 @@ add_test_suite(
   WRAP
   tkmc_timer_handler
   NEEDS
-  tk_ref_cyc)
+  tk_ref_cyc
+  tk_ref_alm)
 
 # tk_wup_tsk() from the actual timer trap: the test-only link wrap runs the call
 # on the trap path, in the task the trap interrupted.
@@ -756,6 +762,18 @@ if(QEMU_EXECUTABLE)
     call_handler_as_isr
     first_time_after)
 
+  # kernel/alarm.c (its call_handler and call_handler_as_isr have the names of
+  # the two above)
+  list(
+    APPEND
+    unused_module_symbols
+    tk_cre_alm
+    tk_del_alm
+    tk_ref_alm
+    tk_sta_alm
+    tk_stp_alm
+    tkmc_almcbs)
+
   # kernel/intctl.c, and tk_ret_int of kernel/asm/rv32/ret_int.S, which refers
   # to it. The hooks that start.S calls (tkmc_prepare_external_interrupt,
   # tkmc_finish_external_interrupt and tkmc_invalid_ret_int) are listed: start.S
@@ -782,9 +800,10 @@ if(QEMU_EXECUTABLE)
   list(APPEND unused_module_symbols ${intctl_symbols})
 
   # The hooks that task.c and timer.c call into these modules
-  # (tkmc_sem_serve_waiters, tkmc_mbf_send_waiting_messages, tkmc_mtx_* and
-  # tkmc_run_cyclic_handlers) are not listed, for the reason the initializers
-  # are not: task.c and timer.c define a weak default of each.
+  # (tkmc_sem_serve_waiters, tkmc_mbf_send_waiting_messages, tkmc_mtx_*,
+  # tkmc_run_cyclic_handlers and tkmc_run_alarm_handlers) are not listed, for
+  # the reason the initializers are not: task.c and timer.c define a weak
+  # default of each.
 
   # The ELFs are built by the normal build and these tests only read them, so
   # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
@@ -814,6 +833,7 @@ if(QEMU_EXECUTABLE)
       "message-buffer|tk_cre_mbf;tkmc_mbfcbs"
       "mutex|tk_cre_mtx;tkmc_mtxcbs"
       "cyclic|tk_cre_cyc;tkmc_cyccbs"
+      "alarm|tk_cre_alm;tkmc_almcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"
   )
     string(REPLACE "|" ";" control "${control}")
@@ -854,17 +874,22 @@ if(QEMU_EXECUTABLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
   endforeach()
   # The cost suites measure the timer handler against its budget, which has to
-  # hold with the scan of the cyclic handler table, so they link the cyclic
-  # handler module although they create no handler.
+  # hold with the scan of the cyclic and alarm handler tables, so they link both
+  # modules although they create no handler.
   foreach(cost_suite IN ITEMS mutex-cost mbf-cost timer-cost timer-cost-max)
-    add_test(
-      NAME cost-suite-links-cyclic-${cost_suite}
-      COMMAND
-        ${CMAKE_COMMAND}
-        -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-${cost_suite}.elf>
-        -DNM=${LLVM_NM} -DMODE=present -DSYMBOLS=tkmc_cyccbs
-        -DREQUIRED=tk_cre_tsk -P
-        ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+    foreach(module IN ITEMS cyclic:tkmc_cyccbs alarm:tkmc_almcbs)
+      string(REPLACE ":" ";" module "${module}")
+      list(GET module 0 module_name)
+      list(GET module 1 module_table)
+      add_test(
+        NAME cost-suite-links-${module_name}-${cost_suite}
+        COMMAND
+          ${CMAKE_COMMAND}
+          -DELF=$<TARGET_FILE:${PROJECT_NAME}-test-${cost_suite}.elf>
+          -DNM=${LLVM_NM} -DMODE=present -DSYMBOLS=${module_table}
+          -DREQUIRED=tk_cre_tsk -P
+          ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+    endforeach()
   endforeach()
 endif()
 
