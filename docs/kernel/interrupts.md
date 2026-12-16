@@ -273,7 +273,7 @@ implements and applies the policy in the table to the others:
 | --- | --- |
 | `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_ref_tsk`, `tk_sig_sem`, `tk_set_flg` | Required callable APIs; allowed by this kernel. |
 | `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_flg`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx`, `tk_ref_sem`, `tk_ref_flg`, `tk_ref_mbx` | The specification makes availability implementation-dependent. This kernel allows these calls with valid arguments and their normal error returns. |
-| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
+| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
 | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
 | `tk_chg_pri` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`, as its text says; a priority out of range is `E_PAR`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
@@ -293,8 +293,9 @@ the nest, all of those tasks have run by the time the interrupted task resumes.
 For `tk_cre_mbf`, `tk_del_mbf` and `tk_ref_mbf` that check uses valid
 arguments; the PC tests check that the packets and IDs are validated before
 `E_CTX`.
-`tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_get_otm`, `tk_ext_tsk`,
-`tk_exd_tsk` and the cyclic handler calls are verified only from a
+`tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`,
+`tk_get_otm`, `tk_ext_tsk`, `tk_exd_tsk` and the cyclic handler calls are
+verified only from a
 single-level handler: the cyclic handler calls from a cyclic handler that the
 timer trap runs. Calls from a
 handler nested more deeply, or from a `TA_ASM` handler, also need separate
