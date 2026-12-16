@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-69 provided APIs against the official
+71 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 53 | 113 |
+| μT-Kernel/OS | 55 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 69 | 236 |
+| Total | 71 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -70,7 +70,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_del_mpl` - Delete variable-size memory pool
 * [x] `tk_del_mtx` - Delete mutex
 * [x] `tk_del_sem` - Delete semaphore
-* [ ] `tk_del_tsk` - Delete task
+* [x] `tk_del_tsk` - Delete task
 * [ ] `tk_dis_dsp` - Disable dispatch
 * [ ] `tk_dis_tex` - Disable task exception
 * [ ] `tk_dis_wai` - Disable task wait state
@@ -148,7 +148,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_stp_alm` - Stop alarm handler
 * [x] `tk_stp_cyc` - Stop cyclic handler
 * [ ] `tk_sus_tsk` - Transition other task to forced wait state
-* [ ] `tk_ter_tsk` - Force terminate other task
+* [x] `tk_ter_tsk` - Force terminate other task
 * [x] `tk_unl_mtx` - Unlock mutex
 * [x] `tk_wai_flg` - Wait for event flag
 * [ ] `tk_wai_flg_u` - Wait for event flag (microsecond unit)
@@ -349,8 +349,9 @@ send wait ends with `E_TMOUT` when `tmout` runs out, `E_RLWAI` after
 sent. A call that needs no wait succeeds whatever its `tmout`.
 
 When the first sender leaves its wait without its message sent (`E_TMOUT` or
-`E_RLWAI`), the messages of the senders behind it go into the ring at once, in
-the same way: first sender first, while they fit. A time-out does this in the
+`E_RLWAI`, or because `tk_ter_tsk` ends the task), the messages of the senders
+behind it go into the ring at once, in the same way: first sender first, while
+they fit. A time-out does this in the
 timer interrupt, and `tk_rel_wai` from a handler in that handler, so their
 time grows with the bytes sent (see
 [mbf-di-budget.md](../developer/notes/mbf-di-budget.md) and
@@ -411,11 +412,12 @@ Semaphore, event flag, mailbox, message buffer and mutex IDs of 0 return `E_ID`.
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |
 | `tk_ref_tsk`, `tk_chg_pri` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. |
-| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
+| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 
-When a running task calls `tk_wup_tsk` or `tk_rel_wai` with its own real ID,
-the call returns `E_OBJ`. An ISR can use the interrupted task's real ID
-subject to each API's usual target state and context requirements.
+When a running task calls `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk` or
+`tk_ter_tsk` with its own real ID, the call returns `E_OBJ`. An ISR can use the
+interrupted task's real ID subject to each API's usual target state and context
+requirements; `tk_del_tsk` and `tk_ter_tsk` return `E_CTX` there.
 
 The rules for adding an API that accepts `TSK_SELF` are in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#apis-that-accept-tsk_self).

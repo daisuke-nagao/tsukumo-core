@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_del_tsk`, which deletes a dormant task and gives its entry in the task table back to `tk_cre_tsk`, and
+  `tk_ter_tsk`, which ends another task: a waiting task leaves its wait, the mutexes it holds go to the tasks that wait
+  for them, and the task is dormant again at the priority of `tk_cre_tsk`. A task may call both with interrupts
+  disabled; an interrupt handler gets `E_CTX` (see
+  [deleting a task and ending another task](docs/kernel/behavior.md#deleting-a-task-and-ending-another-task))
 - Add `tk_cre_alm`, `tk_del_alm`, `T_CALM` and `CFN_MAX_ALMID` (default 8, the most alarm handlers at once) for alarm
   handlers, which the timer interrupt calls once, at the time that `tk_sta_alm` sets. The kernel links the module only
   when the application calls one of the alarm APIs (see [alarm handlers](docs/kernel/behavior.md#alarm-handlers))
