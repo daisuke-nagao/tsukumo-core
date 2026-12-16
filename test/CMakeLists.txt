@@ -792,9 +792,30 @@ if(QEMU_EXECUTABLE)
       tk_ref_mpf
       tk_rel_mpf
       tkmc_mpfcbs
-      tkmc_free_mpfcb
-      can_hold_pool)
+      tkmc_free_mpfcb)
   list(APPEND unused_module_symbols ${fixed_memory_pool_symbols})
+
+  # kernel/variable_memory_pool.c
+  set(variable_memory_pool_symbols
+      tk_cre_mpl
+      tk_del_mpl
+      tk_get_mpl
+      tk_ref_mpl
+      tk_rel_mpl
+      tkmc_mplcbs
+      tkmc_free_mplcb
+      area_size_for
+      find_free_area
+      first_area
+      next_area
+      use_area
+      would_be_first)
+  list(APPEND unused_module_symbols ${variable_memory_pool_symbols})
+
+  # Both pool modules have a static can_hold_pool(). It is in neither list
+  # above: the ELF of one pool module defines it, so the independence check of
+  # that module would fail on the name of the other.
+  list(APPEND unused_module_symbols can_hold_pool)
 
   # kernel/intctl.c, and tk_ret_int of kernel/asm/rv32/ret_int.S, which refers
   # to it. The hooks that start.S calls (tkmc_prepare_external_interrupt,
@@ -822,10 +843,10 @@ if(QEMU_EXECUTABLE)
   list(APPEND unused_module_symbols ${intctl_symbols})
 
   # The hooks that task.c and timer.c call into these modules
-  # (tkmc_sem_serve_waiters, tkmc_mbf_send_waiting_messages, tkmc_mtx_*,
-  # tkmc_run_cyclic_handlers and tkmc_run_alarm_handlers) are not listed, for
-  # the reason the initializers are not: task.c and timer.c define a weak
-  # default of each.
+  # (tkmc_sem_serve_waiters, tkmc_mbf_send_waiting_messages,
+  # tkmc_mpl_serve_waiters, tkmc_mtx_*, tkmc_run_cyclic_handlers and
+  # tkmc_run_alarm_handlers) are not listed, for the reason the initializers are
+  # not: task.c and timer.c define a weak default of each.
 
   # The ELFs are built by the normal build and these tests only read them, so
   # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
@@ -859,6 +880,7 @@ if(QEMU_EXECUTABLE)
       "alarm|tk_cre_alm;tkmc_almcbs"
       "task-event|tk_sig_tev;tk_wai_tev"
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
+      "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"
   )
     string(REPLACE "|" ";" control "${control}")
@@ -880,10 +902,11 @@ if(QEMU_EXECUTABLE)
   foreach(
     independence IN
     ITEMS
-      "semaphore|message_buffer_symbols;mutex_symbols;fixed_memory_pool_symbols;intctl_symbols"
-      "message-buffer|semaphore_symbols;mutex_symbols;fixed_memory_pool_symbols;intctl_symbols"
-      "mutex|semaphore_symbols;message_buffer_symbols;fixed_memory_pool_symbols;intctl_symbols"
-      "fixed-memory-pool|semaphore_symbols;message_buffer_symbols;mutex_symbols;intctl_symbols"
+      "semaphore|message_buffer_symbols;mutex_symbols;fixed_memory_pool_symbols;variable_memory_pool_symbols;intctl_symbols"
+      "message-buffer|semaphore_symbols;mutex_symbols;fixed_memory_pool_symbols;variable_memory_pool_symbols;intctl_symbols"
+      "mutex|semaphore_symbols;message_buffer_symbols;fixed_memory_pool_symbols;variable_memory_pool_symbols;intctl_symbols"
+      "fixed-memory-pool|semaphore_symbols;message_buffer_symbols;mutex_symbols;variable_memory_pool_symbols;intctl_symbols"
+      "variable-memory-pool|semaphore_symbols;message_buffer_symbols;mutex_symbols;fixed_memory_pool_symbols;intctl_symbols"
   )
     string(REPLACE "|" ";" independence "${independence}")
     list(GET independence 0 independence_suite)
