@@ -9,7 +9,7 @@
 
 /* Device Driver Functions */
 #define TK_SUPPORT_TASKEVENT FALSE /* Support of task event */
-#define TK_SUPPORT_DISWAI FALSE    /* Support of disabling wait */
+#define TK_SUPPORT_DISWAI TRUE     /* Support of disabling wait */
 #define TK_SUPPORT_IOPORT TRUE     /* Support of I/O port access */
 #define TK_SUPPORT_MICROWAIT FALSE /* Support of micro wait */
 
