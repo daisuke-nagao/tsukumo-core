@@ -434,6 +434,126 @@ static void test_tk_ref_mpl_allows_no_current_task_and_task_di(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// tk_del_mpl().
+
+// The checks come in this order: the ID, the context, and then whether the pool
+// exists. Each row also has every later failure present. A refused call changes
+// nothing, so the pool that exists survives the call made from an ISR.
+static void test_tk_del_mpl_checks_id_then_context_then_existence(void) {
+  enum { EXISTING = 1, MISSING = 2 };
+  static const struct {
+    const char *name;
+    ID mplid;
+    BOOL in_isr;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, E_ID},
+      {"an ID above the limit", CFN_MAX_MPLID + 1, TRUE, E_ID},
+      {"a missing pool in an ISR", MISSING, TRUE, E_CTX},
+      {"an existing pool in an ISR", EXISTING, TRUE, E_CTX},
+      {"a pool that was never created", MISSING, FALSE, E_NOEXS},
+  };
+  TEST_ASSERT_EQUAL(EXISTING,
+                    create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_context_t context = {0};
+    if (rows[i].in_isr) {
+      context = host_enter(TRUE, FALSE);
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, tk_del_mpl(rows[i].mplid),
+                              where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    host_assert_unchanged(&before, where);
+    if (rows[i].in_isr) {
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_in_isr(), where);
+      host_leave(context);
+    }
+  }
+  check_state(EXISTING, &s_extended_info, 0, POOL_BYTES - UNIT,
+              POOL_BYTES - UNIT, "the surviving pool");
+  host_check_kernel_state();
+}
+
+// A deleted pool is gone: it cannot be referred to or deleted again, the pools
+// next to it are as they were, and the buffer is as the application left it.
+// Its control block is free for the next pool, and only that one is.
+static void test_tk_del_mpl_removes_the_pool_and_frees_its_control_block(void) {
+  static int other_info;
+  enum { VICTIM = 3 };
+  exhaust_pools();
+  unsigned char original[POOL_BYTES];
+  memcpy(original, s_pools[VICTIM - 1], POOL_BYTES);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(VICTIM));
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL_MEMORY(original, s_pools[VICTIM - 1], POOL_BYTES);
+
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  T_RMPL state = unwritten_state();
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_ref_mpl(VICTIM, &state));
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_del_mpl(VICTIM));
+  host_assert_unchanged(&before, "a deleted pool");
+  assert_unwritten(&state, "a deleted pool");
+  check_state(VICTIM - 1, &s_extended_info, 0, POOL_BYTES - UNIT,
+              POOL_BYTES - UNIT, "the pool before");
+  check_state(VICTIM + 1, &s_extended_info, 0, POOL_BYTES - UNIT,
+              POOL_BYTES - UNIT, "the pool after");
+
+  T_CMPL replacement = {.exinf = &other_info,
+                        .mplatr = TA_USERBUF | TA_TPRI,
+                        .mplsz = SMALLEST_POOL,
+                        .bufptr = s_pools[VICTIM - 1]};
+  TEST_ASSERT_EQUAL(VICTIM, tk_cre_mpl(&replacement));
+  check_state(VICTIM, &other_info, 0, SMALLEST_POOL - UNIT,
+              SMALLEST_POOL - UNIT, "the pool in its place");
+  TEST_ASSERT_EQUAL(E_LIMIT, tk_cre_mpl(&replacement));
+  host_check_kernel_state();
+}
+
+// Every control block comes back once: after all pools are deleted, as many
+// can be created, each with an ID of its own.
+static void test_tk_del_mpl_returns_every_control_block_once(void) {
+  exhaust_pools();
+  for (ID mplid = 1; mplid <= CFN_MAX_MPLID; ++mplid) {
+    TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
+  }
+
+  UINT created = 0;
+  for (UINT i = 0; i < CFN_MAX_MPLID; ++i) {
+    const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[i]);
+    TEST_ASSERT_LESS_OR_EQUAL(CFN_MAX_MPLID, mplid);
+    TEST_ASSERT_EQUAL_UINT(0, created & (1u << mplid));
+    created |= 1u << mplid;
+  }
+  T_CMPL pk = packet(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  TEST_ASSERT_EQUAL(E_LIMIT, tk_cre_mpl(&pk));
+  host_check_kernel_state();
+}
+
+// tk_del_mpl() is no wait call: a task with interrupts disabled may call it,
+// and they stay disabled.
+static void test_tk_del_mpl_allows_task_di_and_keeps_interrupts_off(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  ID mplid = create_pool(TA_USERBUF | TA_TPRI, POOL_BYTES, s_pools[0]);
+  UINT intsts = 0;
+  DI(intsts);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_del_mpl(mplid));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+
+  EI(intsts);
+  host_check_kernel_state();
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -446,4 +566,8 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(
       test_tk_ref_mpl_reports_extended_information_and_free_sizes_of_each_pool);
   RUN_TEST(test_tk_ref_mpl_allows_no_current_task_and_task_di);
+  RUN_TEST(test_tk_del_mpl_checks_id_then_context_then_existence);
+  RUN_TEST(test_tk_del_mpl_removes_the_pool_and_frees_its_control_block);
+  RUN_TEST(test_tk_del_mpl_returns_every_control_block_once);
+  RUN_TEST(test_tk_del_mpl_allows_task_di_and_keeps_interrupts_off);
 }

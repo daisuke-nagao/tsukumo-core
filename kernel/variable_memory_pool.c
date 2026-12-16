@@ -152,3 +152,35 @@ ER tk_ref_mpl(ID mplid, T_RMPL *pk_rmpl) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Deletes a variable-size memory pool.
+ *
+ * The buffer is the application's again, and the kernel does not touch it:
+ * blocks that tasks still hold are not tracked and need not be returned.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_CTX in an ISR, then
+ * E_NOEXS if the pool does not exist. A refusal changes nothing.
+ */
+ER tk_del_mpl(ID mplid) {
+  if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
+    return E_ID;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  MPLCB *mplcb = &tkmc_mplcbs[mplid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mplcb->mplid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  mplcb->mplid = mplid | TKMC_NOEXS_MASK;
+  tkmc_list_add_tail(&mplcb->free_link, &tkmc_free_mplcb);
+
+  EI(intsts);
+  return E_OK;
+}
