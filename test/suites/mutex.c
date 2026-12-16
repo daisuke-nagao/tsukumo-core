@@ -72,11 +72,10 @@ static void mutex_slots_run_out_and_come_back_on_delete(void) {
   }
 }
 
-// The attributes the kernel does not support are refused, and so is a ceiling
+// The attribute the kernel does not support is refused, and so is a ceiling
 // outside the priorities.
 static void mutex_refuses_unsupported_attributes_and_ceilings(void) {
   TEST_ASSERT_EQUAL(E_RSATR, create_mutex(TA_DSNAME, 0));
-  TEST_ASSERT_EQUAL(E_RSATR, create_mutex(TA_NODISWAI, 0));
   TEST_ASSERT_EQUAL(E_PAR, create_mutex(TA_CEILING, 0));
   TEST_ASSERT_EQUAL(E_PAR, create_mutex(TA_CEILING, CFN_MAX_PRI + 1));
   TEST_ASSERT_EQUAL(E_PAR, tk_cre_mtx(NULL));

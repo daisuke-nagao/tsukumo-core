@@ -383,12 +383,13 @@ static ID s_mbxid;
 static T_MSG s_message;
 static T_MSG s_sentinel;
 static T_MSG *s_received;
+static ID s_mtxid;
 
 // Two tasks of one priority, the first one running: a call that wrongly yields
 // would change a snapshot. Every call has what it needs to succeed at once: a
 // wake-up request is queued for the running task, the semaphore has its one
-// unit, bit 0 of the flag is set and the mailbox holds a message. The objects
-// are made with objatr besides their own attributes.
+// unit, bit 0 of the flag is set, the mailbox holds a message and the mutex is
+// free. The objects are made with objatr besides their own attributes.
 static void fresh(ATR objatr) {
   host_reset();
   s_self = host_make_task(HOST_HIGH_PRIORITY);
@@ -406,6 +407,8 @@ static void fresh(ATR objatr) {
   s_mbxid = tk_cre_mbx(&(T_CMBX){.mbxatr = TA_TFIFO | TA_MFIFO | objatr});
   TEST_ASSERT_GREATER_THAN(0, s_mbxid);
   TEST_ASSERT_EQUAL(E_OK, tk_snd_mbx(s_mbxid, &s_message));
+  s_mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_TFIFO | objatr});
+  TEST_ASSERT_GREATER_THAN(0, s_mtxid);
 }
 
 typedef struct {
@@ -446,6 +449,9 @@ static ER call_mbx(BOOL missing, TMO tmo) {
 static ER call_mbx_without_output(TMO tmo) {
   return tk_rcv_mbx(s_mbxid, NULL, tmo);
 }
+static ER call_mtx(BOOL missing, TMO tmo) {
+  return tk_loc_mtx(missing ? UNUSED_ID : s_mtxid, tmo);
+}
 
 static const wait_api_t APIS[] = {
     {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL},
@@ -453,6 +459,7 @@ static const wait_api_t APIS[] = {
     {"tk_wai_sem", TTW_SEM, call_sem, TRUE, TRUE, call_sem_too_many},
     {"tk_wai_flg", TTW_FLG, call_flg, TRUE, TRUE, call_flg_without_pattern},
     {"tk_rcv_mbx", TTW_MBX, call_mbx, TRUE, TRUE, call_mbx_without_output},
+    {"tk_loc_mtx", TTW_MTX, call_mtx, TRUE, TRUE, NULL},
 };
 
 // The time limits to try: a poll, which never waits, and one that may.
@@ -606,6 +613,31 @@ test_tk_wai_flg_returns_e_diswai_before_e_obj_of_flag_with_a_waiter(void) {
   host_check_kernel_state();
 }
 
+// tk_loc_mtx() refuses with E_ILUSE a task that holds the mutex already and a
+// task whose base priority is above the ceiling of the mutex. The wait mask
+// comes before those checks: with TTW_MTX disabled, the same calls are told
+// E_DISWAI.
+static void
+test_tk_loc_mtx_returns_e_diswai_before_e_iluse_for_held_mutex_and_low_ceiling(
+    void) {
+  fresh(0);
+  const ID ceiling =
+      tk_cre_mtx(&(T_CMTX){.mtxatr = TA_CEILING, .ceilpri = HOST_LOW_PRIORITY});
+  TEST_ASSERT_GREATER_THAN(0, ceiling);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_loc_mtx(s_mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(E_ILUSE, tk_loc_mtx(s_mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(E_ILUSE, tk_loc_mtx(ceiling, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, TTW_MTX));
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+
+  TEST_ASSERT_EQUAL_INT(E_DISWAI, tk_loc_mtx(s_mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(E_DISWAI, tk_loc_mtx(ceiling, TMO_POL));
+
+  host_assert_unchanged(&before, "a held mutex and a ceiling below the caller");
+  host_check_kernel_state();
+}
+
 static ID create_semaphore(ATR attributes) {
   return tk_cre_sem(&(T_CSEM){.sematr = attributes, .isemcnt = 0, .maxsem = 1});
 }
@@ -615,6 +647,9 @@ static ID create_flag(ATR attributes) {
 static ID create_mailbox(ATR attributes) {
   return tk_cre_mbx(&(T_CMBX){.mbxatr = attributes});
 }
+static ID create_mutex(ATR attributes) {
+  return tk_cre_mtx(&(T_CMTX){.mtxatr = attributes});
+}
 
 static const struct {
   const char *name;
@@ -623,6 +658,7 @@ static const struct {
     {"tk_cre_sem", create_semaphore},
     {"tk_cre_flg", create_flag},
     {"tk_cre_mbx", create_mailbox},
+    {"tk_cre_mtx", create_mutex},
 };
 
 // TA_NODISWAI is one of the attributes of an object, with the others.
@@ -667,5 +703,7 @@ void run_wait_disable_tests(void) {
   RUN_TEST(test_wait_calls_on_object_made_with_ta_nodiswai_ignore_wait_mask);
   RUN_TEST(test_wait_calls_check_context_arguments_and_object_before_wait_mask);
   RUN_TEST(test_tk_wai_flg_returns_e_diswai_before_e_obj_of_flag_with_a_waiter);
+  RUN_TEST(
+      test_tk_loc_mtx_returns_e_diswai_before_e_iluse_for_held_mutex_and_low_ceiling);
   RUN_TEST(test_object_creation_accepts_ta_nodiswai_with_other_attributes);
 }

@@ -155,9 +155,9 @@ void tkmc_mtx_unlock_all(TCB *tcb) {
 }
 
 // The protocol is the two low bits of mtxatr (TA_TFIFO, TA_TPRI, TA_INHERIT,
-// TA_CEILING). The kernel supports neither TA_DSNAME nor TA_NODISWAI, so they
-// are reserved.
-static const ATR VALID_MTXATR = TA_CEILING;
+// TA_CEILING). The kernel has no object names (TK_SUPPORT_DSNAME), so
+// TA_DSNAME is reserved.
+static const ATR VALID_MTXATR = TA_CEILING | TA_NODISWAI;
 
 /**
  * @brief Create a mutex.
@@ -266,11 +266,13 @@ ER tk_del_mtx(ID mtxid) {
  *        tk_slp_tsk().
  * @return E_OK; E_ID; E_PAR for a tmout below TMO_FEVR; E_CTX with interrupts
  *         disabled, without a task or in an ISR, checked before the mutex is
- *         looked at (see tk_wai_sem()); E_NOEXS; E_ILUSE when the caller holds
- *         the mutex already, or its base priority is above the ceiling of a
- *         TA_CEILING mutex (also for TMO_POL); E_TMOUT for a poll of a held
- *         mutex or a limit that ran out; E_RLWAI; E_DLT. A refusal changes
- *         nothing.
+ *         looked at (see tk_wai_sem()); E_NOEXS; E_DISWAI if the caller
+ *         disabled TTW_MTX with tk_dis_wai() and the mutex was not made with
+ *         TA_NODISWAI, checked before E_ILUSE, so a free mutex and a poll are
+ *         refused too; E_ILUSE when the caller holds the mutex already, or its
+ *         base priority is above the ceiling of a TA_CEILING mutex (also for
+ *         TMO_POL); E_TMOUT for a poll of a held mutex or a limit that ran
+ *         out; E_RLWAI; E_DLT. A refusal changes nothing.
  */
 ER tk_loc_mtx(ID mtxid, TMO tmout) {
   if (!tkmc_id_in_range(mtxid, CFN_MAX_MTXID)) {
@@ -293,6 +295,10 @@ ER tk_loc_mtx(ID mtxid, TMO tmout) {
   }
 
   TCB *tcb = current;
+  if (tkmc_wait_disabled(tcb, TTW_MTX, mtxcb->mtxatr)) {
+    EI(intsts);
+    return E_DISWAI;
+  }
   if (mtxcb->holder == tcb) {
     EI(intsts);
     return E_ILUSE;

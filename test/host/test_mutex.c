@@ -53,7 +53,6 @@ typedef struct {
 static const create_refusal_t s_precedence[] = {
     {"NULL packet", TRUE, TA_DSNAME, 0, TRUE, E_PAR},
     {"TA_DSNAME", FALSE, TA_DSNAME | TA_CEILING, 0, TRUE, E_RSATR},
-    {"TA_NODISWAI", FALSE, TA_NODISWAI | TA_CEILING, 0, TRUE, E_RSATR},
     {"an attribute bit that is not defined", FALSE, 0x04, 0, TRUE, E_RSATR},
     {"a ceiling of 0", FALSE, TA_CEILING, 0, TRUE, E_PAR},
     {"a ceiling past the lowest priority", FALSE, TA_CEILING, CFN_MAX_PRI + 1,

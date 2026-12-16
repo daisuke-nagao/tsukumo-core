@@ -356,8 +356,8 @@ extern ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout);
 extern ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx);
 
 // ceilpri is read only under TA_CEILING. The two low bits of mtxatr are the
-// protocol (TA_TFIFO, TA_TPRI, TA_INHERIT, TA_CEILING); TA_DSNAME and
-// TA_NODISWAI are refused with E_RSATR, and an ISR gets E_CTX.
+// protocol (TA_TFIFO, TA_TPRI, TA_INHERIT, TA_CEILING); TA_DSNAME is refused
+// with E_RSATR, and an ISR gets E_CTX.
 typedef struct T_CMTX {
   void *exinf; // Extended information
   ATR mtxatr;  // Mutex attributes
