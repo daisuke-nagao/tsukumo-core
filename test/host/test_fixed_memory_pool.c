@@ -584,6 +584,35 @@ test_tk_get_mpf_checks_id_then_parameters_then_context_then_existence(void) {
   host_check_kernel_state();
 }
 
+// The bit of the block that starts at blf, counted from the start of the
+// buffer; 0 if blf is not the start of a block of a pool of BLOCK_COUNT blocks.
+static UINT block_bit(const void *blf, const void *buffer) {
+  const uintptr_t offset = (uintptr_t)blf - (uintptr_t)buffer;
+  if (offset % BLOCK_BYTES != 0 || offset / BLOCK_BYTES >= BLOCK_COUNT) {
+    return 0;
+  }
+  return 1u << (offset / BLOCK_BYTES);
+}
+
+// Takes every block of a pool of BLOCK_COUNT free blocks over buffer: each
+// block of the buffer comes out once, and the pool counts the free ones down
+// to none.
+static void take_every_block(ID mpfid, const void *buffer, TMO tmout,
+                             const char *where) {
+  UINT taken = 0;
+  for (SZ i = 0; i < BLOCK_COUNT; ++i) {
+    void *blf = &s_unwritten;
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_get_mpf(mpfid, &blf, tmout), where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    const UINT bit = block_bit(blf, buffer);
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(0, bit, where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, taken & bit, where);
+    taken |= bit;
+    check_state(mpfid, &s_extended_info, 0, BLOCK_COUNT - 1 - i, where);
+  }
+  TEST_ASSERT_EQUAL_HEX_MESSAGE((1u << BLOCK_COUNT) - 1, taken, where);
+}
+
 // A pool hands out each of its blocks once, whole and inside the buffer, and
 // does not make the task wait while one is free, whatever the time limit. The
 // kernel neither clears nor writes a block it hands out.
@@ -606,22 +635,7 @@ static void test_tk_get_mpf_hands_out_every_block_once_without_waiting(void) {
     const ID mpfid = create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT,
                                  BLOCK_BYTES, s_pools[0]);
 
-    UINT handed_out = 0;
-    for (SZ i = 0; i < BLOCK_COUNT; ++i) {
-      void *blf = &s_unwritten;
-      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_get_mpf(mpfid, &blf, limits[l].tmout),
-                                where);
-      TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
-      const uintptr_t offset = (uintptr_t)blf - (uintptr_t)s_pools[0];
-      TEST_ASSERT_TRUE_MESSAGE(offset % BLOCK_BYTES == 0 &&
-                                   offset / BLOCK_BYTES < BLOCK_COUNT,
-                               where);
-      const UINT block = 1u << (offset / BLOCK_BYTES);
-      TEST_ASSERT_EQUAL_UINT_MESSAGE(0, handed_out & block, where);
-      handed_out |= block;
-      check_state(mpfid, &s_extended_info, 0, BLOCK_COUNT - 1 - i, where);
-    }
-    TEST_ASSERT_EQUAL_HEX_MESSAGE((1u << BLOCK_COUNT) - 1, handed_out, where);
+    take_every_block(mpfid, s_pools[0], limits[l].tmout, where);
     TEST_ASSERT_EQUAL_MEMORY_MESSAGE(original, s_pools[0], POOL_BYTES, where);
     host_check_kernel_state();
   }
@@ -647,6 +661,210 @@ static void test_tk_get_mpf_polls_an_empty_pool_with_e_tmout(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// tk_rel_mpf(), and the blocks it gives back to tk_get_mpf().
+
+// The checks come in this order: the ID, the block (not NULL), the context,
+// whether the pool exists, and then whether the address is the start of a block
+// the pool has handed out. Each row also has every later failure present. A
+// refused call changes nothing, in the kernel and in the buffers.
+static void
+test_tk_rel_mpf_checks_id_then_block_then_context_then_existence_then_address(
+    void) {
+  enum { EXISTING = 1, OTHER = 2, MISSING = 3 };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TEST_ASSERT_EQUAL(EXISTING, create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT,
+                                          BLOCK_BYTES, s_pools[0]));
+  TEST_ASSERT_EQUAL(OTHER, create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT,
+                                       BLOCK_BYTES, s_pools[1]));
+  void *taken[2];
+  void *other_taken;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(EXISTING, &taken[0], TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(EXISTING, &taken[1], TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(OTHER, &other_taken, TMO_POL));
+
+  const struct {
+    const char *name;
+    ID mpfid;
+    void *blf;
+    BOOL in_isr;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, NULL, TRUE, E_ID},
+      {"an ID above the limit", CFN_MAX_MPFID + 1, NULL, TRUE, E_ID},
+      {"a NULL block", MISSING, NULL, TRUE, E_PAR},
+      {"a missing pool in an ISR", MISSING, taken[0], TRUE, E_CTX},
+      {"an existing pool in an ISR", EXISTING, taken[0], TRUE, E_CTX},
+      {"a pool that was never created", MISSING, taken[0], FALSE, E_NOEXS},
+      {"an address below the buffer", EXISTING,
+       (void *)((uintptr_t)s_pools[0] - BLOCK_BYTES), FALSE, E_PAR},
+      {"an address inside a block", EXISTING, (UB *)taken[1] + 1, FALSE, E_PAR},
+      {"a block that was never handed out", EXISTING,
+       s_pools[0] + 2 * BLOCK_BYTES, FALSE, E_PAR},
+      {"a block of the pool above, just past the buffer", EXISTING, other_taken,
+       FALSE, E_PAR},
+      {"a block of the pool below", OTHER, taken[0], FALSE, E_PAR},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    unsigned char buffers[sizeof(s_pools)];
+    memcpy(buffers, s_pools, sizeof(buffers));
+    host_context_t context = {0};
+    if (rows[i].in_isr) {
+      context = host_enter(TRUE, FALSE);
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const ER result = tk_rel_mpf(rows[i].mpfid, rows[i].blf);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    host_assert_unchanged(&before, where);
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(buffers, s_pools, sizeof(buffers), where);
+    if (rows[i].in_isr) {
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_in_isr(), where);
+      host_leave(context);
+    }
+  }
+  host_check_kernel_state();
+}
+
+// A block that is out holds what its task wrote until the task gives it back;
+// the pool's own bookkeeping never lands in it.
+static void fill_block(void *block, unsigned char fill) {
+  memset(block, fill, BLOCK_BYTES);
+}
+
+static BOOL is_filled(const void *block, unsigned char fill) {
+  const unsigned char *bytes = block;
+  for (UINT i = 0; i < BLOCK_BYTES; ++i) {
+    if (bytes[i] != fill) {
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+// A long run of gets and releases that a small generator picks (the same run
+// every time), checked against a model that knows which blocks are out. A get
+// succeeds exactly when the model has a free block, and hands out a block of
+// the buffer that is not out; a release takes a block back, and the pool
+// reports the free count of the model. Nothing but its task touches a block
+// that is out.
+static void test_tk_get_and_rel_mpf_track_which_blocks_are_out(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  const ID mpfid =
+      create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES, s_pools[0]);
+  void *out[BLOCK_COUNT];
+  unsigned char fill[BLOCK_COUNT];
+  UINT held = 0;
+  UINT times_full = 0;
+  UINT times_empty = 0;
+  UINT seed = 1;
+
+  for (UINT step = 0; step < 2000; ++step) {
+    seed = seed * 1664525u + 1013904223u;
+    const UINT pick = seed >> 16;
+    if (held < BLOCK_COUNT && (held == 0 || (pick & 1) == 0)) {
+      void *blf = &s_unwritten;
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_get_mpf(mpfid, &blf, TMO_POL),
+                                "a get while a block is free");
+      TEST_ASSERT_NOT_EQUAL_MESSAGE(0, block_bit(blf, s_pools[0]),
+                                    "a block that is not one of the pool's");
+      for (UINT k = 0; k < held; ++k) {
+        TEST_ASSERT_TRUE_MESSAGE(out[k] != blf,
+                                 "a block that is out was handed out again");
+      }
+      out[held] = blf;
+      fill[held] = (unsigned char)(1 + step % 255);
+      fill_block(blf, fill[held]);
+      ++held;
+      if (held == BLOCK_COUNT) {
+        ++times_full;
+        void *none = &s_unwritten;
+        TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, tk_get_mpf(mpfid, &none, TMO_POL),
+                                  "a get while every block is out");
+        TEST_ASSERT_EQUAL_PTR(&s_unwritten, none);
+      }
+    } else {
+      const UINT k = (pick >> 1) % held;
+      TEST_ASSERT_TRUE_MESSAGE(is_filled(out[k], fill[k]),
+                               "a block was written while it was out");
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpf(mpfid, out[k]),
+                                "a release of a block that is out");
+      out[k] = out[held - 1];
+      fill[k] = fill[held - 1];
+      --held;
+      if (held == 0) {
+        ++times_empty;
+      }
+    }
+    for (UINT k = 0; k < held; ++k) {
+      TEST_ASSERT_TRUE_MESSAGE(is_filled(out[k], fill[k]),
+                               "a block that is out was written by a call");
+    }
+    check_state(mpfid, &s_extended_info, 0, BLOCK_COUNT - held, "after a call");
+    host_check_kernel_state();
+  }
+  // The run must have gone through both extremes more than once.
+  TEST_ASSERT_GREATER_THAN(10, times_full);
+  TEST_ASSERT_GREATER_THAN(10, times_empty);
+
+  while (held > 0) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpf(mpfid, out[--held]));
+  }
+  check_state(mpfid, &s_extended_info, 0, BLOCK_COUNT, "everything returned");
+  take_every_block(mpfid, s_pools[0], TMO_POL, "every block, after the run");
+  host_check_kernel_state();
+}
+
+// tk_rel_mpf() is not a wait call: a task with interrupts disabled may call it,
+// and they stay disabled whether the call succeeds or is refused.
+static void test_tk_rel_mpf_allows_task_di_and_keeps_interrupts_off(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  const ID mpfid =
+      create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES, s_pools[0]);
+  void *blf;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(mpfid, &blf, TMO_POL));
+  UINT intsts = 0;
+  DI(intsts);
+
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_rel_mpf(mpfid + 1, blf));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpf(mpfid, (UB *)blf + 1));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpf(mpfid, blf));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+
+  EI(intsts);
+  check_state(mpfid, &s_extended_info, 0, BLOCK_COUNT, "the block is back");
+  host_check_kernel_state();
+}
+
+// A pool created in the control block of a deleted one has every block free,
+// whatever the old pool had handed out and taken back, and the blocks that
+// were still out of the old pool cannot be given back to it.
+static void
+test_tk_cre_mpf_after_tk_del_mpf_starts_with_every_block_free(void) {
+  enum { VICTIM = 3, OUT = 3 };
+  exhaust_pools();
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  void *out[OUT];
+  for (UINT i = 0; i < OUT; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(VICTIM, &out[i], TMO_POL));
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpf(VICTIM, out[1]));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpf(VICTIM));
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_rel_mpf(VICTIM, out[0]));
+
+  const T_CMPF pk = packet(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES,
+                           s_pools[VICTIM - 1]);
+  TEST_ASSERT_EQUAL(VICTIM, tk_cre_mpf(&pk));
+  check_state(VICTIM, &s_extended_info, 0, BLOCK_COUNT, "the new pool");
+  take_every_block(VICTIM, s_pools[VICTIM - 1], TMO_POL, "the new pool");
+  host_check_kernel_state();
+}
+
 void run_fixed_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpf_checks_arguments_before_isr_and_limit);
@@ -666,4 +884,9 @@ void run_fixed_memory_pool_tests(void) {
       test_tk_get_mpf_checks_id_then_parameters_then_context_then_existence);
   RUN_TEST(test_tk_get_mpf_hands_out_every_block_once_without_waiting);
   RUN_TEST(test_tk_get_mpf_polls_an_empty_pool_with_e_tmout);
+  RUN_TEST(
+      test_tk_rel_mpf_checks_id_then_block_then_context_then_existence_then_address);
+  RUN_TEST(test_tk_get_and_rel_mpf_track_which_blocks_are_out);
+  RUN_TEST(test_tk_rel_mpf_allows_task_di_and_keeps_interrupts_off);
+  RUN_TEST(test_tk_cre_mpf_after_tk_del_mpf_starts_with_every_block_free);
 }

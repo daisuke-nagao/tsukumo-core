@@ -193,8 +193,8 @@ ER tk_del_mpf(ID mpfid) {
  * @brief Takes a block from a fixed-size memory pool.
  *
  * Writes the start address of a free block to *p_blf. The block is not cleared,
- * so it holds whatever it held. The call is for a task that may wait, so it is
- * refused even when a block is free if the caller could not wait (see
+ * and its contents are not defined. The call is for a task that may wait, so it
+ * is refused even when a block is free if the caller could not wait (see
  * tk_slp_tsk()). A poll (TMO_POL) of a pool with no free block returns E_TMOUT.
  * A call that finds no free block and does not poll returns E_SYS: a task
  * cannot wait for a block yet.
@@ -229,9 +229,65 @@ ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
     return tmout == TMO_POL ? E_TMOUT : E_SYS;
   }
 
-  *p_blf = (UB *)mpfcb->bufptr + mpfcb->carved * mpfcb->blfsz;
-  ++mpfcb->carved;
+  // A block that was given back goes first; else the next one never handed out.
+  tkmc_free_block *const block = mpfcb->freelist;
+  if (block != NULL) {
+    mpfcb->freelist = block->next;
+    *p_blf = block;
+  } else {
+    *p_blf = (UB *)mpfcb->bufptr + mpfcb->carved * mpfcb->blfsz;
+    ++mpfcb->carved;
+  }
   --mpfcb->frbcnt;
+
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Returns a block to a fixed-size memory pool.
+ *
+ * The pool takes the block back and writes its link in the first word of the
+ * block, so a task must not use the block after the call. A block released
+ * twice is not detected: the pool would hand it out twice.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL blf, then
+ * E_CTX in an ISR, then E_NOEXS if the pool does not exist, then E_PAR if blf
+ * is not the start of a block the pool has handed out. A refusal changes
+ * nothing.
+ */
+ER tk_rel_mpf(ID mpfid, void *blf) {
+  if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
+    return E_ID;
+  }
+  if (blf == NULL) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  MPFCB *mpfcb = &tkmc_mpfcbs[mpfid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mpfcb->mpfid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  // The offset wraps for an address below the buffer, and is then too large.
+  const tkmc_uintptr_t offset =
+      (tkmc_uintptr_t)blf - (tkmc_uintptr_t)mpfcb->bufptr;
+  const tkmc_uintptr_t blfsz = (tkmc_uintptr_t)mpfcb->blfsz;
+  if (offset % blfsz != 0 || offset / blfsz >= (tkmc_uintptr_t)mpfcb->carved) {
+    EI(intsts);
+    return E_PAR;
+  }
+
+  tkmc_free_block *const block = blf;
+  block->next = mpfcb->freelist;
+  mpfcb->freelist = block;
+  ++mpfcb->frbcnt;
 
   EI(intsts);
   return E_OK;
