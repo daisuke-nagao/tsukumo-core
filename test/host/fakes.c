@@ -452,11 +452,23 @@ static void check_memory_pool(const MPFCB *mpfcb) {
 // The areas of a variable-size memory pool follow one another from the start of
 // its buffer to the end, each as long as its header says, and a free area is
 // joined to the free areas beside it at once, so no two of them are neighbors.
+// The first waiter has the first claim on free memory, so no free area holds
+// its request: the call that made such an area would have served it.
 static void check_variable_pool(const MPLCB *mplcb) {
   if ((mplcb->mplid & OBJECT_NOEXS) != 0) {
     return;
   }
   check_wait_queue(&mplcb->wait_queue, TTW_MPL, (mplcb->mplatr & TA_TPRI) != 0);
+
+  const BOOL waiting = !tkmc_list_empty(&mplcb->wait_queue);
+  UW needed = 0; // The size of the area that the first waiter's request needs
+  if (waiting) {
+    const TCB *const first =
+        tkmc_list_first_entry(&mplcb->wait_queue, TCB, winfo.wait_queue);
+    const UW blksz = (UW)first->winfo.variable_memory_pool.blksz;
+    needed = TKMC_MPL_UNIT +
+             (blksz + TKMC_MPL_UNIT - 1) / TKMC_MPL_UNIT * TKMC_MPL_UNIT;
+  }
 
   const unsigned char *const end =
       (const unsigned char *)mplcb->bufptr + mplcb->mplsz;
@@ -471,6 +483,9 @@ static void check_variable_pool(const MPLCB *mplcb) {
                              "an area of a pool is neither free nor in use");
     TEST_ASSERT_TRUE_MESSAGE(previous == NULL || previous->used || area->used,
                              "two free areas of a pool are neighbors");
+    TEST_ASSERT_TRUE_MESSAGE(
+        !waiting || area->used || area->size < needed,
+        "a free area of a pool holds the request of its first waiter");
     previous = area;
     p += area->size;
   }

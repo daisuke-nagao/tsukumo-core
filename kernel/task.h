@@ -56,6 +56,11 @@ typedef struct FixedMemoryPoolInfo {
   void **p_blf; // Where tk_rel_mpf() puts the block it gives to the waiter.
 } FixedMemoryPoolInfo;
 
+typedef struct VariableMemoryPoolInfo {
+  void **p_blk; // Where tk_rel_mpl() puts the block it gives to the waiter.
+  SZ blksz;     // The size of the block the waiter asks for.
+} VariableMemoryPoolInfo;
+
 typedef struct WaitInfo {
   tkmc_list_head wait_queue;
   // The queue wait_queue is linked on and whether it is in the order of
@@ -71,6 +76,7 @@ typedef struct WaitInfo {
     MutexInfo mutex;
     TaskEventInfo task_event;
     FixedMemoryPoolInfo fixed_memory_pool;
+    VariableMemoryPoolInfo variable_memory_pool;
   };
 } WaitInfo;
 

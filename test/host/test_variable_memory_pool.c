@@ -1750,6 +1750,291 @@ test_tk_del_mpl_requests_a_switch_only_when_a_released_task_outranks_the_caller(
   }
 }
 
+// ---------------------------------------------------------------------------
+// tk_rel_mpl(), for a pool that tasks wait for a block of.
+
+// A release gives the memory it frees to the waiters in the order of the queue,
+// as far as it reaches. The first waiter has the first claim: while its request
+// does not fit, nobody is served, though a free area could hold the request of
+// a task behind it. One release can serve several waiters, one after the other.
+// Four blocks of 56 bytes (areas of 64) fill the pool, and three tasks wait for
+// 117, 17 and 49 bytes, which need areas of 128, 32 and 64 once rounded up to
+// the unit; the caller gives the blocks back in the order 1, 3, 2, 0.
+static void
+test_tk_rel_mpl_serves_waiters_in_queue_order_for_as_long_as_the_first_one_fits(
+    void) {
+  enum { BLOCKS = 4, WAITERS = 3, NOBODY = -1 };
+  static const SZ requests[WAITERS] = {117, 17, 49};
+  // Where the block of each waiter starts, as an offset into the buffer.
+  static const size_t offsets[WAITERS] = {72, 200, 8};
+  static const struct {
+    const char *name;
+    UINT released;   // The block the caller gives back
+    UINT served;     // How many waiters have a block after the call
+    int first;       // The waiter that is first in the queue then, or NOBODY
+    SZ free_bytes;   // What tk_ref_mpl() reports as frsz
+    SZ largest_free; // and as maxsz
+  } steps[] = {
+      {"the first request does not fit and the second one would", 1, 0, 0, 56,
+       56},
+      {"no free area is larger", 3, 0, 0, 112, 56},
+      {"the first two requests fit, one after the other", 2, 2, 2, 24, 24},
+      {"the last request fits exactly", 0, 3, NOBODY, 24, 24},
+  };
+  static const struct {
+    const char *name;
+    ATR mplatr;
+  } attributes[] = {{"TA_TFIFO", TA_TFIFO}, {"TA_TPRI", TA_TPRI}};
+  for (UINT i = 0; i < HOST_COUNT(attributes); ++i) {
+    host_reset();
+    const ID holder = host_make_task(HOST_LOW_PRIORITY + 2);
+    host_set_current(holder);
+    const ID mplid =
+        create_pool(TA_USERBUF | attributes[i].mplatr, POOL_BYTES, s_pools[0]);
+    void *block[BLOCKS];
+    for (UINT b = 0; b < BLOCKS; ++b) {
+      TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 56, &block[b], TMO_POL));
+    }
+    ID waiter[WAITERS];
+    void *got[WAITERS];
+    for (UINT k = 0; k < WAITERS; ++k) {
+      got[k] = &s_unwritten;
+      waiter[k] = start_waiting_for_a_block(mplid, HOST_HIGH_PRIORITY,
+                                            requests[k], &got[k], TMO_FEVR);
+      // A cause no wait ends with, so that a wait that ends without one fails.
+      host_tcb(waiter[k])->wupcause = E_SYS;
+    }
+
+    for (UINT s = 0; s < HOST_COUNT(steps); ++s) {
+      char where[80];
+      snprintf(where, sizeof(where), "%s, %s", attributes[i].name,
+               steps[s].name);
+      host_set_current(holder);
+
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_OK, tk_rel_mpl(mplid, block[steps[s].released]), where);
+      for (UINT k = 0; k < WAITERS; ++k) {
+        if (k < steps[s].served) {
+          TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0] + offsets[k], got[k], where);
+          TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter[k]).tskstat,
+                                        where);
+          TEST_ASSERT_EQUAL_MESSAGE(E_OK, host_tcb(waiter[k])->wupcause, where);
+        } else {
+          TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, got[k], where);
+          TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAI, host_refer(waiter[k]).tskstat,
+                                        where);
+          TEST_ASSERT_EQUAL_MESSAGE(E_SYS, host_tcb(waiter[k])->wupcause,
+                                    where);
+        }
+      }
+      check_state(mplid, &s_extended_info,
+                  steps[s].first == NOBODY ? 0 : waiter[steps[s].first],
+                  steps[s].free_bytes, steps[s].largest_free, where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// The queue decides who is first: with TA_TFIFO the task that came first, with
+// TA_TPRI the task of the higher priority, though it came later. A pool of a
+// block of 56 bytes (area of 64) and one of 184 (area of 192) is full, and X,
+// which asks for 17 bytes (area of 32), comes before Y, which asks for 117
+// (area of 128) and has the higher priority. The caller gives the blocks back
+// one after the other. Under TA_TPRI the first release frees 64 bytes, and
+// nobody is served: Y is first and does not fit, though X would.
+static void
+test_tk_rel_mpl_serves_first_waiter_of_a_queue_ordered_by_arrival_or_by_priority(
+    void) {
+  enum { X = 0, Y = 1, WAITERS = 2, RELEASES = 2, NONE = -1, NOBODY = -1 };
+  static const struct {
+    const char *name;
+    ATR mplatr;
+    struct {
+      int got[WAITERS]; // The offset of the block of X and Y, or NONE
+      int first;        // The waiter that is first in the queue then
+      SZ free_bytes;
+      SZ largest_free;
+    } steps[RELEASES];
+  } rows[] = {
+      {"TA_TFIFO",
+       TA_TFIFO,
+       {{{8, NONE}, Y, 24, 24}, {{8, 40}, NOBODY, 88, 88}}},
+      {"TA_TPRI",
+       TA_TPRI,
+       {{{NONE, NONE}, Y, 56, 56}, {{136, 8}, NOBODY, 88, 88}}},
+  };
+  static const SZ requests[WAITERS] = {[X] = 17, [Y] = 117};
+  static const PRI priorities[WAITERS] = {[X] = HOST_LOW_PRIORITY,
+                                          [Y] = HOST_HIGH_PRIORITY};
+  static const SZ blksz[RELEASES] = {56, 184};
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    host_reset();
+    const ID holder = host_make_task(HOST_LOW_PRIORITY + 2);
+    host_set_current(holder);
+    const ID mplid =
+        create_pool(TA_USERBUF | rows[i].mplatr, POOL_BYTES, s_pools[0]);
+    void *block[RELEASES];
+    for (UINT b = 0; b < RELEASES; ++b) {
+      TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, blksz[b], &block[b], TMO_POL));
+    }
+    ID waiter[WAITERS];
+    void *got[WAITERS];
+    for (UINT k = 0; k < WAITERS; ++k) {
+      got[k] = &s_unwritten;
+      waiter[k] = start_waiting_for_a_block(mplid, priorities[k], requests[k],
+                                            &got[k], TMO_FEVR);
+    }
+
+    for (UINT s = 0; s < RELEASES; ++s) {
+      char where[48];
+      snprintf(where, sizeof(where), "%s, release %u", rows[i].name, s);
+      host_set_current(holder);
+
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpl(mplid, block[s]), where);
+      for (UINT k = 0; k < WAITERS; ++k) {
+        const int offset = rows[i].steps[s].got[k];
+        TEST_ASSERT_EQUAL_PTR_MESSAGE(offset == NONE
+                                          ? (void *)&s_unwritten
+                                          : (void *)(s_pools[0] + offset),
+                                      got[k], where);
+      }
+      const int first = rows[i].steps[s].first;
+      check_state(mplid, &s_extended_info, first == NOBODY ? 0 : waiter[first],
+                  rows[i].steps[s].free_bytes, rows[i].steps[s].largest_free,
+                  where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// The caller gives back the one block of a pool, and three tasks that wait for
+// 1 byte each are all served by the call, in the order of the queue, one area
+// of 16 bytes after the other. The wait of each ends with E_OK, and its time
+// limit goes with it. A task switch is requested when a task that was served
+// outranks the caller, and not otherwise; the task that runs next is the first
+// of the highest priority among them in the order of the queue.
+static void
+test_tk_rel_mpl_requests_a_switch_only_when_a_served_task_outranks_the_caller(
+    void) {
+  enum { WAITERS = 3, CALLER = -1 };
+  static const struct {
+    const char *name;
+    ATR mplatr;
+    PRI caller;
+    PRI waiters[WAITERS];
+    UINT place[WAITERS]; // The place of each waiter in the queue, from 0
+    int runs_next;       // The index of the waiter that runs next, or CALLER
+  } rows[] = {
+      {"TA_TFIFO, the caller is outranked",
+       TA_TFIFO,
+       HOST_LOW_PRIORITY,
+       {HOST_LOW_PRIORITY + 1, HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       {0, 1, 2},
+       1},
+      {"TA_TPRI, the caller is outranked",
+       TA_TPRI,
+       HOST_LOW_PRIORITY,
+       {HOST_LOW_PRIORITY + 1, HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       {2, 0, 1},
+       1},
+      {"the caller outranks every waiter",
+       TA_TFIFO,
+       HOST_HIGH_PRIORITY - 1,
+       {HOST_LOW_PRIORITY + 1, HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       {0, 1, 2},
+       CALLER},
+      {"every waiter is below the caller",
+       TA_TFIFO,
+       HOST_LOW_PRIORITY,
+       {HOST_LOW_PRIORITY + 1, HOST_LOW_PRIORITY + 1, HOST_LOW_PRIORITY + 1},
+       {0, 1, 2},
+       CALLER},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID caller = host_make_task(rows[i].caller);
+    host_set_current(caller);
+    const ID mplid =
+        create_pool(TA_USERBUF | rows[i].mplatr, POOL_BYTES, s_pools[0]);
+    void *whole;
+    TEST_ASSERT_EQUAL_MESSAGE(
+        E_OK, tk_get_mpl(mplid, POOL_BYTES - UNIT, &whole, TMO_POL), where);
+    ID waiter[WAITERS];
+    void *got[WAITERS];
+    for (UINT k = 0; k < WAITERS; ++k) {
+      got[k] = &s_unwritten;
+      waiter[k] = start_waiting_for_a_block(mplid, rows[i].waiters[k], 1,
+                                            &got[k], HOST_WAIT_MS);
+    }
+    host_set_current(caller);
+    for (UINT k = 0; k < WAITERS; ++k) {
+      // A cause no wait ends with, so that a wait that ends without one fails.
+      host_tcb(waiter[k])->wupcause = E_SYS;
+    }
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpl(mplid, whole), where);
+    const BOOL switches = rows[i].runs_next != CALLER;
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests + (switches ? 1 : 0),
+                                   host_write_count(HOST_MSIP), where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(
+        host_tcb(switches ? waiter[rows[i].runs_next] : caller), next, where);
+
+    // The time limit that was left ends nothing later.
+    host_tick(2 * tkmc_ms_to_ticks(HOST_WAIT_MS));
+    for (UINT k = 0; k < WAITERS; ++k) {
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(
+          s_pools[0] + UNIT + 2 * UNIT * rows[i].place[k], got[k], where);
+      TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter[k]).tskstat,
+                                    where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, host_tcb(waiter[k])->wupcause, where);
+    }
+    check_state(mplid, &s_extended_info, 0, POOL_BYTES - 3 * 2 * UNIT - UNIT,
+                POOL_BYTES - 3 * 2 * UNIT - UNIT, where);
+    host_check_kernel_state();
+  }
+}
+
+// A task that waits for a block and is also suspended is still the first
+// waiter: the block goes to it, and it stays suspended until it is resumed. The
+// waiter behind it, whose request does not fit in what is left, keeps waiting.
+static void
+test_tk_rel_mpl_gives_a_block_to_a_suspended_waiter_and_keeps_it_suspended(
+    void) {
+  enum { FIRST_REQUEST = 117, SECOND_REQUEST = 200 };
+  const ID caller = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(caller);
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *whole;
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_get_mpl(mplid, POOL_BYTES - UNIT, &whole, TMO_POL));
+  void *got_first = &s_unwritten;
+  void *got_second = &s_unwritten;
+  const ID first = start_waiting_for_a_block(
+      mplid, HOST_HIGH_PRIORITY, FIRST_REQUEST, &got_first, TMO_FEVR);
+  const ID second = start_waiting_for_a_block(
+      mplid, HOST_HIGH_PRIORITY, SECOND_REQUEST, &got_second, TMO_FEVR);
+  host_set_current(caller);
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(first));
+  TEST_ASSERT_EQUAL_HEX(TTS_WAS, host_refer(first).tskstat);
+  // A cause no wait ends with, so that a wait that ends without one fails.
+  host_tcb(first)->wupcause = E_SYS;
+  const UINT requests = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, whole));
+  TEST_ASSERT_EQUAL_PTR(s_pools[0] + UNIT, got_first);
+  TEST_ASSERT_EQUAL_PTR(&s_unwritten, got_second);
+  TEST_ASSERT_EQUAL_HEX(TTS_SUS, host_refer(first).tskstat);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(first)->wupcause);
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, host_refer(second).tskstat);
+  // Neither waiter is ready, though both outrank the caller.
+  TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(caller), next);
+  check_state(mplid, &s_extended_info, second, 120, 120, "the pool");
+  host_check_kernel_state();
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -1791,4 +2076,12 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(test_tk_del_mpl_ends_every_wait_with_e_dlt);
   RUN_TEST(
       test_tk_del_mpl_requests_a_switch_only_when_a_released_task_outranks_the_caller);
+  RUN_TEST(
+      test_tk_rel_mpl_serves_waiters_in_queue_order_for_as_long_as_the_first_one_fits);
+  RUN_TEST(
+      test_tk_rel_mpl_serves_first_waiter_of_a_queue_ordered_by_arrival_or_by_priority);
+  RUN_TEST(
+      test_tk_rel_mpl_requests_a_switch_only_when_a_served_task_outranks_the_caller);
+  RUN_TEST(
+      test_tk_rel_mpl_gives_a_block_to_a_suspended_waiter_and_keeps_it_suspended);
 }

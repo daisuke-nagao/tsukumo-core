@@ -272,6 +272,29 @@ static BOOL would_be_first(const MPLCB *mplcb, const TCB *caller) {
   return (mplcb->mplatr & TA_TPRI) != 0 && caller->tskpri < first->tskpri;
 }
 
+// Gives free areas to the waiting tasks, the first waiter first, for as long as
+// the request of the first waiter fits. A waiter behind one whose request does
+// not fit stays, though its own request would fit: the first waiter has the
+// first claim on memory. Returns whether a task was served. Interrupts must be
+// disabled.
+static BOOL serve_waiters(MPLCB *mplcb) {
+  BOOL served = FALSE;
+  while (!tkmc_list_empty(&mplcb->wait_queue)) {
+    TCB *const waiter =
+        tkmc_list_first_entry(&mplcb->wait_queue, TCB, winfo.wait_queue);
+    const UW size = area_size_for(waiter->winfo.variable_memory_pool.blksz);
+    tkmc_area *const area = find_free_area(mplcb, size);
+    if (area == NULL) {
+      break;
+    }
+    use_area(area, size);
+    *waiter->winfo.variable_memory_pool.p_blk = (UB *)area + TKMC_MPL_UNIT;
+    tkmc_complete_wait(waiter, E_OK);
+    served = TRUE;
+  }
+  return served;
+}
+
 /**
  * @brief Takes a block from a variable-size memory pool.
  *
@@ -295,9 +318,10 @@ static BOOL would_be_first(const MPLCB *mplcb, const TCB *caller) {
  * interrupts or dispatch disabled, or with no current task, then E_NOEXS if the
  * pool does not exist, then E_PAR if blksz is more than the pool can ever
  * hold, its size less the 8 bytes of a header (the specification names E_PAR
- * for tmout only: a task would wait for ever otherwise). A wait ends with
- * E_TMOUT when tmout has run out, or with E_RLWAI when tk_rel_wai() ended it.
- * Only E_OK writes *p_blk, and a refusal changes nothing.
+ * for tmout only: a task would wait for ever otherwise). A wait ends with E_OK
+ * when tk_rel_mpl() gave the task its block, with E_TMOUT when tmout has run
+ * out, with E_RLWAI when tk_rel_wai() ended it, or with E_DLT when tk_del_mpl()
+ * deleted the pool. Only E_OK writes *p_blk, and a refusal changes nothing.
  */
 ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
@@ -331,6 +355,8 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
       EI(intsts);
       return E_TMOUT;
     }
+    current->winfo.variable_memory_pool =
+        (VariableMemoryPoolInfo){.p_blk = p_blk, .blksz = blksz};
     tkmc_insert_waiter(&mplcb->wait_queue, current,
                        (mplcb->mplatr & TA_TPRI) != 0);
     tkmc_start_wait(tmout, TTW_MPL, mplid, mplcb->mplatr);
@@ -359,6 +385,14 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
  * headers, which lie between the blocks: a task must write only inside its own
  * block, since the pool does not check the headers and a spoiled one can make a
  * call walk the areas wrongly.
+ *
+ * The free memory then goes to the tasks that wait for a block, the first
+ * waiter first, for as long as the request of the first waiter fits: each of
+ * them gets its block, and its wait ends with E_OK. A task behind a first
+ * waiter whose request does not fit waits on, though its own request would fit
+ * (see tk_get_mpl()). A task switch is requested if one of them should run
+ * before the caller. Interrupts are disabled for a time that grows with the
+ * number of areas, once for each task served.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL blk, then
  * E_CTX in an ISR, then E_NOEXS if the pool does not exist, then E_PAR if blk
@@ -403,6 +437,10 @@ ER tk_rel_mpl(ID mplid, void *blk) {
   }
   if (previous != NULL && previous->used == 0) {
     previous->size += area->size;
+  }
+
+  if (serve_waiters(mplcb)) {
+    tkmc_dispatch_if_needed();
   }
 
   EI(intsts);
