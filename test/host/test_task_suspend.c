@@ -205,6 +205,57 @@ static void test_tk_sus_tsk_refuses_bad_calls_and_changes_nothing(void) {
   }
 }
 
+// While dispatch is disabled the running task cannot leave the running state,
+// so an ISR that names it gets E_CTX and nothing changes. A task that names
+// itself still gets E_OBJ, and any other task is suspended as usual.
+static void
+test_tk_sus_tsk_refuses_running_task_from_isr_with_e_ctx_while_dispatch_is_disabled(
+    void) {
+  static const struct {
+    const char *name;
+    host_caller_t caller;
+    host_target_t target;
+    ER expected;
+    UINT state; // Of the target after a call that is accepted.
+  } rows[] = {
+      {"an ISR names the running task", HOST_CALLER_ISR, HOST_TARGET_RUNNING,
+       E_CTX, 0},
+      {"an ISR names a ready task", HOST_CALLER_ISR, HOST_TARGET_READY, E_OK,
+       TTS_SUS},
+      {"an ISR names a waiting task", HOST_CALLER_ISR, HOST_TARGET_WAITING,
+       E_OK, TTS_WAS},
+      {"a task names a ready task", HOST_CALLER_TASK, HOST_TARGET_READY, E_OK,
+       TTS_SUS},
+      {"a task names itself", HOST_CALLER_TASK, HOST_TARGET_RUNNING, E_OBJ, 0},
+  };
+  for (UINT i = 0; i < 2 * HOST_COUNT(rows); ++i) {
+    const BOOL interrupts_off = i >= HOST_COUNT(rows);
+    const UINT row = i % HOST_COUNT(rows);
+    char where[96];
+    snprintf(where, sizeof(where), "%s, interrupts %s", rows[row].name,
+             interrupts_off ? "off" : "on");
+
+    host_reset();
+    const host_scene_t scene = host_build_scene(rows[row].caller);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_dis_dsp(), where);
+    const ID id = host_target_id(&scene, rows[row].target, 0);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const ER result = host_call_in_context(tk_sus_tsk, id, interrupts_off,
+                                           rows[row].caller == HOST_CALLER_ISR);
+
+    TEST_ASSERT_EQUAL_MESSAGE(rows[row].expected, result, where);
+    if (rows[row].expected == E_OK) {
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(rows[row].state, host_refer(id).tskstat,
+                                     where);
+    } else {
+      host_assert_unchanged(&before, where);
+    }
+    host_check_kernel_state();
+  }
+}
+
 // The two calls that resume a task, for the tests that check both.
 static const struct {
   const char *name;
@@ -697,6 +748,8 @@ void run_task_suspend_tests(void) {
   RUN_TEST(
       test_tk_sus_tsk_without_current_task_picks_no_next_and_requests_no_switch);
   RUN_TEST(test_tk_sus_tsk_refuses_bad_calls_and_changes_nothing);
+  RUN_TEST(
+      test_tk_sus_tsk_refuses_running_task_from_isr_with_e_ctx_while_dispatch_is_disabled);
   RUN_TEST(test_tk_rsm_tsk_undoes_one_request_at_a_time);
   RUN_TEST(test_tk_frsm_tsk_undoes_every_request_at_once);
   RUN_TEST(test_tk_rsm_tsk_and_tk_frsm_tsk_put_resumed_task_behind_its_peers);
