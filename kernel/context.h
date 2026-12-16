@@ -31,9 +31,14 @@ static inline BOOL tkmc_in_isr(void) { return tkmc_isr_depth != 0; }
 // only; written with interrupts disabled.
 extern volatile BOOL tkmc_dispatch_disabled;
 
+// Whether the caller may give up the processor: a task with interrupts enabled
+// and dispatch enabled. Interrupts disabled or an ISR running (the switch is
+// taken only when the trap returns or interrupts come back on), no running task
+// and dispatch disabled (no other task may take the processor) all say no.
 // intsts is the interrupt state saved on API entry, before DI().
 static inline BOOL tkmc_can_block(UINT intsts) {
-  return !isDI(intsts) && current != NULL && !tkmc_in_isr();
+  return !isDI(intsts) && current != NULL && !tkmc_in_isr() &&
+         !tkmc_dispatch_disabled;
 }
 
 #ifdef __cplusplus

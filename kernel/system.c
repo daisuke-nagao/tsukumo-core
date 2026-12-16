@@ -140,7 +140,9 @@ ER tk_rot_rdq(PRI tskpri) {
  * While dispatch is disabled, a task that outranks the running one does not
  * preempt it, whether an ISR or the running task made that task ready: the
  * switch waits for tk_ena_dsp(). Interrupts stay enabled, so handlers still
- * run. The calls do not nest: calling it again changes nothing, and one
+ * run. The running task cannot give up the processor itself either: a wait
+ * call returns E_CTX, and tk_ext_tsk() and tk_exd_tsk() stop with a context
+ * failure. The calls do not nest: calling it again changes nothing, and one
  * tk_ena_dsp() enables dispatch however many calls came before.
  *
  * Not a wait call: a task may call it, with interrupts disabled too.
@@ -152,6 +154,9 @@ ER tk_dis_dsp(void) {
     return E_CTX;
   }
   UINT intsts = 0;
+  // The flag is one store. DI() and EI() are here because, as compiler
+  // barriers, they keep the caller's memory accesses on their side of the call
+  // even where link-time optimization inlines it.
   DI(intsts);
   tkmc_dispatch_disabled = TRUE;
   EI(intsts);

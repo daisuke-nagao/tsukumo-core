@@ -764,8 +764,9 @@ static void test_tk_can_wup_refuses_bad_calls_and_changes_nothing(void) {
 static void
 test_tk_ext_tsk_and_tk_exd_tsk_stop_in_invalid_context_before_changing_tasks(
     void) {
+  // The modes: a task, no task, an ISR, a task with dispatch disabled.
   for (UINT api = 0; api < 2; ++api) {
-    for (UINT mode = 0; mode < 3; ++mode) {
+    for (UINT mode = 0; mode < 4; ++mode) {
       for (UINT irq = 0; irq < 2; ++irq) {
         // A valid task with IRQ on is the permitted termination path.
         if (mode == 0 && irq) {
@@ -775,6 +776,9 @@ test_tk_ext_tsk_and_tk_exd_tsk_stop_in_invalid_context_before_changing_tasks(
         host_two_tasks_and_objects();
         if (mode == 1) {
           current = NULL;
+        }
+        if (mode == 3) {
+          TEST_ASSERT_EQUAL(E_OK, tk_dis_dsp());
         }
         tkmc_isr_depth = mode == 2;
         host_snapshot_t before;
