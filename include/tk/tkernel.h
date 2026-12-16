@@ -210,12 +210,19 @@ typedef struct T_CFLG {
   UINT iflgptn; /* Initial EventFlag Pattern */
 } T_CFLG;
 
+typedef struct T_RFLG {
+  void *exinf; // Extended information
+  ID wtsk;     // First task waiting for the flag, or 0
+  UINT flgptn; // Current bit pattern
+} T_RFLG;
+
 extern ID tk_cre_flg(CONST T_CFLG *pk_cflg);
 extern ER tk_del_flg(ID flgid);
 extern ER tk_set_flg(ID flgid, UINT setptn);
 extern ER tk_clr_flg(ID flgid, UINT clrptn);
 extern ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
                      TMO tmout);
+extern ER tk_ref_flg(ID flgid, T_RFLG *pk_rflg);
 
 typedef struct T_CSEM {
   void *exinf; // Extended information

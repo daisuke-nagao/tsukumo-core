@@ -23,6 +23,10 @@
 //
 // tk_del_flg() releases every task that waits for the flag with E_DLT. The flag
 // is gone afterwards, and its control block can be made into a new flag.
+//
+// tk_ref_flg() reports the extended information, the pattern and the first
+// waiter. It refuses an ID outside the table, a NULL packet and a missing flag,
+// in that order, and a refusal writes nothing.
 
 #include <sys/interrupt.h>
 #include <tk/tkernel.h>
@@ -33,11 +37,15 @@
 
 static const UINT SENTINEL = 0xdeadbeefU;
 
-static ID create_flag(ATR flgatr, UINT iflgptn) {
-  ID flgid =
-      tk_cre_flg(&(T_CFLG){.exinf = 0, .flgatr = flgatr, .iflgptn = iflgptn});
+static ID create_flag_with_exinf(void *exinf, ATR flgatr, UINT iflgptn) {
+  ID flgid = tk_cre_flg(
+      &(T_CFLG){.exinf = exinf, .flgatr = flgatr, .iflgptn = iflgptn});
   TEST_ASSERT_GREATER_THAN(0, flgid);
   return flgid;
+}
+
+static ID create_flag(ATR flgatr, UINT iflgptn) {
+  return create_flag_with_exinf(0, flgatr, iflgptn);
 }
 
 static UINT read_pattern(ID flgid) {
@@ -476,6 +484,125 @@ static void test_tk_del_flg_removes_the_flag_and_frees_its_control_block(void) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Referring to an event flag.
+
+static int s_extended_info;
+static int s_unwritten;
+
+static T_RFLG unwritten_packet(void) {
+  return (T_RFLG){.exinf = &s_unwritten, .wtsk = -1, .flgptn = SENTINEL};
+}
+
+// Refers to the flag and checks the three fields, and that the call changed
+// nothing.
+static void check_reference(ID flgid, ID wtsk, UINT flgptn, const char *where) {
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  T_RFLG packet = unwritten_packet();
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_flg(flgid, &packet), where);
+  host_assert_unchanged(&before, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_extended_info, packet.exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(wtsk, packet.wtsk, where);
+  TEST_ASSERT_EQUAL_HEX32_MESSAGE(flgptn, packet.flgptn, where);
+}
+
+// The checks come in this order: the ID, the packet, and then whether the flag
+// exists. Each row also has every later failure present. A refused call writes
+// nothing to the packet and changes nothing.
+static void test_tk_ref_flg_checks_id_then_packet_then_existence(void) {
+  enum { EXISTING = 1, MISSING = 2 };
+  static const struct {
+    const char *name;
+    ID flgid;
+    BOOL null_packet;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, E_ID},
+      {"an ID past the table", CFN_MAX_FLGID + 1, TRUE, E_ID},
+      {"ID 0 with a packet", 0, FALSE, E_ID},
+      {"a NULL packet and a deleted flag", MISSING, TRUE, E_PAR},
+      {"a NULL packet and an existing flag", EXISTING, TRUE, E_PAR},
+      {"a deleted flag", MISSING, FALSE, E_NOEXS},
+  };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TEST_ASSERT_EQUAL(EXISTING, create_flag(TA_TFIFO, 0));
+  TEST_ASSERT_EQUAL(MISSING, create_flag(TA_TFIFO, 0));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(MISSING));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    T_RFLG packet = unwritten_packet();
+
+    const ER result =
+        tk_ref_flg(rows[i].flgid, rows[i].null_packet ? NULL : &packet);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, rows[i].name);
+    host_assert_unchanged(&before, rows[i].name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, packet.exinf, rows[i].name);
+    TEST_ASSERT_EQUAL_MESSAGE(-1, packet.wtsk, rows[i].name);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(SENTINEL, packet.flgptn, rows[i].name);
+  }
+  host_check_kernel_state();
+}
+
+// exinf is as created, and the pattern follows every call that changes it.
+// Start-up code may refer to a flag before the first task exists.
+static void test_tk_ref_flg_reports_exinf_and_pattern(void) {
+  const ID flgid =
+      create_flag_with_exinf(&s_extended_info, TA_TFIFO | TA_WMUL, 0x5);
+  check_reference(flgid, 0, 0x5, "before the first task");
+
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  TEST_ASSERT_EQUAL(E_OK, tk_set_flg(flgid, 0x2));
+  check_reference(flgid, 0, 0x7, "after tk_set_flg()");
+  TEST_ASSERT_EQUAL(E_OK, tk_clr_flg(flgid, 0x6));
+  check_reference(flgid, 0, 0x6, "after tk_clr_flg()");
+  UINT flgptn = SENTINEL;
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_wai_flg(flgid, 0x2, TWF_ORW | TWF_CLR, &flgptn, TMO_POL));
+  check_reference(flgid, 0, 0, "after a wait that clears");
+  host_check_kernel_state();
+}
+
+// wtsk is the task at the head of the wait queue: the first to arrive under
+// TA_TFIFO, the one of the highest priority under TA_TPRI. It moves on when
+// that task leaves, and is 0 once no task waits.
+static void test_tk_ref_flg_reports_the_first_waiter(void) {
+  static const struct {
+    const char *name;
+    ATR flgatr;
+    UINT first; // Which of the two waiters (0 or 1) is at the head.
+  } rows[] = {
+      {"TA_TFIFO", TA_TFIFO | TA_WMUL, 0},
+      {"TA_TPRI", TA_TPRI | TA_WMUL, 1},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID flgid =
+        create_flag_with_exinf(&s_extended_info, rows[i].flgatr, 0);
+    check_reference(flgid, 0, 0, where);
+
+    UINT flgptn = SENTINEL;
+    const ID low = make_waiter(flgid, HOST_LOW_PRIORITY, 0x1, TWF_ORW, &flgptn);
+    check_reference(flgid, low, 0, where);
+    const ID high =
+        make_waiter(flgid, HOST_HIGH_PRIORITY, 0x1, TWF_ORW, &flgptn);
+    const ID waiters[] = {low, high};
+    const ID first = waiters[rows[i].first];
+    const ID second = waiters[1 - rows[i].first];
+    check_reference(flgid, first, 0, where);
+
+    host_set_current(host_make_task(HOST_LOW_PRIORITY + 1));
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(first), where);
+    check_reference(flgid, second, 0, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(second), where);
+    check_reference(flgid, 0, 0, where);
+    host_check_kernel_state();
+  }
+}
+
 void run_event_flag_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_clr_flg_keeps_bits_of_mask);
@@ -493,4 +620,7 @@ void run_event_flag_tests(void) {
   RUN_TEST(test_tk_wai_flg_rejects_combined_clear_modes_without_waiting);
   RUN_TEST(test_tk_del_flg_releases_every_waiter_with_e_dlt_and_no_other);
   RUN_TEST(test_tk_del_flg_removes_the_flag_and_frees_its_control_block);
+  RUN_TEST(test_tk_ref_flg_checks_id_then_packet_then_existence);
+  RUN_TEST(test_tk_ref_flg_reports_exinf_and_pattern);
+  RUN_TEST(test_tk_ref_flg_reports_the_first_waiter);
 }

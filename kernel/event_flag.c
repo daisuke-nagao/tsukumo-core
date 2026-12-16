@@ -342,3 +342,38 @@ ER tk_clr_flg(ID flgid, UINT clrptn) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Refer to the state of an event flag.
+ *
+ * Writes into pk_rflg: exinf as created, wtsk (the task at the head of the wait
+ * queue, or 0) and flgptn (the current pattern). Not a wait call: a task with
+ * interrupts disabled, a handler and start-up code before the first task may
+ * call it.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rflg,
+ *         then E_NOEXS if the flag does not exist. A refusal writes nothing
+ *         into pk_rflg.
+ */
+ER tk_ref_flg(ID flgid, T_RFLG *pk_rflg) {
+  if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
+    return E_ID;
+  }
+  if (pk_rflg == NULL) {
+    return E_PAR;
+  }
+  const FLGCB *flgcb = &tkmc_flgcbs[flgid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+
+  if ((flgcb->flgid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  pk_rflg->exinf = flgcb->exinf;
+  pk_rflg->wtsk = tkmc_first_waiter_id(&flgcb->wait_queue);
+  pk_rflg->flgptn = flgcb->flgptn;
+  EI(intsts);
+  return E_OK;
+}

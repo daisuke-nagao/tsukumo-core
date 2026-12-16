@@ -666,6 +666,7 @@ if(QEMU_EXECUTABLE)
     unused_module_symbols
     tk_cre_flg
     tk_del_flg
+    tk_ref_flg
     tk_set_flg
     tk_clr_flg
     tk_wai_flg

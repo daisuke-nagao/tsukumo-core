@@ -62,6 +62,8 @@ _Static_assert(TCYC_STP == 0x00 && TCYC_STA == 0x01,
                "cyclic handler status values changed");
 _Static_assert(_Generic(&tk_del_flg, ER (*)(ID): 1, default: 0),
                "tk_del_flg() must return ER and take an ID");
+_Static_assert(_Generic(&tk_ref_flg, ER (*)(ID, T_RFLG *): 1, default: 0),
+               "tk_ref_flg() must return ER and take a mutable packet");
 _Static_assert(_Generic(&tk_del_mbf, ER (*)(ID): 1, default: 0),
                "tk_del_mbf() must return ER and take an ID");
 _Static_assert(_Generic(&tk_rcv_mbf, INT (*)(ID, void *, TMO): 1, default: 0),
@@ -112,6 +114,9 @@ _Static_assert(sizeof(T_CMTX) == 12 && offsetof(T_CMTX, exinf) == 0 &&
 _Static_assert(sizeof(T_RMTX) == 12 && offsetof(T_RMTX, exinf) == 0 &&
                    offsetof(T_RMTX, htsk) == 4 && offsetof(T_RMTX, wtsk) == 8,
                "RV32 T_RMTX layout changed");
+_Static_assert(sizeof(T_RFLG) == 12 && offsetof(T_RFLG, exinf) == 0 &&
+                   offsetof(T_RFLG, wtsk) == 4 && offsetof(T_RFLG, flgptn) == 8,
+               "RV32 T_RFLG layout changed");
 _Static_assert(sizeof(T_CCYC) == 20 && offsetof(T_CCYC, exinf) == 0 &&
                    offsetof(T_CCYC, cycatr) == 4 &&
                    offsetof(T_CCYC, cychdr) == 8 &&

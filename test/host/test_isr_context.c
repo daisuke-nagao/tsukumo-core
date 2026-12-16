@@ -53,6 +53,11 @@ static ER delete_sem(void) { return tk_del_sem(s_obj.semid); }
 static ER delete_mailbox(void) { return tk_del_mbx(s_obj.mbxid); }
 static ER clear_flag(void) { return tk_clr_flg(s_obj.flgid, 0); }
 static ER delete_flag(void) { return tk_del_flg(s_obj.flgid); }
+static T_RFLG s_rflg;
+static ER refer_flag(void) {
+  s_rflg = (T_RFLG){.exinf = &s_rflg, .wtsk = -1, .flgptn = 0};
+  return tk_ref_flg(s_obj.flgid, &s_rflg);
+}
 static ER send_mailbox(void) { return tk_snd_mbx(s_obj.mbxid, &s_message); }
 
 // What each call left behind, checked after the ISR has been left.
@@ -86,6 +91,13 @@ static void check_flag_deleted(ER result) {
   (void)result;
   TEST_ASSERT_EQUAL(E_NOEXS, tk_set_flg(s_obj.flgid, 1));
 }
+// fresh() creates the flag with no extended information and sets bits 0 and 2.
+static void check_flag_referred(ER result) {
+  (void)result;
+  TEST_ASSERT_NULL(s_rflg.exinf);
+  TEST_ASSERT_EQUAL(0, s_rflg.wtsk);
+  TEST_ASSERT_EQUAL_HEX32(5, s_rflg.flgptn);
+}
 static void check_message_sent(ER result) {
   (void)result;
   T_MSG *received = NULL;
@@ -109,6 +121,7 @@ static const api_case_t s_calls[] = {
     {"tk_del_mbx", delete_mailbox, FALSE, check_mailbox_deleted},
     {"tk_clr_flg", clear_flag, FALSE, check_flag_cleared},
     {"tk_del_flg", delete_flag, FALSE, check_flag_deleted},
+    {"tk_ref_flg", refer_flag, FALSE, check_flag_referred},
     {"tk_snd_mbx", send_mailbox, FALSE, check_message_sent},
 };
 
