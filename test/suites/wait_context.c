@@ -112,6 +112,7 @@ static ER send_to_buffer(void) {
 static ER receive_from_buffer(void) {
   return tk_rcv_mbf(s_mbf, s_mbf_received, WAIT_MS);
 }
+static ER wait_event(void) { return tk_wai_tev(0x1, WAIT_MS); }
 
 static void tk_dly_tsk_with_interrupts_off_is_refused(void) {
   check_refused_with_interrupts_off(call_dly_tsk);
@@ -157,6 +158,10 @@ static void tk_rcv_mbx_with_interrupts_off_is_refused(void) {
   TEST_ASSERT_GREATER_THAN(0, s_mbx);
   check_refused_with_interrupts_off(receive_message);
   TEST_ASSERT_EQUAL(E_OK, tk_del_mbx(s_mbx));
+}
+
+static void tk_wai_tev_with_interrupts_off_is_refused(void) {
+  check_refused_with_interrupts_off(wait_event);
 }
 
 // A refusal uses up nothing, even when the call could succeed at once: what it
@@ -258,6 +263,19 @@ static void tk_rcv_mbf_refusal_keeps_message(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_mbf(s_mbf));
 }
 
+// The event stays set.
+static void tk_wai_tev_refusal_keeps_events(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_tev(TSK_SELF, 1));
+  UINT intsts;
+  DI(intsts);
+  INT refused = tk_wai_tev(0x1, TMO_POL);
+  EI(intsts);
+  interrupts_on();
+  TEST_ASSERT_EQUAL(E_CTX, refused);
+  TEST_ASSERT_EQUAL(0x1, tk_wai_tev(0x1, TMO_POL));
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_wai_tev(0x1, TMO_POL));
+}
+
 // A refused send puts nothing in the buffer.
 static void tk_snd_mbf_refusal_sends_nothing(void) {
   create_message_buffer(MBF_BYTES);
@@ -289,6 +307,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_wai_sem_with_interrupts_off_is_refused),
     CASE(tk_wai_flg_with_interrupts_off_is_refused),
     CASE(tk_rcv_mbx_with_interrupts_off_is_refused),
+    CASE(tk_wai_tev_with_interrupts_off_is_refused),
     CASE(tk_snd_mbf_with_interrupts_off_is_refused),
     CASE(tk_rcv_mbf_with_interrupts_off_is_refused),
     CASE(tk_slp_tsk_refusal_keeps_wakeup_request),
@@ -296,6 +315,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_wai_flg_refusal_keeps_pattern),
     CASE(tk_rcv_mbx_refusal_keeps_message),
     CASE(tk_rcv_mbf_refusal_keeps_message),
+    CASE(tk_wai_tev_refusal_keeps_events),
     CASE(tk_snd_mbf_refusal_sends_nothing),
     CASE(tk_dly_tsk_zero_with_interrupts_on_returns_with_them_on),
 };
