@@ -48,12 +48,13 @@ typedef enum {
   API_MBX,
   API_SND_MBF,
   API_RCV_MBF,
+  API_TEV,
   API_COUNT
 } api_t;
 
 static const char *const api_name[API_COUNT] = {
     "tk_dly_tsk", "tk_slp_tsk", "tk_wai_sem", "tk_wai_flg",
-    "tk_rcv_mbx", "tk_snd_mbf", "tk_rcv_mbf"};
+    "tk_rcv_mbx", "tk_snd_mbf", "tk_rcv_mbf", "tk_wai_tev"};
 
 enum {
   MBF_BYTES = 32,
@@ -78,9 +79,9 @@ static unsigned char s_mbf_received[MBF_MAXMSZ];
 // nothing visible when the running task is alone at its priority.
 // With ready set every call that could succeed at once has what it needs: a
 // wake-up request is queued for the running task, the semaphore has a unit, the
-// flag is set, the mailbox holds a message and the message buffer holds one
-// with room for another. Otherwise the message buffer has a ring of size 0, so
-// both a send and a receive would wait.
+// flag is set, the mailbox holds a message, the message buffer holds one with
+// room for another and task event 1 has occurred. Otherwise the message buffer
+// has a ring of size 0, so both a send and a receive would wait.
 static void fresh(BOOL ready) {
   s_self = host_make_task(HOST_HIGH_PRIORITY);
   s_other = host_make_task(HOST_HIGH_PRIORITY);
@@ -101,6 +102,7 @@ static void fresh(BOOL ready) {
     TEST_ASSERT_EQUAL(E_OK, tk_set_flg(s_obj.flgid, 0x1));
     TEST_ASSERT_EQUAL(E_OK, tk_snd_mbx(s_obj.mbxid, &s_message));
     TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(s_mbfid, s_mbf_message, 1, TMO_POL));
+    TEST_ASSERT_EQUAL(E_OK, tk_sig_tev(s_self, 1));
   }
 }
 
@@ -147,6 +149,8 @@ static ER call_row(const row_t *row, UINT *flgptn, T_MSG **message) {
   case API_RCV_MBF:
     return tk_rcv_mbf(row->id == USE_FIXTURE_ID ? s_mbfid : row->id,
                       row->null_output ? NULL : s_mbf_received, row->tmo);
+  case API_TEV:
+    return tk_wai_tev(row->waiptn, row->tmo);
   case API_COUNT:
     break;
   }
@@ -270,6 +274,12 @@ static void test_wait_context_argument_errors_come_before_context_check(void) {
       {"tk_rcv_mbf: no place for the message", API_RCV_MBF, USE_FIXTURE_ID, 1,
        HOST_WAIT_MS, 1, TWF_ORW, TRUE, E_PAR},
       {"tk_rcv_mbf: time below for ever", API_RCV_MBF, USE_FIXTURE_ID, 1,
+       TMO_FEVR - 1, 1, TWF_ORW, FALSE, E_PAR},
+      {"tk_wai_tev: no event", API_TEV, USE_FIXTURE_ID, 1, HOST_WAIT_MS, 0,
+       TWF_ORW, FALSE, E_PAR},
+      {"tk_wai_tev: bit above event 8", API_TEV, USE_FIXTURE_ID, 1,
+       HOST_WAIT_MS, 0x100, TWF_ORW, FALSE, E_PAR},
+      {"tk_wai_tev: time below for ever", API_TEV, USE_FIXTURE_ID, 1,
        TMO_FEVR - 1, 1, TWF_ORW, FALSE, E_PAR},
   };
   for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
@@ -474,6 +484,12 @@ test_wait_context_isr_and_absent_current_keep_argument_error_priority(void) {
        1, TWF_ORW, FALSE, E_CTX},
       {"tk_rcv_mbf: no place for the message", API_RCV_MBF, USE_FIXTURE_ID, 1,
        TMO_POL, 1, TWF_ORW, TRUE, E_PAR},
+      {"tk_wai_tev: time -2", API_TEV, USE_FIXTURE_ID, 1, -2, 1, TWF_ORW, FALSE,
+       E_PAR},
+      {"tk_wai_tev: no event", API_TEV, USE_FIXTURE_ID, 1, TMO_POL, 0, TWF_ORW,
+       FALSE, E_PAR},
+      {"tk_wai_tev: bit above event 8", API_TEV, USE_FIXTURE_ID, 1, TMO_POL,
+       0x100, TWF_ORW, FALSE, E_PAR},
   };
   for (UINT c = 0; c < HOST_COUNT(contexts); ++c) {
     for (UINT i = 0; i < HOST_COUNT(rows); ++i) {

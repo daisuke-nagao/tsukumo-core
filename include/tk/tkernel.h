@@ -154,8 +154,12 @@ extern ER tk_ena_wai(ID tskid);
 
 // Task events: each task keeps which of its events 1 to 8 occurred, and not how
 // often. tk_sig_tev sets the event tskevt of a task; tk_ref_tsk reports the
-// events that occurred in tskevent, bit n - 1 for event n.
+// events that occurred in tskevent, bit n - 1 for event n. tk_wai_tev waits
+// until one of the events in waiptn (the same bits) has occurred, clears them,
+// and returns the events that had occurred before it cleared them, or an error
+// code.
 extern ER tk_sig_tev(ID tskid, INT tskevt);
+extern INT tk_wai_tev(UINT waiptn, TMO tmout);
 
 // What tk_ref_tsk returns. The kernel has no task exception, so texmask is 0.
 typedef struct T_RTSK {

@@ -6,6 +6,7 @@
 
 // Task events: tk_sig_tev() and tk_wai_tev().
 
+#include <limits.h>
 #include <stdio.h>
 
 #include <tk/tkernel.h>
@@ -231,6 +232,201 @@ static void test_tk_sta_tsk_starts_task_without_events_of_its_last_run(void) {
   host_check_kernel_state();
 }
 
+// Two tasks of one priority, the first one running with the events in pending
+// (sent with tk_sig_tev()): a call that wrongly yields would change a snapshot.
+typedef struct {
+  ID self;
+  ID peer;
+} pair_t;
+
+static pair_t tasks_with_events(UINT pending) {
+  const pair_t tasks = {host_make_task(HOST_HIGH_PRIORITY),
+                        host_make_task(HOST_HIGH_PRIORITY)};
+  host_set_current(tasks.self);
+  for (INT number = 1; number <= 8; ++number) {
+    if ((pending & EVENT_BITS[number - 1]) != 0) {
+      TEST_ASSERT_EQUAL_INT(E_OK, tk_sig_tev(tasks.self, number));
+    }
+  }
+  TEST_ASSERT_EQUAL_UINT(pending, host_refer(tasks.self).tskevent);
+  return tasks;
+}
+
+// The time limits to try: a poll, one that may run out, and none.
+static const TMO LIMITS[] = {TMO_POL, HOST_WAIT_MS, TMO_FEVR};
+
+// An awaited event that occurred already ends the call at once, whatever the
+// time limit: the call returns the events as they were, and clears the ones it
+// waited for and no others.
+static void
+test_tk_wai_tev_returns_events_and_clears_those_waited_for_when_one_occurred(
+    void) {
+  static const struct {
+    UINT pending;
+    UINT waiptn;
+    UINT remaining; // The events that occurred and were not waited for.
+  } ROWS[] = {
+      {0x05, 0x01, 0x04}, {0x0a, 0x03, 0x08}, {0xff, 0xff, 0x00},
+      {0x80, 0x80, 0x00}, {0x01, 0x81, 0x00},
+  };
+  for (UINT l = 0; l < HOST_COUNT(LIMITS); ++l) {
+    for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+      host_reset();
+      const ID self = tasks_with_events(ROWS[r].pending).self;
+      const UINT requests = host_write_count(HOST_MSIP);
+      char label[64];
+      snprintf(label, sizeof(label), "events 0x%02x, wait for 0x%02x, limit %d",
+               ROWS[r].pending, ROWS[r].waiptn, (int)LIMITS[l]);
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(
+          (INT)ROWS[r].pending, tk_wai_tev(ROWS[r].waiptn, LIMITS[l]), label);
+
+      const T_RTSK after = host_refer(self);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(ROWS[r].remaining, after.tskevent, label);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RUN, after.tskstat, label);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, after.tskwait, label);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP),
+                                     label);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// A poll finds no awaited event: it fails with E_TMOUT and changes nothing, the
+// events that occurred included.
+static void
+test_tk_wai_tev_poll_fails_with_e_tmout_when_no_awaited_event_occurred(void) {
+  static const struct {
+    UINT pending;
+    UINT waiptn;
+  } ROWS[] = {{0x00, 0x01}, {0x04, 0x01}, {0xfe, 0x01}, {0x7f, 0x80}};
+  for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+    host_reset();
+    tasks_with_events(ROWS[r].pending);
+    char label[48];
+    snprintf(label, sizeof(label), "events 0x%02x, wait for 0x%02x",
+             ROWS[r].pending, ROWS[r].waiptn);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_TMOUT, tk_wai_tev(ROWS[r].waiptn, TMO_POL),
+                                  label);
+
+    host_assert_unchanged(&before, label);
+    host_check_kernel_state();
+  }
+}
+
+// The events that occurred are all there, so a call that wrongly takes a bit
+// that is not an event, or the first bit it finds, would show.
+static void
+test_tk_wai_tev_refuses_invalid_arguments_with_e_par_and_changes_nothing(void) {
+  static const struct {
+    const char *name;
+    UINT waiptn;
+    TMO tmout;
+  } ROWS[] = {
+      {"no event", 0x00, HOST_WAIT_MS},
+      {"a bit above event 8", 0x100, HOST_WAIT_MS},
+      {"an event and a bit above event 8", 0x101, TMO_POL},
+      {"the top bit", 0x80000000U, TMO_FEVR},
+      {"every bit", 0xffffffffU, HOST_WAIT_MS},
+      {"a time limit below TMO_FEVR", 0x01, TMO_FEVR - 1},
+      {"the lowest time limit", 0x01, INT_MIN},
+  };
+  for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+    host_reset();
+    tasks_with_events(0xff);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        E_PAR, tk_wai_tev(ROWS[r].waiptn, ROWS[r].tmout), ROWS[r].name);
+
+    host_assert_unchanged(&before, ROWS[r].name);
+    host_check_kernel_state();
+  }
+}
+
+// A task that waits for events has one wait factor for each event it awaits:
+// TTW_EV1 to TTW_EV8 are the bits of waiptn, moved up, and there is no object.
+// The events that occurred are the ones it does not await.
+static void test_tk_wai_tev_waits_with_wait_factor_of_each_event_awaited(void) {
+  static const struct {
+    UINT waiptn;
+    UW tskwait;
+  } ROWS[] = {
+      {0x01, TTW_EV1},
+      {0x02, TTW_EV2},
+      {0x04, TTW_EV3},
+      {0x08, TTW_EV4},
+      {0x10, TTW_EV5},
+      {0x20, TTW_EV6},
+      {0x40, TTW_EV7},
+      {0x80, TTW_EV8},
+      {0x05, TTW_EV1 | TTW_EV3},
+      {0xff, TTW_EV1 | TTW_EV2 | TTW_EV3 | TTW_EV4 | TTW_EV5 | TTW_EV6 |
+                 TTW_EV7 | TTW_EV8},
+  };
+  static const TMO WAITS[] = {TMO_FEVR, HOST_WAIT_MS};
+  for (UINT l = 0; l < HOST_COUNT(WAITS); ++l) {
+    for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+      host_reset();
+      const UINT pending = 0xff & ~ROWS[r].waiptn;
+      const ID self = tasks_with_events(pending).self;
+      char label[64];
+      snprintf(label, sizeof(label), "wait for 0x%02x, limit %d",
+               ROWS[r].waiptn, (int)WAITS[l]);
+
+      HOST_EXPECT_WAIT(tk_wai_tev(ROWS[r].waiptn, WAITS[l]));
+
+      const T_RTSK waiting = host_refer(self);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, waiting.tskstat, label);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(ROWS[r].tskwait, waiting.tskwait, label);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(0, waiting.wid, label);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(pending, waiting.tskevent, label);
+      host_check_kernel_queues();
+    }
+  }
+}
+
+// The time limit ends the wait as it ends every wait: the task is ready, with
+// E_TMOUT as the cause of its wake-up, and its events are as they were.
+static void
+test_tk_wai_tev_ends_with_e_tmout_after_time_limit_and_keeps_events(void) {
+  const ID self = tasks_with_events(0x08).self;
+  TCB *tcb = host_tcb(self);
+
+  // 50 ms is 5 ticks, plus one because the first tick comes at any time.
+  HOST_EXPECT_WAIT(tk_wai_tev(0x01, 50));
+  TEST_ASSERT_TRUE(host_in_queue(&tkmc_timer_queue, &tcb->head));
+
+  host_tick(5);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, tcb->tskstat);
+  host_tick(1);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, tcb->tskstat);
+  TEST_ASSERT_EQUAL(E_TMOUT, tcb->wupcause);
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_timer_queue));
+  TEST_ASSERT_EQUAL_UINT(0x08, host_refer(self).tskevent);
+  host_check_kernel_state();
+}
+
+// tk_rel_wai() ends the wait with E_RLWAI, and the events stay.
+static void test_tk_rel_wai_ends_wait_for_events_and_keeps_events(void) {
+  const pair_t tasks = tasks_with_events(0x08);
+  TCB *tcb = host_tcb(tasks.self);
+  HOST_EXPECT_WAIT(tk_wai_tev(0x01, TMO_FEVR));
+
+  host_set_current(tasks.peer);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_rel_wai(tasks.self));
+
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, tcb->tskstat);
+  TEST_ASSERT_EQUAL(E_RLWAI, tcb->wupcause);
+  TEST_ASSERT_EQUAL_UINT32(0, host_refer(tasks.self).tskwait);
+  TEST_ASSERT_EQUAL_UINT(0x08, host_refer(tasks.self).tskevent);
+  host_check_kernel_state();
+}
+
 void run_task_event_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_sig_tev_sets_bit_of_each_event_number_for_that_task_only);
@@ -243,4 +439,13 @@ void run_task_event_tests(void) {
       test_tk_sig_tev_checks_id_number_existence_and_state_in_order_in_every_context);
   RUN_TEST(test_tk_sig_tev_refuses_tsk_self_before_first_task);
   RUN_TEST(test_tk_sta_tsk_starts_task_without_events_of_its_last_run);
+  RUN_TEST(
+      test_tk_wai_tev_returns_events_and_clears_those_waited_for_when_one_occurred);
+  RUN_TEST(
+      test_tk_wai_tev_poll_fails_with_e_tmout_when_no_awaited_event_occurred);
+  RUN_TEST(
+      test_tk_wai_tev_refuses_invalid_arguments_with_e_par_and_changes_nothing);
+  RUN_TEST(test_tk_wai_tev_waits_with_wait_factor_of_each_event_awaited);
+  RUN_TEST(test_tk_wai_tev_ends_with_e_tmout_after_time_limit_and_keeps_events);
+  RUN_TEST(test_tk_rel_wai_ends_wait_for_events_and_keeps_events);
 }

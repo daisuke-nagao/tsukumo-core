@@ -6,11 +6,20 @@
 
 #include <tk/tkernel.h>
 
+#include "context.h"
 #include "task.h"
+#include "timer.h"
 
-// The task events are numbered 1 to 8, and the event n is bit n - 1 of tskevent
-// (and of the packet that tk_ref_tsk() fills).
-enum { EVENT_COUNT = 8 };
+// The task events are numbered 1 to 8. The event n is bit n - 1 of tskevent, of
+// the packet that tk_ref_tsk() fills and of the pattern of tk_wai_tev().
+//
+// A task that waits for events has the wait factor of each of them: its pattern
+// moved up by EVENT_WAIT_SHIFT places has the bits TTW_EV1 to TTW_EV8.
+enum {
+  EVENT_COUNT = 8,
+  ALL_EVENTS = (1 << EVENT_COUNT) - 1,
+  EVENT_WAIT_SHIFT = 16
+};
 
 /**
  * @brief Send a task event to a task.
@@ -49,6 +58,60 @@ ER tk_sig_tev(ID tskid, INT tskevt) {
   } else {
     tcb->tskevent |= 1U << (tskevt - 1);
   }
+  EI(intsts);
+  return ercd;
+}
+
+/**
+ * @brief Wait until one of the task events in waiptn has occurred.
+ *
+ * If one has, the call does not wait: it clears the events in waiptn and
+ * returns the events that had occurred before it cleared them, those not in
+ * waiptn included. Otherwise it waits, for at most tmout, with the wait factor
+ * of each event in waiptn (TTW_EV1 to TTW_EV8) and no object.
+ *
+ * @param waiptn The events to wait for: an OR of one bit for each, bit n - 1
+ *        for event n.
+ * @param tmout TMO_POL, TMO_FEVR, or a time limit in ms, counted as in
+ *        tk_slp_tsk().
+ * @return The events that had occurred; E_PAR for a waiptn that is 0 or has a
+ *         bit above bit 7, and for a tmout below TMO_FEVR; E_CTX if interrupts
+ *         are disabled, no current task exists, dispatch is disabled or
+ *         execution is in an ISR (see tk_slp_tsk()); E_TMOUT when tmout ran
+ *         out, and at once for TMO_POL when no awaited event occurred;
+ *         E_RLWAI after tk_rel_wai(). The checks run in this order. A refusal
+ *         changes nothing, and so does a failed poll.
+ */
+INT tk_wai_tev(UINT waiptn, TMO tmout) {
+  if (waiptn == 0 || (waiptn & ~(UINT)ALL_EVENTS) != 0 || tmout < TMO_FEVR) {
+    return E_PAR;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  if (!tkmc_can_block(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+
+  TCB *tcb = current;
+  const UINT occurred = tcb->tskevent;
+  if ((occurred & waiptn) != 0) {
+    tcb->tskevent = occurred & ~waiptn;
+    EI(intsts);
+    return (INT)occurred;
+  }
+  if (tmout == TMO_POL) {
+    EI(intsts);
+    return E_TMOUT;
+  }
+
+  tkmc_start_wait(tmout, waiptn << EVENT_WAIT_SHIFT, 0, 0);
+  EI(intsts);
+
+  // The task runs again when its wait is over.
+  DI(intsts);
+  const ER ercd = tkmc_take_wakeup_cause(tcb);
   EI(intsts);
   return ercd;
 }
