@@ -266,6 +266,70 @@ Tests: the `wakeup-context` QEMU suite calls `tk_wup_tsk` from the real timer
 interrupt. [wakeup-context-mutation.md](../developer/notes/wakeup-context-mutation.md)
 records which faults in this check the tests detect.
 
+## Cancelling wake-up requests and suspending tasks
+
+`tk_can_wup` returns how many wake-up requests `tk_wup_tsk` has queued for a
+task, and clears them. It changes nothing else: the task keeps its state, and
+no task switch follows.
+
+`tk_sus_tsk` suspends a task other than the caller. The specification calls
+this state forced waiting (SUSPENDED). The task does not run until `tk_rsm_tsk`
+or `tk_frsm_tsk` resumes it. Each `tk_sus_tsk` adds one request, up to
+`TK_SUSPEND_MAXCNT` (4095), and the next one returns `E_QOVR`. `tk_rsm_tsk`
+undoes one request, `tk_frsm_tsk` undoes all of them, and the task is resumed
+when the last request is undone. `tk_ref_tsk` reports the requests in `suscnt`.
+
+- A ready or running task leaves its ready queue (`TTS_SUS`), and the switch
+  goes to the next ready task. When it is resumed, it goes to the end of the
+  ready queue of its priority, as the specification says of a resumed task, and
+  runs at once if it outranks the caller.
+- A task that waits keeps its wait (`TTS_WAS`, the specification's
+  WAITING-SUSPENDED state). It stays on the wait queue of its object and on the
+  timer queue, and keeps its time limit. The suspension changes nothing about
+  the wait: a signal, a message, a flag set, `tk_wup_tsk` or a time limit ends
+  it by the same rules, a waiter for a mutex still lends its priority to the
+  holder, and the queue keeps its order. When the wait ends, whatever the cause,
+  the task is suspended (`TTS_SUS`) and not ready. It keeps the result of its
+  wait call (`E_OK`, `E_TMOUT`, `E_RLWAI` or `E_DLT`) for when it runs again. A
+  resume before the wait ends puts the task back to waiting (`TTS_WAI`), as it
+  was, and no switch follows.
+- A suspended task keeps its priorities and its queued wake-up requests, and
+  `tk_chg_pri` works on it as on any other task. `tk_ter_tsk` ends it, and its
+  requests with it.
+
+Any context may call `tk_sus_tsk`. A handler may suspend the task it
+interrupted, and the switch at the end of the handler goes to the next ready
+task. That task may have called a wait call whose switch is not taken yet: it is
+then waiting and suspended. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
+`E_CTX` in a handler and change nothing, as the specification marks the
+task-independent portion × for them.
+
+The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
+`tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk`), whether the task exists
+(`E_NOEXS`) and its state (`E_OBJ`), and `tk_sus_tsk` then the requests
+(`E_QOVR`). A refusal changes nothing. `E_OBJ` is for:
+
+- `tk_can_wup`: a dormant task.
+- `tk_sus_tsk`: a dormant task and the calling task.
+- `tk_rsm_tsk` and `tk_frsm_tsk`: a task that is not suspended, which includes
+  the calling task, a dormant task, a ready task and a task that waits and is
+  not suspended.
+
+`tk_can_wup` accepts `TSK_SELF` from a task. The other three do not: it is
+`E_OBJ` from a task, and `E_ID` from a handler or before the first task (see
+[TSK_SELF](API_Support_Status.md#tsk_self)).
+
+The specification also returns `E_CTX` from `tk_sus_tsk` when a handler names
+the running task while dispatching is disabled. The kernel has no `tk_dis_dsp`
+yet, so that case does not arise.
+
+Tests: `test/host/test_task_suspend.c` on the PC (the order of the checks, the
+queues a task leaves or joins, the switches the calls ask for, and the end of
+each kind of wait for a task that waits and is suspended),
+`test/host/test_task.c` for `tk_can_wup`, and the `task-suspend` QEMU suite (a
+suspended task does not run, a sleeper that is suspended is not made ready when
+its sleep ends, and a handler suspends the task it interrupted).
+
 ## Referring to a task with tk_ref_tsk
 
 `tk_ref_tsk` fills a `T_RTSK` packet with the state of a task. It is not a wait
@@ -276,10 +340,11 @@ changes nothing.
 | --- | --- |
 | `exinf` | As given to `tk_cre_tsk`. |
 | `tskpri`, `tskbpri` | The current and the base priority. They are equal until a mutex raises the current one. |
-| `tskstat` | `TTS_RUN`, `TTS_RDY`, `TTS_WAI` or `TTS_DMT`. An ISR that asks about the task it interrupted gets `TTS_RUN`, even when the task has begun a wait that the switch has not taken yet. |
-| `tskwait`, `wid` | The wait factor and the ID of the object waited for, 0 when the task does not wait. `tk_slp_tsk` and `tk_dly_tsk` have no object, so `wid` is 0 for them. |
+| `tskstat` | `TTS_RUN`, `TTS_RDY`, `TTS_WAI`, `TTS_SUS`, `TTS_WAS` or `TTS_DMT`. An ISR that asks about the task it interrupted gets `TTS_RUN`, even when the task has begun a wait that the switch has not taken yet, unless that task is suspended. |
+| `tskwait`, `wid` | The wait factor and the ID of the object waited for, 0 when the task does not wait. A task in `TTS_WAS` waits, so these are the fields of its wait. `tk_slp_tsk` and `tk_dly_tsk` have no object, so `wid` is 0 for them. |
 | `wupcnt` | The queued wake-up requests, 0 for a dormant task. |
-| `suscnt`, `waitmask`, `texmask`, `tskevent` | Always 0: the kernel has no forced wait, wait disabling, task exception or task event. |
+| `suscnt` | The forced-wait requests that `tk_rsm_tsk` has not undone, 0 unless the task is suspended (`TTS_SUS` or `TTS_WAS`). |
+| `waitmask`, `texmask`, `tskevent` | Always 0: the kernel has no wait disabling, task exception or task event. |
 
 `tskid` is checked first (`E_ID`), then the packet (`E_PAR`), then whether the
 task exists (`E_NOEXS`). A refusal writes nothing into the packet. `TSK_SELF`
