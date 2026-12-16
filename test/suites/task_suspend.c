@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The forced wait on the target: tk_sus_tsk() on a task that is ready, and in a
-// handler on the task it interrupted, and tk_rsm_tsk() and tk_frsm_tsk() that
-// let the task go on. A task that is suspended does not run, however long the
-// others sleep, until it is resumed. Every case ends the tasks it made.
+// The forced wait on the target: tk_sus_tsk() on a task that is ready, on a
+// task that sleeps, and in a handler on the task it interrupted, and
+// tk_rsm_tsk() and tk_frsm_tsk() that let the task go on. A task that is
+// suspended does not run, however long the others sleep, until it is resumed,
+// and one that sleeps when it is suspended is not made ready when its sleep
+// ends. Every case ends the tasks it made.
 //
 // The order in which the calls check their arguments, the queues a task leaves
 // or joins, the switches the calls ask for and the state of the tasks around
@@ -373,6 +375,84 @@ static void tk_sus_tsk_and_tk_rsm_tsk_stop_and_restart_task_at_once(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_alm(almid));
 }
 
+static volatile TMO s_sleep_limit;
+static volatile ER s_sleep_result;
+static volatile BOOL s_woke;
+
+// Sleeps for the limit, and records how the sleep ended.
+static void sleep_and_record(void *arg) {
+  (void)arg;
+  s_sleep_result = tk_slp_tsk(s_sleep_limit);
+  s_woke = TRUE;
+}
+
+// A child that sleeps, suspended while it sleeps. The case waits first, so that
+// the child, which has a lower priority, runs and begins to sleep.
+static ID suspend_sleeper(TMO limit) {
+  s_woke = FALSE;
+  s_sleep_result = E_SYS;
+  s_sleep_limit = limit;
+  const ID id = test_spawn(sleep_and_record, BEHIND_CASE, NULL);
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(DELAY_MS));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(id));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAS, test_task_state(id));
+  return id;
+}
+
+// The wakeup ends the wait of the sleeper, which is then suspended and not
+// ready: it does not run, however long the case sleeps, until it is resumed. It
+// returns from tk_slp_tsk() with the result of the wakeup.
+static void
+tk_wup_tsk_ends_wait_of_suspended_sleeper_and_task_stays_suspended(void) {
+  const ID id = suspend_sleeper(TMO_FEVR);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, test_task_state(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(DELAY_MS));
+  TEST_ASSERT_FALSE(s_woke);
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, test_task_state(id));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(DELAY_MS));
+  TEST_ASSERT_TRUE(s_woke);
+  TEST_ASSERT_EQUAL(E_OK, s_sleep_result);
+}
+
+// The time limit passes while the sleeper is suspended, with the same result
+// for the task: it stays suspended, and tk_slp_tsk() returns E_TMOUT once it is
+// resumed.
+static void
+tk_slp_tsk_time_limit_passes_for_suspended_sleeper_and_task_stays_suspended(
+    void) {
+  const ID id = suspend_sleeper(LIMIT_MS);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(LIMIT_MS + DELAY_MS));
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, test_task_state(id));
+  TEST_ASSERT_FALSE(s_woke);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(DELAY_MS));
+  TEST_ASSERT_TRUE(s_woke);
+  TEST_ASSERT_EQUAL(E_TMOUT, s_sleep_result);
+}
+
+// A resume that comes before the wait has ended gives the wait back: the
+// sleeper goes on sleeping, and a wakeup that comes later ends the sleep.
+static void tk_rsm_tsk_returns_suspended_sleeper_to_sleep(void) {
+  const ID id = suspend_sleeper(TMO_FEVR);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(id));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(DELAY_MS));
+  TEST_ASSERT_FALSE(s_woke);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(DELAY_MS));
+  TEST_ASSERT_TRUE(s_woke);
+  TEST_ASSERT_EQUAL(E_OK, s_sleep_result);
+}
+
 static const test_case_t s_cases[] = {
     CASE(tk_sus_tsk_keeps_ready_task_from_running),
     CASE(tk_sus_tsk_in_alarm_handler_stops_task_it_interrupted),
@@ -384,6 +464,10 @@ static const test_case_t s_cases[] = {
     CASE(tk_rsm_tsk_and_tk_frsm_tsk_refuse_calls_from_alarm_handler),
     CASE(tk_rsm_tsk_and_tk_frsm_tsk_refuse_bad_calls_and_change_nothing),
     CASE(tk_sus_tsk_and_tk_rsm_tsk_stop_and_restart_task_at_once),
+    CASE(tk_wup_tsk_ends_wait_of_suspended_sleeper_and_task_stays_suspended),
+    CASE(
+        tk_slp_tsk_time_limit_passes_for_suspended_sleeper_and_task_stays_suspended),
+    CASE(tk_rsm_tsk_returns_suspended_sleeper_to_sleep),
 };
 
 TEST_SUITE_MAIN("task-suspend", s_cases, 5000)
