@@ -48,8 +48,8 @@ extern tkmc_list_head tkmc_free_mbfcb;
 extern void tkmc_init_mbfcb(void);
 
 // Sends the messages of the waiting senders into the ring, from the first,
-// while they fit, and makes each of those senders ready. Stops at the first
-// that does not fit. Returns whether a sender became ready. Called after a
+// while they fit, and ends the wait of each of those senders. Stops at the
+// first that does not fit. Returns whether it sent a message. Called after a
 // receive makes room, and when the first sender leaves without its message
 // sent (tkmc_complete_wait()). Interrupts must be disabled. The caller
 // schedules.

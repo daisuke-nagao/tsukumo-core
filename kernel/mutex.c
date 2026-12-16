@@ -129,9 +129,9 @@ static void lock(MTXCB *mtxcb, TCB *tcb) {
 }
 
 // Takes the mutex from its holder, and gives it to the first waiter, if any,
-// which becomes ready. Interrupts must be disabled. The caller schedules. The
-// holder gets the priority of the mutexes it still holds, unless it is ending
-// (reprice FALSE).
+// whose wait ends (it is ready, or suspended if it is also suspended).
+// Interrupts must be disabled. The caller schedules. The holder gets the
+// priority of the mutexes it still holds, unless it is ending (reprice FALSE).
 static void unlock(MTXCB *mtxcb, BOOL reprice) {
   TCB *const holder = mtxcb->holder;
   tkmc_list_del(&mtxcb->held_link);

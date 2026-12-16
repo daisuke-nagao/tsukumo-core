@@ -147,8 +147,8 @@ __attribute__((weak)) void tkmc_run_alarm_handlers(UD now_ms) { (void)now_ms; }
  * - Counts the tick edges that have passed since the last compare value, and
  *   sets the compare value to the next edge ahead. An interrupt that came late
  *   counts every edge it missed.
- * - Takes that count off the wait of every task on the timer queue, and makes
- *   ready each task whose wait it reaches.
+ * - Takes that count off the wait of every task on the timer queue, and ends
+ *   the wait of each task whose wait it reaches (see tkmc_complete_wait()).
  * - Then calls the cyclic handlers that are due (see cyclic.h), and after them
  *   the alarm handlers that are due (see alarm.h). The time of the handlers,
  *   and of the calls that a late interrupt or a cycle shorter than a tick
@@ -214,8 +214,7 @@ void tkmc_timer_handler(void) {
  *
  * Parameters:
  * - tcb: Pointer to the Task Control Block (TCB) of the task.
- * - delay_ticks: Number of ticks to wait before the task is moved to the ready
- * queue.
+ * - delay_ticks: Number of ticks until the wait of the task ends.
  *
  * Interrupts must be disabled. Edges that have passed while the timer interrupt
  * is pending are added to the count: the handler takes them off every waiting

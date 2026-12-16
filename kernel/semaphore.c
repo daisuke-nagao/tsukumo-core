@@ -236,7 +236,8 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
  * whose request is met is:
  *   - Removed from the wait queue.
  *   - Removed from the timer queue if a timeout was pending.
- *   - Marked as ready (wakeup cause set to E_OK) and added to the ready queue.
+ *   - Its wait ends (wakeup cause set to E_OK): the task goes to its ready
+ *     queue, or becomes suspended if it was waiting and suspended.
  *   - Its resource requirement is subtracted from the semaphore count.
  * Finally, if a higher-priority task is ready, a dispatch is requested.
  *
@@ -309,7 +310,7 @@ void tkmc_sem_serve_waiters(SEMCB *semcb) {
     }
 
     // Its request is satisfied: take it off the wait queue and the timer
-    // queue, and make it ready.
+    // queue, and end its wait (ready, or suspended if it is also suspended).
     tkmc_complete_wait(pos, E_OK);
 
     // Subtract the assigned resources from the semaphore count.

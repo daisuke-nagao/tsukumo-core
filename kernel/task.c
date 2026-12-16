@@ -696,7 +696,8 @@ ER tk_ter_tsk(ID tskid) {
     if (tkmc_is_waiting(tcb)) {
       // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
       // others back (a semaphore request, a message of a message buffer) lets
-      // them go on. The task is ready for a moment, and leaves the queue below.
+      // them go on. The task is ready for a moment, or suspended if it was
+      // waiting and suspended, and is taken off its ring below.
       tkmc_complete_wait(tcb, E_RLWAI);
     }
     tkmc_list_del(&tcb->head);
@@ -823,7 +824,8 @@ ER tk_wup_tsk(ID tskid) {
   } else if (tskstat == TTS_DMT) {
     ercd = E_OBJ; // A dormant task takes no request
   } else if (tkmc_is_waiting(tcb) && tcb->tskwait == TTW_SLP) {
-    // If the task is waiting to sleep, make it ready (normal wake-up)
+    // If the task is waiting to sleep, end its wait (normal wake-up): it is
+    // ready, or stays suspended if it was waiting and suspended
     tkmc_complete_wait(tcb, E_OK);
 
     tkmc_dispatch_if_needed();
