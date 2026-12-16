@@ -412,6 +412,39 @@ static void test_tk_ter_tsk_switches_to_waiter_that_takes_mutex(void) {
   host_check_kernel_state();
 }
 
+// A task ends a ready task, and a waiting one that holds a mutex, with its
+// interrupts on or off, and they stay as they were. The table above covers the
+// refusals only.
+static void test_tk_ter_tsk_keeps_interrupt_state_of_caller_on_success(void) {
+  for (UINT i = 0; i < 2; ++i) {
+    const BOOL interrupts_off = i == 1;
+    const char *where = interrupts_off ? "interrupts off" : "interrupts on";
+
+    host_reset();
+    const ID mtxid = create_mutex(TA_TFIFO);
+    const ID holder = lock_as(LEVEL_C, mtxid);
+    const ID waiter = wait_as(LEVEL_B, mtxid);
+    host_set_current(holder);
+    HOST_EXPECT_WAIT(tk_slp_tsk(TMO_FEVR));
+    const ID ready = host_make_task(LEVEL_C);
+    host_set_current(host_make_task(LEVEL_A));
+
+    host_context_t context = host_enter(FALSE, interrupts_off);
+    const ER ended_ready = tk_ter_tsk(ready);
+    const BOOL off_after_ready = !host_interrupts_enabled();
+    const ER ended_holder = tk_ter_tsk(holder);
+    const BOOL off_after_holder = !host_interrupts_enabled();
+    host_leave(context);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, ended_ready, where);
+    TEST_ASSERT_EQUAL_MESSAGE(interrupts_off, off_after_ready, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, ended_holder, where);
+    TEST_ASSERT_EQUAL_MESSAGE(interrupts_off, off_after_holder, where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(waiter, refer_mutex(mtxid).htsk, where);
+    host_check_kernel_state();
+  }
+}
+
 // The calls below that wait keep the addresses of these buffers, and a task
 // that woke up (only a failing kernel lets one) would write to them after the
 // call that set them up has returned: they are not locals.
@@ -690,6 +723,7 @@ void run_task_terminate_tests(void) {
   RUN_TEST(test_tk_ter_tsk_does_not_return_semaphore_units_task_took);
   RUN_TEST(test_tk_ter_tsk_unlocks_every_mutex_task_holds);
   RUN_TEST(test_tk_ter_tsk_switches_to_waiter_that_takes_mutex);
+  RUN_TEST(test_tk_ter_tsk_keeps_interrupt_state_of_caller_on_success);
   RUN_TEST(test_tk_ter_tsk_ends_every_kind_of_wait);
   RUN_TEST(test_tk_ter_tsk_serves_semaphore_waiters_held_back_by_ended_task);
   RUN_TEST(test_tk_ter_tsk_sends_messages_held_back_by_ended_first_sender);

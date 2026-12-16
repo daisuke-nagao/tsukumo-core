@@ -210,18 +210,21 @@ tk_ter_tsk_gives_mutex_to_waiter_that_runs_before_call_returns(void) {
 
 // tk_sta_tsk() with interrupts off asks for a switch to the task, which the
 // processor takes when they are on again. When tk_ter_tsk() ends the task
-// first, the switch must not go to it: a task that has ended would run.
+// first, the switch must not go to it: a task that has ended would run. The
+// call leaves interrupts off, as it found them.
 static void
 tk_ter_tsk_with_interrupts_off_cancels_switch_to_task_it_ends(void) {
   s_ran = 0;
   const ID id = create_task();
-  UINT intsts;
+  UINT intsts, after;
   DI(intsts);
   const ER started = tk_sta_tsk(id, 0);
   const ER ended = tk_ter_tsk(id);
+  DI(after);
   EI(intsts);
   TEST_ASSERT_EQUAL(E_OK, started);
   TEST_ASSERT_EQUAL(E_OK, ended);
+  TEST_ASSERT_TRUE(isDI(after));
 
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(DELAY_MS));
   TEST_ASSERT_EQUAL_UINT(0, s_ran);
