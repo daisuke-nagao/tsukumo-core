@@ -314,10 +314,14 @@ BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb) {
  * interrupts or dispatch disabled, or with no current task, then E_NOEXS if the
  * pool does not exist, then E_PAR if blksz is more than the pool can ever
  * hold, its size less the 8 bytes of a header (the specification names E_PAR
- * for tmout only: a task would wait for ever otherwise). A wait ends with E_OK
- * when tk_rel_mpl() gave the task its block, with E_TMOUT when tmout has run
- * out, with E_RLWAI when tk_rel_wai() ended it, or with E_DLT when tk_del_mpl()
- * deleted the pool. Only E_OK writes *p_blk, and a refusal changes nothing.
+ * for tmout only: a task would wait for ever otherwise), then E_DISWAI if the
+ * caller disabled TTW_MPL with tk_dis_wai() and the pool was not made with
+ * TA_NODISWAI. E_DISWAI is checked before the free areas are looked at, so a
+ * call that could succeed at once, or a poll, is refused too. A wait ends with
+ * E_OK when tk_rel_mpl() gave the task its block, with E_TMOUT when tmout has
+ * run out, with E_RLWAI when tk_rel_wai() ended it, with E_DISWAI when
+ * tk_dis_wai() ended it, or with E_DLT when tk_del_mpl() deleted the pool. Only
+ * E_OK writes *p_blk, and a refusal changes nothing.
  */
 ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
@@ -341,6 +345,10 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
   if (blksz > mplcb->mplsz - TKMC_MPL_UNIT) {
     EI(intsts);
     return E_PAR;
+  }
+  if (tkmc_wait_disabled(current, TTW_MPL, mplcb->mplatr)) {
+    EI(intsts);
+    return E_DISWAI;
   }
 
   const UW size = area_size_for(blksz);
