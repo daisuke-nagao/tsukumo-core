@@ -623,8 +623,11 @@ handlers are called the same way as `TA_HLNG` ones, as a function that takes
 Like a cyclic handler, an alarm handler must not turn interrupts on (see
 [nested interrupts](interrupts.md#nested-interrupts)). The call that
 `tk_sta_alm` makes runs on the stack of its caller, a task or an ISR, so that
-stack must have room for the handler. The time the handlers take is outside the
-instruction budget of the timer handler.
+stack must have room for the handler. A handler that starts an alarm with an
+`almtim` of 0 runs that alarm's handler nested in itself, on its stack; for its
+own alarm it needs a condition that ends the calls, or it calls itself until the
+stack is used up. The time the handlers take is outside the instruction budget
+of the timer handler.
 
 `tk_cre_alm` checks, in this order, and changes nothing when it refuses:
 
