@@ -367,36 +367,61 @@ static void test_tk_cre_tsk_gives_new_task_empty_wait_mask(void) {
 
 // The wait calls. A call that may enter a wait the caller disabled returns
 // E_DISWAI at once, even when it could succeed without waiting, and changes
-// nothing. What happens to a task that is already waiting when the factor is
-// disabled is checked further down.
+// nothing. An object made with TA_NODISWAI is exempt. What happens to a task
+// that is already waiting when the factor is disabled is checked further down.
+
+enum { UNUSED_ID = 2 }; // No object of any kind has this ID in the fixture.
 
 static ID s_self;
 static ID s_other;
+static ID s_semid;
 
 // Two tasks of one priority, the first one running: a call that wrongly yields
-// would change a snapshot. A wake-up request is queued for the running task, so
-// that tk_slp_tsk() could succeed at once.
-static void fresh(void) {
+// would change a snapshot. Every call has what it needs to succeed at once: a
+// wake-up request is queued for the running task and the semaphore has its one
+// unit. The objects are made with objatr besides their own attributes.
+static void fresh(ATR objatr) {
   host_reset();
   s_self = host_make_task(HOST_HIGH_PRIORITY);
   s_other = host_make_task(HOST_HIGH_PRIORITY);
   host_set_current(s_self);
   tkmc_tcbs[s_self - 1].wupcnt = 1; // tk_wup_tsk() refuses a self-wakeup.
+  s_semid = tk_cre_sem(
+      &(T_CSEM){.sematr = TA_TFIFO | objatr, .isemcnt = 1, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_semid);
 }
 
 typedef struct {
   const char *name;
   UW factor; // What the call waits for.
-  ER (*call)(TMO tmo);
+  // The call, with the object of the fixture or, for missing, one that does not
+  // exist (the row has an object).
+  ER (*call)(BOOL missing, TMO tmo);
+  BOOL has_object; // The call names an object, which TA_NODISWAI exempts.
   BOOL checks_tmo; // E_PAR for a time limit below TMO_FEVR.
+  // A call with an argument error that the kernel finds only with the object,
+  // or NULL.
+  ER (*call_bad_argument)(TMO tmo);
 } wait_api_t;
 
-static ER call_slp(TMO tmo) { return tk_slp_tsk(tmo); }
-static ER call_dly(TMO tmo) { return tk_dly_tsk((RELTIM)tmo); }
+static ER call_slp(BOOL missing, TMO tmo) {
+  (void)missing;
+  return tk_slp_tsk(tmo);
+}
+static ER call_dly(BOOL missing, TMO tmo) {
+  (void)missing;
+  return tk_dly_tsk((RELTIM)tmo);
+}
+static ER call_sem(BOOL missing, TMO tmo) {
+  return tk_wai_sem(missing ? UNUSED_ID : s_semid, 1, tmo);
+}
+// More units than the maximum of the semaphore, which is 1.
+static ER call_sem_too_many(TMO tmo) { return tk_wai_sem(s_semid, 2, tmo); }
 
 static const wait_api_t APIS[] = {
-    {"tk_slp_tsk", TTW_SLP, call_slp, TRUE},
-    {"tk_dly_tsk", TTW_DLY, call_dly, FALSE},
+    {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL},
+    {"tk_dly_tsk", TTW_DLY, call_dly, FALSE, FALSE, NULL},
+    {"tk_wai_sem", TTW_SEM, call_sem, TRUE, TRUE, call_sem_too_many},
 };
 
 // The time limits to try: a poll, which never waits, and one that may.
@@ -410,13 +435,14 @@ test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed(
       char label[64];
       snprintf(label, sizeof(label), "%s, time limit %d", APIS[a].name,
                (int)LIMITS[l]);
-      fresh();
+      fresh(0);
       TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, APIS[a].factor),
                                     label);
       host_snapshot_t before;
       host_take_snapshot(&before);
 
-      TEST_ASSERT_EQUAL_INT_MESSAGE(E_DISWAI, APIS[a].call(LIMITS[l]), label);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_DISWAI, APIS[a].call(FALSE, LIMITS[l]),
+                                    label);
 
       host_assert_unchanged(&before, label);
       host_check_kernel_state();
@@ -428,26 +454,52 @@ test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed(
 // nothing were.
 static void test_wait_calls_succeed_when_only_other_factors_are_disabled(void) {
   for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
-    fresh();
+    fresh(0);
     TEST_ASSERT_EQUAL_INT_MESSAGE(
         0, tk_dis_wai(TSK_SELF, all_factors() & ~APIS[a].factor), APIS[a].name);
 
-    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(TMO_POL), APIS[a].name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(FALSE, TMO_POL),
+                                  APIS[a].name);
   }
 }
 
 static void test_wait_calls_ignore_wait_mask_of_other_tasks(void) {
   for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
-    fresh();
+    fresh(0);
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(s_other, all_factors()),
                                   APIS[a].name);
 
-    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(TMO_POL), APIS[a].name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(FALSE, TMO_POL),
+                                  APIS[a].name);
   }
 }
 
-// The checks of the context and of the arguments come before the wait mask.
-static void test_wait_calls_check_context_and_arguments_before_wait_mask(void) {
+// An object made with TA_NODISWAI refuses the disabling: the wait on it is not
+// forbidden, so the call goes on whatever the caller disabled.
+static void
+test_wait_calls_on_object_made_with_ta_nodiswai_ignore_wait_mask(void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    if (!APIS[a].has_object) {
+      continue;
+    }
+    for (UINT l = 0; l < HOST_COUNT(LIMITS); ++l) {
+      char label[64];
+      snprintf(label, sizeof(label), "%s, time limit %d", APIS[a].name,
+               (int)LIMITS[l]);
+      fresh(TA_NODISWAI);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, all_factors()),
+                                    label);
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(FALSE, LIMITS[l]),
+                                    label);
+    }
+  }
+}
+
+// The checks of the context, of the arguments and of the object come before
+// the wait mask.
+static void
+test_wait_calls_check_context_arguments_and_object_before_wait_mask(void) {
   static const struct {
     const char *name;
     BOOL in_isr;
@@ -462,7 +514,7 @@ static void test_wait_calls_check_context_and_arguments_before_wait_mask(void) {
     for (UINT c = 0; c < HOST_COUNT(CALLERS); ++c) {
       char label[96];
       snprintf(label, sizeof(label), "%s in %s", APIS[a].name, CALLERS[c].name);
-      fresh();
+      fresh(0);
       TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, APIS[a].factor),
                                     label);
       if (CALLERS[c].dispatch_disabled) {
@@ -471,17 +523,53 @@ static void test_wait_calls_check_context_and_arguments_before_wait_mask(void) {
       const host_context_t entered =
           host_enter(CALLERS[c].in_isr, CALLERS[c].interrupts_off);
 
-      const ER ercd = APIS[a].call(HOST_WAIT_MS);
+      const ER ercd = APIS[a].call(FALSE, HOST_WAIT_MS);
 
       host_leave(entered);
       TEST_ASSERT_EQUAL_INT_MESSAGE(E_CTX, ercd, label);
     }
+    fresh(0);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, APIS[a].factor),
+                                  APIS[a].name);
     if (APIS[a].checks_tmo) {
-      fresh();
-      TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, APIS[a].factor),
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, APIS[a].call(FALSE, TMO_FEVR - 1),
                                     APIS[a].name);
-      TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, APIS[a].call(TMO_FEVR - 1),
+    }
+    if (APIS[a].call_bad_argument != NULL) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, APIS[a].call_bad_argument(TMO_POL),
                                     APIS[a].name);
+    }
+    if (APIS[a].has_object) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_NOEXS, APIS[a].call(TRUE, HOST_WAIT_MS),
+                                    APIS[a].name);
+    }
+  }
+}
+
+static ID create_semaphore(ATR attributes) {
+  return tk_cre_sem(&(T_CSEM){.sematr = attributes, .isemcnt = 0, .maxsem = 1});
+}
+
+static const struct {
+  const char *name;
+  ID (*create)(ATR attributes);
+} CREATORS[] = {
+    {"tk_cre_sem", create_semaphore},
+};
+
+// TA_NODISWAI is one of the attributes of an object, with the others.
+static void
+test_object_creation_accepts_ta_nodiswai_with_other_attributes(void) {
+  static const ATR ATTRIBUTES[] = {TA_NODISWAI, TA_TPRI | TA_NODISWAI};
+  for (UINT c = 0; c < HOST_COUNT(CREATORS); ++c) {
+    for (UINT i = 0; i < HOST_COUNT(ATTRIBUTES); ++i) {
+      char label[64];
+      snprintf(label, sizeof(label), "%s, attributes 0x%x", CREATORS[c].name,
+               (unsigned)ATTRIBUTES[i]);
+      host_reset();
+
+      TEST_ASSERT_GREATER_THAN_MESSAGE(0, CREATORS[c].create(ATTRIBUTES[i]),
+                                       label);
     }
   }
 }
@@ -508,5 +596,7 @@ void run_wait_disable_tests(void) {
       test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed);
   RUN_TEST(test_wait_calls_succeed_when_only_other_factors_are_disabled);
   RUN_TEST(test_wait_calls_ignore_wait_mask_of_other_tasks);
-  RUN_TEST(test_wait_calls_check_context_and_arguments_before_wait_mask);
+  RUN_TEST(test_wait_calls_on_object_made_with_ta_nodiswai_ignore_wait_mask);
+  RUN_TEST(test_wait_calls_check_context_arguments_and_object_before_wait_mask);
+  RUN_TEST(test_object_creation_accepts_ta_nodiswai_with_other_attributes);
 }

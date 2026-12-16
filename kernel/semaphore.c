@@ -78,7 +78,8 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
   const INT maxsem = pk_csem->maxsem;
 
   // Define valid attribute mask (combination of supported attributes)
-  static const ATR VALID_SEMATR = TA_TFIFO | TA_TPRI | TA_CNT | TA_FIRST;
+  static const ATR VALID_SEMATR =
+      TA_TFIFO | TA_TPRI | TA_CNT | TA_FIRST | TA_NODISWAI;
 
   // Check for invalid attribute bits
   if ((sematr & ~VALID_SEMATR) != 0) {
@@ -148,6 +149,10 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
  * disabled, no current task exists or execution is in an ISR (see
  * tk_slp_tsk()): checked before the semaphore is looked at, so
  * even a request that could succeed at once is refused and nothing is changed.
+ * E_DISWAI if the caller disabled TTW_SEM with tk_dis_wai() and the semaphore
+ * was not made with TA_NODISWAI: checked after E_PAR for the count, so a
+ * request that could succeed at once, or poll, is refused and nothing is
+ * changed.
  */
 ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
   // Validate parameters: semid must be within valid range, cnt positive,
@@ -177,6 +182,10 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
   if (cnt > semcb->maxsem) {
     EI(intsts);
     return E_PAR;
+  }
+  if (tkmc_wait_disabled(current, TTW_SEM, semcb->sematr)) {
+    EI(intsts);
+    return E_DISWAI;
   }
 
   // Immediate check: sufficient resources, and no waiter that comes first. A
