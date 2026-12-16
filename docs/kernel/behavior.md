@@ -982,7 +982,8 @@ range of the IDs), `test/host/test_wait_disable.c` (the ban of `TTW_MPL`) and
 `test/host/test_task_terminate.c` (the end of a waiting task by `tk_ter_tsk`),
 and the `variable-memory-pool` QEMU suite (the blocks and their addresses, the
 merging of areas, the block that a woken task gets from the area that
-`tk_rel_mpl` frees, `E_TMOUT`, `E_RLWAI` and `E_DLT`, with `*p_blk` left alone
+`tk_rel_mpl` frees, the block that the next waiter gets when the first one
+times out, `E_TMOUT`, `E_RLWAI` and `E_DLT`, with `*p_blk` left alone
 when no block comes, and the refusal with interrupts disabled). The
 `wait-disable` QEMU suite checks the `E_DISWAI`.
 
