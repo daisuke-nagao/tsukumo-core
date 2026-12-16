@@ -102,6 +102,16 @@ static ER check_tskid(ID tskid) {
   return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
 }
 
+// Checks the task ID of tk_ref_tsk() and tk_chg_pri(), which accept TSK_SELF:
+// from a task, 0 names the calling task. An ISR and the code before the first
+// task have no task of their own, so there 0 is out of range: E_ID.
+static ER check_tskid_or_self(ID tskid) {
+  if (tskid == TSK_SELF) {
+    return current != NULL && !tkmc_in_isr() ? E_OK : E_ID;
+  }
+  return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
+}
+
 /// @brief Represents the full set of general-purpose registers to be saved
 /// during a trap.
 ///
@@ -839,18 +849,15 @@ ER tk_wup_tsk(ID tskid) {
  *         that does not exist. A refusal writes nothing into pk_rtsk.
  */
 ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
-  const BOOL in_isr = tkmc_in_isr();
-  if (tskid == TSK_SELF) {
-    if (current == NULL || in_isr) {
-      return E_ID;
-    }
-  } else if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
-    return E_ID;
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
   }
   if (pk_rtsk == NULL) {
     return E_PAR;
   }
 
+  const BOOL in_isr = tkmc_in_isr();
   UINT intsts = 0;
   DI(intsts);
   const TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
@@ -904,12 +911,9 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
  *         in this order. A refusal changes nothing.
  */
 ER tk_chg_pri(ID tskid, PRI tskpri) {
-  if (tskid == TSK_SELF) {
-    if (current == NULL || tkmc_in_isr()) {
-      return E_ID;
-    }
-  } else if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
-    return E_ID;
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
   }
   if (tskpri != TPRI_INI && (tskpri < 1 || tskpri > CFN_MAX_PRI)) {
     return E_PAR;
