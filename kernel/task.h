@@ -96,6 +96,15 @@ static inline BOOL tkmc_is_waiting(const TCB *tcb) {
   return (tcb->tskstat & TTS_WAI) != 0;
 }
 
+// Whether tk_dis_wai() forbids the wait that the task is about to enter for
+// tskwait (a TTW_xxx): the task disabled the factor, and the object it waits on
+// was not made with TA_NODISWAI (objatr is its attribute, 0 for a wait that has
+// no object). A call that may enter a wait asks before it looks at the object,
+// so that it refuses even when it could succeed at once.
+static inline BOOL tkmc_wait_disabled(const TCB *tcb, UW tskwait, ATR objatr) {
+  return (tcb->waitmask & tskwait) != 0 && (objatr & TA_NODISWAI) == 0;
+}
+
 // Called with interrupts disabled for the resumed task.
 static inline ER tkmc_take_wakeup_cause(TCB *tcb) {
   ER cause = ((volatile TCB *)tcb)->wupcause;

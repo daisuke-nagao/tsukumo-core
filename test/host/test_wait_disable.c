@@ -365,6 +365,127 @@ static void test_tk_cre_tsk_gives_new_task_empty_wait_mask(void) {
   }
 }
 
+// The wait calls. A call that may enter a wait the caller disabled returns
+// E_DISWAI at once, even when it could succeed without waiting, and changes
+// nothing. What happens to a task that is already waiting when the factor is
+// disabled is checked further down.
+
+static ID s_self;
+static ID s_other;
+
+// Two tasks of one priority, the first one running: a call that wrongly yields
+// would change a snapshot. A wake-up request is queued for the running task, so
+// that tk_slp_tsk() could succeed at once.
+static void fresh(void) {
+  host_reset();
+  s_self = host_make_task(HOST_HIGH_PRIORITY);
+  s_other = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(s_self);
+  tkmc_tcbs[s_self - 1].wupcnt = 1; // tk_wup_tsk() refuses a self-wakeup.
+}
+
+typedef struct {
+  const char *name;
+  UW factor; // What the call waits for.
+  ER (*call)(TMO tmo);
+  BOOL checks_tmo; // E_PAR for a time limit below TMO_FEVR.
+} wait_api_t;
+
+static ER call_slp(TMO tmo) { return tk_slp_tsk(tmo); }
+static ER call_dly(TMO tmo) { return tk_dly_tsk((RELTIM)tmo); }
+
+static const wait_api_t APIS[] = {
+    {"tk_slp_tsk", TTW_SLP, call_slp, TRUE},
+    {"tk_dly_tsk", TTW_DLY, call_dly, FALSE},
+};
+
+// The time limits to try: a poll, which never waits, and one that may.
+static const TMO LIMITS[] = {TMO_POL, HOST_WAIT_MS};
+
+static void
+test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed(
+    void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    for (UINT l = 0; l < HOST_COUNT(LIMITS); ++l) {
+      char label[64];
+      snprintf(label, sizeof(label), "%s, time limit %d", APIS[a].name,
+               (int)LIMITS[l]);
+      fresh();
+      TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, APIS[a].factor),
+                                    label);
+      host_snapshot_t before;
+      host_take_snapshot(&before);
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_DISWAI, APIS[a].call(LIMITS[l]), label);
+
+      host_assert_unchanged(&before, label);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// Every factor but its own, and TTX_SVC, is disabled: the call goes on as if
+// nothing were.
+static void test_wait_calls_succeed_when_only_other_factors_are_disabled(void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    fresh();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        0, tk_dis_wai(TSK_SELF, all_factors() & ~APIS[a].factor), APIS[a].name);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(TMO_POL), APIS[a].name);
+  }
+}
+
+static void test_wait_calls_ignore_wait_mask_of_other_tasks(void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    fresh();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(s_other, all_factors()),
+                                  APIS[a].name);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(TMO_POL), APIS[a].name);
+  }
+}
+
+// The checks of the context and of the arguments come before the wait mask.
+static void test_wait_calls_check_context_and_arguments_before_wait_mask(void) {
+  static const struct {
+    const char *name;
+    BOOL in_isr;
+    BOOL interrupts_off;
+    BOOL dispatch_disabled;
+  } CALLERS[] = {
+      {"a task inside DI()", FALSE, TRUE, FALSE},
+      {"an ISR", TRUE, TRUE, FALSE},
+      {"a task with dispatch disabled", FALSE, FALSE, TRUE},
+  };
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    for (UINT c = 0; c < HOST_COUNT(CALLERS); ++c) {
+      char label[96];
+      snprintf(label, sizeof(label), "%s in %s", APIS[a].name, CALLERS[c].name);
+      fresh();
+      TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, APIS[a].factor),
+                                    label);
+      if (CALLERS[c].dispatch_disabled) {
+        TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_dis_dsp(), label);
+      }
+      const host_context_t entered =
+          host_enter(CALLERS[c].in_isr, CALLERS[c].interrupts_off);
+
+      const ER ercd = APIS[a].call(HOST_WAIT_MS);
+
+      host_leave(entered);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_CTX, ercd, label);
+    }
+    if (APIS[a].checks_tmo) {
+      fresh();
+      TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, APIS[a].factor),
+                                    APIS[a].name);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, APIS[a].call(TMO_FEVR - 1),
+                                    APIS[a].name);
+    }
+  }
+}
+
 void run_wait_disable_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(
@@ -383,4 +504,9 @@ void run_wait_disable_tests(void) {
   RUN_TEST(test_tk_ter_tsk_clears_wait_mask_of_task_it_ends);
   RUN_TEST(test_tk_sta_tsk_keeps_wait_mask_set_while_task_is_dormant);
   RUN_TEST(test_tk_cre_tsk_gives_new_task_empty_wait_mask);
+  RUN_TEST(
+      test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed);
+  RUN_TEST(test_wait_calls_succeed_when_only_other_factors_are_disabled);
+  RUN_TEST(test_wait_calls_ignore_wait_mask_of_other_tasks);
+  RUN_TEST(test_wait_calls_check_context_and_arguments_before_wait_mask);
 }
