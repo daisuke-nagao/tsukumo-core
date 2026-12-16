@@ -511,6 +511,18 @@ static ID create_memory_pool(void) {
   return mpfid;
 }
 
+// A pool of one block: the least tk_cre_mpl() takes is a header and a block of
+// the smallest size.
+static ID create_variable_memory_pool(void) {
+  static _Alignas(16) unsigned char pool[2 * TKMC_MPL_UNIT];
+  const ID mplid = tk_cre_mpl(&(T_CMPL){.exinf = NULL,
+                                        .mplatr = TA_TFIFO | TA_USERBUF,
+                                        .mplsz = sizeof(pool),
+                                        .bufptr = pool});
+  TEST_ASSERT_GREATER_THAN(0, mplid);
+  return mplid;
+}
+
 // What the tasks of the next test wait for. A call that waits on one of these
 // finds nothing to take: no unit, flag, message, block or mutex, and no room in
 // the ring.
@@ -520,10 +532,11 @@ typedef struct {
   ID empty_mbfid; // Keeps no message, and has no ring
   ID mtxid;       // Locked by another task
   ID mpfid;       // Its one block is taken
+  ID mplid;       // Likewise
 } wait_objects_t;
 
 // The running task afterwards is the one that locked the mutex, sent the
-// message and took the block.
+// message and took the blocks.
 static wait_objects_t make_wait_objects(void) {
   const host_objects_t basic = host_make_objects();
   const wait_objects_t objects = {
@@ -534,6 +547,7 @@ static wait_objects_t make_wait_objects(void) {
       .empty_mbfid = create_message_buffer(0),
       .mtxid = create_mutex(TA_TFIFO),
       .mpfid = create_memory_pool(),
+      .mplid = create_variable_memory_pool(),
   };
   lock_as(LEVEL_C, objects.mtxid);
   // 5 of the 12 bytes are taken. The 7 that are left hold a message of 1 byte,
@@ -541,6 +555,8 @@ static wait_objects_t make_wait_objects(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(objects.full_mbfid, s_bytes, 1, TMO_POL));
   void *taken;
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(objects.mpfid, &taken, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_get_mpl(objects.mplid, TKMC_MPL_UNIT, &taken, TMO_POL));
   return objects;
 }
 
@@ -583,6 +599,11 @@ static void wait_for_a_block(const wait_objects_t *objects, TMO tmout) {
   HOST_EXPECT_WAIT(tk_get_mpf(objects->mpfid, &s_block, tmout));
 }
 
+static void wait_for_a_variable_block(const wait_objects_t *objects,
+                                      TMO tmout) {
+  HOST_EXPECT_WAIT(tk_get_mpl(objects->mplid, TKMC_MPL_UNIT, &s_block, tmout));
+}
+
 // Whatever the task waits for, and whether or not it is also suspended, it
 // leaves the wait for good: dormant at the priority of tk_cre_tsk(), on no
 // queue of the object and not on the timer queue, so that the time limit
@@ -603,6 +624,7 @@ static void test_tk_ter_tsk_ends_every_kind_of_wait(void) {
       {"tk_rcv_mbf", wait_to_receive, TTW_RMBF, FALSE},
       {"tk_loc_mtx", wait_for_the_mutex, TTW_MTX, FALSE},
       {"tk_get_mpf", wait_for_a_block, TTW_MPF, FALSE},
+      {"tk_get_mpl", wait_for_a_variable_block, TTW_MPL, FALSE},
   };
   static const TMO limits[] = {TMO_FEVR, HOST_WAIT_MS};
   for (UINT i = 0; i < HOST_COUNT(kinds); ++i) {
