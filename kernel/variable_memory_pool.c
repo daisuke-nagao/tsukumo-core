@@ -46,6 +46,15 @@ static BOOL can_hold_pool(SZ mplsz, const void *bufptr) {
          (tkmc_uintptr_t)mplsz <= TKMC_UINTPTR_MAX - begin;
 }
 
+// The areas of a pool, from the start of its buffer to the end. The area after
+// the last one does not exist: next_area() returns NULL there.
+static tkmc_area *first_area(const MPLCB *mplcb) { return mplcb->bufptr; }
+
+static tkmc_area *next_area(const MPLCB *mplcb, tkmc_area *area) {
+  UB *const next = (UB *)area + area->size;
+  return next < (UB *)mplcb->bufptr + mplcb->mplsz ? (tkmc_area *)next : NULL;
+}
+
 /**
  * @brief Creates a variable-size memory pool.
  *
@@ -146,9 +155,20 @@ ER tk_ref_mpl(ID mplid, T_RMPL *pk_rmpl) {
 
   pk_rmpl->exinf = mplcb->exinf;
   pk_rmpl->wtsk = tkmc_first_waiter_id(&mplcb->wait_queue);
-  // Nothing takes a block yet, so the pool is the one free area of creation.
-  pk_rmpl->frsz = mplcb->mplsz - TKMC_MPL_UNIT;
-  pk_rmpl->maxsz = pk_rmpl->frsz;
+  SZ frsz = 0;
+  SZ maxsz = 0;
+  for (tkmc_area *area = first_area(mplcb); area != NULL;
+       area = next_area(mplcb, area)) {
+    if (area->used == 0) {
+      const SZ block_bytes = (SZ)area->size - TKMC_MPL_UNIT;
+      frsz += block_bytes;
+      if (block_bytes > maxsz) {
+        maxsz = block_bytes;
+      }
+    }
+  }
+  pk_rmpl->frsz = frsz;
+  pk_rmpl->maxsz = maxsz;
   EI(intsts);
   return E_OK;
 }
@@ -180,6 +200,94 @@ ER tk_del_mpl(ID mplid) {
 
   mplcb->mplid = mplid | TKMC_NOEXS_MASK;
   tkmc_list_add_tail(&mplcb->free_link, &tkmc_free_mplcb);
+
+  EI(intsts);
+  return E_OK;
+}
+
+// The bytes of the area that holds a block of blksz bytes: the header, and the
+// block rounded up to a unit, so that the area after it starts at a multiple of
+// the unit too. blksz is at most the size of the pool less a header, so the sum
+// is at most the size of the pool and does not overflow.
+static UW area_size_for(SZ blksz) {
+  return TKMC_MPL_UNIT +
+         ((UW)blksz + TKMC_MPL_UNIT - 1) / TKMC_MPL_UNIT * TKMC_MPL_UNIT;
+}
+
+static tkmc_area *find_free_area(const MPLCB *mplcb, UW size) {
+  for (tkmc_area *area = first_area(mplcb); area != NULL;
+       area = next_area(mplcb, area)) {
+    if (area->used == 0 && area->size >= size) {
+      return area;
+    }
+  }
+  return NULL;
+}
+
+// Makes the first `size` bytes of a free area an area in use. The rest is left
+// as a free area, unless it is too small to hold a header and the smallest
+// block: then the area in use keeps it.
+static void use_area(tkmc_area *area, UW size) {
+  const UW rest = area->size - size;
+  if (rest >= 2 * TKMC_MPL_UNIT) {
+    *(tkmc_area *)((UB *)area + size) = (tkmc_area){.size = rest, .used = 0};
+    area->size = size;
+  }
+  area->used = 1;
+}
+
+/**
+ * @brief Takes a block from a variable-size memory pool.
+ *
+ * Writes the start address of a block of at least blksz bytes to *p_blk. The
+ * address is a multiple of 8. The block is not cleared, so it holds whatever it
+ * held. The call is for a task that may wait, so it is refused even when
+ * memory is free if the caller could not wait (see tk_slp_tsk()). A poll
+ * (TMO_POL) that finds no free area large enough returns E_TMOUT. A call that
+ * finds none and does not poll returns E_SYS: a task cannot wait for a block
+ * yet.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blk, a
+ * blksz below 1 or a tmout below TMO_FEVR, then E_CTX in an ISR, with
+ * interrupts or dispatch disabled, or with no current task, then E_NOEXS if the
+ * pool does not exist, then E_PAR if blksz is more than the pool can ever
+ * hold, its size less the 8 bytes of a header (the specification names E_PAR
+ * for tmout only: a task would wait for ever otherwise). Only E_OK writes
+ * *p_blk, and a refusal changes nothing.
+ */
+ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
+  if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
+    return E_ID;
+  }
+  if (p_blk == NULL || blksz < 1 || tmout < TMO_FEVR) {
+    return E_PAR;
+  }
+
+  MPLCB *mplcb = &tkmc_mplcbs[mplid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if (!tkmc_can_block(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  if ((mplcb->mplid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if (blksz > mplcb->mplsz - TKMC_MPL_UNIT) {
+    EI(intsts);
+    return E_PAR;
+  }
+
+  const UW size = area_size_for(blksz);
+  tkmc_area *const area = find_free_area(mplcb, size);
+  if (area == NULL) {
+    EI(intsts);
+    return tmout == TMO_POL ? E_TMOUT : E_SYS;
+  }
+
+  use_area(area, size);
+  *p_blk = (UB *)area + TKMC_MPL_UNIT;
 
   EI(intsts);
   return E_OK;

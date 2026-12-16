@@ -554,6 +554,292 @@ static void test_tk_del_mpl_allows_task_di_and_keeps_interrupts_off(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// tk_get_mpl(), for a request that a free area can serve or that is polled.
+
+// The checks come in this order: the ID, the parameters, the context, whether
+// the pool exists, and then whether the pool is large enough for the request at
+// all. Each row also has every later failure present. A refused call changes
+// nothing, the buffer included, and does not write the address of a block.
+static void
+test_tk_get_mpl_checks_id_then_parameters_then_context_then_existence_then_size(
+    void) {
+  typedef enum { TASK, ISR, DI_TASK, DISPATCH_DISABLED, NO_TASK } where_t;
+  enum { EXISTING = 1, MISSING = 2, TOO_LARGE = POOL_BYTES - UNIT + 1 };
+  static const struct {
+    const char *name;
+    ID mplid;
+    BOOL null_blk;
+    SZ blksz;
+    TMO tmout;
+    where_t where;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, 0, TMO_FEVR - 1, ISR, E_ID},
+      {"an ID above the limit", CFN_MAX_MPLID + 1, TRUE, 0, TMO_FEVR - 1, ISR,
+       E_ID},
+      {"a NULL block pointer", MISSING, TRUE, 1, TMO_POL, ISR, E_PAR},
+      {"a block size of 0", MISSING, FALSE, 0, TMO_POL, ISR, E_PAR},
+      {"a negative block size", MISSING, FALSE, -1, TMO_POL, ISR, E_PAR},
+      {"the lowest block size", MISSING, FALSE, INT_MIN, TMO_POL, ISR, E_PAR},
+      {"a time limit below TMO_FEVR", MISSING, FALSE, 1, TMO_FEVR - 1, ISR,
+       E_PAR},
+      {"a missing pool in an ISR", MISSING, FALSE, TOO_LARGE, TMO_POL, ISR,
+       E_CTX},
+      {"an existing pool in an ISR", EXISTING, FALSE, TOO_LARGE, TMO_POL, ISR,
+       E_CTX},
+      {"an existing pool with interrupts off", EXISTING, FALSE, TOO_LARGE,
+       TMO_POL, DI_TASK, E_CTX},
+      {"an existing pool with dispatch disabled", EXISTING, FALSE, TOO_LARGE,
+       TMO_POL, DISPATCH_DISABLED, E_CTX},
+      {"an existing pool with no current task", EXISTING, FALSE, TOO_LARGE,
+       TMO_POL, NO_TASK, E_CTX},
+      {"a pool that was never created", MISSING, FALSE, TOO_LARGE, TMO_POL,
+       TASK, E_NOEXS},
+      {"a block one byte larger than the pool can hold", EXISTING, FALSE,
+       TOO_LARGE, TMO_POL, TASK, E_PAR},
+      {"a block that the pool can never hold, with TMO_FEVR", EXISTING, FALSE,
+       TOO_LARGE, TMO_FEVR, TASK, E_PAR},
+      {"the largest block size", EXISTING, FALSE, INT_MAX, TMO_POL, TASK,
+       E_PAR},
+  };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TCB *const running = current;
+  TEST_ASSERT_EQUAL(EXISTING,
+                    create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    if (rows[i].where == NO_TASK) {
+      current = NULL;
+    }
+    if (rows[i].where == DISPATCH_DISABLED) {
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_dis_dsp(), where);
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    unsigned char buffer[POOL_BYTES];
+    memcpy(buffer, s_pools[0], POOL_BYTES);
+    void *blk = &s_unwritten;
+
+    const host_context_t context =
+        host_enter(rows[i].where == ISR, rows[i].where == DI_TASK);
+    const ER result = tk_get_mpl(rows[i].mplid, rows[i].blksz,
+                                 rows[i].null_blk ? NULL : &blk, rows[i].tmout);
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(context);
+
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].where == ISR, in_isr, where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    host_assert_unchanged(&before, where);
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(buffer, s_pools[0], POOL_BYTES, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blk, where);
+    current = running;
+    if (rows[i].where == DISPATCH_DISABLED) {
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ena_dsp(), where);
+    }
+  }
+  host_check_kernel_state();
+}
+
+static const struct {
+  const char *name;
+  SZ blksz;
+  SZ taken; // Bytes of the area that the block takes, header included
+} s_sizes[] = {
+    {"1 byte", 1, 2 * UNIT},
+    {"the unit", UNIT, 2 * UNIT},
+    {"one byte past the unit", UNIT + 1, 3 * UNIT},
+    {"two units", 2 * UNIT, 3 * UNIT},
+    {"one byte past two units", 2 * UNIT + 1, 4 * UNIT},
+    // A free area is kept only if it can hold a header and the smallest block;
+    // else the block takes it whole.
+    {"a block that leaves the smallest free area", POOL_BYTES - 3 * UNIT,
+     POOL_BYTES - SMALLEST_POOL},
+    {"a block that leaves too little for a free area",
+     POOL_BYTES - 3 * UNIT + 1, POOL_BYTES},
+    {"a block that leaves one unit", POOL_BYTES - 2 * UNIT, POOL_BYTES},
+    {"a block that leaves nothing", POOL_BYTES - 2 * UNIT + 1, POOL_BYTES},
+    {"the largest block", POOL_BYTES - UNIT, POOL_BYTES},
+};
+
+// A pool that is one free area gives a block of any size up to its size less
+// the header at once, whatever the time limit. The block starts a header into
+// the buffer and at an address that is a multiple of the unit; the pool keeps
+// what is left as one free area if it can; and the kernel writes the headers of
+// the areas and nothing else: the block is not cleared.
+static void test_tk_get_mpl_takes_blocks_of_every_size_without_waiting(void) {
+  static const struct {
+    const char *name;
+    TMO tmout;
+  } limits[] = {
+      {"TMO_POL", TMO_POL},
+      {"a finite time limit", HOST_WAIT_MS},
+      {"TMO_FEVR", TMO_FEVR},
+  };
+  for (UINT l = 0; l < HOST_COUNT(limits); ++l) {
+    for (UINT i = 0; i < HOST_COUNT(s_sizes); ++i) {
+      const char *where = s_sizes[i].name;
+      host_reset();
+      host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+      fill_buffers();
+      const ID mplid =
+          create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+      void *blk = &s_unwritten;
+
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_OK, tk_get_mpl(mplid, s_sizes[i].blksz, &blk, limits[l].tmout),
+          where);
+      TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0] + UNIT, blk, where);
+
+      unsigned char expected[POOL_BYTES];
+      memset(expected, FILL, sizeof expected);
+      const tkmc_area first = {.size = (UW)s_sizes[i].taken, .used = 1};
+      memcpy(expected, &first, sizeof first);
+      SZ free_bytes = 0;
+      if (s_sizes[i].taken < POOL_BYTES) {
+        const tkmc_area rest = {.size = (UW)(POOL_BYTES - s_sizes[i].taken),
+                                .used = 0};
+        memcpy(expected + s_sizes[i].taken, &rest, sizeof rest);
+        free_bytes = rest.size - UNIT;
+      }
+      TEST_ASSERT_EQUAL_MEMORY_MESSAGE(expected, s_pools[0], POOL_BYTES, where);
+      check_state(mplid, &s_extended_info, 0, free_bytes, free_bytes, where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+typedef struct {
+  unsigned char *start;
+  SZ bytes;
+  unsigned char fill;
+} block_t;
+
+// A block that is out holds what its task wrote until the task gives it back;
+// the pool's own bookkeeping never lands in it.
+static void fill_block(const block_t *block) {
+  memset(block->start, block->fill, (size_t)block->bytes);
+}
+
+static BOOL is_filled(const block_t *block) {
+  for (SZ i = 0; i < block->bytes; ++i) {
+    if (block->start[i] != block->fill) {
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+// Runs of requests of the sizes that a small generator picks (the same runs
+// every time) on a pool that has no free area but the one that creation made,
+// checked against a model of that area. A request is served exactly when the
+// area is large enough for the block and its header; the block is at an address
+// that is a multiple of the unit and inside the buffer, apart from the blocks
+// that are out; a request that does not fit fails a poll with E_TMOUT; the pool
+// reports what the model has left. Nothing but its task touches a block that is
+// out.
+static void
+test_tk_get_mpl_hands_out_disjoint_blocks_while_the_area_lasts(void) {
+  enum { RUNS = 20, STEPS = 40, MAX_BLOCKS = POOL_BYTES / SMALLEST_POOL };
+  UINT absorbed = 0;
+  UINT refused = 0;
+
+  for (UINT run = 0; run < RUNS; ++run) {
+    host_reset();
+    host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+    const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+    block_t out[MAX_BLOCKS];
+    UINT held = 0;
+    SZ free_area = POOL_BYTES; // Bytes of the one free area, header included
+    UINT seed = run + 1;
+
+    for (UINT step = 0; step < STEPS; ++step) {
+      // The low bits of this generator repeat after a few hundred steps.
+      const SZ blksz = 1 + (SZ)((host_next_random(&seed) >> 8) % 48);
+      const SZ taken = UNIT + (blksz + UNIT - 1) / UNIT * UNIT;
+      void *blk = &s_unwritten;
+      const ER result = tk_get_mpl(mplid, blksz, &blk, TMO_POL);
+
+      if (taken <= free_area) {
+        TEST_ASSERT_EQUAL_MESSAGE(E_OK, result, "a request that fits");
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(0, (uintptr_t)blk % UNIT,
+                                       "a block that is not aligned");
+        TEST_ASSERT_TRUE_MESSAGE((unsigned char *)blk >= s_pools[0] + UNIT &&
+                                     (unsigned char *)blk + blksz <=
+                                         s_pools[0] + POOL_BYTES,
+                                 "a block that is not inside the buffer");
+        for (UINT k = 0; k < held; ++k) {
+          TEST_ASSERT_TRUE_MESSAGE(
+              (unsigned char *)blk + blksz <= out[k].start ||
+                  out[k].start + out[k].bytes <= (unsigned char *)blk,
+              "a block overlaps one that is out");
+        }
+        out[held] = (block_t){.start = blk,
+                              .bytes = blksz,
+                              .fill = (unsigned char)(1 + step % 255)};
+        fill_block(&out[held]);
+        ++held;
+        free_area -= taken;
+        if (free_area < SMALLEST_POOL) {
+          // What is left cannot be an area, so the block took it too.
+          absorbed += free_area > 0;
+          free_area = 0;
+        }
+      } else {
+        TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, result,
+                                  "a request that does not fit");
+        TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blk,
+                                      "a request that does not fit");
+        ++refused;
+      }
+      for (UINT k = 0; k < held; ++k) {
+        TEST_ASSERT_TRUE_MESSAGE(is_filled(&out[k]),
+                                 "a block was written while it was out");
+      }
+      const SZ free_bytes = free_area > 0 ? free_area - UNIT : 0;
+      check_state(mplid, &s_extended_info, 0, free_bytes, free_bytes,
+                  "after a request");
+      host_check_kernel_state();
+    }
+  }
+  // The runs must have met both a block that took the end of the area with it
+  // and a request that did not fit.
+  TEST_ASSERT_GREATER_THAN(0, absorbed);
+  TEST_ASSERT_GREATER_THAN(0, refused);
+}
+
+// A poll of a pool with no area large enough fails at once and changes nothing;
+// a request of exactly what the free area holds is served.
+static void test_tk_get_mpl_polls_a_pool_that_has_no_room_with_e_tmout(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *blk = &s_unwritten;
+  // 100 bytes take 112 with the header, and leave a free area of 144 bytes.
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 100, &blk, TMO_POL));
+
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  unsigned char buffer[POOL_BYTES];
+  memcpy(buffer, s_pools[0], POOL_BYTES);
+  blk = &s_unwritten;
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_get_mpl(mplid, 137, &blk, TMO_POL));
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  host_assert_unchanged(&before, "a poll that finds no room");
+  TEST_ASSERT_EQUAL_MEMORY(buffer, s_pools[0], POOL_BYTES);
+  TEST_ASSERT_EQUAL_PTR(&s_unwritten, blk);
+  check_state(mplid, &s_extended_info, 0, 136, 136, "the pool after the poll");
+
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 136, &blk, TMO_POL));
+  check_state(mplid, &s_extended_info, 0, 0, 0, "the pool with no room left");
+  blk = &s_unwritten;
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_get_mpl(mplid, 1, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL_PTR(&s_unwritten, blk);
+  host_check_kernel_state();
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -570,4 +856,9 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(test_tk_del_mpl_removes_the_pool_and_frees_its_control_block);
   RUN_TEST(test_tk_del_mpl_returns_every_control_block_once);
   RUN_TEST(test_tk_del_mpl_allows_task_di_and_keeps_interrupts_off);
+  RUN_TEST(
+      test_tk_get_mpl_checks_id_then_parameters_then_context_then_existence_then_size);
+  RUN_TEST(test_tk_get_mpl_takes_blocks_of_every_size_without_waiting);
+  RUN_TEST(test_tk_get_mpl_hands_out_disjoint_blocks_while_the_area_lasts);
+  RUN_TEST(test_tk_get_mpl_polls_a_pool_that_has_no_room_with_e_tmout);
 }
