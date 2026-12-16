@@ -221,10 +221,14 @@ ER tk_del_mpf(ID mpfid) {
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blf or a
  * tmout below TMO_FEVR, then E_CTX in an ISR, with interrupts or dispatch
- * disabled, or with no current task, then E_NOEXS if the pool does not exist.
- * A wait ends with E_TMOUT when tmout has run out, or with E_RLWAI when
- * tk_rel_wai() ended it. Only E_OK writes *p_blf, and a refusal changes
- * nothing.
+ * disabled, or with no current task, then E_NOEXS if the pool does not exist,
+ * then E_DISWAI if the caller disabled TTW_MPF with tk_dis_wai() and the pool
+ * was not made with TA_NODISWAI. E_DISWAI is checked before the blocks are
+ * looked at, so a call that could succeed at once, or a poll, is refused too.
+ * A wait ends with E_TMOUT when tmout has run out, with E_RLWAI when
+ * tk_rel_wai() ended it, with E_DISWAI when tk_dis_wai() ended it, or with
+ * E_DLT when tk_del_mpf() deleted the pool. Only E_OK writes *p_blf, and a
+ * refusal changes nothing.
  */
 ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
   if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
@@ -244,6 +248,10 @@ ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
   if ((mpfcb->mpfid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
+  }
+  if (tkmc_wait_disabled(current, TTW_MPF, mpfcb->mpfatr)) {
+    EI(intsts);
+    return E_DISWAI;
   }
 
   if (mpfcb->frbcnt == 0) {

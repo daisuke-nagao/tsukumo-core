@@ -391,14 +391,21 @@ static const UB s_mbf_message[MBF_MESSAGE_BYTES + 1] = {1, 2, 3, 4, 5};
 static UB s_mbf_ring[MBF_RING_BYTES];
 static UB s_mbf_received[MBF_MESSAGE_BYTES];
 static ID s_mbfid;
+// The one block of the pool, the least tk_cre_mpf() takes: it holds the link
+// of the free list.
+enum { MPF_BLOCK_BYTES = sizeof(void *) };
+_Alignas(16) static UB s_mpf_pool[MPF_BLOCK_BYTES];
+static UB s_unset_block;
+static void *s_block;
+static ID s_mpfid;
 
 // Two tasks of one priority, the first one running: a call that wrongly yields
 // would change a snapshot. Every call has what it needs to succeed at once: a
 // wake-up request is queued for the running task, the semaphore has its one
 // unit, bit 0 of the flag is set, the mailbox holds a message, the mutex is
-// free, the message buffer holds one message and has room for another, and task
-// event 1 has occurred for the running task. The objects are made with objatr
-// besides their own attributes.
+// free, the message buffer holds one message and has room for another, the
+// memory pool has its one block free, and task event 1 has occurred for the
+// running task. The objects are made with objatr besides their own attributes.
 static void fresh(ATR objatr) {
   host_reset();
   s_self = host_make_task(HOST_HIGH_PRIORITY);
@@ -427,6 +434,12 @@ static void fresh(ATR objatr) {
   TEST_ASSERT_GREATER_THAN(0, s_mbfid);
   TEST_ASSERT_EQUAL(
       E_OK, tk_snd_mbf(s_mbfid, s_mbf_message, MBF_MESSAGE_BYTES, TMO_POL));
+  s_block = &s_unset_block; // Likewise.
+  s_mpfid = tk_cre_mpf(&(T_CMPF){.mpfatr = TA_TFIFO | TA_USERBUF | objatr,
+                                 .mpfcnt = 1,
+                                 .blfsz = MPF_BLOCK_BYTES,
+                                 .bufptr = s_mpf_pool});
+  TEST_ASSERT_GREATER_THAN(0, s_mpfid);
 }
 
 typedef struct {
@@ -494,6 +507,12 @@ static ER call_rmbf(BOOL missing, TMO tmo) {
 static ER call_rmbf_without_buffer(TMO tmo) {
   return tk_rcv_mbf(s_mbfid, NULL, tmo);
 }
+static ER call_mpf(BOOL missing, TMO tmo) {
+  return tk_get_mpf(missing ? UNUSED_ID : s_mpfid, &s_block, tmo);
+}
+static ER call_mpf_without_block_pointer(TMO tmo) {
+  return tk_get_mpf(s_mpfid, NULL, tmo);
+}
 // tk_wai_tev() returns the events that had occurred: E_OK stands for event 1,
 // which the fixture gives the running task.
 static ER call_tev(BOOL missing, TMO tmo) {
@@ -524,6 +543,10 @@ static void empty_message_buffer(void) {
   UB message[MBF_MESSAGE_BYTES];
   TEST_ASSERT_EQUAL(MBF_MESSAGE_BYTES, tk_rcv_mbf(s_mbfid, message, TMO_POL));
 }
+static void take_block(void) {
+  void *block;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(s_mpfid, &block, TMO_POL));
+}
 
 static const wait_api_t APIS[] = {
     {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL, NULL},
@@ -539,6 +562,8 @@ static const wait_api_t APIS[] = {
      fill_message_buffer},
     {"tk_rcv_mbf", TTW_RMBF, call_rmbf, TRUE, TRUE, call_rmbf_without_buffer,
      empty_message_buffer},
+    {"tk_get_mpf", TTW_MPF, call_mpf, TRUE, TRUE,
+     call_mpf_without_block_pointer, take_block},
     {"tk_wai_tev", TTW_EV1, call_tev, FALSE, TRUE, call_tev_without_event,
      NULL},
 };
@@ -568,6 +593,7 @@ test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed(
       TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, s_received, label);
       TEST_ASSERT_EACH_EQUAL_HEX8_MESSAGE(MBF_SENTINEL, s_mbf_received,
                                           MBF_MESSAGE_BYTES, label);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unset_block, s_block, label);
       host_check_kernel_state();
     }
   }
