@@ -1,0 +1,59 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#ifndef UUID_01A28A39_8EF1_74B5_BBF5_5F93CF120D6B
+#define UUID_01A28A39_8EF1_74B5_BBF5_5F93CF120D6B
+
+#include <tk/tkernel.h>
+
+#include "list.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif /* __cplusplus */
+
+// The buffer of a pool is a run of areas, from its first byte to its last. Each
+// area, free or not, starts with this header, and the block of a task follows
+// the header. The header says how far the area reaches, so the next area starts
+// `size` bytes on; the kernel finds the areas by walking from the start of the
+// buffer, and keeps no other list of them. The type may alias any object, like
+// a character type: a header is written over memory that a task used as
+// whatever type it liked, and an access that the optimizer took for another
+// type could be moved past those writes where a call is inlined (see
+// uw_any.h).
+typedef struct tkmc_area {
+  UW size; // Bytes of the area, header included: a multiple of TKMC_MPL_UNIT
+  UW used; // Not 0 while a task holds the block of the area
+} __attribute__((may_alias)) tkmc_area;
+
+// The unit of the sizes and the addresses of the areas, and the size of a
+// header. A block starts at a multiple of it, as the buffer does.
+enum { TKMC_MPL_UNIT = 8 };
+_Static_assert(sizeof(tkmc_area) == TKMC_MPL_UNIT,
+               "a header must be as long as the unit of the areas");
+
+typedef struct MPLCB {
+  tkmc_list_head free_link; // On tkmc_free_mplcb while the pool does not exist
+  ID mplid;
+  void *exinf;
+  ATR mplatr;
+  SZ mplsz;     // Bytes of the buffer
+  void *bufptr; // The buffer: the areas of the pool
+  // The tasks waiting for a block, in the order they began, or under TA_TPRI by
+  // priority and then in the order they began.
+  tkmc_list_head wait_queue;
+} MPLCB;
+
+extern MPLCB tkmc_mplcbs[CFN_MAX_MPLID];
+extern tkmc_list_head tkmc_free_mplcb;
+
+extern void tkmc_init_mplcb(void);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif /* __cplusplus */
+
+#endif /* UUID_01A28A39_8EF1_74B5_BBF5_5F93CF120D6B */

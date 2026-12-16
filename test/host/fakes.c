@@ -449,6 +449,33 @@ static void check_memory_pool(const MPFCB *mpfcb) {
       "tasks wait for a block of a pool that has a free one");
 }
 
+// The areas of a variable-size memory pool follow one another from the start of
+// its buffer to the end, each as long as its header says, and a free area is
+// joined to the free areas beside it at once, so no two of them are neighbors.
+static void check_variable_pool(const MPLCB *mplcb) {
+  if ((mplcb->mplid & OBJECT_NOEXS) != 0) {
+    return;
+  }
+  check_wait_queue(&mplcb->wait_queue, TTW_MPL, (mplcb->mplatr & TA_TPRI) != 0);
+
+  const unsigned char *const end =
+      (const unsigned char *)mplcb->bufptr + mplcb->mplsz;
+  const tkmc_area *previous = NULL;
+  for (const unsigned char *p = mplcb->bufptr; p < end;) {
+    const tkmc_area *area = (const tkmc_area *)p;
+    TEST_ASSERT_TRUE_MESSAGE(
+        area->size % TKMC_MPL_UNIT == 0 && area->size >= 2 * TKMC_MPL_UNIT &&
+            area->size <= (UW)(end - p),
+        "an area of a pool has a size that does not fit in the pool");
+    TEST_ASSERT_TRUE_MESSAGE(area->used <= 1,
+                             "an area of a pool is neither free nor in use");
+    TEST_ASSERT_TRUE_MESSAGE(previous == NULL || previous->used || area->used,
+                             "two free areas of a pool are neighbors");
+    previous = area;
+    p += area->size;
+  }
+}
+
 void host_check_kernel_queues(void) {
   for (UINT prio = 0; prio < CFN_MAX_PRI; ++prio) {
     check_ring(&tkmc_ready_queue[prio]);
@@ -502,6 +529,9 @@ void host_check_kernel_queues(void) {
   }
   for (UINT i = 0; i < CFN_MAX_MPFID; ++i) {
     check_memory_pool(&tkmc_mpfcbs[i]);
+  }
+  for (UINT i = 0; i < CFN_MAX_MPLID; ++i) {
+    check_variable_pool(&tkmc_mplcbs[i]);
   }
 
   for (UINT i = 0; i < CFN_MAX_TSKID; ++i) {
@@ -574,6 +604,8 @@ void host_take_snapshot(host_snapshot_t *s) {
   memcpy(s->free_mtx, &tkmc_free_mtxcb, sizeof(s->free_mtx));
   memcpy(s->mpfs, tkmc_mpfcbs, sizeof(s->mpfs));
   memcpy(s->free_mpf, &tkmc_free_mpfcb, sizeof(s->free_mpf));
+  memcpy(s->mpls, tkmc_mplcbs, sizeof(s->mpls));
+  memcpy(s->free_mpl, &tkmc_free_mplcb, sizeof(s->free_mpl));
   memcpy(s->cycs, tkmc_cyccbs, sizeof(s->cycs));
   memcpy(s->alms, tkmc_almcbs, sizeof(s->alms));
   s->current = current;
@@ -600,6 +632,9 @@ void host_assert_unchanged(const host_snapshot_t *s, const char *what) {
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->mpfs, tkmc_mpfcbs, sizeof(s->mpfs), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->free_mpf, &tkmc_free_mpfcb,
                                    sizeof(s->free_mpf), what);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->mpls, tkmc_mplcbs, sizeof(s->mpls), what);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->free_mpl, &tkmc_free_mplcb,
+                                   sizeof(s->free_mpl), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->cycs, tkmc_cyccbs, sizeof(s->cycs), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->alms, tkmc_almcbs, sizeof(s->alms), what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->current, current, what);
@@ -643,6 +678,7 @@ void host_reset(void) {
   tkmc_init_mbfcb();
   tkmc_init_mtxcb();
   tkmc_init_mpfcb();
+  tkmc_init_mplcb();
   tkmc_init_cyccb();
   tkmc_init_almcb();
   tkmc_init_intctl();

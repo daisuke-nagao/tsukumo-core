@@ -38,6 +38,7 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/message_buffer.c
   ${PROJECT_SOURCE_DIR}/kernel/mutex.c
   ${PROJECT_SOURCE_DIR}/kernel/fixed_memory_pool.c
+  ${PROJECT_SOURCE_DIR}/kernel/variable_memory_pool.c
   ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
   ${PROJECT_SOURCE_DIR}/kernel/alarm.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
@@ -92,6 +93,7 @@ add_executable(
   test_task_terminate.c
   test_timeout_ticks.c
   test_timer.c
+  test_variable_memory_pool.c
   test_wait.c
   test_wait_context.c
   test_wait_disable.c

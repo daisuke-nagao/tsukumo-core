@@ -38,6 +38,7 @@
 #include "panic.h"
 #include "semaphore.h"
 #include "task.h"
+#include "variable_memory_pool.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -94,12 +95,13 @@ extern ALMCB tkmc_almcbs[CFN_MAX_ALMID];
 
 // Everything the kernel keeps, as bytes: every task, ready queue, the timer
 // queue, every semaphore, event flag, mailbox, message buffer, mutex,
-// fixed-size memory pool, cyclic handler and alarm handler, the current and
-// next task, whether dispatch is disabled, and the number of context switch
-// requests (writes to the software interrupt register; its level is no use,
-// setup may have left it set). host_check_kernel_queues() is not enough to show
-// that a call changed nothing: it accepts a task that is waiting without being
-// on any queue.
+// fixed-size and variable-size memory pool, cyclic handler and alarm handler,
+// the current and next task, whether dispatch is disabled, and the number of
+// context switch requests (writes to the software interrupt register; its
+// level is no use, setup may have left it set). The buffers of the pools are
+// not part of it. host_check_kernel_queues() is not enough to show that a call
+// changed nothing: it accepts a task that is waiting without being on any
+// queue.
 typedef struct {
   unsigned char tcbs[sizeof(tkmc_tcbs)];
   unsigned char ready[sizeof(tkmc_ready_queue)];
@@ -113,6 +115,8 @@ typedef struct {
   unsigned char free_mtx[sizeof(tkmc_free_mtxcb)];
   unsigned char mpfs[sizeof(tkmc_mpfcbs)];
   unsigned char free_mpf[sizeof(tkmc_free_mpfcb)];
+  unsigned char mpls[sizeof(tkmc_mplcbs)];
+  unsigned char free_mpl[sizeof(tkmc_free_mplcb)];
   unsigned char cycs[sizeof(tkmc_cyccbs)];
   unsigned char alms[sizeof(tkmc_almcbs)];
   TCB *current;
@@ -137,9 +141,11 @@ extern void host_assert_unchanged(const host_snapshot_t *s, const char *what);
 // on the wait queue of an object is waiting for that kind of object, a task has
 // forced-wait requests exactly when it is suspended, a suspended task that does
 // not wait is on no queue, waits for nothing and has no time limit, a message
-// buffer with a waiting receiver holds no message, and the free blocks of a
+// buffer with a waiting receiver holds no message, the free blocks of a
 // fixed-size memory pool are the ones on its free list and those never handed
-// out, with no task waiting while one is free.
+// out, with no task waiting while one is free, and the areas of a
+// variable-size memory pool fill its buffer, with no two free areas side by
+// side.
 extern void host_check_kernel_queues(void);
 
 // host_check_kernel_queues(), and fails the running test if the call before
