@@ -88,47 +88,6 @@ static void test_tk_del_tsk_keeps_interrupts_off_in_task_di(void) {
   host_check_kernel_state();
 }
 
-typedef enum { CALLER_TASK, CALLER_ISR, CALLER_NONE } caller_t;
-typedef enum { LITERAL, RUNNING, READY, WAITING, DORMANT, MISSING } target_t;
-
-typedef struct {
-  ID running, ready, waiting, dormant, missing;
-} scene_t;
-
-// One task in each state, the running one being the caller: the caller of
-// CALLER_ISR is the task that the ISR interrupted. CALLER_NONE has no task yet,
-// so no task is running or waiting.
-static scene_t build_scene(caller_t caller) {
-  scene_t scene = {0};
-  scene.dormant = host_create_dormant_task(LEVEL_C, NULL);
-  scene.ready = host_make_task(LEVEL_C);
-  scene.missing = CFN_MAX_TSKID;
-  if (caller != CALLER_NONE) {
-    scene.waiting = host_sleep_for(5);
-    scene.running = host_make_task(LEVEL_B);
-    host_set_current(scene.running);
-  }
-  return scene;
-}
-
-static ID target_id(const scene_t *scene, target_t target, ID literal) {
-  switch (target) {
-  case RUNNING:
-    return scene->running;
-  case READY:
-    return scene->ready;
-  case WAITING:
-    return scene->waiting;
-  case DORMANT:
-    return scene->dormant;
-  case MISSING:
-    return scene->missing;
-  case LITERAL:
-    break;
-  }
-  return literal;
-}
-
 // A call that is no refusal for the target in the row: the table does not check
 // it, and the tests of the success cases do.
 enum { SUCCEEDS = E_OK };
@@ -147,50 +106,94 @@ static void test_task_end_calls_refuse_bad_calls_and_change_nothing(void) {
   };
   static const struct {
     const char *name;
-    caller_t caller;
-    target_t target;
-    ID literal;     // Used by LITERAL
+    host_caller_t caller;
+    host_target_t target;
+    ID literal;     // Used by HOST_TARGET_LITERAL
     ER expected[2]; // For tk_del_tsk and tk_ter_tsk
   } rows[] = {
-      {"a negative ID", CALLER_TASK, LITERAL, -1, {E_ID, E_ID}},
-      {"the smallest ID", CALLER_TASK, LITERAL, INT_MIN, {E_ID, E_ID}},
+      {"a negative ID",
+       HOST_CALLER_TASK,
+       HOST_TARGET_LITERAL,
+       -1,
+       {E_ID, E_ID}},
+      {"the smallest ID",
+       HOST_CALLER_TASK,
+       HOST_TARGET_LITERAL,
+       INT_MIN,
+       {E_ID, E_ID}},
       {"an ID past the table",
-       CALLER_TASK,
-       LITERAL,
+       HOST_CALLER_TASK,
+       HOST_TARGET_LITERAL,
        CFN_MAX_TSKID + 1,
        {E_ID, E_ID}},
-      {"TSK_SELF from a task", CALLER_TASK, LITERAL, TSK_SELF, {E_OBJ, E_OBJ}},
-      {"the ID of the calling task", CALLER_TASK, RUNNING, 0, {E_OBJ, E_OBJ}},
+      {"TSK_SELF from a task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_LITERAL,
+       TSK_SELF,
+       {E_OBJ, E_OBJ}},
+      {"the ID of the calling task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_RUNNING,
+       0,
+       {E_OBJ, E_OBJ}},
       {"a task that does not exist",
-       CALLER_TASK,
-       MISSING,
+       HOST_CALLER_TASK,
+       HOST_TARGET_MISSING,
        0,
        {E_NOEXS, E_NOEXS}},
-      {"a dormant task", CALLER_TASK, DORMANT, 0, {SUCCEEDS, E_OBJ}},
-      {"a ready task", CALLER_TASK, READY, 0, {E_OBJ, SUCCEEDS}},
-      {"a waiting task", CALLER_TASK, WAITING, 0, {E_OBJ, SUCCEEDS}},
-      {"TSK_SELF from an ISR", CALLER_ISR, LITERAL, TSK_SELF, {E_ID, E_ID}},
+      {"a dormant task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_DORMANT,
+       0,
+       {SUCCEEDS, E_OBJ}},
+      {"a ready task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_READY,
+       0,
+       {E_OBJ, SUCCEEDS}},
+      {"a waiting task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_WAITING,
+       0,
+       {E_OBJ, SUCCEEDS}},
+      {"TSK_SELF from an ISR",
+       HOST_CALLER_ISR,
+       HOST_TARGET_LITERAL,
+       TSK_SELF,
+       {E_ID, E_ID}},
       {"an ID past the table from an ISR",
-       CALLER_ISR,
-       LITERAL,
+       HOST_CALLER_ISR,
+       HOST_TARGET_LITERAL,
        CFN_MAX_TSKID + 1,
        {E_ID, E_ID}},
-      {"a dormant task from an ISR", CALLER_ISR, DORMANT, 0, {E_CTX, E_CTX}},
-      {"a ready task from an ISR", CALLER_ISR, READY, 0, {E_CTX, E_CTX}},
-      {"a waiting task from an ISR", CALLER_ISR, WAITING, 0, {E_CTX, E_CTX}},
+      {"a dormant task from an ISR",
+       HOST_CALLER_ISR,
+       HOST_TARGET_DORMANT,
+       0,
+       {E_CTX, E_CTX}},
+      {"a ready task from an ISR",
+       HOST_CALLER_ISR,
+       HOST_TARGET_READY,
+       0,
+       {E_CTX, E_CTX}},
+      {"a waiting task from an ISR",
+       HOST_CALLER_ISR,
+       HOST_TARGET_WAITING,
+       0,
+       {E_CTX, E_CTX}},
       {"a task that does not exist from an ISR",
-       CALLER_ISR,
-       MISSING,
+       HOST_CALLER_ISR,
+       HOST_TARGET_MISSING,
        0,
        {E_CTX, E_CTX}},
       {"the interrupted task from an ISR",
-       CALLER_ISR,
-       RUNNING,
+       HOST_CALLER_ISR,
+       HOST_TARGET_RUNNING,
        0,
        {E_CTX, E_CTX}},
       {"TSK_SELF before the first task",
-       CALLER_NONE,
-       LITERAL,
+       HOST_CALLER_NONE,
+       HOST_TARGET_LITERAL,
        TSK_SELF,
        {E_ID, E_ID}},
   };
@@ -206,13 +209,13 @@ static void test_task_end_calls_refuse_bad_calls_and_change_nothing(void) {
              rows[row].name, interrupts_off ? "off" : "on");
 
     host_reset();
-    const scene_t scene = build_scene(rows[row].caller);
-    const ID id = target_id(&scene, rows[row].target, rows[row].literal);
+    const host_scene_t scene = host_build_scene(rows[row].caller);
+    const ID id = host_target_id(&scene, rows[row].target, rows[row].literal);
     host_snapshot_t before;
     host_take_snapshot(&before);
 
     host_context_t context =
-        host_enter(rows[row].caller == CALLER_ISR, interrupts_off);
+        host_enter(rows[row].caller == HOST_CALLER_ISR, interrupts_off);
     const ER result = calls[call].call(id);
     const BOOL left_off = !host_interrupts_enabled();
     host_leave(context);

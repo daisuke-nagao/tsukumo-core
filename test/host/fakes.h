@@ -203,6 +203,37 @@ extern void host_run_idle_task(void);
 /// All such tasks share one stack, so start at most one of them.
 extern ID host_create_dormant_task(PRI itskpri, void *exinf);
 
+// Who makes the call in a table of calls that act on another task. The caller
+// of HOST_CALLER_ISR is the task that the ISR interrupted. HOST_CALLER_NONE has
+// no task yet, so no task is running or waiting.
+typedef enum {
+  HOST_CALLER_TASK,
+  HOST_CALLER_ISR,
+  HOST_CALLER_NONE
+} host_caller_t;
+
+// One task in each state: ready and dormant, and for a caller that is not
+// HOST_CALLER_NONE a task that waits to sleep (host_sleep_for()) and the
+// running one, which host_set_current() made the current task. missing is an ID
+// in range that no task has.
+typedef struct {
+  ID running, ready, waiting, dormant, missing;
+} host_scene_t;
+extern host_scene_t host_build_scene(host_caller_t caller);
+
+// The task of a scene that a row of a table names; HOST_TARGET_LITERAL names
+// none, and then literal is the ID.
+typedef enum {
+  HOST_TARGET_LITERAL,
+  HOST_TARGET_RUNNING,
+  HOST_TARGET_READY,
+  HOST_TARGET_WAITING,
+  HOST_TARGET_DORMANT,
+  HOST_TARGET_MISSING
+} host_target_t;
+extern ID host_target_id(const host_scene_t *scene, host_target_t target,
+                         ID literal);
+
 /// Runs `fn` once, at the next DI() and before it disables interrupts: what an
 /// interrupt that arrives just before the DI() would do. The hook is dropped
 /// by host_reset().

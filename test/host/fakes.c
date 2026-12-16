@@ -667,6 +667,41 @@ ID host_create_dormant_task(PRI itskpri, void *exinf) {
   return id;
 }
 
+// The ready and the dormant task of a scene are the lowest, the running task is
+// above them, and the sleeper, which host_sleep_for() makes, is above all.
+enum { SCENE_RUNNING_PRIORITY = 6, SCENE_OTHER_PRIORITY = 9 };
+
+host_scene_t host_build_scene(host_caller_t caller) {
+  host_scene_t scene = {0};
+  scene.dormant = host_create_dormant_task(SCENE_OTHER_PRIORITY, NULL);
+  scene.ready = host_make_task(SCENE_OTHER_PRIORITY);
+  scene.missing = CFN_MAX_TSKID;
+  if (caller != HOST_CALLER_NONE) {
+    scene.waiting = host_sleep_for(5);
+    scene.running = host_make_task(SCENE_RUNNING_PRIORITY);
+    host_set_current(scene.running);
+  }
+  return scene;
+}
+
+ID host_target_id(const host_scene_t *scene, host_target_t target, ID literal) {
+  switch (target) {
+  case HOST_TARGET_RUNNING:
+    return scene->running;
+  case HOST_TARGET_READY:
+    return scene->ready;
+  case HOST_TARGET_WAITING:
+    return scene->waiting;
+  case HOST_TARGET_DORMANT:
+    return scene->dormant;
+  case HOST_TARGET_MISSING:
+    return scene->missing;
+  case HOST_TARGET_LITERAL:
+    break;
+  }
+  return literal;
+}
+
 void host_run_idle_task(void) {
   host_set_current(host_make_task(HOST_LOW_PRIORITY));
 }
