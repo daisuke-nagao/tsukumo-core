@@ -214,14 +214,19 @@ static UW area_size_for(SZ blksz) {
          ((UW)blksz + TKMC_MPL_UNIT - 1) / TKMC_MPL_UNIT * TKMC_MPL_UNIT;
 }
 
+// The smallest free area of at least `size` bytes, and the one at the lowest
+// address among equals. It takes the whole walk: the smaller of two areas that
+// fit may lie behind the larger.
 static tkmc_area *find_free_area(const MPLCB *mplcb, UW size) {
+  tkmc_area *best = NULL;
   for (tkmc_area *area = first_area(mplcb); area != NULL;
        area = next_area(mplcb, area)) {
-    if (area->used == 0 && area->size >= size) {
-      return area;
+    if (area->used == 0 && area->size >= size &&
+        (best == NULL || area->size < best->size)) {
+      best = area;
     }
   }
-  return NULL;
+  return best;
 }
 
 // Makes the first `size` bytes of a free area an area in use. The rest is left

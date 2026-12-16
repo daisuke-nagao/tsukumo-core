@@ -1112,6 +1112,62 @@ static void test_tk_rel_mpl_allows_task_di_and_keeps_interrupts_off(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// The free area that a block comes from.
+
+// A block comes from the smallest free area that can hold it, and from the one
+// at the lowest address among equals, so that the large areas stay whole for
+// large requests. Three holes of 72, 40 and 40 bytes, kept apart by blocks that
+// stay out, and the free end of 56 bytes, serve a run of requests in an order
+// that differs from the order of the addresses.
+static void test_tk_get_mpl_takes_the_smallest_free_area_that_fits(void) {
+  static const SZ layout[] = {64, 8, 32, 8, 32, 8};
+  static const struct {
+    const char *name;
+    SZ blksz;
+    ER expected;
+    size_t offset; // Of the block, from the start of the buffer
+    SZ frsz;       // What the pool reports after the call
+    SZ maxsz;
+  } steps[] = {
+      {"the first of two holes of 40 bytes", 32, E_OK, 96, 144, 64},
+      {"the second hole of 40 bytes", 32, E_OK, 152, 112, 64},
+      {"the end of 56 bytes, not the hole of 72", 32, E_OK, 208, 72, 64},
+      {"the hole of 72, as the 16 bytes left are too small", 32, E_OK, 8, 32,
+       24},
+      {"the 16 bytes left, not the 32 before them", 8, E_OK, 248, 24, 24},
+      {"the last 32 bytes", 24, E_OK, 48, 0, 0},
+      {"no free area", 1, E_TMOUT, 0, 0, 0},
+  };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *blocks[HOST_COUNT(layout)];
+  for (UINT k = 0; k < HOST_COUNT(layout); ++k) {
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, layout[k], &blocks[k], TMO_POL));
+  }
+  // The blocks of 8 bytes stay out, so the three holes do not merge.
+  for (UINT k = 0; k < HOST_COUNT(layout); k += 2) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blocks[k]));
+  }
+  check_state(mplid, &s_extended_info, 0, 176, 64, "the holes and the end");
+
+  for (UINT i = 0; i < HOST_COUNT(steps); ++i) {
+    const char *where = steps[i].name;
+    void *blk = &s_unwritten;
+    void *const expected_blk = steps[i].expected == E_OK
+                                   ? (void *)(s_pools[0] + steps[i].offset)
+                                   : (void *)&s_unwritten;
+    TEST_ASSERT_EQUAL_MESSAGE(steps[i].expected,
+                              tk_get_mpl(mplid, steps[i].blksz, &blk, TMO_POL),
+                              where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(expected_blk, blk, where);
+    check_state(mplid, &s_extended_info, 0, steps[i].frsz, steps[i].maxsz,
+                where);
+    host_check_kernel_state();
+  }
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -1142,4 +1198,5 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(
       test_tk_rel_mpl_refuses_an_address_after_bytes_that_look_like_a_header);
   RUN_TEST(test_tk_rel_mpl_allows_task_di_and_keeps_interrupts_off);
+  RUN_TEST(test_tk_get_mpl_takes_the_smallest_free_area_that_fits);
 }
