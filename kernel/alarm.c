@@ -138,7 +138,7 @@ void tkmc_run_alarm_handlers(UD now_ms) {
  * A started handler is started again: the time it has is replaced. With an
  * almtim of 0 the handler is stopped, and called before this returns, in the
  * task-independent portion with interrupts disabled, on the stack of the
- * calling task, which must have room for the handler. A handler must not turn
+ * caller, which must have room for the handler. A handler must not turn
  * interrupts on: neither the timer trap that calls it nor this call can take a
  * nested trap. An ISR may call it.
  *
