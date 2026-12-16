@@ -77,8 +77,11 @@ ER tk_sig_tev(ID tskid, INT tskevt) {
  * @return The events that had occurred; E_PAR for a waiptn that is 0 or has a
  *         bit above bit 7, and for a tmout below TMO_FEVR; E_CTX if interrupts
  *         are disabled, no current task exists, dispatch is disabled or
- *         execution is in an ISR (see tk_slp_tsk()); E_TMOUT when tmout ran
- *         out, and at once for TMO_POL when no awaited event occurred;
+ *         execution is in an ISR (see tk_slp_tsk()); E_DISWAI if the caller
+ *         disabled the wait factor of an event in waiptn with tk_dis_wai(),
+ *         even when an event in waiptn has occurred, and even for TMO_POL, and
+ *         when tk_dis_wai() does that while the task waits; E_TMOUT when tmout
+ *         ran out, and at once for TMO_POL when no awaited event occurred;
  *         E_RLWAI after tk_rel_wai(). The checks run in this order. A refusal
  *         changes nothing, and so does a failed poll.
  */
@@ -95,6 +98,10 @@ INT tk_wai_tev(UINT waiptn, TMO tmout) {
   }
 
   TCB *tcb = current;
+  if (tkmc_wait_disabled(tcb, waiptn << EVENT_WAIT_SHIFT, 0)) {
+    EI(intsts);
+    return E_DISWAI;
+  }
   const UINT occurred = tcb->tskevent;
   if ((occurred & waiptn) != 0) {
     tcb->tskevent = occurred & ~waiptn;

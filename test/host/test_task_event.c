@@ -427,6 +427,130 @@ static void test_tk_rel_wai_ends_wait_for_events_and_keeps_events(void) {
   host_check_kernel_state();
 }
 
+// A task that disabled the wait factor of any event it awaits is refused with
+// E_DISWAI, even when an awaited event occurred and the call could end at once,
+// and when the call is a poll that would fail. Nothing changes.
+static void
+test_tk_wai_tev_returns_e_diswai_when_any_awaited_event_is_disabled(void) {
+  static const struct {
+    UINT waiptn;
+    UW disabled;
+  } ROWS[] = {
+      {0x01, TTW_EV1}, {0x80, TTW_EV8}, {0x03, TTW_EV1},
+      {0x03, TTW_EV2}, {0xff, TTW_EV5},
+  };
+  static const UINT PENDING[] = {0x00, 0xff};
+  for (UINT p = 0; p < HOST_COUNT(PENDING); ++p) {
+    for (UINT l = 0; l < HOST_COUNT(LIMITS); ++l) {
+      for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+        host_reset();
+        tasks_with_events(PENDING[p]);
+        TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, ROWS[r].disabled));
+        char label[96];
+        snprintf(label, sizeof(label),
+                 "events 0x%02x, wait for 0x%02x, disabled 0x%x, limit %d",
+                 PENDING[p], ROWS[r].waiptn, (unsigned)ROWS[r].disabled,
+                 (int)LIMITS[l]);
+        host_snapshot_t before;
+        host_take_snapshot(&before);
+
+        TEST_ASSERT_EQUAL_INT_MESSAGE(
+            E_DISWAI, tk_wai_tev(ROWS[r].waiptn, LIMITS[l]), label);
+
+        host_assert_unchanged(&before, label);
+        host_check_kernel_state();
+      }
+    }
+  }
+}
+
+// The task disabled the factors of events it does not await, and of other
+// waits: the call ends at once when an awaited event occurred, and waits when
+// none did.
+static void
+test_tk_wai_tev_ignores_disabled_factors_that_are_not_awaited_events(void) {
+  static const struct {
+    UINT waiptn;
+    UW disabled;
+  } ROWS[] = {
+      {0x01,
+       TTW_EV2 | TTW_EV3 | TTW_EV4 | TTW_EV5 | TTW_EV6 | TTW_EV7 | TTW_EV8},
+      {0x80,
+       TTW_EV1 | TTW_EV2 | TTW_EV3 | TTW_EV4 | TTW_EV5 | TTW_EV6 | TTW_EV7},
+      {0x05, TTW_EV2 | TTW_EV4 | TTW_SLP | TTW_SEM | TTX_SVC},
+  };
+  for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+    for (UINT l = 0; l < HOST_COUNT(LIMITS); ++l) {
+      host_reset();
+      const ID self = tasks_with_events(0xff).self;
+      TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, ROWS[r].disabled));
+      char label[64];
+      snprintf(label, sizeof(label), "wait for 0x%02x, limit %d",
+               ROWS[r].waiptn, (int)LIMITS[l]);
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(0xff, tk_wai_tev(ROWS[r].waiptn, LIMITS[l]),
+                                    label);
+
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(0xff & ~ROWS[r].waiptn,
+                                     host_refer(self).tskevent, label);
+      host_check_kernel_state();
+    }
+
+    host_reset();
+    const ID self = tasks_with_events(0x00).self;
+    TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, ROWS[r].disabled));
+
+    HOST_EXPECT_WAIT(tk_wai_tev(ROWS[r].waiptn, TMO_FEVR));
+
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, host_refer(self).tskstat,
+                                   "waits when no event occurred");
+    host_check_kernel_queues();
+  }
+}
+
+// tk_dis_wai() ends the wait of a task that waits for events when it disables
+// the factor of any one of them, and leaves it waiting when it disables only
+// the factor of an event that the task does not await. The events stay.
+static void
+test_tk_dis_wai_ends_wait_for_events_if_it_disables_one_of_the_events_awaited(
+    void) {
+  static const struct {
+    const char *name;
+    UW disabled;
+    BOOL released;
+  } ROWS[] = {
+      {"an awaited event", TTW_EV1, TRUE},
+      {"the other awaited event", TTW_EV3, TRUE},
+      {"an event that is not awaited", TTW_EV2, FALSE},
+      {"awaited events and another one", TTW_EV1 | TTW_EV2 | TTW_EV3, TRUE},
+  };
+  for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+    host_reset();
+    const pair_t tasks = tasks_with_events(0x00);
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_sig_tev(tasks.peer, 2));
+    host_set_current(tasks.peer);
+    HOST_EXPECT_WAIT(tk_wai_tev(0x05, TMO_FEVR));
+    host_set_current(tasks.self);
+    // No wait gives this cause, so a task that is not told shows.
+    host_tcb(tasks.peer)->wupcause = E_SYS;
+
+    const INT waits_for = tk_dis_wai(tasks.peer, ROWS[r].disabled);
+
+    const T_RTSK after = host_refer(tasks.peer);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[r].released ? 0
+                                                   : (INT)(TTW_EV1 | TTW_EV3),
+                                  waits_for, ROWS[r].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(ROWS[r].released ? TTS_RDY : TTS_WAI,
+                                   after.tskstat, ROWS[r].name);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(ROWS[r].released ? 0 : (TTW_EV1 | TTW_EV3),
+                                     after.tskwait, ROWS[r].name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[r].released ? E_DISWAI : E_SYS,
+                                  host_tcb(tasks.peer)->wupcause, ROWS[r].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0x02, after.tskevent, ROWS[r].name);
+    host_check_kernel_state();
+  }
+}
+
 void run_task_event_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_sig_tev_sets_bit_of_each_event_number_for_that_task_only);
@@ -448,4 +572,9 @@ void run_task_event_tests(void) {
   RUN_TEST(test_tk_wai_tev_waits_with_wait_factor_of_each_event_awaited);
   RUN_TEST(test_tk_wai_tev_ends_with_e_tmout_after_time_limit_and_keeps_events);
   RUN_TEST(test_tk_rel_wai_ends_wait_for_events_and_keeps_events);
+  RUN_TEST(test_tk_wai_tev_returns_e_diswai_when_any_awaited_event_is_disabled);
+  RUN_TEST(
+      test_tk_wai_tev_ignores_disabled_factors_that_are_not_awaited_events);
+  RUN_TEST(
+      test_tk_dis_wai_ends_wait_for_events_if_it_disables_one_of_the_events_awaited);
 }

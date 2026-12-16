@@ -396,14 +396,16 @@ static ID s_mbfid;
 // would change a snapshot. Every call has what it needs to succeed at once: a
 // wake-up request is queued for the running task, the semaphore has its one
 // unit, bit 0 of the flag is set, the mailbox holds a message, the mutex is
-// free, and the message buffer holds one message and has room for another. The
-// objects are made with objatr besides their own attributes.
+// free, the message buffer holds one message and has room for another, and task
+// event 1 has occurred for the running task. The objects are made with objatr
+// besides their own attributes.
 static void fresh(ATR objatr) {
   host_reset();
   s_self = host_make_task(HOST_HIGH_PRIORITY);
   s_other = host_make_task(HOST_HIGH_PRIORITY);
   host_set_current(s_self);
   tkmc_tcbs[s_self - 1].wupcnt = 1; // tk_wup_tsk() refuses a self-wakeup.
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_tev(s_self, 1));
   s_semid = tk_cre_sem(
       &(T_CSEM){.sematr = TA_TFIFO | objatr, .isemcnt = 1, .maxsem = 1});
   TEST_ASSERT_GREATER_THAN(0, s_semid);
@@ -440,7 +442,8 @@ typedef struct {
   // A call with an argument error other than the time limit, or NULL.
   ER (*call_bad_argument)(TMO tmo);
   // Takes away what the call would take at once, so that it waits; the running
-  // task calls it. NULL for a call that always waits.
+  // task calls it. NULL for a call that always waits, and for one that takes
+  // from its caller alone (the task events), so that s_other waits.
   void (*make_unavailable)(void);
 } wait_api_t;
 
@@ -491,6 +494,14 @@ static ER call_rmbf(BOOL missing, TMO tmo) {
 static ER call_rmbf_without_buffer(TMO tmo) {
   return tk_rcv_mbf(s_mbfid, NULL, tmo);
 }
+// tk_wai_tev() returns the events that had occurred: E_OK stands for event 1,
+// which the fixture gives the running task.
+static ER call_tev(BOOL missing, TMO tmo) {
+  (void)missing;
+  const INT events = tk_wai_tev(0x1, tmo);
+  return events == 0x1 ? E_OK : (events < 0 ? events : E_SYS);
+}
+static ER call_tev_without_event(TMO tmo) { return tk_wai_tev(0, tmo); }
 
 static void use_up_semaphore(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_wai_sem(s_semid, 1, TMO_POL));
@@ -528,6 +539,8 @@ static const wait_api_t APIS[] = {
      fill_message_buffer},
     {"tk_rcv_mbf", TTW_RMBF, call_rmbf, TRUE, TRUE, call_rmbf_without_buffer,
      empty_message_buffer},
+    {"tk_wai_tev", TTW_EV1, call_tev, FALSE, TRUE, call_tev_without_event,
+     NULL},
 };
 
 // The time limits to try: a poll, which never waits, and one that may.
