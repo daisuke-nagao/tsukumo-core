@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Variable-size memory pools: creation (argument precedence, the attributes and
-// the sizes and addresses that are accepted or refused, the contexts in which
-// the call is permitted).
+// Variable-size memory pools, while no task waits: creation (argument
+// precedence, the attributes and the sizes and addresses that are accepted or
+// refused, the contexts in which the call is permitted), reference, deletion,
+// and the acquisition and release of blocks (how a pool splits and merges its
+// areas).
 
 #include <limits.h>
 #include <stdint.h>
@@ -840,6 +842,276 @@ static void test_tk_get_mpl_polls_a_pool_that_has_no_room_with_e_tmout(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// tk_rel_mpl(), for a pool where no task waits.
+
+// The checks come in this order: the ID, the pointer, the context, whether the
+// pool exists, and then whether the address is the start of a block that is
+// out. Each row also has every later failure present. A refused call changes
+// nothing, in either pool.
+//
+// Pool 1 holds two blocks and pool 2 one, each of 24 bytes, so each area is 32
+// bytes. Offsets are from the start of the buffer of pool 1; the buffer of pool
+// 2 follows it.
+//   pool 1:  0 header, 8 block, 32 header, 40 block, 64 header of the free
+//            area, 72 its first byte for a block
+//   pool 2:  POOL_BYTES header, POOL_BYTES + 8 block
+static void
+test_tk_rel_mpl_checks_id_then_pointer_then_context_then_existence_then_address(
+    void) {
+  enum { HELD = 1, MISSING = 3, FIRST_BLOCK = UNIT, FREE_BLOCK = 9 * UNIT };
+  static const struct {
+    const char *name;
+    ID mplid;
+    BOOL null_blk;
+    intptr_t offset;
+    BOOL in_isr;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, 0, TRUE, E_ID},
+      {"an ID above the limit", CFN_MAX_MPLID + 1, TRUE, 0, TRUE, E_ID},
+      {"a NULL block, an ISR and a missing pool", MISSING, TRUE, 0, TRUE,
+       E_PAR},
+      {"a NULL block and a missing pool", MISSING, TRUE, 0, FALSE, E_PAR},
+      {"an ISR and a missing pool", MISSING, FALSE, 0, TRUE, E_CTX},
+      {"an ISR and a pool that holds the block", HELD, FALSE, FIRST_BLOCK, TRUE,
+       E_CTX},
+      {"a pool that was never created", MISSING, FALSE, 0, FALSE, E_NOEXS},
+      {"the header of the first area", HELD, FALSE, 0, FALSE, E_PAR},
+      {"one byte past the start of a block", HELD, FALSE, FIRST_BLOCK + 1,
+       FALSE, E_PAR},
+      {"an address inside a block", HELD, FALSE, 2 * UNIT, FALSE, E_PAR},
+      {"the header of the next area", HELD, FALSE, 4 * UNIT, FALSE, E_PAR},
+      {"the block of the free area", HELD, FALSE, FREE_BLOCK, FALSE, E_PAR},
+      {"the end of the buffer", HELD, FALSE, POOL_BYTES, FALSE, E_PAR},
+      {"a block of the other pool", HELD, FALSE, POOL_BYTES + UNIT, FALSE,
+       E_PAR},
+      {"an address below the buffer", HELD, FALSE, -UNIT, FALSE, E_PAR},
+  };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  TEST_ASSERT_EQUAL(HELD,
+                    create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]));
+  TEST_ASSERT_EQUAL(2,
+                    create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[1]));
+  void *blk = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(1, 24, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(1, 24, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(2, 24, &blk, TMO_POL));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    unsigned char buffers[sizeof s_pools];
+    memcpy(buffers, s_pools, sizeof buffers);
+    void *const address =
+        rows[i].null_blk
+            ? NULL
+            : (void *)((uintptr_t)s_pools[0] + (uintptr_t)rows[i].offset);
+
+    const host_context_t context = host_enter(rows[i].in_isr, FALSE);
+    const ER result = tk_rel_mpl(rows[i].mplid, address);
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(context);
+
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].in_isr, in_isr, where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    host_assert_unchanged(&before, where);
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(buffers, s_pools, sizeof buffers, where);
+  }
+  host_check_kernel_state();
+}
+
+// A returned block makes its area free, and a free area that touches another
+// one is a single free area with it. The pool reports what the free areas hold,
+// a header less for each of them, so a merge shows in the total. Once every
+// block is back, a request for the whole pool is served at the start of the
+// buffer. A block that is still out keeps what its task wrote.
+static void
+test_tk_rel_mpl_merges_a_returned_area_with_the_free_areas_next_to_it(void) {
+  enum { BLOCKS = 3, BLOCK_BYTES = 24 };
+  // Each area takes 32 bytes, so the free area after the three has 160 bytes.
+  static const struct {
+    const char *name;
+    UINT order[BLOCKS]; // The block that comes back at each step
+    SZ frsz[BLOCKS];    // What the pool reports after that step
+    SZ maxsz[BLOCKS];
+  } rows[] = {
+      {"in the order they were taken",
+       {0, 1, 2},
+       {176, 208, 248},
+       {152, 152, 248}},
+      {"in the reverse order", {2, 1, 0}, {184, 216, 248}, {184, 216, 248}},
+      {"the middle block first", {1, 0, 2}, {176, 208, 248}, {152, 152, 248}},
+      {"the outer blocks first", {0, 2, 1}, {176, 208, 248}, {152, 184, 248}},
+  };
+  for (UINT r = 0; r < HOST_COUNT(rows); ++r) {
+    const char *where = rows[r].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+    fill_buffers();
+    const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+    block_t blocks[BLOCKS];
+    for (UINT k = 0; k < BLOCKS; ++k) {
+      void *blk = &s_unwritten;
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_OK, tk_get_mpl(mplid, BLOCK_BYTES, &blk, TMO_POL), where);
+      blocks[k] = (block_t){.start = blk,
+                            .bytes = BLOCK_BYTES,
+                            .fill = (unsigned char)(0x11 * (k + 1))};
+      fill_block(&blocks[k]);
+    }
+    check_state(mplid, &s_extended_info, 0, 152, 152, where);
+
+    BOOL back[BLOCKS] = {FALSE, FALSE, FALSE};
+    for (UINT step = 0; step < BLOCKS; ++step) {
+      const UINT k = rows[r].order[step];
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpl(mplid, blocks[k].start),
+                                where);
+      TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+      back[k] = TRUE;
+      for (UINT j = 0; j < BLOCKS; ++j) {
+        if (!back[j]) {
+          TEST_ASSERT_TRUE_MESSAGE(is_filled(&blocks[j]), where);
+        }
+      }
+      check_state(mplid, &s_extended_info, 0, rows[r].frsz[step],
+                  rows[r].maxsz[step], where);
+      host_check_kernel_state();
+    }
+
+    void *blk = &s_unwritten;
+    TEST_ASSERT_EQUAL_MESSAGE(
+        E_OK, tk_get_mpl(mplid, POOL_BYTES - UNIT, &blk, TMO_POL), where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0] + UNIT, blk, where);
+    check_state(mplid, &s_extended_info, 0, 0, 0, where);
+    host_check_kernel_state();
+  }
+}
+
+// The first area has no area before it, and the last has none after it: a block
+// that is one of them, or both, goes back all the same.
+static void test_tk_rel_mpl_returns_the_blocks_at_the_ends_of_the_buffer(void) {
+  enum { WHOLE = POOL_BYTES - UNIT, HALF = POOL_BYTES / 2 - UNIT };
+  static const struct {
+    const char *name;
+    UINT blocks;
+    SZ blksz;
+    UINT order[2]; // The block that comes back at each step
+    SZ frsz[2];    // What the pool reports after that step
+  } rows[] = {
+      {"one block as large as the pool", 1, WHOLE, {0}, {WHOLE}},
+      {"two blocks, the first back first", 2, HALF, {0, 1}, {HALF, WHOLE}},
+      {"two blocks, the last back first", 2, HALF, {1, 0}, {HALF, WHOLE}},
+  };
+  for (UINT r = 0; r < HOST_COUNT(rows); ++r) {
+    const char *where = rows[r].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+    fill_buffers();
+    const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+    void *blocks[2] = {NULL, NULL};
+    for (UINT k = 0; k < rows[r].blocks; ++k) {
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_OK, tk_get_mpl(mplid, rows[r].blksz, &blocks[k], TMO_POL), where);
+    }
+    check_state(mplid, &s_extended_info, 0, 0, 0, where);
+
+    for (UINT step = 0; step < rows[r].blocks; ++step) {
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_OK, tk_rel_mpl(mplid, blocks[rows[r].order[step]]), where);
+      check_state(mplid, &s_extended_info, 0, rows[r].frsz[step],
+                  rows[r].frsz[step], where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// Gives a block back to the pool and checks that the pool refuses it with
+// E_PAR and changes nothing.
+static void assert_refused(ID mplid, void *blk, const char *where) {
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  unsigned char buffer[POOL_BYTES];
+  memcpy(buffer, s_pools[0], POOL_BYTES);
+
+  TEST_ASSERT_EQUAL_MESSAGE(E_PAR, tk_rel_mpl(mplid, blk), where);
+  TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+  host_assert_unchanged(&before, where);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(buffer, s_pools[0], POOL_BYTES, where);
+}
+
+// A block that came back is no longer out: giving it back again is refused,
+// both while its area is free on its own and after the area has become part of
+// a larger free area, where the old header of the block is still among the
+// bytes.
+static void test_tk_rel_mpl_refuses_a_block_that_came_back(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *blocks[3] = {NULL, NULL, NULL};
+  for (UINT k = 0; k < HOST_COUNT(blocks); ++k) {
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 24, &blocks[k], TMO_POL));
+  }
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blocks[1]));
+  assert_refused(mplid, blocks[1], "the middle block, free on its own");
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blocks[0]));
+  assert_refused(mplid, blocks[0], "the first block, merged with the second");
+  assert_refused(mplid, blocks[1], "the middle block, inside a free area");
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blocks[2]));
+  for (UINT k = 0; k < HOST_COUNT(blocks); ++k) {
+    assert_refused(mplid, blocks[k], "a block of a pool that is all free");
+  }
+  check_state(mplid, &s_extended_info, 0, POOL_BYTES - UNIT, POOL_BYTES - UNIT,
+              "the pool after the refusals");
+  host_check_kernel_state();
+}
+
+// The pool tells the blocks apart by its own headers. A task may store any
+// bytes in its block, a header of an area in use included, and the address
+// behind such bytes is still not a block.
+static void
+test_tk_rel_mpl_refuses_an_address_after_bytes_that_look_like_a_header(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *blk = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 40, &blk, TMO_POL));
+  const tkmc_area lookalike = {.size = 2 * UNIT, .used = 1};
+  memcpy((unsigned char *)blk + UNIT, &lookalike, sizeof lookalike);
+
+  assert_refused(mplid, (unsigned char *)blk + 2 * UNIT,
+                 "the address behind bytes that look like a header");
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
+  check_state(mplid, &s_extended_info, 0, POOL_BYTES - UNIT, POOL_BYTES - UNIT,
+              "the pool after the block came back");
+  host_check_kernel_state();
+}
+
+// tk_rel_mpl() is no wait call: a task with interrupts disabled may call it,
+// and they stay disabled, whether the call succeeds or not.
+static void test_tk_rel_mpl_allows_task_di_and_keeps_interrupts_off(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *blk = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 24, &blk, TMO_POL));
+  UINT intsts = 0;
+  DI(intsts);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, blk));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_rel_mpl(mplid + 1, blk));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+
+  EI(intsts);
+  host_check_kernel_state();
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -861,4 +1133,13 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(test_tk_get_mpl_takes_blocks_of_every_size_without_waiting);
   RUN_TEST(test_tk_get_mpl_hands_out_disjoint_blocks_while_the_area_lasts);
   RUN_TEST(test_tk_get_mpl_polls_a_pool_that_has_no_room_with_e_tmout);
+  RUN_TEST(
+      test_tk_rel_mpl_checks_id_then_pointer_then_context_then_existence_then_address);
+  RUN_TEST(
+      test_tk_rel_mpl_merges_a_returned_area_with_the_free_areas_next_to_it);
+  RUN_TEST(test_tk_rel_mpl_returns_the_blocks_at_the_ends_of_the_buffer);
+  RUN_TEST(test_tk_rel_mpl_refuses_a_block_that_came_back);
+  RUN_TEST(
+      test_tk_rel_mpl_refuses_an_address_after_bytes_that_look_like_a_header);
+  RUN_TEST(test_tk_rel_mpl_allows_task_di_and_keeps_interrupts_off);
 }

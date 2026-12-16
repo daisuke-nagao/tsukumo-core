@@ -292,3 +292,62 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Returns a block to a variable-size memory pool.
+ *
+ * The pool takes the block back, so a task must not use it after the call. The
+ * area of the block joins the free areas that touch it, so that the pool offers
+ * their sizes together as one block. The pool finds the block by walking its
+ * headers, which lie between the blocks: a task must write only inside its own
+ * block, since the pool does not check the headers and a spoiled one can make a
+ * call walk the areas wrongly.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL blk, then
+ * E_CTX in an ISR, then E_NOEXS if the pool does not exist, then E_PAR if blk
+ * is not the start of a block that the pool has handed out and that is still
+ * out. A block that came back is refused too, unless the pool has handed the
+ * same address out again. A refusal changes nothing.
+ */
+ER tk_rel_mpl(ID mplid, void *blk) {
+  if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
+    return E_ID;
+  }
+  if (blk == NULL) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  MPLCB *mplcb = &tkmc_mplcbs[mplid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mplcb->mplid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  tkmc_area *previous = NULL;
+  tkmc_area *area = first_area(mplcb);
+  while (area != NULL && (UB *)area + TKMC_MPL_UNIT != (UB *)blk) {
+    previous = area;
+    area = next_area(mplcb, area);
+  }
+  if (area == NULL || area->used == 0) {
+    EI(intsts);
+    return E_PAR;
+  }
+
+  area->used = 0;
+  const tkmc_area *const next = next_area(mplcb, area);
+  if (next != NULL && next->used == 0) {
+    area->size += next->size;
+  }
+  if (previous != NULL && previous->used == 0) {
+    previous->size += area->size;
+  }
+
+  EI(intsts);
+  return E_OK;
+}
