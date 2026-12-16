@@ -89,11 +89,12 @@ static void reset_tcb(TCB *tcb) {
   tkmc_init_list_head(&tcb->held_mtx);
 }
 
-// Checks the task ID of tk_sta_tsk(), tk_wup_tsk() and tk_rel_wai(), none of
-// which accepts TSK_SELF. From a task, with interrupts on or off, 0 names the
-// calling task, which none of them may act on: E_OBJ, as CHECK_TSKID of the
-// reference implementation returns. An ISR and the code before the first task
-// have no task of their own, so there 0 is out of range: E_ID.
+// Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai() and
+// tk_del_tsk(), none of which accepts TSK_SELF. From a task, with interrupts on
+// or off, 0 names the calling task, which none of them may act on: E_OBJ, as
+// CHECK_TSKID of the reference implementation returns. An ISR and the code
+// before the first task have no task of their own, so there 0 is out of range:
+// E_ID.
 static ER check_tskid(ID tskid) {
   if (tskid == TSK_SELF && current != NULL && !tkmc_in_isr()) {
     return E_OBJ;
@@ -481,6 +482,46 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   tkmc_dispatch_if_needed();
   EI(intsts);
   return E_OK;
+}
+
+/**
+ * @brief Delete a dormant task.
+ *
+ * The TCB goes back to the free list, so tk_cre_tsk() can hand it, and the ID,
+ * out again. The stack buffer belongs to the caller throughout.
+ *
+ * The specification's context table marks the task-independent portion ×. An
+ * ISR gets E_CTX after the ID check, as for tk_chg_pri().
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_OBJ for TSK_SELF from a task, and for a task
+ *         that is not dormant; E_CTX in an ISR; E_NOEXS. The checks run in
+ *         this order. A refusal changes nothing.
+ */
+ER tk_del_tsk(ID tskid) {
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+  TCB *tcb = &tkmc_tcbs[tskid - 1];
+
+  ER ercd = E_OK;
+  UINT intsts = 0;
+  DI(intsts);
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if (tcb->tskstat != TTS_DMT) {
+    ercd = E_OBJ;
+  } else {
+    tcb->tskstat = TTS_NOEXS;
+    tkmc_list_add_tail(&tcb->head, &tkmc_free_tcb);
+  }
+  EI(intsts);
+  return ercd;
 }
 
 BOOL tkmc_idle_can_halt(void) {

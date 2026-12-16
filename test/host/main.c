@@ -34,6 +34,7 @@ void run_semaphore_tests(void);
 void run_system_time_tests(void);
 void run_task_priority_tests(void);
 void run_task_ref_tests(void);
+void run_task_terminate_tests(void);
 void run_task_tests(void);
 void run_timeout_ticks_tests(void);
 void run_timer_tests(void);
@@ -63,6 +64,7 @@ int main(void) {
   run_system_time_tests();
   run_task_priority_tests();
   run_task_ref_tests();
+  run_task_terminate_tests();
   run_task_tests();
   run_timeout_ticks_tests();
   run_timer_tests();
