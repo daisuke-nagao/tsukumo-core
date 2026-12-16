@@ -14,8 +14,8 @@
 // tk_can_wup for 0 in test_task.c.) The IDs at both ends of the range get past
 // the check: with no object there they are E_NOEXS. That also catches a check
 // against the maximum of another kind, except between semaphores and event
-// flags, and among mailboxes, message buffers and memory pools, whose maxima
-// are the same.
+// flags, among mailboxes, message buffers and fixed-size memory pools, and
+// between mutexes and variable-size memory pools, whose maxima are the same.
 //
 // The other arguments are valid, so the ID is the only reason for a refusal,
 // and a wait call polls, so it cannot block.
@@ -72,6 +72,9 @@ static void *s_block;
 static ER call_del_mpf(ID id) { return tk_del_mpf(id); }
 static ER call_get_mpf(ID id) { return tk_get_mpf(id, &s_block, TMO_POL); }
 static ER call_rel_mpf(ID id) { return tk_rel_mpf(id, s_bytes); }
+static ER call_del_mpl(ID id) { return tk_del_mpl(id); }
+static ER call_get_mpl(ID id) { return tk_get_mpl(id, 1, &s_block, TMO_POL); }
+static ER call_rel_mpl(ID id) { return tk_rel_mpl(id, s_bytes); }
 // The packet of the other tk_ref_xxx() calls in the table. check_call() fills
 // it with a byte no call writes.
 static union {
@@ -79,12 +82,14 @@ static union {
   T_RSEM sem;
   T_RMBX mbx;
   T_RMPF mpf;
+  T_RMPL mpl;
 } s_packet;
 enum { UNWRITTEN = 0xa5 };
 static ER call_ref_flg(ID id) { return tk_ref_flg(id, &s_packet.flg); }
 static ER call_ref_sem(ID id) { return tk_ref_sem(id, &s_packet.sem); }
 static ER call_ref_mbx(ID id) { return tk_ref_mbx(id, &s_packet.mbx); }
 static ER call_ref_mpf(ID id) { return tk_ref_mpf(id, &s_packet.mpf); }
+static ER call_ref_mpl(ID id) { return tk_ref_mpl(id, &s_packet.mpl); }
 
 typedef struct {
   const char *name;
@@ -134,6 +139,10 @@ static const api_t s_apis[] = {
     {"tk_get_mpf", call_get_mpf, CFN_MAX_MPFID, TRUE, FALSE},
     {"tk_rel_mpf", call_rel_mpf, CFN_MAX_MPFID, FALSE, FALSE},
     {"tk_ref_mpf", call_ref_mpf, CFN_MAX_MPFID, FALSE, FALSE},
+    {"tk_del_mpl", call_del_mpl, CFN_MAX_MPLID, FALSE, FALSE},
+    {"tk_get_mpl", call_get_mpl, CFN_MAX_MPLID, TRUE, FALSE},
+    {"tk_rel_mpl", call_rel_mpl, CFN_MAX_MPLID, FALSE, FALSE},
+    {"tk_ref_mpl", call_ref_mpl, CFN_MAX_MPLID, FALSE, FALSE},
 };
 
 // Where the call is made from. in_isr and interrupts_off are passed to
