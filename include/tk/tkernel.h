@@ -183,6 +183,24 @@ typedef struct T_RVER {
 
 extern ER tk_ref_ver(T_RVER *pk_rver);
 
+// sysstat of tk_ref_sys. The kernel has no quasi-task part, so it never
+// reports TSS_QTSK.
+#define TSS_TSK 0  /* A task part is running */
+#define TSS_DINT 2 /* Interrupts are disabled */
+#define TSS_INDP 4 /* The task-independent part is running */
+#define TSS_QTSK 8 /* A quasi-task part is running */
+
+// What tk_ref_sys returns. An ISR, and the start-up code before the first task,
+// report TSS_INDP alone. runtskid and schedtskid are 0 when no task is running
+// or none should run.
+typedef struct T_RSYS {
+  UINT sysstat;  /* System state (TSS_xxx) */
+  ID runtskid;   /* ID of the running task */
+  ID schedtskid; /* ID of the task that should run */
+} T_RSYS;
+
+extern ER tk_ref_sys(T_RSYS *pk_rsys);
+
 extern ER tk_set_utc(CONST SYSTIM *pk_tim);
 extern ER tk_set_tim(CONST SYSTIM *pk_tim);
 extern ER tk_get_utc(SYSTIM *pk_tim);

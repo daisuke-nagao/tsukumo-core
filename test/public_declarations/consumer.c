@@ -118,6 +118,14 @@ _Static_assert(sizeof(T_RVER) == 16 && offsetof(T_RVER, maker) == 0 &&
                    offsetof(T_RVER, spver) == 4 &&
                    offsetof(T_RVER, prver) == 6 && offsetof(T_RVER, prno) == 8,
                "T_RVER layout changed");
+_Static_assert(_Generic(&tk_ref_sys, ER (*)(T_RSYS *): 1, default: 0),
+               "tk_ref_sys() must return ER and take a mutable packet");
+_Static_assert(TSS_TSK == 0 && TSS_DINT == 2 && TSS_INDP == 4 && TSS_QTSK == 8,
+               "TSS_xxx values changed");
+_Static_assert(sizeof(T_RSYS) == 12 && offsetof(T_RSYS, sysstat) == 0 &&
+                   offsetof(T_RSYS, runtskid) == 4 &&
+                   offsetof(T_RSYS, schedtskid) == 8,
+               "T_RSYS layout changed");
 _Static_assert(_Generic(&tk_del_mtx, ER (*)(ID): 1, default: 0),
                "tk_del_mtx() must return ER and take an ID");
 _Static_assert(_Generic(&tk_loc_mtx, ER (*)(ID, TMO): 1, default: 0),

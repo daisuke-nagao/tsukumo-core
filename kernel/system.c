@@ -53,3 +53,37 @@ ER tk_ref_ver(T_RVER *pk_rver) {
   }
   return E_OK;
 }
+
+/**
+ * @brief Refer to the state of the system.
+ *
+ * Writes into pk_rsys the packet T_RSYS describes. sysstat is TSS_INDP alone in
+ * an ISR and before the first task starts; in a task it is TSS_TSK, with
+ * TSS_DINT added while interrupts are disabled. runtskid is the running task
+ * (for an ISR, the task it interrupted). schedtskid is the task that should be
+ * running: the first one of the ready queue of the best priority. It differs
+ * from runtskid while a task that outranks the running one is ready and the
+ * switch to it has not happened yet. Each is 0 when there is no such task.
+ *
+ * Not a wait call: any context may call it, with interrupts disabled too; it
+ * changes nothing.
+ *
+ * @param pk_rsys Where to write the state.
+ * @return E_OK; E_PAR for a NULL pk_rsys. A refusal writes nothing into
+ *         pk_rsys.
+ */
+ER tk_ref_sys(T_RSYS *pk_rsys) {
+  if (pk_rsys == NULL) {
+    return E_PAR;
+  }
+  UINT intsts = 0;
+  DI(intsts); // Also tells whether interrupts were enabled, for TSS_DINT.
+  const TCB *scheduled = tkmc_get_highest_priority_task();
+  const BOOL task_part = !tkmc_in_isr() && current != NULL;
+  pk_rsys->sysstat =
+      task_part ? TSS_TSK | (isDI(intsts) ? TSS_DINT : 0) : TSS_INDP;
+  pk_rsys->runtskid = current != NULL ? current->tskid : 0;
+  pk_rsys->schedtskid = scheduled != NULL ? scheduled->tskid : 0;
+  EI(intsts);
+  return E_OK;
+}

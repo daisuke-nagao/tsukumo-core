@@ -16,18 +16,20 @@
 
 // Where a call is made: whether the ISR state is set and whether interrupts are
 // off, as host_enter() takes them. "An ISR, interrupts on" is a handler that
-// has turned them on again.
+// has turned them on again. sysstat is what tk_ref_sys reports there while
+// dispatch is enabled.
 typedef struct {
   const char *name;
   BOOL in_isr;
   BOOL interrupts_off;
+  UINT sysstat;
 } context_t;
 
 static const context_t CONTEXTS[] = {
-    {"a task", FALSE, FALSE},
-    {"a task inside DI()", FALSE, TRUE},
-    {"an ISR", TRUE, TRUE},
-    {"an ISR with interrupts on", TRUE, FALSE},
+    {"a task", FALSE, FALSE, TSS_TSK},
+    {"a task inside DI()", FALSE, TRUE, TSS_TSK | TSS_DINT},
+    {"an ISR", TRUE, TRUE, TSS_INDP},
+    {"an ISR with interrupts on", TRUE, FALSE, TSS_INDP},
 };
 
 // A call made in a context leaves the interrupt state and the ISR state of
@@ -154,6 +156,96 @@ test_tk_ref_ver_refuses_null_packet_with_e_par_before_checking_context(void) {
   }
 }
 
+static void
+test_tk_ref_sys_reports_state_of_each_context_and_changes_nothing(void) {
+  const ID running = make_running_task_with_a_better_one_ready();
+  const ID better = host_first_ready(HOST_HIGH_PRIORITY)->tskid;
+  for (UINT i = 0; i < HOST_COUNT(CONTEXTS); ++i) {
+    const context_t *context = &CONTEXTS[i];
+    T_RSYS sys;
+    memset(&sys, POISON, sizeof sys);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const host_context_t entered =
+        host_enter(context->in_isr, context->interrupts_off);
+    const ER ercd = tk_ref_sys(&sys);
+    const BOOL enabled = host_interrupts_enabled();
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(entered);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, ercd, context->name);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(context->sysstat, sys.sysstat, context->name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(running, sys.runtskid, context->name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(better, sys.schedtskid, context->name);
+    assert_context_kept(context, enabled, in_isr);
+    host_assert_unchanged(&before, context->name);
+  }
+}
+
+static void
+test_tk_ref_sys_reports_running_task_as_scheduled_when_none_is_better(void) {
+  const ID running = host_make_task(HOST_HIGH_PRIORITY);
+  host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(running);
+  T_RSYS sys;
+  memset(&sys, POISON, sizeof sys);
+
+  const ER ercd = tk_ref_sys(&sys);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, ercd);
+  TEST_ASSERT_EQUAL_INT(running, sys.runtskid);
+  TEST_ASSERT_EQUAL_INT(running, sys.schedtskid);
+}
+
+static void test_tk_ref_sys_reports_no_task_when_none_exists(void) {
+  T_RSYS sys;
+  memset(&sys, POISON, sizeof sys);
+
+  const ER ercd = tk_ref_sys(&sys);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, ercd);
+  TEST_ASSERT_EQUAL_HEX(TSS_INDP, sys.sysstat); // Start-up code is no task.
+  TEST_ASSERT_EQUAL_INT(0, sys.runtskid);
+  TEST_ASSERT_EQUAL_INT(0, sys.schedtskid);
+}
+
+static void
+test_tk_ref_sys_reports_first_ready_task_as_scheduled_before_any_runs(void) {
+  host_make_task(HOST_LOW_PRIORITY);
+  const ID first = host_make_task(HOST_HIGH_PRIORITY);
+  T_RSYS sys;
+  memset(&sys, POISON, sizeof sys);
+
+  const ER ercd = tk_ref_sys(&sys);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, ercd);
+  TEST_ASSERT_EQUAL_HEX(TSS_INDP, sys.sysstat);
+  TEST_ASSERT_EQUAL_INT(0, sys.runtskid);
+  TEST_ASSERT_EQUAL_INT(first, sys.schedtskid);
+}
+
+static void
+test_tk_ref_sys_refuses_null_packet_with_e_par_in_every_context(void) {
+  make_running_task_with_a_better_one_ready();
+  for (UINT i = 0; i < HOST_COUNT(CONTEXTS); ++i) {
+    const context_t *context = &CONTEXTS[i];
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const host_context_t entered =
+        host_enter(context->in_isr, context->interrupts_off);
+    const ER ercd = tk_ref_sys(NULL);
+    const BOOL enabled = host_interrupts_enabled();
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(entered);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, ercd, context->name);
+    assert_context_kept(context, enabled, in_isr);
+    host_assert_unchanged(&before, context->name);
+  }
+}
+
 void run_system_state_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_get_tid_returns_id_of_running_task_not_of_next_task);
@@ -164,4 +256,11 @@ void run_system_state_tests(void) {
   RUN_TEST(test_tk_ref_ver_returns_version_in_task_and_refuses_isr_with_e_ctx);
   RUN_TEST(
       test_tk_ref_ver_refuses_null_packet_with_e_par_before_checking_context);
+  RUN_TEST(test_tk_ref_sys_reports_state_of_each_context_and_changes_nothing);
+  RUN_TEST(
+      test_tk_ref_sys_reports_running_task_as_scheduled_when_none_is_better);
+  RUN_TEST(test_tk_ref_sys_reports_no_task_when_none_exists);
+  RUN_TEST(
+      test_tk_ref_sys_reports_first_ready_task_as_scheduled_before_any_runs);
+  RUN_TEST(test_tk_ref_sys_refuses_null_packet_with_e_par_in_every_context);
 }
