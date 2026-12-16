@@ -390,6 +390,150 @@ test_tk_del_alm_cancels_a_started_alarm_and_a_recreated_one_is_stopped(void) {
   TEST_ASSERT_EQUAL_UINT(0, s_call_count);
 }
 
+// The packet starts with values that no alarm handler has, so that a field the
+// kernel does not write fails the check.
+static T_RALM refer(ID almid) {
+  T_RALM ralm = {.exinf = NULL, .lfttim = 0xdeadbeefu, .almstat = 0x55};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_alm(almid, &ralm));
+  TEST_ASSERT_EQUAL_PTR((void *)0x1234, ralm.exinf);
+  return ralm;
+}
+
+typedef struct {
+  UINT ticks;         // handled by the timer before the reference
+  UINT pending_ticks; // passed on the timer but not handled yet
+  RELTIM lfttim;
+} time_left_t;
+
+// A handler started at tick 0 with a time of 30 ms is due at 40 ms. The time
+// left is counted to that time from the next tick edge, a pending tick
+// included, and is 0 once that edge is at or after it: the next interrupt calls
+// the handler, which stays started until then. A stopped handler has 0 left.
+static const time_left_t s_time_left[] = {
+    {0, 0, 30}, {1, 0, 20}, {2, 0, 10}, {3, 0, 0},
+    {1, 1, 10}, {2, 1, 0},  {2, 2, 0},
+};
+
+static void test_tk_ref_alm_reports_time_left_until_the_call(void) {
+  for (UINT started = 0; started < 2; ++started) {
+    for (UINT i = 0; i < HOST_COUNT(s_time_left); ++i) {
+      const time_left_t *row = &s_time_left[i];
+      host_reset();
+      reset_calls();
+      const ID almid = create(TA_HLNG);
+      if (started != 0) {
+        TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(almid, 30));
+      }
+      tick(row->ticks);
+      host_mtime += (UD)row->pending_ticks * HOST_TICK;
+      char where[48];
+      snprintf(where, sizeof(where), "started %u, step %u", (unsigned)started,
+               (unsigned)i);
+      const T_RALM ralm = refer(almid);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(started != 0 ? row->lfttim : 0,
+                                     ralm.lfttim, where);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(started != 0 ? TALM_STA : TALM_STP,
+                                     ralm.almstat, where);
+    }
+  }
+}
+
+static void test_tk_ref_alm_follows_start_restart_stop_and_call(void) {
+  reset_calls();
+  const ID almid = create(TA_HLNG);
+  T_RALM ralm = refer(almid);
+  TEST_ASSERT_EQUAL_UINT(TALM_STP, ralm.almstat);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(almid, 30));
+  ralm = refer(almid);
+  TEST_ASSERT_EQUAL_UINT(TALM_STA, ralm.almstat);
+  TEST_ASSERT_EQUAL_UINT(30, ralm.lfttim);
+
+  tick(1);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(almid, 50)); // At 10 ms: due at 70 ms.
+  ralm = refer(almid);
+  TEST_ASSERT_EQUAL_UINT(50, ralm.lfttim);
+
+  tick(1);
+  TEST_ASSERT_EQUAL(E_OK, tk_stp_alm(almid));
+  ralm = refer(almid);
+  TEST_ASSERT_EQUAL_UINT(TALM_STP, ralm.almstat);
+  TEST_ASSERT_EQUAL_UINT(0, ralm.lfttim);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(almid, 10)); // At 20 ms: due at 40 ms.
+  tick(4);
+  static const UINT called[] = {4};
+  expect_calls(called, HOST_COUNT(called), "started again after a stop");
+  ralm = refer(almid);
+  TEST_ASSERT_EQUAL_UINT(TALM_STP, ralm.almstat);
+  TEST_ASSERT_EQUAL_UINT(0, ralm.lfttim);
+}
+
+// A handler is stopped before it is called, so one that refers to itself sees
+// itself stopped.
+static T_RALM s_seen;
+
+static void refer_to_itself(void *exinf) {
+  recorder(exinf);
+  s_seen = refer(1);
+}
+
+static void test_tk_ref_alm_works_in_isr_and_in_own_handler(void) {
+  reset_calls();
+  T_CALM pk = packet(TA_HLNG);
+  pk.almhdr = (FP)refer_to_itself;
+  TEST_ASSERT_EQUAL(1, tk_cre_alm(&pk));
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(1, 20)); // Due at 30 ms.
+  tick(3);
+  static const UINT expected[] = {3};
+  expect_calls(expected, HOST_COUNT(expected), "referring to itself");
+  TEST_ASSERT_EQUAL_UINT(TALM_STP, s_seen.almstat);
+  TEST_ASSERT_EQUAL_UINT(0, s_seen.lfttim);
+
+  const ID other = create(TA_HLNG);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(other, 100)); // At 30 ms: due at 140 ms.
+  const host_context_t context = host_enter(TRUE, FALSE);
+  const T_RALM ralm = refer(other);
+  TEST_ASSERT_EQUAL_UINT(TALM_STA, ralm.almstat);
+  TEST_ASSERT_EQUAL_UINT(100, ralm.lfttim);
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  host_leave(context);
+}
+
+static void test_tk_ref_alm_checks_id_then_packet_then_existence(void) {
+  static const ID invalid[] = {0, -1, CFN_MAX_ALMID + 1};
+  for (UINT isr = 0; isr < 2; ++isr) {
+    host_reset();
+    const ID existing = create(TA_HLNG);
+    const ID deleted = create(TA_HLNG);
+    TEST_ASSERT_EQUAL(E_OK, tk_del_alm(deleted));
+    const host_context_t context = host_enter(isr != 0, FALSE);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    const T_RALM untouched = {
+        .exinf = (void *)0x5678, .lfttim = 77, .almstat = 0x55};
+    T_RALM ralm = untouched;
+    for (UINT i = 0; i < HOST_COUNT(invalid); ++i) {
+      TEST_ASSERT_EQUAL_MESSAGE(E_ID, tk_ref_alm(invalid[i], NULL),
+                                "invalid ID, NULL packet");
+      TEST_ASSERT_EQUAL_MESSAGE(E_ID, tk_ref_alm(invalid[i], &ralm),
+                                "invalid ID");
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(E_PAR, tk_ref_alm(deleted, NULL),
+                              "deleted ID, NULL packet");
+    TEST_ASSERT_EQUAL_MESSAGE(E_PAR, tk_ref_alm(existing, NULL),
+                              "existing ID, NULL packet");
+    TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, tk_ref_alm(deleted, &ralm),
+                              "deleted ID");
+    TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, tk_ref_alm(CFN_MAX_ALMID, &ralm),
+                              "never created");
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &ralm, sizeof(ralm));
+    TEST_ASSERT_TRUE(host_interrupts_enabled());
+    host_assert_unchanged(&before, "a refused reference");
+    host_leave(context);
+  }
+}
+
 // Each slot is scanned at every tick: a deleted slot or a stopped alarm before
 // the started ones does not hide them, and handlers due at one tick are called
 // in the order of their IDs.
@@ -557,6 +701,10 @@ void run_alarm_tests(void) {
   RUN_TEST(test_alarm_handler_may_stop_one_that_is_due_at_the_same_tick);
   RUN_TEST(
       test_tk_del_alm_cancels_a_started_alarm_and_a_recreated_one_is_stopped);
+  RUN_TEST(test_tk_ref_alm_reports_time_left_until_the_call);
+  RUN_TEST(test_tk_ref_alm_follows_start_restart_stop_and_call);
+  RUN_TEST(test_tk_ref_alm_works_in_isr_and_in_own_handler);
+  RUN_TEST(test_tk_ref_alm_checks_id_then_packet_then_existence);
   RUN_TEST(test_alarm_handlers_in_every_slot_are_called_on_own_times);
   RUN_TEST(test_alarm_handler_late_interrupt_calls_the_handler_once);
   RUN_TEST(test_tk_sta_alm_counts_ticks_that_are_pending);

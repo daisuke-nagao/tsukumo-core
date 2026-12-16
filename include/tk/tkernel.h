@@ -199,10 +199,20 @@ typedef struct T_CALM {
   FP almhdr;   /* Alarm handler address */
 } T_CALM;
 
+#define TALM_STP 0x00 /* The alarm handler is stopped */
+#define TALM_STA 0x01 /* The alarm handler is started */
+
+typedef struct T_RALM {
+  void *exinf;   /* Extended information */
+  RELTIM lfttim; /* Time left until the handler is called (ms) */
+  UINT almstat;  /* Alarm handler status */
+} T_RALM;
+
 extern ID tk_cre_alm(CONST T_CALM *pk_calm);
 extern ER tk_del_alm(ID almid);
 extern ER tk_sta_alm(ID almid, RELTIM almtim);
 extern ER tk_stp_alm(ID almid);
+extern ER tk_ref_alm(ID almid, T_RALM *pk_ralm);
 
 typedef struct T_DINT {
   ATR intatr; /* Interrupt handler attribute */

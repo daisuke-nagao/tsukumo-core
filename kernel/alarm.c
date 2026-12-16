@@ -193,3 +193,41 @@ ER tk_stp_alm(ID almid) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Refer to the state of an alarm handler.
+ *
+ * Writes into pk_ralm: exinf as created; almstat, TALM_STA or TALM_STP; and
+ * lfttim, for a started handler the ms from the next tick edge to its call, or
+ * 0 when that edge is at or after it, as the next timer interrupt calls it,
+ * and 0 for a stopped one. A handler is stopped before it is called, so one
+ * that refers to itself sees TALM_STP. An ISR may call it.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_ralm,
+ *         then E_NOEXS if it is not created. A refusal writes nothing into
+ *         pk_ralm.
+ */
+ER tk_ref_alm(ID almid, T_RALM *pk_ralm) {
+  if (!tkmc_id_in_range(almid, CFN_MAX_ALMID)) {
+    return E_ID;
+  }
+  if (pk_ralm == NULL) {
+    return E_PAR;
+  }
+  const ALMCB *almcb = &tkmc_almcbs[almid - 1];
+
+  UINT intsts;
+  DI(intsts);
+  if (!exists(almcb)) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  const UD edge = tkmc_now_ms() + TKMC_TICK_MS;
+  *pk_ralm = (T_RALM){.exinf = almcb->exinf,
+                      .lfttim = almcb->active && almcb->due_ms > edge
+                                    ? (RELTIM)(almcb->due_ms - edge)
+                                    : 0,
+                      .almstat = almcb->active ? TALM_STA : TALM_STP};
+  EI(intsts);
+  return E_OK;
+}
