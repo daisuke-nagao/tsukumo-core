@@ -7,6 +7,7 @@
 #include <tk/tkernel.h>
 
 #include "context.h"
+#include "dispatch.h"
 #include "task.h"
 #include "timer.h"
 
@@ -27,6 +28,11 @@ enum {
  * Sets the event among those that occurred in the task. Only whether an event
  * occurred is kept, so a signal of an event that is already set changes
  * nothing.
+ *
+ * A task that waits in tk_wai_tev() for this event ends its wait: the events it
+ * awaited are cleared, and its call returns the events that had occurred, this
+ * one included, as they were before the clear. A task that waits for other
+ * events, or for anything else, only gets the event.
  *
  * Any context may call it, with interrupts disabled too: it is not a wait
  * call.
@@ -57,6 +63,15 @@ ER tk_sig_tev(ID tskid, INT tskevt) {
     ercd = E_OBJ;
   } else {
     tcb->tskevent |= 1U << (tskevt - 1);
+    const UINT awaited = tkmc_is_waiting(tcb)
+                             ? (tcb->tskwait >> EVENT_WAIT_SHIFT) & ALL_EVENTS
+                             : 0;
+    if ((tcb->tskevent & awaited) != 0) {
+      tcb->winfo.task_event.tevptn = tcb->tskevent;
+      tcb->tskevent &= ~awaited;
+      tkmc_complete_wait(tcb, E_OK);
+      tkmc_dispatch_if_needed();
+    }
   }
   EI(intsts);
   return ercd;
@@ -68,7 +83,9 @@ ER tk_sig_tev(ID tskid, INT tskevt) {
  * If one has, the call does not wait: it clears the events in waiptn and
  * returns the events that had occurred before it cleared them, those not in
  * waiptn included. Otherwise it waits, for at most tmout, with the wait factor
- * of each event in waiptn (TTW_EV1 to TTW_EV8) and no object.
+ * of each event in waiptn (TTW_EV1 to TTW_EV8) and no object. The wait ends
+ * when tk_sig_tev() sends one of those events, and the call returns the events
+ * that had occurred as above.
  *
  * @param waiptn The events to wait for: an OR of one bit for each, bit n - 1
  *        for event n.
@@ -118,7 +135,10 @@ INT tk_wai_tev(UINT waiptn, TMO tmout) {
 
   // The task runs again when its wait is over.
   DI(intsts);
-  const ER ercd = tkmc_take_wakeup_cause(tcb);
+  INT result = tkmc_take_wakeup_cause(tcb);
+  if (result == E_OK) {
+    result = (INT)tcb->winfo.task_event.tevptn;
+  }
   EI(intsts);
-  return ercd;
+  return result;
 }

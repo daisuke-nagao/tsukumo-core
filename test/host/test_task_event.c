@@ -232,6 +232,15 @@ static void test_tk_sta_tsk_starts_task_without_events_of_its_last_run(void) {
   host_check_kernel_state();
 }
 
+// Sends each event in events to a task with tk_sig_tev().
+static void send_events(ID tskid, UINT events) {
+  for (INT number = 1; number <= 8; ++number) {
+    if ((events & EVENT_BITS[number - 1]) != 0) {
+      TEST_ASSERT_EQUAL_INT(E_OK, tk_sig_tev(tskid, number));
+    }
+  }
+}
+
 // Two tasks of one priority, the first one running with the events in pending
 // (sent with tk_sig_tev()): a call that wrongly yields would change a snapshot.
 typedef struct {
@@ -243,17 +252,30 @@ static pair_t tasks_with_events(UINT pending) {
   const pair_t tasks = {host_make_task(HOST_HIGH_PRIORITY),
                         host_make_task(HOST_HIGH_PRIORITY)};
   host_set_current(tasks.self);
-  for (INT number = 1; number <= 8; ++number) {
-    if ((pending & EVENT_BITS[number - 1]) != 0) {
-      TEST_ASSERT_EQUAL_INT(E_OK, tk_sig_tev(tasks.self, number));
-    }
-  }
+  send_events(tasks.self, pending);
   TEST_ASSERT_EQUAL_UINT(pending, host_refer(tasks.self).tskevent);
   return tasks;
 }
 
 // The time limits to try: a poll, one that may run out, and none.
 static const TMO LIMITS[] = {TMO_POL, HOST_WAIT_MS, TMO_FEVR};
+
+// The time limits of a call that waits.
+static const TMO WAITS[] = {TMO_FEVR, HOST_WAIT_MS};
+
+// The second task of a pair waits for the events in waiptn, after the events in
+// pending were sent to it, and the first task runs again. The cause of the
+// wake-up of the second task is E_SYS, which no wait gives, so that a task that
+// is not told shows.
+static pair_t peer_waits_for_events(UINT pending, UINT waiptn, TMO tmout) {
+  const pair_t tasks = tasks_with_events(0x00);
+  send_events(tasks.peer, pending);
+  host_set_current(tasks.peer);
+  HOST_EXPECT_WAIT(tk_wai_tev(waiptn, tmout));
+  host_set_current(tasks.self);
+  host_tcb(tasks.peer)->wupcause = E_SYS;
+  return tasks;
+}
 
 // An awaited event that occurred already ends the call at once, whatever the
 // time limit: the call returns the events as they were, and clears the ones it
@@ -368,7 +390,6 @@ static void test_tk_wai_tev_waits_with_wait_factor_of_each_event_awaited(void) {
       {0xff, TTW_EV1 | TTW_EV2 | TTW_EV3 | TTW_EV4 | TTW_EV5 | TTW_EV6 |
                  TTW_EV7 | TTW_EV8},
   };
-  static const TMO WAITS[] = {TMO_FEVR, HOST_WAIT_MS};
   for (UINT l = 0; l < HOST_COUNT(WAITS); ++l) {
     for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
       host_reset();
@@ -526,13 +547,7 @@ test_tk_dis_wai_ends_wait_for_events_if_it_disables_one_of_the_events_awaited(
   };
   for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
     host_reset();
-    const pair_t tasks = tasks_with_events(0x00);
-    TEST_ASSERT_EQUAL_INT(E_OK, tk_sig_tev(tasks.peer, 2));
-    host_set_current(tasks.peer);
-    HOST_EXPECT_WAIT(tk_wai_tev(0x05, TMO_FEVR));
-    host_set_current(tasks.self);
-    // No wait gives this cause, so a task that is not told shows.
-    host_tcb(tasks.peer)->wupcause = E_SYS;
+    const pair_t tasks = peer_waits_for_events(0x02, 0x05, TMO_FEVR);
 
     const INT waits_for = tk_dis_wai(tasks.peer, ROWS[r].disabled);
 
@@ -549,6 +564,152 @@ test_tk_dis_wai_ends_wait_for_events_if_it_disables_one_of_the_events_awaited(
     TEST_ASSERT_EQUAL_UINT_MESSAGE(0x02, after.tskevent, ROWS[r].name);
     host_check_kernel_state();
   }
+}
+
+// An awaited event that arrives ends the wait: the task is ready, the cause of
+// its wake-up is E_OK, its time limit is gone, and the events it awaited are
+// cleared while the others stay. What the call returns to the task is checked
+// on QEMU, where the task runs again.
+static void
+test_tk_sig_tev_ends_wait_of_task_waiting_for_event_and_clears_awaited_events(
+    void) {
+  static const struct {
+    UINT pending; // Occurred before the wait began; none of them awaited.
+    UINT waiptn;
+    INT sent;
+    UINT remaining;
+  } ROWS[] = {
+      {0x00, 0x01, 1, 0x00}, {0x00, 0x05, 3, 0x00}, {0x00, 0xff, 8, 0x00},
+      {0x02, 0x05, 3, 0x02}, {0xfa, 0x05, 3, 0xfa}, {0x7f, 0x80, 8, 0x7f},
+  };
+  for (UINT l = 0; l < HOST_COUNT(WAITS); ++l) {
+    for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+      host_reset();
+      const pair_t tasks =
+          peer_waits_for_events(ROWS[r].pending, ROWS[r].waiptn, WAITS[l]);
+      const UINT requests = host_write_count(HOST_MSIP);
+      char label[96];
+      snprintf(label, sizeof(label),
+               "events 0x%02x, wait for 0x%02x, event %d sent, limit %d",
+               ROWS[r].pending, ROWS[r].waiptn, (int)ROWS[r].sent,
+               (int)WAITS[l]);
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_sig_tev(tasks.peer, ROWS[r].sent),
+                                    label);
+
+      const T_RTSK after = host_refer(tasks.peer);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, after.tskstat, label);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, after.tskwait, label);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(ROWS[r].remaining, after.tskevent, label);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, host_tcb(tasks.peer)->wupcause,
+                                    label);
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&tkmc_timer_queue), label);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP),
+                                     label);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// An event that the task does not await changes its events and nothing else:
+// the task goes on waiting, with its time limit.
+static void test_tk_sig_tev_keeps_task_waiting_when_event_is_not_awaited(void) {
+  for (UINT l = 0; l < HOST_COUNT(WAITS); ++l) {
+    host_reset();
+    const pair_t tasks = peer_waits_for_events(0x00, 0x05, WAITS[l]);
+    const UINT requests = host_write_count(HOST_MSIP);
+    char label[32];
+    snprintf(label, sizeof(label), "limit %d", (int)WAITS[l]);
+
+    for (INT number = 1; number <= 8; ++number) {
+      if (number != 1 && number != 3) {
+        TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_sig_tev(tasks.peer, number),
+                                      label);
+      }
+    }
+
+    const T_RTSK after = host_refer(tasks.peer);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, after.tskstat, label);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(TTW_EV1 | TTW_EV3, after.tskwait, label);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0xfa, after.tskevent, label);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_SYS, host_tcb(tasks.peer)->wupcause, label);
+    TEST_ASSERT_EQUAL_MESSAGE(
+        WAITS[l] != TMO_FEVR,
+        host_in_queue(&tkmc_timer_queue, &host_tcb(tasks.peer)->head), label);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP),
+                                   label);
+    host_check_kernel_state();
+  }
+}
+
+// The specification marks every context ○, so an ISR ends the wait too. The
+// released task takes the processor only if it outranks the running task, and
+// the call asks for the switch then.
+static void
+test_tk_sig_tev_ends_wait_in_every_context_and_switches_only_to_task_that_outranks_running_one(
+    void) {
+  static const struct {
+    const char *name;
+    PRI priority;
+    BOOL takes_processor;
+  } ROWS[] = {
+      {"a higher priority", HOST_HIGH_PRIORITY - 1, TRUE},
+      {"the same priority", HOST_HIGH_PRIORITY, FALSE},
+      {"a lower priority", HOST_LOW_PRIORITY, FALSE},
+  };
+  for (UINT context = 0; context < CONTEXT_COUNT; ++context) {
+    for (UINT r = 0; r < HOST_COUNT(ROWS); ++r) {
+      host_reset();
+      const ID running = host_make_task(HOST_HIGH_PRIORITY);
+      const ID waiter = host_make_task(ROWS[r].priority);
+      host_set_current(waiter);
+      HOST_EXPECT_WAIT(tk_wai_tev(0x01, TMO_FEVR));
+      host_set_current(running);
+      host_tcb(waiter)->wupcause = E_SYS;
+      const UINT requests = host_write_count(HOST_MSIP);
+      char label[96];
+      snprintf(label, sizeof(label), "%s, interrupts %s, a waiter of %s",
+               context_in_isr(context) ? "an ISR" : "a task",
+               context_interrupts_off(context) ? "off" : "on", ROWS[r].name);
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK,
+                                    send_event(waiter, 1,
+                                               context_interrupts_off(context),
+                                               context_in_isr(context)),
+                                    label);
+
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, host_refer(waiter).tskstat,
+                                     label);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, host_tcb(waiter)->wupcause, label);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(
+          host_tcb(ROWS[r].takes_processor ? waiter : running), next, label);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(requests +
+                                         (ROWS[r].takes_processor ? 1 : 0),
+                                     host_write_count(HOST_MSIP), label);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// A task that waits for events and is suspended is suspended after the wait
+// ends, and ready once it is resumed.
+static void test_tk_sig_tev_leaves_released_task_suspended_if_it_was(void) {
+  const pair_t tasks = peer_waits_for_events(0x00, 0x01, TMO_FEVR);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_sus_tsk(tasks.peer));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAS, host_refer(tasks.peer).tskstat);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_sig_tev(tasks.peer, 1));
+
+  const T_RTSK released = host_refer(tasks.peer);
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, released.tskstat);
+  TEST_ASSERT_EQUAL_UINT32(0, released.tskwait);
+  TEST_ASSERT_EQUAL_UINT(0, released.tskevent);
+  TEST_ASSERT_EQUAL_INT(E_OK, host_tcb(tasks.peer)->wupcause);
+  host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_rsm_tsk(tasks.peer));
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, host_refer(tasks.peer).tskstat);
+  host_check_kernel_state();
 }
 
 void run_task_event_tests(void) {
@@ -577,4 +738,10 @@ void run_task_event_tests(void) {
       test_tk_wai_tev_ignores_disabled_factors_that_are_not_awaited_events);
   RUN_TEST(
       test_tk_dis_wai_ends_wait_for_events_if_it_disables_one_of_the_events_awaited);
+  RUN_TEST(
+      test_tk_sig_tev_ends_wait_of_task_waiting_for_event_and_clears_awaited_events);
+  RUN_TEST(test_tk_sig_tev_keeps_task_waiting_when_event_is_not_awaited);
+  RUN_TEST(
+      test_tk_sig_tev_ends_wait_in_every_context_and_switches_only_to_task_that_outranks_running_one);
+  RUN_TEST(test_tk_sig_tev_leaves_released_task_suspended_if_it_was);
 }

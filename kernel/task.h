@@ -47,6 +47,11 @@ typedef struct MutexInfo {
   struct MTXCB *mtxcb; // The mutex waited for.
 } MutexInfo;
 
+typedef struct TaskEventInfo {
+  UINT tevptn; // The events that had occurred when the wait ended, before the
+               // ones the task awaited were cleared: what tk_wai_tev() returns.
+} TaskEventInfo;
+
 typedef struct WaitInfo {
   tkmc_list_head wait_queue;
   // The queue wait_queue is linked on and whether it is in the order of
@@ -60,6 +65,7 @@ typedef struct WaitInfo {
     MailboxInfo mailbox;
     MessageBufferInfo message_buffer;
     MutexInfo mutex;
+    TaskEventInfo task_event;
   };
 } WaitInfo;
 
