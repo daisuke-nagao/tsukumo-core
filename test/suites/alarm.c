@@ -16,7 +16,9 @@
 // counts them.
 // The exact schedule is checked by the PC unit tests (test_alarm.c).
 //
-// The suite also runs on the host clock, so counts are checked as ranges.
+// The suite also runs on the host clock, so counts are checked as ranges. A run
+// of calls that must finish before an alarm comes due is made with interrupts
+// off, so that a stalled host cannot take a timer interrupt in between.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -27,6 +29,17 @@
 enum { CHILD_PRIORITY = 2, ALARM_MS = 50, WATCH_MS = 300 };
 _Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
                "the woken child must preempt the case");
+
+// A failed assert ends the case where it stands, so a run of calls made with
+// interrupts off notes the first error here instead, and the case checks it
+// after interrupts are on again.
+static ER s_first_error;
+
+static void note(ER result) {
+  if (s_first_error == E_OK) {
+    s_first_error = result;
+  }
+}
 
 static volatile UINT s_calls;
 static volatile BOOL s_all_in_isr;
@@ -104,10 +117,15 @@ static void stopped_deleted_and_never_started_alarms_are_not_called(void) {
   const ID stopped = create((FP)record);
   const ID deleted = create((FP)record);
   const ID never_started = create((FP)record);
-  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(stopped, ALARM_MS));
-  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(deleted, ALARM_MS));
-  TEST_ASSERT_EQUAL(E_OK, tk_stp_alm(stopped));
-  TEST_ASSERT_EQUAL(E_OK, tk_del_alm(deleted));
+  s_first_error = E_OK;
+  UINT intsts;
+  DI(intsts);
+  note(tk_sta_alm(stopped, ALARM_MS));
+  note(tk_sta_alm(deleted, ALARM_MS));
+  note(tk_stp_alm(stopped));
+  note(tk_del_alm(deleted));
+  EI(intsts);
+  TEST_ASSERT_EQUAL(E_OK, s_first_error);
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(WATCH_MS));
   TEST_ASSERT_EQUAL(E_OK, tk_del_alm(stopped));
   TEST_ASSERT_EQUAL(E_OK, tk_del_alm(never_started));
@@ -223,8 +241,11 @@ static void alarm_handler_starts_itself_again_from_timer_trap(void) {
 }
 
 // A handler in the timer trap stops another alarm that is due later. The
-// stopper has the lower ID, so it stops the target before the scan reaches it
-// even when a stalled host makes both due in the same tick.
+// stopper is started first, with the shorter time, and both starts are made
+// with interrupts off, so the target is never due before the stopper whatever
+// time a stalled host takes between the starts. The stopper has the lower ID,
+// so it stops the target before the scan reaches it even when a stalled host
+// makes both due in the same tick.
 static ID s_target;
 static volatile BOOL s_stopper_done;
 static volatile ER s_stop_result;
@@ -241,8 +262,13 @@ static void alarm_handler_stops_another_alarm_from_timer_trap(void) {
   s_stop_result = E_SYS;
   const ID stopper = create((FP)stop_target);
   s_target = create((FP)record);
-  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(s_target, ALARM_MS));
-  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(stopper, 10));
+  s_first_error = E_OK;
+  UINT intsts;
+  DI(intsts);
+  note(tk_sta_alm(stopper, 10));
+  note(tk_sta_alm(s_target, ALARM_MS));
+  EI(intsts);
+  TEST_ASSERT_EQUAL(E_OK, s_first_error);
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_stopper_done, 1000));
   T_RALM ralm = {.lfttim = 77, .almstat = 0x55};
   const ER ref_result = tk_ref_alm(s_target, &ralm);
@@ -306,6 +332,8 @@ static void tk_ref_alm_reports_state_and_time_left_in_task_and_handler(void) {
 }
 
 // A second start with another time replaces the first, whichever is longer.
+// The four starts are made with interrupts off, so that a stalled host cannot
+// let `later` come due before its time is replaced.
 static volatile UINT s_counts[2];
 
 // exinf is the index of the counter.
@@ -319,10 +347,15 @@ static void tk_sta_alm_replaces_the_time_of_a_started_alarm(void) {
   s_counts[1] = 0;
   const ID sooner = create_with((FP)count_calls, (void *)0);
   const ID later = create_with((FP)count_calls, (void *)1);
-  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(sooner, 10000));
-  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(later, ALARM_MS));
-  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(sooner, ALARM_MS));
-  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(later, 10000));
+  s_first_error = E_OK;
+  UINT intsts;
+  DI(intsts);
+  note(tk_sta_alm(sooner, 10000));
+  note(tk_sta_alm(later, ALARM_MS));
+  note(tk_sta_alm(sooner, ALARM_MS));
+  note(tk_sta_alm(later, 10000));
+  EI(intsts);
+  TEST_ASSERT_EQUAL(E_OK, s_first_error);
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_counts[0] >= 1, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(WATCH_MS));
   TEST_ASSERT_EQUAL(E_OK, tk_del_alm(sooner));
