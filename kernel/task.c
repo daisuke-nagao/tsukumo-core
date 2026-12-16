@@ -90,12 +90,12 @@ static void reset_tcb(TCB *tcb) {
   tkmc_init_list_head(&tcb->held_mtx);
 }
 
-// Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk()
-// and tk_ter_tsk(), none of which accepts TSK_SELF. From a task, with
-// interrupts on or off, 0 names the calling task, which none of them may act
-// on: E_OBJ, as CHECK_TSKID of the reference implementation returns. An ISR and
-// the code before the first task have no task of their own, so there 0 is out
-// of range: E_ID.
+// Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk(),
+// tk_ter_tsk(), tk_sus_tsk(), tk_rsm_tsk() and tk_frsm_tsk(), none of which
+// accepts TSK_SELF. From a task, with interrupts on or off, 0 names the calling
+// task, which none of them may act on: E_OBJ, as CHECK_TSKID of the reference
+// implementation returns. An ISR and the code before the first task have no
+// task of their own, so there 0 is out of range: E_ID.
 static ER check_tskid(ID tskid) {
   if (tskid == TSK_SELF && current != NULL && !tkmc_in_isr()) {
     return E_OBJ;
