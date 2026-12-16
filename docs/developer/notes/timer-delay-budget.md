@@ -47,6 +47,10 @@ suites count instructions, for this note and the other measurement notes.
   most, in `minsizerel` (see [mutex-di-budget.md](mutex-di-budget.md)).
   `qemu-mutex-cost` measures it, and holds that last case to the budget in
   optimized builds only.
+- The scan of the alarm handler table adds 267 instructions to every call in
+  `debug` and 56 in `minsizerel`. The largest call measured with it is 29275
+  instructions (94%), the `TA_FIRST` case in `debug`, with 1975 to spare (see
+  the [measurement record](#measurement-record)).
 
 ## The budget
 
@@ -55,12 +59,12 @@ is `BUDGET_INSTRUCTIONS` in [test/cost.h](../../../test/cost.h), a tenth of a
 kernel tick at the default instruction-clock shift of 5. The cost suites
 count only the instructions in the handler. Trap entry, register saves,
 `schedule()` and task switches are outside the measurement, and so are the
-cyclic handlers that the handler calls: the cases create none, so only the
-scan of the empty cyclic handler table is counted. The suites that measure the
-timer handler (`mutex-cost`, `mbf-cost`, `timer-cost` and `timer-cost-max`)
-link the cyclic handler module for that scan, which the kernel leaves out of an
-application that calls none of its APIs (`cost-suite-links-cyclic-*` checks
-it).
+cyclic and alarm handlers that the handler calls: the cases create none, so
+only the scans of the empty cyclic and alarm handler tables are counted. The
+suites that measure the timer handler (`mutex-cost`, `mbf-cost`, `timer-cost`
+and `timer-cost-max`) link the cyclic and alarm handler modules for those
+scans, which the kernel leaves out of an application that calls none of their
+APIs (`cost-suite-links-cyclic-*` and `cost-suite-links-alarm-*` check it).
 
 The budget is that count at any `-icount` shift. The handler spends the same
 instructions at any shift, and the shift only changes how many a tick holds.
@@ -349,6 +353,21 @@ the maximum lateness the original handler could handle within its budget.
   passed their budgets in all eight presets and in `debug-const-off`. The
   largest call is now 28756 instructions (92%), the `TA_FIRST` case in `debug`,
   and the largest with message buffer senders 27749 (89%).
+- On 2026-12-16 (JST) the handler began to scan the alarm handler table after
+  the cyclic handler table (`tkmc_run_alarm_handlers()`). The cost suites
+  create no alarm handler, so the scan walks 8 empty slots. The four suites that
+  measure the handler were run in `debug` and `minsizerel` with the call and
+  with the call taken out of `kernel/timer.c` (the suites still link the alarm
+  module). Every measured call of the handler took 267 more instructions in
+  `debug` and 56 more in `minsizerel` with the scan: the cases of
+  `timer-cost` and `timer-cost-max`, the time-out cases of `mbf-cost` and the
+  timer cases of `mutex-cost`. The counts of `tk_snd_mbf()`, `tk_rcv_mbf()` and
+  the mutex calls, which do not run the handler, did not change. The suites
+  passed their budgets, `qemu-mutex-cost` with the exception above
+  (35139 in `debug` with every task timed). The largest call is now 29275
+  instructions (94%), the `TA_FIRST` case in `debug`, 29008 without the alarm
+  scan; in `minsizerel` it is 9587 (31%). The tables of this note keep the
+  counts from before.
 
 ## Single-sample measurements
 
