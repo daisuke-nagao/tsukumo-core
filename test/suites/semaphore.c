@@ -447,7 +447,10 @@ static void tk_ref_sem_reports_waiting_task_and_count(void) {
   ER served_result = tk_ref_sem(semid, &served);
   ER deleted = tk_del_sem(semid);
   test_join_expect(1);
-  T_RSEM gone = {.exinf = NULL, .wtsk = -1, .semcnt = -1};
+  // tk_del_sem() leaves a deleted semaphore with no extended information, so
+  // this packet starts with another value to show a write.
+  static int unwritten;
+  T_RSEM gone = {.exinf = &unwritten, .wtsk = -1, .semcnt = -1};
   ER gone_result = tk_ref_sem(semid, &gone);
 
   TEST_ASSERT_EQUAL(E_OK, idle_result);
@@ -468,7 +471,7 @@ static void tk_ref_sem_reports_waiting_task_and_count(void) {
 
   // A semaphore that is gone is refused, and the packet is left alone.
   TEST_ASSERT_EQUAL(E_NOEXS, gone_result);
-  TEST_ASSERT_NULL(gone.exinf);
+  TEST_ASSERT_EQUAL_PTR(&unwritten, gone.exinf);
   TEST_ASSERT_EQUAL(-1, gone.wtsk);
   TEST_ASSERT_EQUAL(-1, gone.semcnt);
 }

@@ -400,7 +400,10 @@ static void tk_ref_flg_reports_waiting_task_and_pattern(void) {
   ER woken_result = tk_ref_flg(flgid, &woken);
   ER deleted = tk_del_flg(flgid);
   test_join_expect(1);
-  T_RFLG gone = {.exinf = NULL, .wtsk = -1, .flgptn = 0};
+  // tk_del_flg() leaves a deleted flag with no extended information and the
+  // pattern 0, so this packet starts with other values to show a write.
+  static int unwritten;
+  T_RFLG gone = {.exinf = &unwritten, .wtsk = -1, .flgptn = 0x5a5a5a5a};
   ER gone_result = tk_ref_flg(flgid, &gone);
 
   TEST_ASSERT_EQUAL(E_OK, idle_result);
@@ -420,9 +423,9 @@ static void tk_ref_flg_reports_waiting_task_and_pattern(void) {
 
   // A flag that is gone is refused, and the packet is left alone.
   TEST_ASSERT_EQUAL(E_NOEXS, gone_result);
-  TEST_ASSERT_NULL(gone.exinf);
+  TEST_ASSERT_EQUAL_PTR(&unwritten, gone.exinf);
   TEST_ASSERT_EQUAL(-1, gone.wtsk);
-  TEST_ASSERT_EQUAL_HEX32(0, gone.flgptn);
+  TEST_ASSERT_EQUAL_HEX32(0x5a5a5a5a, gone.flgptn);
 }
 
 static const test_case_t s_cases[] = {

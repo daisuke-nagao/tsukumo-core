@@ -286,7 +286,9 @@ static void tk_ref_mbx_reports_waiting_task_and_next_message(void) {
   T_RMBX drained = {.exinf = NULL, .wtsk = -1, .pk_msg = &unwritten};
   ER drained_result = tk_ref_mbx(mbxid, &drained);
   ER deleted = tk_del_mbx(mbxid);
-  T_RMBX gone = {.exinf = NULL, .wtsk = -1, .pk_msg = &unwritten};
+  // tk_del_mbx() leaves a deleted mailbox with no extended information, so
+  // exinf starts with another value to show a write.
+  T_RMBX gone = {.exinf = &unwritten, .wtsk = -1, .pk_msg = &unwritten};
   ER gone_result = tk_ref_mbx(mbxid, &gone);
 
   TEST_ASSERT_EQUAL(E_OK, idle_result);
@@ -312,7 +314,7 @@ static void tk_ref_mbx_reports_waiting_task_and_next_message(void) {
 
   // A mailbox that is gone is refused, and the packet is left alone.
   TEST_ASSERT_EQUAL(E_NOEXS, gone_result);
-  TEST_ASSERT_NULL(gone.exinf);
+  TEST_ASSERT_EQUAL_PTR(&unwritten, gone.exinf);
   TEST_ASSERT_EQUAL(-1, gone.wtsk);
   TEST_ASSERT_EQUAL_PTR(&unwritten, gone.pk_msg);
 }
