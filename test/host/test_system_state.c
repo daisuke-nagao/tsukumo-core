@@ -346,25 +346,40 @@ test_tk_rot_rdq_moves_first_task_to_end_of_queue_once_per_call(void) {
 
 // The running task is not at the best priority while a better task is ready
 // and the switch to it has not happened. TPRI_RUN still names the running
-// task's priority.
+// task's priority, and for an ISR the priority of the task it interrupted.
 static void
-test_tk_rot_rdq_with_tpri_run_rotates_queue_of_running_task_not_best_queue(
+test_tk_rot_rdq_with_tpri_run_rotates_queue_of_running_task_not_best_queue_in_every_context(
     void) {
-  const ID running = host_make_task(HOST_LOW_PRIORITY);
-  const ID peer = host_make_task(HOST_LOW_PRIORITY);
-  host_set_current(running);
-  const ID better = host_make_task(HOST_HIGH_PRIORITY);
-  const ID better_peer = host_make_task(HOST_HIGH_PRIORITY);
+  for (UINT i = 0; i < HOST_COUNT(CONTEXTS); ++i) {
+    const context_t *context = &CONTEXTS[i];
+    host_reset();
+    const ID running = host_make_task(HOST_LOW_PRIORITY);
+    const ID peer = host_make_task(HOST_LOW_PRIORITY);
+    host_set_current(running);
+    const ID better = host_make_task(HOST_HIGH_PRIORITY);
+    const ID better_peer = host_make_task(HOST_HIGH_PRIORITY);
 
-  TEST_ASSERT_EQUAL_INT(E_OK, tk_rot_rdq(TPRI_RUN));
+    const host_context_t entered =
+        host_enter(context->in_isr, context->interrupts_off);
+    const ER ercd = tk_rot_rdq(TPRI_RUN);
+    const BOOL enabled = host_interrupts_enabled();
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(entered);
 
-  TEST_ASSERT_EQUAL_PTR(host_tcb(peer), host_first_ready(HOST_LOW_PRIORITY));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(running), host_last_ready(HOST_LOW_PRIORITY));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(better), host_first_ready(HOST_HIGH_PRIORITY));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(better_peer),
-                        host_last_ready(HOST_HIGH_PRIORITY));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(better), next);
-  host_check_kernel_queues();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, ercd, context->name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(
+        host_tcb(peer), host_first_ready(HOST_LOW_PRIORITY), context->name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(
+        host_tcb(running), host_last_ready(HOST_LOW_PRIORITY), context->name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(
+        host_tcb(better), host_first_ready(HOST_HIGH_PRIORITY), context->name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(better_peer),
+                                  host_last_ready(HOST_HIGH_PRIORITY),
+                                  context->name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(better), next, context->name);
+    assert_context_kept(context, enabled, in_isr);
+    host_check_kernel_queues();
+  }
 }
 
 // A ceiling mutex raises its holder above its base priority. TPRI_RUN names
@@ -724,7 +739,7 @@ void run_system_state_tests(void) {
   RUN_TEST(test_tk_ref_sys_refuses_null_packet_with_e_par_in_every_context);
   RUN_TEST(test_tk_rot_rdq_moves_first_task_to_end_of_queue_once_per_call);
   RUN_TEST(
-      test_tk_rot_rdq_with_tpri_run_rotates_queue_of_running_task_not_best_queue);
+      test_tk_rot_rdq_with_tpri_run_rotates_queue_of_running_task_not_best_queue_in_every_context);
   RUN_TEST(
       test_tk_rot_rdq_with_tpri_run_rotates_queue_of_current_priority_not_base_priority);
   RUN_TEST(
