@@ -156,3 +156,35 @@ ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Deletes a fixed-size memory pool.
+ *
+ * The buffer is the application's again, and the kernel does not touch it:
+ * blocks that tasks still hold are not tracked and need not be returned.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_CTX in an ISR, then
+ * E_NOEXS if the pool does not exist. A refusal changes nothing.
+ */
+ER tk_del_mpf(ID mpfid) {
+  if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
+    return E_ID;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  MPFCB *mpfcb = &tkmc_mpfcbs[mpfid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mpfcb->mpfid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  mpfcb->mpfid = mpfid | TKMC_NOEXS_MASK;
+  tkmc_list_add_tail(&mpfcb->free_link, &tkmc_free_mpfcb);
+
+  EI(intsts);
+  return E_OK;
+}
