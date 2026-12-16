@@ -32,10 +32,11 @@ TCB *next = NULL;
 
 /*
  * Defaults of the calls that the task code makes into the semaphore, message
- * buffer and mutex modules. The modules are linked only when the application
- * calls one of their APIs (see tkmc_init_flgcb() in start.c), and these weak
- * definitions let task.c refer to them without linking them: when a module is
- * linked, its strong definition replaces the default here.
+ * buffer, variable-size memory pool and mutex modules. The modules are linked
+ * only when the application calls one of their APIs (see tkmc_init_flgcb() in
+ * start.c), and these weak definitions let task.c refer to them without
+ * linking them: when a module is linked, its strong definition replaces the
+ * default here.
  *
  * Without a module, no task waits for its objects and no task holds a mutex,
  * so the calls that follow a wait or a release have nothing to do, and the
@@ -736,9 +737,10 @@ ER tk_ter_tsk(ID tskid) {
   } else {
     if (tkmc_is_waiting(tcb)) {
       // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
-      // others back (a semaphore request, a message of a message buffer) lets
-      // them go on. The task is ready for a moment, or suspended if it was
-      // waiting and suspended, and is taken off its ring below.
+      // others back (a semaphore request, a message of a message buffer, a
+      // request for a block of a variable-size memory pool) lets them go on.
+      // The task is ready for a moment, or suspended if it was waiting and
+      // suspended, and is taken off its ring below.
       tkmc_complete_wait(tcb, E_RLWAI);
     }
     tkmc_list_del(&tcb->head);
@@ -766,6 +768,8 @@ ER tk_ter_tsk(ID tskid) {
  * - Leaves the task's queued wakeup requests for its next tk_slp_tsk().
  * - Releasing the first sender of a message buffer sends the messages behind
  *   it that fit, with interrupts disabled (see tkmc_complete_wait()).
+ * - Releasing the first waiter of a variable-size memory pool gives the
+ *   waiters behind it the blocks that the free memory holds, in the same way.
  *
  * Parameters:
  * - tskid: Task ID of the task to be released.
