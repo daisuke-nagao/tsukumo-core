@@ -272,6 +272,87 @@ tk_get_mpl_returns_e_ok_and_block_of_released_area_to_waiting_task(void) {
   }
 }
 
+// A child that waits for a block and keeps its own record, so that two children
+// can wait for the same pool.
+typedef struct {
+  SZ asked;
+  TMO limit;
+  void *block;
+  volatile INT result;
+  volatile BOOL interrupts_on;
+} waiter_t;
+
+static void get_block_into_waiter(void *arg) {
+  waiter_t *const waiter = arg;
+  waiter->result =
+      tk_get_mpl(s_mplid, waiter->asked, &waiter->block, waiter->limit);
+  waiter->interrupts_on = test_irq_enabled();
+  test_checkpoint();
+}
+
+// The first waiter has the first claim on memory, so the second child waits
+// behind the first although the free area holds its block. When the time limit
+// of the first child runs out, in the timer interrupt, the pool gives the free
+// area to the second child at once: it gets E_OK and the block, and runs on
+// with interrupts enabled. The case does not touch the pool until then, so
+// nothing else could have served the second child. The limit is long enough
+// that a stalled host cannot run it out before the second child waits.
+enum { FIRST_LIMIT_MS = 200, TOO_BIG_BYTES = 120 };
+_Static_assert(
+    TOO_BIG_BYTES > HELD_BYTES && TOO_BIG_BYTES <= POOL_BYTES - UNIT,
+    "more than the area that goes back holds, and less than the pool "
+    "can ever hold");
+
+static void
+tk_get_mpl_gives_free_area_to_next_waiter_when_first_waiter_times_out(void) {
+  void *block[HELD];
+  make_full_pool(block);
+  waiter_t first = {.asked = TOO_BIG_BYTES,
+                    .limit = FIRST_LIMIT_MS,
+                    .block = &s_no_block,
+                    .result = RESULT_UNSET};
+  waiter_t second = {.asked = HELD_BYTES,
+                     .limit = WAIT_LIMIT_MS,
+                     .block = &s_no_block,
+                     .result = RESULT_UNSET};
+
+  const ID first_child =
+      test_spawn(get_block_into_waiter, CHILD_PRIORITY, &first);
+  void *const freed = block[0];
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(s_mplid, freed));
+  block[0] = NULL;
+  check_pool(s_mplid, first_child, HELD_BYTES, HELD_BYTES,
+             "the first child waits on");
+
+  const ID second_child =
+      test_spawn(get_block_into_waiter, CHILD_PRIORITY, &second);
+  T_RTSK waiting;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(second_child, &waiting));
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, waiting.tskstat);
+  TEST_ASSERT_EQUAL_HEX32(TTW_MPL, waiting.tskwait);
+  check_pool(s_mplid, first_child, HELD_BYTES, HELD_BYTES,
+             "the second child waits behind the first");
+
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(FIRST_LIMIT_MS + 100));
+
+  const INT first_result = first.result;
+  void *const first_got = first.block;
+  const BOOL first_interrupts_on = first.interrupts_on;
+  const INT second_result = second.result;
+  void *const second_got = second.block;
+  const BOOL second_interrupts_on = second.interrupts_on;
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL(E_TMOUT, first_result);
+  TEST_ASSERT_EQUAL_PTR(&s_no_block, first_got);
+  TEST_ASSERT_TRUE(first_interrupts_on);
+  TEST_ASSERT_EQUAL(E_OK, second_result);
+  TEST_ASSERT_EQUAL_PTR(freed, second_got);
+  TEST_ASSERT_TRUE(second_interrupts_on);
+  check_free(s_mplid, 0, 0, "the second child holds the area");
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(s_mplid, second_got));
+  give_back_blocks_and_delete_pool(block);
+}
+
 // A wait that nobody ends returns E_TMOUT, and not before its time limit. Only
 // a lower bound is checked: a stalled host makes the wait longer, never
 // shorter. The call writes nothing, and leaves the pool with no waiter.
@@ -443,6 +524,7 @@ tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address_in_32_bits(void) {
 static const test_case_t s_cases[] = {
     CASE(memory_pool_hands_out_blocks_inside_buffer_and_merges_them_back),
     CASE(tk_get_mpl_returns_e_ok_and_block_of_released_area_to_waiting_task),
+    CASE(tk_get_mpl_gives_free_area_to_next_waiter_when_first_waiter_times_out),
     CASE(tk_get_mpl_times_out_not_before_limit_and_leaves_pointer),
     CASE(tk_get_mpl_returns_e_rlwai_after_tk_rel_wai_and_leaves_pointer),
     CASE(tk_get_mpl_returns_e_dlt_after_tk_del_mpl_and_leaves_pointer),
