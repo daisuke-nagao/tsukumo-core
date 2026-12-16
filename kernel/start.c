@@ -6,6 +6,7 @@
 
 #include <tk/tkernel.h>
 
+#include "alarm.h"
 #include "cyclic.h"
 #include "dispatch.h"
 #include "event_flag.h"
@@ -39,6 +40,7 @@ __attribute__((weak)) void tkmc_init_semcb(void) {}
 __attribute__((weak)) void tkmc_init_mbfcb(void) {}
 __attribute__((weak)) void tkmc_init_mtxcb(void) {}
 __attribute__((weak)) void tkmc_init_cyccb(void) {}
+__attribute__((weak)) void tkmc_init_almcb(void) {}
 __attribute__((weak)) void tkmc_init_intctl(void) {}
 
 /*
@@ -83,6 +85,7 @@ void tkmc_start(int a0, const void *dtb) {
   tkmc_init_mbfcb();
   tkmc_init_mtxcb();
   tkmc_init_cyccb();
+  tkmc_init_almcb();
   tkmc_init_intctl();
 
   /* create tkmc_ini_tsk */

@@ -85,7 +85,9 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 #define CFN_MAX_CYCID 4
 #endif
 /* Maximum number of alarm handlers */
-// #define CFN_MAX_ALMID 8
+#ifndef CFN_MAX_ALMID
+#define CFN_MAX_ALMID 8
+#endif
 /* Maximum number of subsystems */
 // #define CFN_MAX_SSYID      // Undefined
 /* Maximum number of subsystem priorities */

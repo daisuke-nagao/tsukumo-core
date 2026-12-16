@@ -14,6 +14,7 @@
 void setUp(void) { host_reset(); }
 void tearDown(void) {}
 
+void run_alarm_tests(void);
 void run_cyclic_tests(void);
 void run_errno_tests(void);
 void run_event_flag_tests(void);
@@ -42,6 +43,7 @@ void run_wait_context_tests(void);
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   UNITY_BEGIN();
+  run_alarm_tests();
   run_cyclic_tests();
   run_errno_tests();
   run_event_flag_tests();

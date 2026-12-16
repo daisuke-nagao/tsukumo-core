@@ -193,6 +193,15 @@ extern ER tk_sta_cyc(ID cycid);
 extern ER tk_stp_cyc(ID cycid);
 extern ER tk_ref_cyc(ID cycid, T_RCYC *pk_rcyc);
 
+typedef struct T_CALM {
+  void *exinf; /* Extended information */
+  ATR almatr;  /* Alarm handler attribute */
+  FP almhdr;   /* Alarm handler address */
+} T_CALM;
+
+extern ID tk_cre_alm(CONST T_CALM *pk_calm);
+extern ER tk_del_alm(ID almid);
+
 typedef struct T_DINT {
   ATR intatr; /* Interrupt handler attribute */
   FP inthdr;  /* Interrupt handler address */

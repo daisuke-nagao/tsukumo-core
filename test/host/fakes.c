@@ -516,6 +516,7 @@ void host_take_snapshot(host_snapshot_t *s) {
   memcpy(s->mtxs, tkmc_mtxcbs, sizeof(s->mtxs));
   memcpy(s->free_mtx, &tkmc_free_mtxcb, sizeof(s->free_mtx));
   memcpy(s->cycs, tkmc_cyccbs, sizeof(s->cycs));
+  memcpy(s->alms, tkmc_almcbs, sizeof(s->alms));
   s->current = current;
   s->next = next;
   s->switch_requests = host_write_count(HOST_MSIP);
@@ -537,6 +538,7 @@ void host_assert_unchanged(const host_snapshot_t *s, const char *what) {
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->free_mtx, &tkmc_free_mtxcb,
                                    sizeof(s->free_mtx), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->cycs, tkmc_cyccbs, sizeof(s->cycs), what);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->alms, tkmc_almcbs, sizeof(s->alms), what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->current, current, what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->next, next, what);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(s->switch_requests,
@@ -575,6 +577,7 @@ void host_reset(void) {
   tkmc_init_mbfcb();
   tkmc_init_mtxcb();
   tkmc_init_cyccb();
+  tkmc_init_almcb();
   tkmc_init_intctl();
   tkmc_init_timer();
   tkmc_start_timer(); // Sets the first timer compare value, as the kernel does
