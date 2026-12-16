@@ -8,6 +8,7 @@
 
 #include "context.h"
 #include "object_id.h"
+#include "task.h"
 
 // <stdint.h> is out of reach (-nostdinc), and the pointers of the PC tests are
 // wider than UW: the arithmetic on addresses is done at their width.
@@ -116,4 +117,42 @@ ID tk_cre_mpf(CONST T_CMPF *pk_cmpf) {
 
   EI(intsts);
   return mpfid;
+}
+
+/**
+ * @brief Refers to the state of a fixed-size memory pool.
+ *
+ * Writes into pk_rmpf: exinf as created; wtsk, the first task waiting for a
+ * block, or 0; and frbcnt, the number of free blocks. One of the two is 0.
+ * Not a wait call: a task with interrupts disabled, and the start-up code
+ * before the first task, may call it.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rmpf,
+ * then E_CTX in an ISR, then E_NOEXS if the pool does not exist. A refusal
+ * writes nothing into pk_rmpf.
+ */
+ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf) {
+  if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
+    return E_ID;
+  }
+  if (pk_rmpf == NULL) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  const MPFCB *mpfcb = &tkmc_mpfcbs[mpfid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mpfcb->mpfid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  pk_rmpf->exinf = mpfcb->exinf;
+  pk_rmpf->wtsk = tkmc_first_waiter_id(&mpfcb->wait_queue);
+  pk_rmpf->frbcnt = mpfcb->frbcnt;
+  EI(intsts);
+  return E_OK;
 }

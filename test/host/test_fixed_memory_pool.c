@@ -6,7 +6,7 @@
 
 // Fixed-size memory pools: creation (argument precedence, the attributes and
 // the sizes and addresses that are accepted or refused, the contexts in which
-// the call is permitted).
+// the call is permitted), and the state a pool reports.
 
 #include <limits.h>
 #include <stdint.h>
@@ -63,17 +63,47 @@ static void exhaust_pools(void) {
   }
 }
 
-// A created pool holds what the packet gave, has handed out nothing, and is off
-// the list of free control blocks.
+// A packet that holds values the kernel never reports, so that a refused call
+// that writes to it, and an accepted call that leaves a field out, both show.
+static int s_unwritten;
+
+static T_RMPF unwritten_state(void) {
+  return (T_RMPF){.exinf = &s_unwritten, .wtsk = -1, .frbcnt = -1};
+}
+
+static void assert_unwritten(const T_RMPF *state, const char *where) {
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, state->exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(-1, state->wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(-1, state->frbcnt, where);
+}
+
+// Refers to the pool, and checks what it reports and that the call changed
+// nothing and left interrupts as they were.
+static void check_state(ID mpfid, void *exinf, ID wtsk, SZ frbcnt,
+                        const char *where) {
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  const BOOL interrupts = host_interrupts_enabled();
+  T_RMPF state = unwritten_state();
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_mpf(mpfid, &state), where);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(interrupts, host_interrupts_enabled(), where);
+  host_assert_unchanged(&before, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(exinf, state.exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(wtsk, state.wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(frbcnt, state.frbcnt, where);
+}
+
+// A created pool reports the extended information it was given, every block
+// free and no task waiting. The control block holds the rest of the packet, has
+// handed out nothing, and is off the list of free control blocks.
 static void check_created_fields(ID mpfid, const T_CMPF *pk) {
+  check_state(mpfid, pk->exinf, 0, pk->mpfcnt, "a created pool");
   const MPFCB *mpfcb = &tkmc_mpfcbs[mpfid - 1];
   TEST_ASSERT_EQUAL(mpfid, mpfcb->mpfid);
-  TEST_ASSERT_EQUAL_PTR(pk->exinf, mpfcb->exinf);
   TEST_ASSERT_EQUAL_HEX(pk->mpfatr, mpfcb->mpfatr);
   TEST_ASSERT_EQUAL(pk->mpfcnt, mpfcb->mpfcnt);
   TEST_ASSERT_EQUAL(pk->blfsz, mpfcb->blfsz);
   TEST_ASSERT_EQUAL_PTR(pk->bufptr, mpfcb->bufptr);
-  TEST_ASSERT_EQUAL(pk->mpfcnt, mpfcb->frbcnt);
   TEST_ASSERT_EQUAL(0, mpfcb->carved);
   TEST_ASSERT_NULL(mpfcb->freelist);
   TEST_ASSERT_FALSE(host_in_queue(&tkmc_free_mpfcb, &mpfcb->free_link));
@@ -282,6 +312,100 @@ static void test_tk_cre_mpf_returns_ids_in_order_and_refuses_when_full(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// tk_ref_mpf().
+
+// The checks come in this order: the ID, the packet, the context, and then
+// whether the pool exists. Each row also has every later failure present. A
+// refused call writes nothing to the packet and changes nothing.
+static void
+test_tk_ref_mpf_checks_id_then_packet_then_context_then_existence(void) {
+  enum { EXISTING = 1, MISSING = 2 };
+  static const struct {
+    const char *name;
+    ID mpfid;
+    BOOL null_packet;
+    BOOL in_isr;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, TRUE, E_ID},
+      {"an ID above the limit", CFN_MAX_MPFID + 1, TRUE, TRUE, E_ID},
+      {"ID 0 with a packet", 0, FALSE, TRUE, E_ID},
+      {"a NULL packet", MISSING, TRUE, TRUE, E_PAR},
+      {"a missing pool in an ISR", MISSING, FALSE, TRUE, E_CTX},
+      {"an existing pool in an ISR", EXISTING, FALSE, TRUE, E_CTX},
+      {"a pool that was never created", MISSING, FALSE, FALSE, E_NOEXS},
+  };
+  TEST_ASSERT_EQUAL(EXISTING, create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT,
+                                          BLOCK_BYTES, s_pools[0]));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_context_t context = {0};
+    if (rows[i].in_isr) {
+      context = host_enter(TRUE, FALSE);
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    T_RMPF state = unwritten_state();
+
+    const ER result =
+        tk_ref_mpf(rows[i].mpfid, rows[i].null_packet ? NULL : &state);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    host_assert_unchanged(&before, where);
+    assert_unwritten(&state, where);
+    if (rows[i].in_isr) {
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_in_isr(), where);
+      host_leave(context);
+    }
+  }
+  host_check_kernel_state();
+}
+
+// Two pools that differ in every field the call reports, referred to in turn,
+// so that the call reads the pool it is given.
+static void
+test_tk_ref_mpf_reports_extended_information_and_free_blocks_of_each_pool(
+    void) {
+  static int other_info;
+  const T_CMPF first =
+      packet(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES, s_pools[0]);
+  const T_CMPF second = {.exinf = &other_info,
+                         .mpfatr = TA_USERBUF | TA_TPRI,
+                         .mpfcnt = 1,
+                         .blfsz = LINK_BYTES,
+                         .bufptr = s_pools[1]};
+  ID first_id = tk_cre_mpf(&first);
+  ID second_id = tk_cre_mpf(&second);
+  TEST_ASSERT_GREATER_THAN(0, first_id);
+  TEST_ASSERT_GREATER_THAN(0, second_id);
+
+  check_state(first_id, &s_extended_info, 0, BLOCK_COUNT, "the first pool");
+  check_state(second_id, &other_info, 0, 1, "the second pool");
+  check_state(first_id, &s_extended_info, 0, BLOCK_COUNT, "the first again");
+  host_check_kernel_state();
+}
+
+// tk_ref_mpf() is not a wait call: the start-up code may call it before the
+// first task, and a task with interrupts disabled, which stay disabled.
+static void test_tk_ref_mpf_allows_no_current_task_and_task_di(void) {
+  ID mpfid =
+      create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES, s_pools[0]);
+  TEST_ASSERT_NULL(current);
+  check_state(mpfid, &s_extended_info, 0, BLOCK_COUNT, "no current task");
+
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  UINT intsts = 0;
+  DI(intsts);
+  T_RMPF state = unwritten_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mpf(mpfid, &state));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(BLOCK_COUNT, state.frbcnt);
+  EI(intsts);
+  host_check_kernel_state();
+}
+
 void run_fixed_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpf_checks_arguments_before_isr_and_limit);
@@ -290,4 +414,8 @@ void run_fixed_memory_pool_tests(void) {
   RUN_TEST(test_tk_cre_mpf_rejects_bad_sizes_and_addresses);
   RUN_TEST(test_tk_cre_mpf_allows_task_di_and_restores_disabled_state);
   RUN_TEST(test_tk_cre_mpf_returns_ids_in_order_and_refuses_when_full);
+  RUN_TEST(test_tk_ref_mpf_checks_id_then_packet_then_context_then_existence);
+  RUN_TEST(
+      test_tk_ref_mpf_reports_extended_information_and_free_blocks_of_each_pool);
+  RUN_TEST(test_tk_ref_mpf_allows_no_current_task_and_task_di);
 }
