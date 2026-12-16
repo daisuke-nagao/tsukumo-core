@@ -4,13 +4,17 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Tests of event flags (tk_cre_flg, tk_wai_flg, tk_set_flg).
+// Tests of event flags (tk_cre_flg, tk_del_flg, tk_ref_flg, tk_wai_flg,
+// tk_set_flg).
 //
-// Event flags cannot be deleted, so every case that creates one leaks it, and
-// the kernel has 16. This suite creates ten.
+// Every case creates and deletes its own flags. A case that stops at a failed
+// assert leaves its flag behind, and the kernel has 16.
 //
 // The cases that block run a child at priority 5, below the case (4): the child
 // only starts once the case has blocked in tk_wai_flg(), and then sets bits.
+// The cases that delete a flag with waiters, or refer to one, run the waiters
+// at priority 2 and 3, above the case: they are blocked in tk_wai_flg() when
+// test_spawn() returns.
 
 #include <sys/interrupt.h>
 #include <tk/tkernel.h>
@@ -23,11 +27,16 @@ enum {
   CHILD_WAIT_MS = 2000,
   TIMEOUT_MS = 50,
   SETTER_PRIORITY = 5,
+  WAITER_PRIORITY = 2,
+  OTHER_WAITER_PRIORITY = 3,
   TIMEOUT_STARTUP_DELAY_MS = 10,
   TIMEOUT_SPIN_MS = 100
 };
 _Static_assert(SETTER_PRIORITY > TEST_CASE_PRIORITY,
                "the child must not run until the case blocks");
+_Static_assert(OTHER_WAITER_PRIORITY < TEST_CASE_PRIORITY,
+               "the waiters must preempt the case, to be blocked before it "
+               "deletes or refers to the flag");
 
 static ID create_flag(ATR attributes, UINT initial) {
   ID flgid = tk_cre_flg(
@@ -83,6 +92,8 @@ static void tk_wai_flg_poll_clears_and_reports_per_wait_mode(void) {
                                      &flgptn, TMO_POL));
   TEST_ASSERT_EQUAL(E_TMOUT,
                     tk_wai_flg(flgid, 0x00000008, TWF_ANDW, &flgptn, TMO_POL));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
 }
 
 // A wait with a time limit that nobody satisfies returns E_TMOUT, and not
@@ -97,6 +108,8 @@ static void tk_wai_flg_times_out_not_before_limit(void) {
       E_TMOUT, tk_wai_flg(flgid, 0x00000001, TWF_ORW, &flgptn, TIMEOUT_MS));
   TEST_ASSERT_GREATER_OR_EQUAL_UINT32(TIMEOUT_MS * TEST_MTIME_PER_MS,
                                       (UW)(test_mtime() - start));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
 }
 
 // What a bit-setting child does after the case has blocked.
@@ -137,6 +150,8 @@ static void tk_wai_flg_or_wait_wakes_on_one_bit_set_later(void) {
                     tk_wai_flg(flgid, 0x00000002, TWF_ORW, &flgptn, TMO_POL));
   TEST_ASSERT_EQUAL(E_OK,
                     tk_wai_flg(flgid, 0x00000004, TWF_ANDW, &flgptn, TMO_POL));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
 }
 
 // A blocked AND wait stays blocked while only some of its bits are set: the
@@ -160,6 +175,8 @@ static void tk_wai_flg_and_wait_blocks_until_all_bits_are_set(void) {
   TEST_ASSERT_EQUAL_HEX32(0x00000003, flgptn);
   TEST_ASSERT_EQUAL(E_TMOUT,
                     tk_wai_flg(flgid, 0xFFFFFFFF, TWF_ORW, &flgptn, TMO_POL));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
 }
 
 // A flag created with TA_WSGL accepts one waiter. The case waits first; the
@@ -188,6 +205,8 @@ static void tk_wai_flg_refuses_second_waiter_on_single_wait_flag(void) {
   // TWF_CLR cleared the whole pattern on the wake path too.
   TEST_ASSERT_EQUAL(E_TMOUT,
                     tk_wai_flg(flgid, 0xFFFFFFFF, TWF_ORW, &flgptn, TMO_POL));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
 }
 
 // A wait that times out while a task of higher priority is running: the waiter
@@ -229,6 +248,8 @@ static void tk_set_flg_after_wait_timeout_keeps_pattern(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_wai_flg(g_timed.flgid, 0x00000001,
                                      TWF_ANDW | TWF_CLR, &flgptn, TMO_POL));
   TEST_ASSERT_EQUAL_HEX32(0x00000001, flgptn);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(g_timed.flgid));
 }
 
 // Waiting on and setting a flag with an ID below the range are refused, and a
@@ -244,6 +265,8 @@ static void check_flag_calls_refused(ID bad_id) {
 
   TEST_ASSERT_EQUAL(E_OK, tk_wai_flg(flgid, ~0U, TWF_ORW, &flgptn, TMO_POL));
   TEST_ASSERT_EQUAL_HEX32(0x0000005A, flgptn);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
 }
 
 // These two cases come last: before the fix they read and may write the memory
@@ -270,6 +293,8 @@ static void tk_cre_flg_refuses_null_packet(void) {
   UINT output = 0;
   TEST_ASSERT_EQUAL(E_OK, tk_wai_flg(flgid, 0x1, TWF_ORW, &output, TMO_POL));
   TEST_ASSERT_EQUAL_HEX32(0x1, output);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
 }
 
 static void tk_wai_flg_with_null_output_neither_clears_nor_waits(void) {
@@ -295,6 +320,109 @@ static void tk_wai_flg_with_null_output_neither_clears_nor_waits(void) {
   UINT output = 0;
   TEST_ASSERT_EQUAL(E_OK, tk_wai_flg(flgid, 0x1, TWF_ORW, &output, TMO_POL));
   TEST_ASSERT_EQUAL_HEX32(0x1, output);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
+}
+
+// Deleting a flag ends the wait of every task that waits for it with E_DLT,
+// with or without a time limit, and leaves the output of each wait alone. The
+// waiters outrank the case, so each has run by the time tk_del_flg() returns:
+// the delete requests the task switch.
+typedef struct {
+  ID flgid;
+  TMO wait_ms;
+  volatile BOOL returned; // The wait ended with E_DLT and no output.
+} delete_wait_t;
+
+static delete_wait_t g_delete_forever;
+static delete_wait_t g_delete_timed;
+
+static void wait_for_deleted_flag(void *arg) {
+  delete_wait_t *wait = arg;
+  UINT flgptn = 0xdeadbeefU;
+  TEST_ASSERT_EQUAL(E_DLT, tk_wai_flg(wait->flgid, 0x00000001, TWF_ORW, &flgptn,
+                                      wait->wait_ms));
+  TEST_ASSERT_EQUAL_HEX32(0xdeadbeefU, flgptn);
+  wait->returned = TRUE;
+  test_checkpoint();
+}
+
+static void tk_del_flg_releases_waiters_with_e_dlt(void) {
+  ID flgid = create_flag(TA_TFIFO | TA_WMUL, 0);
+  g_delete_forever = (delete_wait_t){flgid, TMO_FEVR, FALSE};
+  g_delete_timed = (delete_wait_t){flgid, CHILD_WAIT_MS, FALSE};
+
+  test_spawn(wait_for_deleted_flag, WAITER_PRIORITY, &g_delete_forever);
+  test_spawn(wait_for_deleted_flag, OTHER_WAITER_PRIORITY, &g_delete_timed);
+  ER deleted = tk_del_flg(flgid);
+  BOOL ran_before_return = g_delete_forever.returned && g_delete_timed.returned;
+  test_join_expect(2);
+
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+  TEST_ASSERT_TRUE_MESSAGE(ran_before_return,
+                           "a waiter had not run when tk_del_flg() returned");
+
+  // The flag is gone, and its control block works again.
+  UINT flgptn = 0;
+  TEST_ASSERT_EQUAL(E_NOEXS,
+                    tk_wai_flg(flgid, 0x00000001, TWF_ORW, &flgptn, TMO_POL));
+  ID again = create_flag(TA_TFIFO | TA_WSGL, 0x00000001);
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_wai_flg(again, 0x00000001, TWF_ORW, &flgptn, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(again));
+}
+
+// tk_ref_flg() reports the extended information, the task at the head of the
+// wait queue and the pattern. The values are recorded before the flag is
+// deleted, which also ends a wait that a failed case left.
+static void wait_for_first_bit(void *arg) {
+  UINT flgptn = 0;
+  TEST_ASSERT_EQUAL(E_OK, tk_wai_flg((ID)(INT)arg, 0x00000001, TWF_ORW, &flgptn,
+                                     CHILD_WAIT_MS));
+  test_checkpoint();
+}
+
+static void tk_ref_flg_reports_waiting_task_and_pattern(void) {
+  static int marker;
+  ID flgid = tk_cre_flg(&(T_CFLG){
+      .exinf = &marker, .flgatr = TA_TFIFO | TA_WSGL, .iflgptn = 0x00000010});
+  TEST_ASSERT_GREATER_THAN(E_OK, flgid);
+
+  // Each packet starts with values the kernel never reports.
+  T_RFLG idle = {.exinf = NULL, .wtsk = -1, .flgptn = 0};
+  ER idle_result = tk_ref_flg(flgid, &idle);
+  ID waiter =
+      test_spawn(wait_for_first_bit, WAITER_PRIORITY, (void *)(INT)flgid);
+  T_RFLG waiting = {.exinf = NULL, .wtsk = -1, .flgptn = 0};
+  ER waiting_result = tk_ref_flg(flgid, &waiting);
+  ER set = tk_set_flg(flgid, 0x00000001);
+  T_RFLG woken = {.exinf = NULL, .wtsk = -1, .flgptn = 0};
+  ER woken_result = tk_ref_flg(flgid, &woken);
+  ER deleted = tk_del_flg(flgid);
+  test_join_expect(1);
+  T_RFLG gone = {.exinf = NULL, .wtsk = -1, .flgptn = 0};
+  ER gone_result = tk_ref_flg(flgid, &gone);
+
+  TEST_ASSERT_EQUAL(E_OK, idle_result);
+  TEST_ASSERT_EQUAL_PTR(&marker, idle.exinf);
+  TEST_ASSERT_EQUAL(0, idle.wtsk);
+  TEST_ASSERT_EQUAL_HEX32(0x00000010, idle.flgptn);
+
+  TEST_ASSERT_EQUAL(E_OK, waiting_result);
+  TEST_ASSERT_EQUAL(waiter, waiting.wtsk);
+  TEST_ASSERT_EQUAL_HEX32(0x00000010, waiting.flgptn);
+
+  TEST_ASSERT_EQUAL(E_OK, set);
+  TEST_ASSERT_EQUAL(E_OK, woken_result);
+  TEST_ASSERT_EQUAL(0, woken.wtsk);
+  TEST_ASSERT_EQUAL_HEX32(0x00000011, woken.flgptn);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+
+  // A flag that is gone is refused, and the packet is left alone.
+  TEST_ASSERT_EQUAL(E_NOEXS, gone_result);
+  TEST_ASSERT_NULL(gone.exinf);
+  TEST_ASSERT_EQUAL(-1, gone.wtsk);
+  TEST_ASSERT_EQUAL_HEX32(0, gone.flgptn);
 }
 
 static const test_case_t s_cases[] = {
@@ -306,6 +434,8 @@ static const test_case_t s_cases[] = {
     CASE(tk_wai_flg_and_wait_blocks_until_all_bits_are_set),
     CASE(tk_wai_flg_refuses_second_waiter_on_single_wait_flag),
     CASE(tk_set_flg_after_wait_timeout_keeps_pattern),
+    CASE(tk_del_flg_releases_waiters_with_e_dlt),
+    CASE(tk_ref_flg_reports_waiting_task_and_pattern),
     CASE(event_flag_calls_with_id_zero_are_refused),
     CASE(event_flag_calls_with_negative_id_are_refused),
 };
