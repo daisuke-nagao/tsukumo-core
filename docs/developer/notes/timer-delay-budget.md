@@ -48,8 +48,15 @@ suites count instructions, for this note and the other measurement notes.
   `qemu-mutex-cost` measures it, and holds that last case to the budget in
   optimized builds only.
 - The scan of the alarm handler table adds 267 instructions to every call in
-  `debug` and 56 in `minsizerel`. The largest call measured with it is 29275
-  instructions (94%), the `TA_FIRST` case in `debug`, with 1975 to spare (see
+  `debug` and 56 in `minsizerel`. The largest call measured with it was 29275
+  instructions (94%), the `TA_FIRST` case in `debug`, with 1975 to spare.
+- A time-out of the first waiter of a variable-size memory pool makes the
+  handler walk the areas of the pool for each waiter it serves. No suite builds
+  that case, and the budget is not promised for a pool with many areas (see
+  [variable-size memory pool waiters](#variable-size-memory-pool-waiters)). The
+  check that decides whether to walk adds 7 instructions to each wait that the
+  handler ends in `debug`. The largest call measured since is 30241
+  instructions (97%), the `TA_FIRST` case in `debug`, with 1009 to spare (see
   the [measurement record](#measurement-record)).
 
 ## The budget
@@ -294,8 +301,10 @@ the maximum lateness the original handler could handle within its budget.
 - Only `tk_dly_tsk()` waits, semaphore waits (`TA_TFIFO | TA_CNT`, and
   `TA_TFIFO` under `TA_FIRST`) and message buffer send waits were measured. After
   a time-out, `tkmc_complete_wait()` walks a queue only for a semaphore wait
-  without `TA_CNT` or the first sender of a message buffer, so the waits on
-  flags and mailboxes should cost as `tk_dly_tsk()` does, but they were not run.
+  without `TA_CNT`, the first sender of a message buffer or the first waiter of
+  a variable-size memory pool, so the waits on flags and mailboxes should cost
+  as `tk_dly_tsk()` does, but they were not run. The walk of a pool was not run
+  either (see [variable-size memory pool waiters](#variable-size-memory-pool-waiters)).
 - The `TA_FIRST` cases have one semaphore, and a walk that serves at most one
   waiter. A count that covers many requests behind a time-out would serve them
   all in that one walk, and was not run. `TA_TPRI` semaphores were not run.
@@ -368,6 +377,19 @@ the maximum lateness the original handler could handle within its budget.
   instructions (94%), the `TA_FIRST` case in `debug`, 29008 without the alarm
   scan; in `minsizerel` it is 9587 (31%). The tables of this note keep the
   counts from before.
+- On 2026-12-17 (JST) `tkmc_complete_wait()` gained the check for the first
+  waiter of a variable-size memory pool that leaves. `qemu-timer-cost-max` was
+  run in `debug` with the check and with it taken out of `kernel/task.c`. The
+  seven cases took 26908, 28768, 28837, 29017, 30024, 19334 and 19319
+  instructions without it, and 27125, 28985, 29054, 29234, 30241, 19551 and
+  19536 with it: 217 more in each case, 7 for each of the 31 waits. The largest
+  call is now 30241 instructions (97%), the `TA_FIRST` case in `debug`, with
+  1009 to spare; in `minsizerel` it is 10148 (32%). Without the check it was
+  30024, 749 more than the 29275 of the entry above: the kernel changed in
+  other ways after that entry, and the handler was not measured again until
+  now. `qemu-timer-cost`, `qemu-mbf-cost` and `qemu-mutex-cost` passed in
+  `debug`, the last with the exception above (37163 in `debug` with every task
+  timed). The tables of this note keep the counts from before.
 
 ## Single-sample measurements
 
@@ -523,6 +545,34 @@ waits. The largest call of all was 28743 instructions (92% of the budget), in
 `debug`, the `TA_FIRST` case with every wait timing out, with 2507 instructions
 to spare; 28756, with 2494 to spare, since the change of 2026-12-08 in the
 [measurement record](#measurement-record).
+
+## Variable-size memory pool waiters
+
+A task that waits for a block of a variable-size memory pool and leaves by its
+time limit took no block. When it was the first waiter, it held back the waiters
+behind it, as the first waiter has the first claim on memory, and
+`tkmc_complete_wait()` calls `tkmc_mpl_serve_waiters()` for the pool then, inside
+the timer handler (see
+[getting and releasing variable-size memory blocks](../../kernel/behavior.md#getting-and-releasing-variable-size-memory-blocks)).
+The call serves the waiters from the head of the queue for as long as their
+requests fit, and stops at the first one that does not. A time-out of a waiter
+behind the first does not call it: the first waiter stays, and its request still
+does not fit, so the walk would change nothing and cost each of those time-outs
+a walk of the areas.
+
+The call walks the areas of the pool once for each waiter that it serves, and
+once more for the first waiter that stays. A walk reads the header of every
+area, and a pool of `mplsz` bytes has at most `mplsz / 16` areas, so `mplsz`
+alone bounds the time of one call, and one call of the handler can end several
+time-outs that each serve waiters. No cost suite builds a pool with many areas.
+The counts in this note therefore do not include such a walk, and the budget is
+not promised for a time-out that serves waiters of a pool with many areas, as it
+is not for longer messages behind a first sender (see
+[message buffer senders](#message-buffer-senders)). The check that decides
+whether to walk costs 7 instructions in `debug` for each wait that the handler
+ends (see the [measurement record](#measurement-record)). A `tk_rel_wai()` of
+the first waiter from a handler serves the waiters behind it in that handler in
+the same way.
 
 ## Appendix: why semaphore time-outs skip the wait-queue walk
 
