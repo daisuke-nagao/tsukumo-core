@@ -562,9 +562,10 @@ static void wait_for_the_mutex(const wait_objects_t *objects, TMO tmout) {
   HOST_EXPECT_WAIT(tk_loc_mtx(objects->mtxid, tmout));
 }
 
-// Whatever the task waits for, it leaves the wait for good: dormant at the
-// priority of tk_cre_tsk(), on no queue of the object and not on the timer
-// queue, so that the time limit passing does not make it ready.
+// Whatever the task waits for, and whether or not it is also suspended, it
+// leaves the wait for good: dormant at the priority of tk_cre_tsk(), on no
+// queue of the object and not on the timer queue, so that the time limit
+// passing does not make it ready.
 static void test_tk_ter_tsk_ends_every_kind_of_wait(void) {
   static const struct {
     const char *name;
@@ -587,27 +588,36 @@ static void test_tk_ter_tsk_ends_every_kind_of_wait(void) {
       if (limits[j] == TMO_FEVR && kinds[i].needs_limit) {
         continue;
       }
-      char where[64];
-      snprintf(where, sizeof(where), "%s, %s", kinds[i].name,
-               limits[j] == TMO_FEVR ? "no time limit" : "a time limit");
+      for (UINT k = 0; k < 2; ++k) {
+        const BOOL suspended = k == 1;
+        char where[80];
+        snprintf(where, sizeof(where), "%s, %s, %s", kinds[i].name,
+                 limits[j] == TMO_FEVR ? "no time limit" : "a time limit",
+                 suspended ? "suspended" : "not suspended");
 
-      host_reset();
-      const wait_objects_t objects = make_wait_objects();
-      const ID waiter = host_make_task(LEVEL_B);
-      const ID caller = host_make_task(LEVEL_A);
-      host_set_current(waiter);
-      kinds[i].wait(&objects, limits[j]);
-      host_set_current(caller);
-      TEST_ASSERT_EQUAL_UINT32_MESSAGE(kinds[i].tskwait,
-                                       host_refer(waiter).tskwait, where);
+        host_reset();
+        const wait_objects_t objects = make_wait_objects();
+        const ID waiter = host_make_task(LEVEL_B);
+        const ID caller = host_make_task(LEVEL_A);
+        host_set_current(waiter);
+        kinds[i].wait(&objects, limits[j]);
+        host_set_current(caller);
+        if (suspended) {
+          TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(waiter), where);
+        }
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(suspended ? TTS_WAS : TTS_WAI,
+                                       host_refer(waiter).tskstat, where);
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(kinds[i].tskwait,
+                                         host_refer(waiter).tskwait, where);
 
-      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ter_tsk(waiter), where);
-      assert_dormant(waiter, LEVEL_B, where);
-      host_check_kernel_state();
+        TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ter_tsk(waiter), where);
+        assert_dormant(waiter, LEVEL_B, where);
+        host_check_kernel_state();
 
-      host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
-      assert_dormant(waiter, LEVEL_B, where);
-      host_check_kernel_state();
+        host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+        assert_dormant(waiter, LEVEL_B, where);
+        host_check_kernel_state();
+      }
     }
   }
 }

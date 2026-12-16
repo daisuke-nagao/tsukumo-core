@@ -913,6 +913,28 @@ static void test_tk_chg_pri_refuses_a_base_priority_above_a_ceiling(void) {
   host_check_kernel_state();
 }
 
+// A task that waits for the mutex and is also suspended still waits for it: a
+// base priority above the ceiling is refused, and one at the ceiling is taken.
+static void
+test_tk_chg_pri_refuses_priority_above_ceiling_for_waiting_suspended_task(
+    void) {
+  const ID mtxid = create_mutex(TA_CEILING, LEVEL_B);
+  lock_as(LEVEL_C, mtxid);
+  const ID waiter = wait_as(LEVEL_C, mtxid, TMO_FEVR);
+  const ID other = host_make_task(LEVEL_C);
+  host_set_current(other);
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(waiter));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAS, host_tcb(waiter)->tskstat);
+
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  TEST_ASSERT_EQUAL(E_ILUSE, tk_chg_pri(waiter, LEVEL_A));
+  host_assert_unchanged(&before, "above the ceiling");
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(waiter, LEVEL_B));
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, host_tcb(waiter)->bpri);
+  host_check_kernel_state();
+}
+
 // A holder that runs above its base priority because of a ceiling keeps that
 // priority when its base priority changes; the current priority is the higher
 // of the base priority and the ceiling.
@@ -1039,6 +1061,28 @@ static void test_a_waiter_that_leaves_lowers_the_inheriting_holder(void) {
   host_check_kernel_state();
   TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(middle));
   check_priorities(owner, LEVEL_C, LEVEL_C, "after tk_rel_wai");
+  host_check_kernel_state();
+}
+
+// A waiter that is also suspended still waits for the mutex: it lifts the
+// holder as far as its priority goes, the holder follows when tk_chg_pri()
+// changes that priority, and the lift ends when the waiter leaves.
+static void test_ta_inherit_lends_priority_of_waiting_suspended_task(void) {
+  const ID mtxid = create_mutex(TA_INHERIT, 0);
+  const ID owner = lock_as(LEVEL_C, mtxid);
+  const ID waiter = wait_as(LEVEL_B, mtxid, 3);
+  host_set_current(owner);
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(waiter));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAS, host_tcb(waiter)->tskstat);
+  check_priorities(owner, LEVEL_B, LEVEL_C, "the waiter is suspended");
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(waiter, LEVEL_A));
+  check_priorities(owner, LEVEL_A, LEVEL_C, "the waiter is raised");
+  host_check_kernel_state();
+
+  host_tick(3);
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, host_tcb(waiter)->tskstat);
+  check_priorities(owner, LEVEL_C, LEVEL_C, "the waiter has left");
   host_check_kernel_state();
 }
 
@@ -1409,12 +1453,15 @@ void run_mutex_tests(void) {
   RUN_TEST(test_the_unlock_raises_the_new_holder_to_the_ceiling);
   RUN_TEST(test_the_end_and_the_delete_lower_the_holder);
   RUN_TEST(test_tk_chg_pri_refuses_a_base_priority_above_a_ceiling);
+  RUN_TEST(
+      test_tk_chg_pri_refuses_priority_above_ceiling_for_waiting_suspended_task);
   RUN_TEST(test_tk_chg_pri_keeps_the_ceiling_boost);
   RUN_TEST(test_a_mutex_does_not_make_the_running_holder_yield);
   RUN_TEST(test_ta_inherit_lifts_the_holder_to_its_best_waiter);
   RUN_TEST(test_tk_rsm_tsk_readies_suspended_holder_at_priority_a_waiter_lent);
   RUN_TEST(test_the_unlock_puts_an_inheriting_holder_back);
   RUN_TEST(test_a_waiter_that_leaves_lowers_the_inheriting_holder);
+  RUN_TEST(test_ta_inherit_lends_priority_of_waiting_suspended_task);
   RUN_TEST(test_inheritance_goes_along_a_chain_of_waits);
   RUN_TEST(test_tk_chg_pri_on_a_waiter_moves_the_holders);
   RUN_TEST(test_tk_del_mtx_ends_the_inheritance);

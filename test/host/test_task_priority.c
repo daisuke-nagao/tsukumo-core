@@ -345,6 +345,26 @@ static void test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue(void) {
   }
 }
 
+// A waiter that is also suspended keeps its place in a queue of priority order,
+// and moves with its priority. The signal serves the one that now heads the
+// queue, and that one leaves the wait suspended, not ready.
+static void
+test_tk_chg_pri_reorders_semaphore_queue_with_waiting_suspended_task(void) {
+  const ID semid = create_semaphore(TA_TPRI, 0);
+  const ID first = wait_as(LEVEL_B, wait_for_one_unit, semid);
+  const ID second = wait_as(LEVEL_C, wait_for_one_unit, semid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(second));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAS, host_refer(second).tskstat);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(second, LEVEL_A));
+  host_check_kernel_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 1));
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, host_refer(second).tskstat);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_refer(first).tskstat);
+  host_check_kernel_state();
+}
+
 static void test_tk_chg_pri_leaves_a_fifo_semaphore_queue_alone(void) {
   ID semid = create_semaphore(TA_TFIFO, 0);
   ID first = wait_as(LEVEL_B, wait_for_one_unit, semid);
@@ -820,6 +840,8 @@ void run_task_priority_tests(void) {
   RUN_TEST(test_tk_chg_pri_on_a_dormant_task_is_used_by_the_next_start);
   RUN_TEST(test_tk_chg_pri_with_tpri_ini_restores_the_creation_priority);
   RUN_TEST(test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue);
+  RUN_TEST(
+      test_tk_chg_pri_reorders_semaphore_queue_with_waiting_suspended_task);
   RUN_TEST(test_tk_chg_pri_leaves_a_fifo_semaphore_queue_alone);
   RUN_TEST(test_tk_chg_pri_serves_a_semaphore_waiter_that_now_comes_first);
   RUN_TEST(
