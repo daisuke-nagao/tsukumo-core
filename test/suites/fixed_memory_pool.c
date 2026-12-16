@@ -42,11 +42,15 @@ static void check_filled(const UB *start, UINT bytes, UB value,
   }
 }
 
-static ID make_pool(UINT blfsz) {
+static ID make_pool_at(SZ mpfcnt, SZ blfsz, void *bufptr) {
   return tk_cre_mpf(&(T_CMPF){.mpfatr = TA_TFIFO | TA_USERBUF,
-                              .mpfcnt = BLOCKS,
-                              .blfsz = (SZ)blfsz,
-                              .bufptr = s_buffer});
+                              .mpfcnt = mpfcnt,
+                              .blfsz = blfsz,
+                              .bufptr = bufptr});
+}
+
+static ID make_pool(UINT blfsz) {
+  return make_pool_at(BLOCKS, (SZ)blfsz, s_buffer);
 }
 
 static ID create_pool(UINT blfsz) {
@@ -334,6 +338,52 @@ memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
   TEST_ASSERT_TRUE(off_after_delete);
 }
 
+// The pools that tk_cre_mpf() takes or refuses at the size of a pointer here,
+// 4 bytes. Creation does not touch the buffer, so a row may name an address
+// that nothing is mapped at.
+typedef struct {
+  const char *what;
+  SZ mpfcnt;
+  SZ blfsz;
+  UB *bufptr;
+  BOOL accepted;
+} pool_shape_t;
+
+static void
+tk_cre_mpf_accepts_or_refuses_pool_by_size_and_address_in_32_bits(void) {
+  // The most blocks of 4 bytes that fit in INT_MAX bytes.
+  enum { LARGEST_COUNT = 0x1FFFFFFF };
+  UB *const bottom = (UB *)4;
+  UB *const top = (UB *)0xFFFFFFF0u;
+  const pool_shape_t shapes[] = {
+      {"blocks of 12 bytes at an address that is no multiple of 8", BLOCKS, 12,
+       s_buffer + 4, TRUE},
+      {"blocks of 6 bytes", BLOCKS, 6, s_buffer, FALSE},
+      {"a buffer 1 byte past a multiple of 4", BLOCKS, 4, s_buffer + 1, FALSE},
+      {"a buffer 2 bytes past a multiple of 4", BLOCKS, 4, s_buffer + 2, FALSE},
+      {"a pool that ends below the end of the address space", 3, 4, top, TRUE},
+      {"a pool that runs past the end of the address space", 5, 4, top, FALSE},
+      {"the most blocks that fit in INT_MAX bytes", LARGEST_COUNT, 4, bottom,
+       TRUE},
+      {"a pool of INT_MAX + 1 bytes", LARGEST_COUNT + 1, 4, bottom, FALSE},
+      {"a pool of 2^32 bytes, a size of 0 in 32 bits", 0x10000000, 16, bottom,
+       FALSE},
+  };
+
+  for (UINT i = 0; i < sizeof(shapes) / sizeof(shapes[0]); ++i) {
+    const pool_shape_t *const shape = &shapes[i];
+    const ID result = make_pool_at(shape->mpfcnt, shape->blfsz, shape->bufptr);
+    if (result > 0) {
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mpf(result), shape->what);
+    }
+    if (shape->accepted) {
+      TEST_ASSERT_GREATER_THAN_MESSAGE(0, result, shape->what);
+    } else {
+      TEST_ASSERT_EQUAL_MESSAGE(E_PAR, result, shape->what);
+    }
+  }
+}
+
 static const test_case_t s_cases[] = {
     CASE(memory_pool_hands_out_each_block_once_inside_buffer_and_takes_it_back),
     CASE(tk_get_mpf_returns_e_ok_and_released_block_to_waiting_task),
@@ -342,6 +392,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_get_mpf_returns_e_dlt_after_tk_del_mpf_and_leaves_pointer),
     CASE(tk_get_mpf_with_interrupts_disabled_returns_e_ctx_and_takes_no_block),
     CASE(memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled),
+    CASE(tk_cre_mpf_accepts_or_refuses_pool_by_size_and_address_in_32_bits),
 };
 
 TEST_SUITE_MAIN("fixed-memory-pool", s_cases, 5000)
