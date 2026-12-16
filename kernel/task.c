@@ -104,11 +104,7 @@ static ER check_tskid(ID tskid) {
   return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
 }
 
-// Checks the task ID of tk_ref_tsk(), tk_chg_pri() and tk_can_wup(), which
-// accept TSK_SELF: from a task, 0 names the calling task. An ISR and the code
-// before the first task have no task of their own, so there 0 is out of range:
-// E_ID.
-static ER check_tskid_or_self(ID tskid) {
+ER tkmc_check_tskid_or_self(ID tskid) {
   if (tskid == TSK_SELF) {
     return current != NULL && !tkmc_in_isr() ? E_OK : E_ID;
   }
@@ -876,7 +872,7 @@ ER tk_wup_tsk(ID tskid) {
  *         A refusal changes nothing.
  */
 INT tk_can_wup(ID tskid) {
-  const ER idcheck = check_tskid_or_self(tskid);
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
   if (idcheck != E_OK) {
     return idcheck;
   }
@@ -1058,7 +1054,7 @@ ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
  *         that does not exist. A refusal writes nothing into pk_rtsk.
  */
 ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
-  const ER idcheck = check_tskid_or_self(tskid);
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
   if (idcheck != E_OK) {
     return idcheck;
   }
@@ -1121,7 +1117,7 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
  *         in this order. A refusal changes nothing.
  */
 ER tk_chg_pri(ID tskid, PRI tskpri) {
-  const ER idcheck = check_tskid_or_self(tskid);
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
   if (idcheck != E_OK) {
     return idcheck;
   }
@@ -1189,7 +1185,7 @@ static const UW VALID_WAITMASK =
  *         are checked in this order. A refusal changes nothing.
  */
 INT tk_dis_wai(ID tskid, UW waitmask) {
-  const ER idcheck = check_tskid_or_self(tskid);
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
   if (idcheck != E_OK) {
     return idcheck;
   }
@@ -1229,7 +1225,7 @@ INT tk_dis_wai(ID tskid, UW waitmask) {
  *         this order. A refusal changes nothing.
  */
 ER tk_ena_wai(ID tskid) {
-  const ER idcheck = check_tskid_or_self(tskid);
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
   if (idcheck != E_OK) {
     return idcheck;
   }

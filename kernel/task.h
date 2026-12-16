@@ -127,6 +127,12 @@ static inline ID tkmc_first_waiter_id(const tkmc_list_head *queue) {
 
 extern void tkmc_init_tcb(void);
 
+// Checks the task ID of a system call that accepts TSK_SELF: from a task, 0
+// names the calling task (current). An ISR and the code before the first task
+// have no task of their own, so there 0 is out of range: E_ID. Returns E_OK or
+// E_ID; whether the task exists is for the caller to look at.
+extern ER tkmc_check_tskid_or_self(ID tskid);
+
 // Resumes the task whose saved frame *sp points to, with interrupts on, and
 // saves nothing of the running context. Interrupts must be disabled.
 extern __attribute__((__noreturn__)) void __launch_task(void **sp);
