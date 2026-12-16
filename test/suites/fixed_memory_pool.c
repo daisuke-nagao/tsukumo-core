@@ -7,8 +7,11 @@
 // Fixed-size memory pools on the target. A pointer has 32 bits here and 64 on
 // the PC, where the unit tests run, so the sizes and the addresses of the
 // blocks are checked on the target: the least block is 4 bytes, the size of the
-// link that a free block keeps. The order of the checks, the queues and the
-// states are checked on the PC (test/host/test_fixed_memory_pool.c).
+// link that a free block keeps. What a task gets when its wait for a block ends
+// is checked here too, as the PC cannot run a task on after a wake-up: the
+// value the call returns, the block it writes, and that interrupts are enabled
+// again. The order of the checks, the queues and the states are checked on the
+// PC (test/host/test_fixed_memory_pool.c).
 //
 // Every case deletes the pools it creates. A case that stops at a failed
 // assert leaves them behind, and the kernel has CFN_MAX_MPFID.
@@ -115,8 +118,85 @@ memory_pool_hands_out_each_block_once_inside_buffer_and_takes_it_back(void) {
   check_pool_of_blocks_of(LARGE_BLOCK_BYTES, "blocks of 16 bytes");
 }
 
+// A child that waits for a block. It outranks the case, so it waits before
+// test_spawn() returns and has run on before the call that ends its wait
+// returns: what the case reads then is what the child saw. The call has a time
+// limit, so that a wait that nothing ends fails an assert and does not hang the
+// suite.
+enum { CHILD_PRIORITY = 2, WAIT_LIMIT_MS = 2000 };
+_Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
+               "the child must run before its parent resumes");
+
+// The result of a call that has not returned.
+enum { RESULT_UNSET = 0x7fffffff };
+
+static ID s_mpfid;
+static void *s_block;
+static volatile INT s_result;
+static volatile BOOL s_interrupts_on;
+
+static void get_block_and_record(void *arg) {
+  (void)arg;
+  s_result = tk_get_mpf(s_mpfid, &s_block, WAIT_LIMIT_MS);
+  s_interrupts_on = test_irq_enabled();
+  test_checkpoint();
+}
+
+// A pool with every block out, and a child that waits for one. The pointer
+// that the child gave stays NULL until a block reaches it.
+static void make_pool_and_start_waiting_child(void *block[BLOCKS]) {
+  s_mpfid = create_pool(LARGE_BLOCK_BYTES);
+  take_every_block(s_mpfid, LARGE_BLOCK_BYTES, block, "the pool");
+  s_result = RESULT_UNSET;
+  s_block = NULL;
+  s_interrupts_on = FALSE;
+
+  const ID child = test_spawn(get_block_and_record, CHILD_PRIORITY, NULL);
+  T_RTSK waiting;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(child, &waiting));
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, waiting.tskstat);
+  TEST_ASSERT_EQUAL_HEX32(TTW_MPF, waiting.tskwait);
+  TEST_ASSERT_EQUAL(s_mpfid, waiting.wid);
+  T_RMPF pool;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mpf(s_mpfid, &pool));
+  TEST_ASSERT_EQUAL(child, pool.wtsk);
+  TEST_ASSERT_EQUAL(0, pool.frbcnt);
+}
+
+static void give_back_every_block_and_delete_pool(void *block[BLOCKS]) {
+  for (UINT i = 0; i < BLOCKS; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpf(s_mpfid, block[i]));
+  }
+  check_free_blocks(s_mpfid, BLOCKS, "every block is back");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpf(s_mpfid));
+}
+
+// The release goes to the child: it gets that block, with E_OK, and runs on
+// with interrupts enabled. The child ends holding the block, and the case gives
+// it back.
+static void tk_get_mpf_returns_e_ok_and_released_block_to_waiting_task(void) {
+  void *block[BLOCKS];
+  make_pool_and_start_waiting_child(block);
+  const INT before = s_result;
+
+  const ER released = tk_rel_mpf(s_mpfid, block[2]);
+
+  const INT result = s_result;
+  void *const got = s_block;
+  const BOOL interrupts_on = s_interrupts_on;
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(RESULT_UNSET, before);
+  TEST_ASSERT_EQUAL(E_OK, released);
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL_PTR(block[2], got);
+  TEST_ASSERT_TRUE(interrupts_on);
+  check_free_blocks(s_mpfid, 0, "the child has the block");
+  give_back_every_block_and_delete_pool(block);
+}
+
 static const test_case_t s_cases[] = {
     CASE(memory_pool_hands_out_each_block_once_inside_buffer_and_takes_it_back),
+    CASE(tk_get_mpf_returns_e_ok_and_released_block_to_waiting_task),
 };
 
 TEST_SUITE_MAIN("fixed-memory-pool", s_cases, 5000)
