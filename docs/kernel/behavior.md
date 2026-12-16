@@ -126,8 +126,8 @@ ID create_worker(void) {
 ## Context rules for wait calls
 
 The wait calls are `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`,
-`tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf` and `tk_loc_mtx`. Each needs all of the following
-when it is called:
+`tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx` and `tk_wai_tev`. Each
+needs all of the following when it is called:
 
 - a current task,
 - interrupts enabled,
@@ -357,7 +357,8 @@ Any other bit is `E_PAR`, including the reserved `TTW_CAL`, `TTW_ACP` and
 `TTW_RDV`. The kernel has no extended SVC, so `TTX_SVC` is stored and reported
 and does nothing else. `TK_SUPPORT_DISWAI` is true.
 
-Each wait call has one factor:
+Each wait call has one factor, except `tk_wai_tev`, which has one for each
+event it waits for:
 
 | Wait call | Factor |
 | --- | --- |
@@ -369,6 +370,7 @@ Each wait call has one factor:
 | `tk_loc_mtx` | `TTW_MTX` |
 | `tk_snd_mbf` | `TTW_SMBF` |
 | `tk_rcv_mbf` | `TTW_RMBF` |
+| `tk_wai_tev` | `TTW_EV1` to `TTW_EV8`: event n has `TTW_EVn` (see [task events](#task-events)) |
 
 A ban has two effects:
 
@@ -376,7 +378,8 @@ A ban has two effects:
   `TMO_POL` and when the request could be met at once, as the specification
   says: a `tk_snd_mbf` into a buffer with room sends nothing, a `tk_wai_sem` on
   a semaphore with enough units takes none, a `tk_slp_tsk` leaves its queued
-  wake-up request, and `tk_dly_tsk(0)` returns `E_DISWAI` too. The call changes
+  wake-up request, a `tk_wai_tev` leaves the events that have occurred, and
+  `tk_dly_tsk(0)` returns `E_DISWAI` too. The call changes
   nothing and writes no output parameter. The kernel checks the ban after the
   arguments (`E_ID` and `E_PAR`, which includes `cnt` above `maxsem` and
   `msgsz` above `maxmsz`), the context (`E_CTX`) and the object (`E_NOEXS`),
@@ -423,11 +426,70 @@ the start by `tk_sta_tsk`, as the specification says.
 
 Tests: `test/host/test_wait_disable.c` on the PC (the factors accepted, the
 order of the checks in each context, `TSK_SELF`, the end of a ban with its task,
-the refusal by each of the eight wait calls, the exemption of `TA_NODISWAI`
+the refusal by each of the nine wait calls, the exemption of `TA_NODISWAI`
 objects, the value that `tk_dis_wai` returns for a task in each state, and the
 queues after a release), and the `wait-disable` QEMU suite (how long a ban
 lasts, what a released task gets back from each wait call, and that a task that
 waits for another factor or for an exempt object goes on).
+
+## Task events
+
+Each task has eight events, numbered 1 to 8. `tk_sig_tev(tskid, tskevt)` makes
+event `tskevt` occur in a task, and `tk_wai_tev(waiptn, tmout)` waits until one
+of the events in `waiptn` has occurred. Event n is bit n - 1 of `waiptn`, of the
+value that `tk_wai_tev` returns and of `tskevent` in `tk_ref_tsk`. The kernel
+keeps whether an event has occurred, not how often: a second `tk_sig_tev` for
+an event that has occurred changes nothing. `TK_SUPPORT_TASKEVENT` is true.
+
+`tk_sig_tev` checks, in this order, the ID (`E_ID`), `tskevt` (`E_PAR`, for a
+number outside 1 to 8), whether the task exists (`E_NOEXS`) and whether it is
+dormant (`E_OBJ`). A refusal changes nothing. It does not wait, so a task, a
+task with interrupts disabled and an ISR may call it. `TSK_SELF` names the
+calling task, and is `E_ID` from an ISR or before the first task (see
+[TSK_SELF](API_Support_Status.md#tsk_self)).
+
+When the task waits in `tk_wai_tev` for the event, `tk_sig_tev` ends its wait.
+The events that the task waited for are cleared, and its call returns the
+events that had occurred at that moment, the new one included. The task becomes
+ready, and runs before `tk_sig_tev` returns if it outranks the caller; after a
+call from an ISR, the switch comes when the ISR ends. A task that waits and is
+also suspended (`TTS_WAS`) becomes suspended (`TTS_SUS`). An event that occurs
+after the wait has ended stays set, also while the task has not run yet. A task
+that waits for other events, or for another factor, only gets the event.
+
+`tk_wai_tev` checks, in this order:
+
+1. `E_PAR` for a `waiptn` that is 0 or has a bit above bit 7, and for a `tmout`
+   below `TMO_FEVR`.
+2. `E_CTX`, by the [rules of the wait calls](#context-rules-for-wait-calls).
+3. `E_DISWAI`, when the task banned the factor of an event in `waiptn`.
+4. An event in `waiptn` has occurred. The call does not wait: it clears the
+   events in `waiptn` and returns the events that had occurred before it
+   cleared them, those that are not in `waiptn` too.
+5. `E_TMOUT` for `TMO_POL`.
+6. Otherwise the task waits for at most `tmout`.
+
+A task that waits has the factors `TTW_EV1` to `TTW_EV8` of the events in
+`waiptn` in `tskwait` of `tk_ref_tsk`, and 0 in `wid`. The wait ends when
+`tk_sig_tev` sends one of the events (the call returns the value of step 4),
+when `tmout` runs out (`E_TMOUT`), after `tk_rel_wai` (`E_RLWAI`) and when
+`tk_dis_wai` bans the factor of one of the events (`E_DISWAI`). The last three
+leave the events as they were. The specification does not say what a ban means
+for a wait with several factors. The kernel refuses or ends the wait when any
+of them is banned (see [disabling waits](#disabling-waits-with-tk_dis_wai)).
+
+`tk_ref_tsk` reports 0 events for a dormant task, and `tk_sta_tsk` clears the
+events, so a task that ended with events set starts without them.
+
+Tests: `test/host/test_task_event.c` on the PC (the bit of each event, the order
+of the checks in each context, `TSK_SELF`, the value and the events left after
+each end of a wait, the factors, the ban and the switches that `tk_sig_tev`
+asks for), `test/host/test_wait_context.c` and `test/host/test_wait_disable.c`
+for the checks that every wait call shares, and the `task-event` QEMU suite
+(what a task gets back when `tk_sig_tev` releases it, from a task and from an
+alarm handler, when it times out and when `tk_rel_wai` releases it; a released
+task that was suspended stays suspended; a restart clears the events). The
+`wait-context` and `wait-disable` suites include `tk_wai_tev`.
 
 ## Referring to a task with tk_ref_tsk
 
@@ -440,11 +502,12 @@ changes nothing.
 | `exinf` | As given to `tk_cre_tsk`. |
 | `tskpri`, `tskbpri` | The current and the base priority. They are equal until a mutex raises the current one. |
 | `tskstat` | `TTS_RUN`, `TTS_RDY`, `TTS_WAI`, `TTS_SUS`, `TTS_WAS` or `TTS_DMT`. `TTS_NODISWAI` is added to `TTS_WAI` and `TTS_WAS` for a task that waits for an object made with `TA_NODISWAI`. An ISR that asks about the task it interrupted gets `TTS_RUN`, even when the task has begun a wait that the switch has not taken yet, unless that task is suspended. |
-| `tskwait`, `wid` | The wait factor and the ID of the object waited for, 0 when the task does not wait. A task in `TTS_WAS` waits, so these are the fields of its wait. `tk_slp_tsk` and `tk_dly_tsk` have no object, so `wid` is 0 for them. |
+| `tskwait`, `wid` | The wait factor and the ID of the object waited for, 0 when the task does not wait. A task in `TTS_WAS` waits, so these are the fields of its wait. `tk_slp_tsk`, `tk_dly_tsk` and `tk_wai_tev` have no object, so `wid` is 0 for them. |
 | `wupcnt` | The queued wake-up requests, 0 for a dormant task. |
 | `suscnt` | The forced-wait requests that `tk_rsm_tsk` has not undone, 0 unless the task is suspended (`TTS_SUS` or `TTS_WAS`). |
 | `waitmask` | The factors that `tk_dis_wai` has banned and `tk_ena_wai` has not lifted, also for a dormant task (see [disabling waits](#disabling-waits-with-tk_dis_wai)). |
-| `texmask`, `tskevent` | Always 0: the kernel has no task exception or task event. |
+| `texmask` | Always 0: the kernel has no task exception. |
+| `tskevent` | The task events that have occurred, bit n - 1 for event n, 0 for a dormant task (see [task events](#task-events)). |
 
 `tskid` is checked first (`E_ID`), then the packet (`E_PAR`), then whether the
 task exists (`E_NOEXS`). A refusal writes nothing into the packet. `TSK_SELF`

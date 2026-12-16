@@ -273,11 +273,12 @@ implements and applies the policy in the table to the others:
 | --- | --- |
 | `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_ref_tsk`, `tk_sig_sem`, `tk_set_flg` | Required callable APIs; allowed by this kernel. |
 | `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_flg`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx`, `tk_ref_sem`, `tk_ref_flg`, `tk_ref_mbx` | The specification makes availability implementation-dependent. This kernel allows these calls with valid arguments and their normal error returns. |
-| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc`, `tk_cre_alm`, `tk_del_alm` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
+| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_wai_tev`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc`, `tk_cre_alm`, `tk_del_alm` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
 | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
 | `tk_chg_pri` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`, as its text says; a priority out of range is `E_PAR`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
 | `tk_del_tsk`, `tk_ter_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. The task that the handler interrupted could be the target of `tk_ter_tsk` (see [behavior.md](behavior.md#deleting-a-task-and-ending-another-task)). |
 | `tk_sus_tsk` | Required callable API; allowed by this kernel. A handler may suspend the task it interrupted: the task stops, and the switch at the end of the handler goes to the next ready task (see [behavior.md](behavior.md#cancelling-wake-up-requests-and-suspending-tasks)). |
+| `tk_sig_tev` | Required callable API; allowed by this kernel. A task that waits for the event ends its wait, and the switch to it is made when the handler ends. `TSK_SELF` is `E_ID` (see [behavior.md](behavior.md#task-events)). |
 | `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
 | `tk_dis_wai`, `tk_ena_wai` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; a `waitmask` of `tk_dis_wai` with a bit that is no wait factor is `E_PAR` next; any other call returns `E_CTX` before it looks for the task, and changes nothing (see [behavior.md](behavior.md#disabling-waits-with-tk_dis_wai)). |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
@@ -287,7 +288,7 @@ implements and applies the policy in the table to the others:
 
 Every rule in this table is verified for calls from a single-level handler,
 except those of `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`,
-`tk_ena_wai` and the five mutex calls, and the `E_ID` of `tk_del_tsk`,
+`tk_ena_wai`, `tk_wai_tev` and the five mutex calls, and the `E_ID` of `tk_del_tsk`,
 `tk_ter_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk`, which only the PC tests check. Apart
 from them, the calls of the first, second and fourth
 rows, and the waits of the third row, are also verified from the inner handler
@@ -303,11 +304,11 @@ arguments; the PC tests check that the packets and IDs are validated before
 `E_CTX`.
 `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`,
 `tk_get_otm`, `tk_ext_tsk`, `tk_exd_tsk`, `tk_del_tsk`, `tk_ter_tsk`,
-`tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` and the cyclic and alarm handler calls
-are verified only from a single-level handler: the cyclic handler calls from a
-cyclic handler, and the alarm handler calls, `tk_del_tsk`, `tk_ter_tsk`,
-`tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk` from an alarm handler, which the
-timer trap runs.
+`tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_sig_tev` and the cyclic and alarm
+handler calls are verified only from a single-level handler: the cyclic handler
+calls from a cyclic handler, and the alarm handler calls, `tk_del_tsk`,
+`tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` and `tk_sig_tev` from an
+alarm handler, which the timer trap runs.
 `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp` and
 `tk_ena_dsp` are verified only from an alarm handler, in the `system-state`
 suite. The timer trap runs the handler that calls `tk_get_tid` and `tk_ref_sys`.
