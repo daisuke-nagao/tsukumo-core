@@ -186,6 +186,7 @@ extern ER tk_ref_ver(T_RVER *pk_rver);
 // sysstat of tk_ref_sys. The kernel has no quasi-task part, so it never
 // reports TSS_QTSK.
 #define TSS_TSK 0  /* A task part is running */
+#define TSS_DDSP 1 /* Dispatch is disabled */
 #define TSS_DINT 2 /* Interrupts are disabled */
 #define TSS_INDP 4 /* The task-independent part is running */
 #define TSS_QTSK 8 /* A quasi-task part is running */

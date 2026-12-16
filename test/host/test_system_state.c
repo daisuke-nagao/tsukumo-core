@@ -18,19 +18,21 @@
 // Where a call is made: whether the ISR state is set and whether interrupts are
 // off, as host_enter() takes them. "An ISR, interrupts on" is a handler that
 // has turned them on again. sysstat is what tk_ref_sys reports there while
-// dispatch is enabled.
+// dispatch is enabled, and sysstat_ddsp while it is disabled.
 typedef struct {
   const char *name;
   BOOL in_isr;
   BOOL interrupts_off;
   UINT sysstat;
+  UINT sysstat_ddsp;
 } context_t;
 
 static const context_t CONTEXTS[] = {
-    {"a task", FALSE, FALSE, TSS_TSK},
-    {"a task inside DI()", FALSE, TRUE, TSS_TSK | TSS_DINT},
-    {"an ISR", TRUE, TRUE, TSS_INDP},
-    {"an ISR with interrupts on", TRUE, FALSE, TSS_INDP},
+    {"a task", FALSE, FALSE, TSS_TSK, TSS_TSK | TSS_DDSP},
+    {"a task inside DI()", FALSE, TRUE, TSS_TSK | TSS_DINT,
+     TSS_TSK | TSS_DDSP | TSS_DINT},
+    {"an ISR", TRUE, TRUE, TSS_INDP, TSS_INDP},
+    {"an ISR with interrupts on", TRUE, FALSE, TSS_INDP, TSS_INDP},
 };
 
 // A call made in a context leaves the interrupt state and the ISR state of
@@ -193,6 +195,39 @@ test_tk_ref_sys_reports_state_of_each_context_and_changes_nothing(void) {
 
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, ercd, context->name);
     TEST_ASSERT_EQUAL_HEX_MESSAGE(context->sysstat, sys.sysstat, context->name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(running, sys.runtskid, context->name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(better, sys.schedtskid, context->name);
+    assert_context_kept(context, enabled, in_isr);
+    host_assert_unchanged(&before, context->name);
+  }
+}
+
+// A task that outranks the running one is ready, and dispatch is disabled, so
+// the switch to it is held back: the running task is not the scheduled one.
+static void
+test_tk_ref_sys_reports_ddsp_in_task_while_dispatch_is_disabled_and_not_in_isr(
+    void) {
+  const ID running = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(running);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+  const ID better = host_make_task(HOST_HIGH_PRIORITY);
+  for (UINT i = 0; i < HOST_COUNT(CONTEXTS); ++i) {
+    const context_t *context = &CONTEXTS[i];
+    T_RSYS sys;
+    memset(&sys, POISON, sizeof sys);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const host_context_t entered =
+        host_enter(context->in_isr, context->interrupts_off);
+    const ER ercd = tk_ref_sys(&sys);
+    const BOOL enabled = host_interrupts_enabled();
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(entered);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, ercd, context->name);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(context->sysstat_ddsp, sys.sysstat,
+                                  context->name);
     TEST_ASSERT_EQUAL_INT_MESSAGE(running, sys.runtskid, context->name);
     TEST_ASSERT_EQUAL_INT_MESSAGE(better, sys.schedtskid, context->name);
     assert_context_kept(context, enabled, in_isr);
@@ -679,6 +714,8 @@ void run_system_state_tests(void) {
   RUN_TEST(
       test_tk_ref_ver_refuses_null_packet_with_e_par_before_checking_context);
   RUN_TEST(test_tk_ref_sys_reports_state_of_each_context_and_changes_nothing);
+  RUN_TEST(
+      test_tk_ref_sys_reports_ddsp_in_task_while_dispatch_is_disabled_and_not_in_isr);
   RUN_TEST(
       test_tk_ref_sys_reports_running_task_as_scheduled_when_none_is_better);
   RUN_TEST(test_tk_ref_sys_reports_no_task_when_none_exists);
