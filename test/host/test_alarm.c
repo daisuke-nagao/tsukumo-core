@@ -356,6 +356,29 @@ static void test_tk_sta_alm_works_in_isr_and_in_own_handler(void) {
   expect_calls(expected, HOST_COUNT(expected), "restarted by itself");
 }
 
+// A handler starts another alarm handler with a time of 0: that handler is
+// called inside the call, nested in the first, and the first is still in the
+// task-independent portion with interrupts off when the call returns.
+static void start_second_alarm_now(void *exinf) {
+  recorder(exinf);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(2, 0));
+  TEST_ASSERT_TRUE(tkmc_in_isr());
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+}
+
+static void test_tk_sta_alm_with_zero_time_in_handler_nests_the_call(void) {
+  reset_calls();
+  T_CALM pk = packet(TA_HLNG);
+  pk.almhdr = (FP)start_second_alarm_now;
+  TEST_ASSERT_EQUAL(1, tk_cre_alm(&pk));
+  TEST_ASSERT_EQUAL(2, create(TA_HLNG));
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(1, 20)); // Due at 30 ms.
+  tick(5);
+  static const UINT expected[] = {3, 3};
+  expect_calls(expected, HOST_COUNT(expected),
+               "the second handler runs inside the first");
+}
+
 // A handler stops an alarm handler that is due at the same tick, later in the
 // table: it is not called.
 static void stop_second_alarm(void *exinf) {
@@ -609,9 +632,9 @@ static void test_tk_sta_alm_counts_ticks_that_are_pending(void) {
   expect_calls(expected, HOST_COUNT(expected), "started with ticks pending");
 }
 
-// The time is kept in more than 32 bits: the longest time, and a time that is
-// due after the low word of the operating time wraps (the last tick before
-// 2^32 ms is at 4294967290 ms).
+// The time is kept in more than 32 bits: the longest time, a time that is due
+// after the low word of the operating time wraps (the last tick before 2^32 ms
+// is at 4294967290 ms), and a start made after the low word wrapped.
 static void test_tk_sta_alm_keeps_times_that_pass_32_bits(void) {
   reset_calls();
   const ID almid = create(TA_HLNG);
@@ -631,6 +654,20 @@ static void test_tk_sta_alm_keeps_times_that_pass_32_bits(void) {
   tick(1);
   const UINT expected[] = {last_tick + 4};
   expect_calls(expected, HOST_COUNT(expected), "millisecond low word wrap");
+
+  host_reset();
+  reset_calls();
+  create(TA_HLNG);
+  host_mtime += (UD)(last_tick + 2) * HOST_TICK;
+  handle_pending_ticks(last_tick + 2);
+  // Started at 4294967310 ms, after the low word wrapped: due at 4294967345 ms.
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(1, 25));
+  tick(3);
+  TEST_ASSERT_EQUAL_UINT(0, s_call_count);
+  tick(1);
+  const UINT expected_after_wrap[] = {last_tick + 6};
+  expect_calls(expected_after_wrap, HOST_COUNT(expected_after_wrap),
+               "a start after the millisecond low word wrapped");
 }
 
 // The waits that end at a tick end before the alarm handlers due at it run: a
@@ -698,6 +735,7 @@ void run_alarm_tests(void) {
   RUN_TEST(test_tk_stp_alm_cancels_a_started_alarm);
   RUN_TEST(test_tk_sta_alm_and_tk_stp_alm_refuse_bad_or_missing_id);
   RUN_TEST(test_tk_sta_alm_works_in_isr_and_in_own_handler);
+  RUN_TEST(test_tk_sta_alm_with_zero_time_in_handler_nests_the_call);
   RUN_TEST(test_alarm_handler_may_stop_one_that_is_due_at_the_same_tick);
   RUN_TEST(
       test_tk_del_alm_cancels_a_started_alarm_and_a_recreated_one_is_stopped);
