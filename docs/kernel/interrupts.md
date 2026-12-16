@@ -281,6 +281,8 @@ implements and applies the policy in the table to the others:
 | `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 | `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm` | Required callable APIs; allowed by this kernel. |
+| `tk_get_tid`, `tk_ref_sys`, `tk_rot_rdq` | Required callable APIs; allowed by this kernel. The running task is the task that the handler interrupted. `tk_ref_sys` reports `TSS_INDP` alone. `tk_rot_rdq` with `TPRI_RUN` rotates the priority of the interrupted task, and the switch is made when the handler ends (see [behavior.md](behavior.md#system-state-and-dispatch)). |
+| `tk_ref_ver`, `tk_dis_dsp`, `tk_ena_dsp` | The specification marks the task-independent portion ×. All three return `E_CTX`, write nothing and change nothing; `tk_ref_ver` returns `E_PAR` first for a NULL packet. |
 
 Every rule in this table is verified for calls from a single-level handler,
 except those of `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup` and the five mutex
@@ -305,6 +307,10 @@ are verified only from a single-level handler: the cyclic handler calls from a
 cyclic handler, and the alarm handler calls, `tk_del_tsk`, `tk_ter_tsk`,
 `tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk` from an alarm handler, which the
 timer trap runs.
+`tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp` and
+`tk_ena_dsp` are verified only from an alarm handler, in the `system-state`
+suite. The timer trap runs the handler that calls `tk_get_tid` and `tk_ref_sys`.
+For the others, `tk_sta_alm` with an `almtim` of 0 calls the handler at once.
 Calls from a handler nested more deeply, or from a `TA_ASM`
 handler, also need separate validation.
 This kernel has no quasi-task portion,

@@ -18,6 +18,7 @@ call-by-call review against it, see the
 | Interrupts enabled | The `MIE` bit of the `mstatus` register is set. `MIE` is the global interrupt-enable bit of RISC-V machine mode. `DI()` clears it, and `EI()` puts back the state that `DI()` saved. |
 | `mie` | A separate RISC-V register with one enable bit for each interrupt source (timer, software, external). It is not the `MIE` bit. |
 | ISR state | The CPU is inside one of the kernel's trap entries: the timer interrupt, an external interrupt, or the software interrupt that switches tasks. ISR stands for interrupt service routine. The trap entries count themselves in `tkmc_isr_depth`, and `tkmc_in_isr()` is true while that count is not 0. Each entry takes its count off before the interrupted task resumes. |
+| Dispatch disabled | The state between `tk_dis_dsp` and `tk_ena_dsp`. The kernel makes no task switch in it. Interrupts stay enabled, so handlers still run. It does not depend on `MIE`. |
 | Task-independent portion | The specification's name for code that runs outside any task, such as an interrupt handler. In this kernel it is code that runs in the ISR state. See [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion) in the specification. |
 | Weak hook | A function that the kernel defines with the `weak` attribute. A board replaces it by defining a function of the same name; the linker then uses the board's version. |
 | `wfi` | The RISC-V "wait for interrupt" instruction. The default hooks stop the system in a loop of `wfi`. |
@@ -130,6 +131,7 @@ when it is called:
 
 - a current task,
 - interrupts enabled,
+- dispatch enabled,
 - the CPU outside the ISR state.
 
 If any of these is missing, the call returns `E_CTX` after its argument checks.
@@ -162,7 +164,9 @@ interrupt and before the first task starts, when there is no current task. In
 the timer handler they also clear every enable bit in `mie`, turn `MIE` on, and
 check that each wait call still returns `E_CTX` and changes nothing. These
 suites do not call `tk_loc_mtx`; the PC unit tests cover it in the same contexts
-as the others, and the `mutex` QEMU suite covers the waits.
+as the others, and the `mutex` QEMU suite covers the waits. The `system-state`
+QEMU suite calls `tk_dly_tsk` and `tk_slp_tsk` while dispatch is disabled, and
+`test/host/test_wait_context.c` calls every wait call then.
 
 ## Waiting for event flags
 
@@ -215,7 +219,8 @@ nest of two levels (`interrupt-depth-<n>`).
 ## Ending a task from an invalid context
 
 `tk_ext_tsk` and `tk_exd_tsk` need the same context as the wait calls: a
-current task, interrupts enabled, and the CPU outside the ISR state. They have
+current task, interrupts enabled, dispatch enabled, and the CPU outside the ISR
+state. They have
 no error return, so a call from any other context stops the whole system. It
 stops before it changes the task's state. `tk_exd_tsk` also stops before it
 returns the task's control block to the free list.
@@ -249,7 +254,8 @@ Tests: the `task-context-*` QEMU suites, one program per case:
 | `task-context-ret-no-current` | `tk_ret_int` before the first task starts |
 | `task-context-ret-asm-task-di` | A `TA_ASM` task that returns from its entry with interrupts disabled, which ends in `tk_ext_tsk` |
 
-Nested external interrupts are tested in the `interrupt` suite.
+Nested external interrupts are tested in the `interrupt` suite. The PC unit
+tests in `test/host/test_task.c` also call both with dispatch disabled.
 
 ## Waking a task with tk_wup_tsk
 
@@ -320,8 +326,10 @@ The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 [TSK_SELF](API_Support_Status.md#tsk_self)).
 
 The specification also returns `E_CTX` from `tk_sus_tsk` when a handler names
-the running task while dispatching is disabled. The kernel has no `tk_dis_dsp`
-yet, so that case does not arise.
+the running task while dispatch is disabled, because the switch away from that
+task could not be made. The kernel does the same. The check comes after the
+state check (`E_OBJ`) and before the check of the requests (`E_QOVR`), and the
+refusal changes nothing.
 
 Tests: `test/host/test_task_suspend.c` on the PC (the order of the checks, the
 queues a task leaves or joins, the switches the calls ask for, and the end of
@@ -330,7 +338,8 @@ each kind of wait for a task that waits and is suspended),
 that is unlocked while its first waiter is suspended, and the `task-suspend`
 QEMU suite (a suspended task does not run, a sleeper that is suspended is not
 made ready when its sleep ends, and a handler suspends the task it
-interrupted).
+interrupted). The `system-state` QEMU suite checks the `E_CTX` of a handler that
+names the running task while dispatch is disabled.
 
 ## Referring to a task with tk_ref_tsk
 
@@ -541,6 +550,85 @@ it.
 Tests: `test/host/test_mutex.c` on the PC (every refusal, the hand-over order of
 each protocol, the end of a wait and of a task, and the queue and holder checks
 of `host_check_kernel_queues`), and the `mutex` QEMU suite.
+
+## System state and dispatch
+
+`tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp` and
+`tk_ena_dsp` are not wait calls: a task may call them with interrupts disabled,
+which stay as they were. A refused call writes nothing and changes nothing.
+
+`tk_get_tid` returns the ID of the running task, or 0 before the first task
+starts. A handler gets the task it interrupted, which stays the running task
+until the switch at the end of the handler.
+
+`tk_ref_ver` fills a `T_RVER` packet. `spver` is `0x6300`: the specification's
+magic number 6 in bits 15 to 12 and the version 3.00 below it. `maker`, `prid`,
+`prver` and the four `prno` values are 0, because the kernel has no information
+of its own to report. A NULL packet is `E_PAR`, which is checked first. A
+handler gets `E_CTX`, as the specification marks the task-independent portion ×
+for this call.
+
+`tk_ref_sys` fills a `T_RSYS` packet. Any context may call it, and a NULL packet
+is `E_PAR`.
+
+| Field | Value |
+| --- | --- |
+| `sysstat` | In a task, `TSS_TSK`, with `TSS_DDSP` added while dispatch is disabled and `TSS_DINT` added while interrupts are disabled. In a handler, and before the first task starts, `TSS_INDP` alone. |
+| `runtskid` | The running task; in a handler, the task it interrupted. 0 when there is none. |
+| `schedtskid` | The task that should run: the first task of the ready queue of the best priority. 0 when no task is ready. |
+
+`schedtskid` differs from `runtskid` while a better task is ready and the switch
+to it has not been made, for example while dispatch is disabled. `TSS_DDSP`
+means that `tk_dis_dsp` is in effect: a task that has disabled only interrupts
+gets `TSS_DINT` alone, as the specification's syntax of `sysstat` allows.
+
+`tk_rot_rdq` moves the first task of the ready queue of priority `tskpri` to the
+end of that queue, and asks for a switch when the first task of the best queue
+is not the running task. A task that rotates its own priority gives the CPU to
+the next task of that priority and runs again after the others. A queue of fewer
+than two tasks stays as it is, and the call returns `E_OK`. A priority below
+`TPRI_RUN` or above `CFN_MAX_PRI` is `E_PAR`. Any context may call it:
+
+- `TPRI_RUN` (0) stands for the priority of the running task. In a handler that
+  is the priority of the task it interrupted, and the switch is made when the
+  handler ends.
+- A rotation of a priority that the running task outranks reorders that queue
+  and asks for no switch.
+- Before the first task starts, `TPRI_RUN` changes nothing, and a priority
+  number rotates its queue without asking for a switch.
+
+`tk_dis_dsp` begins the dispatch-disabled state and `tk_ena_dsp` ends it. In
+that state the running task keeps the CPU: a task that outranks it does not
+preempt it, whether a handler or the running task made that task ready, a delay
+ended, or `tk_rot_rdq` put it first in its queue. The kernel also holds back a
+switch that a call made with interrupts disabled asked for just before
+`tk_dis_dsp`, which the CPU takes once interrupts are enabled. Interrupts stay
+enabled, so handlers still run. `tk_ena_dsp` asks for the switch to the task
+that should run. The switch is made before the call returns, or when the caller
+enables interrupts if it has disabled them.
+
+- The calls do not nest. A second `tk_dis_dsp` changes nothing, one `tk_ena_dsp`
+  ends the state however many `tk_dis_dsp` came before, and `tk_ena_dsp` with
+  dispatch enabled returns `E_OK` and changes nothing.
+- A handler gets `E_CTX` from both, as the specification marks the
+  task-independent portion × for them. So does code before the first task
+  starts, where no task exists whose dispatch could be disabled.
+- The running task cannot give up the CPU while dispatch is disabled. Its wait
+  calls return `E_CTX` (see [Context rules for wait calls](#context-rules-for-wait-calls)),
+  `tk_ext_tsk` and `tk_exd_tsk` stop the system (see
+  [Ending a task from an invalid context](#ending-a-task-from-an-invalid-context)),
+  and a handler that suspends the running task with `tk_sus_tsk` gets `E_CTX`
+  (see [Cancelling wake-up requests and suspending tasks](#cancelling-wake-up-requests-and-suspending-tasks)).
+- Every other call works, and the switches it asks for wait for `tk_ena_dsp`.
+
+Tests: `test/host/test_system_state.c` on the PC (every context the calls may be
+called from, the queues a rotation changes, the switches that `tk_sta_tsk`,
+`tk_chg_pri` and `tk_rot_rdq` ask for while dispatch is disabled, and that a
+refused call changes nothing) and the `system-state` QEMU suite (the calls from
+a task and from an alarm handler, a rotation that runs the next task before it
+returns, and the switches that `tk_dis_dsp` holds back until `tk_ena_dsp`: a
+task that outranks the caller, a delay that ends, an alarm handler that wakes a
+task, a switch asked for before `tk_dis_dsp`, and a rotation).
 
 ## Making a task ready before the first task
 
