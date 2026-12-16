@@ -60,9 +60,8 @@ static void lowest_priority_child(void *arg) {
                    : "=r"(saved_mie)
                    : "r"(1u << 3)
                    : "memory");
-  // There is no public yield (tk_rot_rdq() is not provided, and tk_dly_tsk(0)
-  // does not yield), so the child calls the kernel's own, which the idle task
-  // uses too.
+  // The child yields with the kernel's own tkmc_yield(), the call that the idle
+  // task makes, and not with tk_dly_tsk(0), which does not yield.
   for (UINT i = 0; i < 8; ++i) {
     tkmc_yield();
   }

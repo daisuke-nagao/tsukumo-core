@@ -231,9 +231,9 @@ What QEMU cannot show is tested by the PC unit tests. See
   100000 instructions, so an idle task that spins fails it.
 - The yield case runs a child of the lowest priority through repeated
   `tkmc_yield()` calls with only software interrupts enabled. The child calls
-  the kernel's own yield because there is no public one: `tk_rot_rdq()` is not
-  provided, and `tk_dly_tsk(0)` does not yield. Each yield must resume without
-  a timer tick, so an idle task that halts despite this ready child times out.
+  the kernel's own yield, the call that the idle task makes, and not
+  `tk_dly_tsk(0)`, which does not yield. Each yield must resume without a timer
+  tick, so an idle task that halts despite this ready child times out.
 
 ### The mailbox-cost suite
 
