@@ -581,7 +581,8 @@ void tkmc_force_dispatch(void) {
 
 /*
  * Terminate the current task.
- * - Moves the task to the TTS_DMT state.
+ * - Moves the task to the TTS_DMT state, and clears the wait factors that
+ *   tk_dis_wai() disabled for it.
  * - Switches to the next ready task with interrupts still disabled, and throws
  *   the context of the ending task away.
  * - Requires a current task, interrupts enabled and execution outside an ISR.
@@ -613,8 +614,10 @@ void tk_ext_tsk(void) {
   /* Set the task state to "dormant" */
   tmp->tskstat = TTS_DMT;
   tmp->tskwait = 0;
-  // A priority that tk_chg_pri() set lasts until the task ends.
+  // A priority that tk_chg_pri() set lasts until the task ends, and so do the
+  // wait factors that tk_dis_wai() disabled.
   tmp->tskpri = tmp->bpri = tmp->itskpri;
+  tmp->waitmask = 0;
 
   next = tkmc_get_highest_priority_task();
   tkmc_force_dispatch();
@@ -659,10 +662,11 @@ void tk_exd_tsk(void) {
  * @brief Terminate a task other than the caller.
  *
  * The task becomes dormant at the priority of tk_cre_tsk(), whatever state it
- * was in. A waiting task leaves what it waits for and its time limit, as for
- * tk_rel_wai(), and then goes no further. A suspended task loses its
- * forced-wait requests. What the task took (units of a semaphore, memory) stays
- * taken.
+ * was in, and the wait factors that tk_dis_wai() disabled for it are cleared
+ * (tk_ext_tsk() does the same). A waiting task leaves what it waits for and its
+ * time limit, as for tk_rel_wai(), and then goes no further. A suspended task
+ * loses its forced-wait requests. What the task took (units of a semaphore,
+ * memory) stays taken.
  *
  * The specification's context table marks the task-independent portion ×, and
  * an ISR gets E_CTX after the ID check. The interrupted task could be the
@@ -707,6 +711,7 @@ ER tk_ter_tsk(ID tskid) {
     tkmc_mtx_unlock_all(tcb);
     tcb->tskstat = TTS_DMT;
     tcb->tskpri = tcb->bpri = tcb->itskpri;
+    tcb->waitmask = 0;
     tcb->suscnt = 0;
     // The task may have been the one chosen for a switch that is pending.
     tkmc_dispatch_if_needed();

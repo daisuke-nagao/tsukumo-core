@@ -280,6 +280,91 @@ test_tk_ena_wai_checks_id_and_context_and_changes_nothing_on_refusal(void) {
   }
 }
 
+// The disabled factors end with the run of the task that they were disabled
+// for. tk_ext_tsk() does the same, but its switch cannot run on the PC, so the
+// QEMU suite checks it.
+static void test_tk_ter_tsk_clears_wait_mask_of_task_it_ends(void) {
+  const host_scene_t scene = host_build_scene(HOST_CALLER_TASK);
+  static const struct {
+    const char *name;
+    host_target_t target;
+  } TARGETS[] = {
+      {"a ready task", HOST_TARGET_READY},
+      {"a task that sleeps", HOST_TARGET_WAITING},
+  };
+  for (UINT i = 0; i < HOST_COUNT(TARGETS); ++i) {
+    const ID tskid = host_target_id(&scene, TARGETS[i].target, 0);
+    TEST_ASSERT_GREATER_OR_EQUAL_INT_MESSAGE(
+        0, tk_dis_wai(tskid, TTW_SEM | TTX_SVC), TARGETS[i].name);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ter_tsk(tskid), TARGETS[i].name);
+
+    const T_RTSK after = host_refer(tskid);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_DMT, after.tskstat, TARGETS[i].name);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, after.waitmask, TARGETS[i].name);
+  }
+  host_check_kernel_state();
+}
+
+// What tk_dis_wai() set for a dormant task applies when the task starts.
+static void test_tk_sta_tsk_keeps_wait_mask_set_while_task_is_dormant(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  const ID dormant = host_create_dormant_task(HOST_HIGH_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(dormant, TTW_SLP | TTX_SVC));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(dormant, 0));
+
+  const T_RTSK started = host_refer(dormant);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, started.tskstat);
+  TEST_ASSERT_EQUAL_UINT32(TTW_SLP | TTX_SVC, started.waitmask);
+  host_check_kernel_queues();
+}
+
+static void idle_entry(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+}
+
+static _Alignas(16) UW s_stack[256];
+
+// Creates dormant tasks until the kernel has no TCB left. Returns how many.
+static UINT create_tasks_until_limit(ID *ids) {
+  UINT count = 0;
+  while (count < CFN_MAX_TSKID) {
+    const ID id = tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                                       .tskatr = TA_HLNG | TA_USERBUF,
+                                       .task = (FP)idle_entry,
+                                       .itskpri = HOST_HIGH_PRIORITY,
+                                       .stksz = sizeof(s_stack),
+                                       .bufptr = s_stack});
+    if (id < 0) {
+      break;
+    }
+    ids[count++] = id;
+  }
+  return count;
+}
+
+// A task created in the TCB of a deleted task does not inherit its disabled
+// factors. Every TCB is used twice, so the second round reuses each one.
+static void test_tk_cre_tsk_gives_new_task_empty_wait_mask(void) {
+  ID ids[CFN_MAX_TSKID];
+  const UINT count = create_tasks_until_limit(ids);
+  TEST_ASSERT_GREATER_THAN_UINT(0, count);
+  for (UINT i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(ids[i], TTW_SEM | TTX_SVC),
+                                  "tk_dis_wai");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_del_tsk(ids[i]), "tk_del_tsk");
+  }
+
+  TEST_ASSERT_EQUAL_UINT(count, create_tasks_until_limit(ids));
+
+  for (UINT i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, host_refer(ids[i]).waitmask,
+                                     "a new task");
+  }
+}
+
 void run_wait_disable_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(
@@ -295,4 +380,7 @@ void run_wait_disable_tests(void) {
   RUN_TEST(test_tk_dis_wai_and_tk_ena_wai_check_in_order_in_every_context);
   RUN_TEST(
       test_tk_ena_wai_checks_id_and_context_and_changes_nothing_on_refusal);
+  RUN_TEST(test_tk_ter_tsk_clears_wait_mask_of_task_it_ends);
+  RUN_TEST(test_tk_sta_tsk_keeps_wait_mask_set_while_task_is_dormant);
+  RUN_TEST(test_tk_cre_tsk_gives_new_task_empty_wait_mask);
 }
