@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_can_wup`, `tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk`. `tk_can_wup` returns and clears the queued wake-up
+  requests of a task. `tk_sus_tsk` suspends another task, with up to `TK_SUSPEND_MAXCNT` (4095) nested requests, and
+  `tk_rsm_tsk` and `tk_frsm_tsk` undo one request or all of them. A task that waits keeps its wait when it is suspended,
+  and is suspended, not ready, when the wait ends. An interrupt handler may call `tk_sus_tsk`; the other three return
+  `E_CTX` there. `tk_ref_tsk` now reports `suscnt` and the states `TTS_SUS` and `TTS_WAS` (see
+  [cancelling wake-up requests and suspending tasks](docs/kernel/behavior.md#cancelling-wake-up-requests-and-suspending-tasks))
 - Add `tk_del_tsk`, which deletes a dormant task and gives its entry in the task table back to `tk_cre_tsk`, and
   `tk_ter_tsk`, which ends another task: a waiting task leaves its wait, the mutexes it holds go to the tasks that wait
   for them, and the task is dormant again at the priority of `tk_cre_tsk`. A task may call both with interrupts

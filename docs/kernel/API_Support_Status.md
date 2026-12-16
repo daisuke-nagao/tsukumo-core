@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-71 provided APIs against the official
+75 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,14 +37,14 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 55 | 113 |
+| μT-Kernel/OS | 59 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 71 | 236 |
+| Total | 75 | 236 |
 
 ## μT-Kernel/OS API
 
-* [ ] `tk_can_wup` - Disable task wakeup request
+* [x] `tk_can_wup` - Disable task wakeup request
 * [x] `tk_chg_pri` - Change task priority
 * [x] `tk_clr_flg` - Clear event flag
 * [x] `tk_cre_alm` - Create alarm handler
@@ -83,7 +83,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_evt_ssy` - Call event processing function
 * [x] `tk_exd_tsk` - Exit and delete self-task
 * [x] `tk_ext_tsk` - Exit self-task
-* [ ] `tk_frsm_tsk` - Force resume task in forced wait state
+* [x] `tk_frsm_tsk` - Force resume task in forced wait state
 * [ ] `tk_get_cpr` - Get coprocessor register
 * [ ] `tk_get_mpf` - Acquire fixed-size memory block
 * [ ] `tk_get_mpf_u` - Acquire fixed-size memory block (microsecond unit)
@@ -125,7 +125,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_rel_wai` - Release other task from wait state
 * [x] `tk_ret_int` - Return from interrupt handler
 * [ ] `tk_rot_rdq` - Rotate task priority
-* [ ] `tk_rsm_tsk` - Resume task in forced wait state
+* [x] `tk_rsm_tsk` - Resume task in forced wait state
 * [ ] `tk_set_cpr` - Set coprocessor register
 * [x] `tk_set_flg` - Set event flag
 * [ ] `tk_set_pow` - Set power-saving mode
@@ -147,7 +147,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_sta_tsk` - Start task
 * [x] `tk_stp_alm` - Stop alarm handler
 * [x] `tk_stp_cyc` - Stop cyclic handler
-* [ ] `tk_sus_tsk` - Transition other task to forced wait state
+* [x] `tk_sus_tsk` - Transition other task to forced wait state
 * [x] `tk_ter_tsk` - Force terminate other task
 * [x] `tk_unl_mtx` - Unlock mutex
 * [x] `tk_wai_flg` - Wait for event flag
@@ -405,19 +405,21 @@ The kernel has `CFN_MAX_MTXID` (4) mutexes.
 ## TSK_SELF
 
 `<tk/tkernel.h>` defines `TSK_SELF` as 0. Only APIs that explicitly support
-the alias can use it to identify the calling task. Only `tk_ref_tsk` and
-`tk_chg_pri` among the APIs provided by tsukumo-core accept the alias.
+the alias can use it to identify the calling task. Only `tk_ref_tsk`,
+`tk_chg_pri` and `tk_can_wup` among the APIs provided by tsukumo-core accept
+the alias.
 Semaphore, event flag, mailbox, message buffer and mutex IDs of 0 return `E_ID`.
 
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |
-| `tk_ref_tsk`, `tk_chg_pri` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. |
-| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
+| `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. `tk_can_wup` returns `E_ID` and `E_CTX` the same way. |
+| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 
-When a running task calls `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk` or
-`tk_ter_tsk` with its own real ID, the call returns `E_OBJ`. An ISR can use the
-interrupted task's real ID subject to each API's usual target state and context
-requirements; `tk_del_tsk` and `tk_ter_tsk` return `E_CTX` there.
+When a running task calls `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`,
+`tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk` or `tk_frsm_tsk` with its own real ID,
+the call returns `E_OBJ`. An ISR can use the interrupted task's real ID subject
+to each API's usual target state and context requirements; `tk_del_tsk`,
+`tk_ter_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk` return `E_CTX` there.
 
 The rules for adding an API that accepts `TSK_SELF` are in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#apis-that-accept-tsk_self).
