@@ -326,9 +326,11 @@ yet, so that case does not arise.
 Tests: `test/host/test_task_suspend.c` on the PC (the order of the checks, the
 queues a task leaves or joins, the switches the calls ask for, and the end of
 each kind of wait for a task that waits and is suspended),
-`test/host/test_task.c` for `tk_can_wup`, and the `task-suspend` QEMU suite (a
-suspended task does not run, a sleeper that is suspended is not made ready when
-its sleep ends, and a handler suspends the task it interrupted).
+`test/host/test_task.c` for `tk_can_wup`, `test/host/test_mutex.c` for a mutex
+that is unlocked while its first waiter is suspended, and the `task-suspend`
+QEMU suite (a suspended task does not run, a sleeper that is suspended is not
+made ready when its sleep ends, and a handler suspends the task it
+interrupted).
 
 ## Referring to a task with tk_ref_tsk
 
