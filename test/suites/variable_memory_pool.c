@@ -400,6 +400,46 @@ memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
   TEST_ASSERT_TRUE(off_after_delete);
 }
 
+// The pools that tk_cre_mpl() takes or refuses here, where a pointer has 32
+// bits. The call writes the header of a pool that it takes at the start of the
+// buffer, so such a row needs a real buffer. A row that it refuses may name an
+// address that nothing is mapped at: the call does not touch the buffer then.
+typedef struct {
+  const char *what;
+  SZ mplsz;
+  UB *bufptr;
+  BOOL accepted;
+} pool_shape_t;
+
+static void
+tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address_in_32_bits(void) {
+  UB *const top = (UB *)0xFFFFFFF0u;
+  const pool_shape_t shapes[] = {
+      {"the least pool, of 16 bytes", 16, s_buffer, TRUE},
+      {"an address that is no multiple of 16", 24, s_buffer + 8, TRUE},
+      {"a size below the least pool", 8, s_buffer, FALSE},
+      {"a size that is no multiple of 8", 20, s_buffer, FALSE},
+      {"an address that is no multiple of 8", 24, s_buffer + 4, FALSE},
+      {"a NULL address", 16, NULL, FALSE},
+      {"a pool that ends at the end of the address space", 16, top, FALSE},
+      {"a pool that runs past the end of the address space", 32, top, FALSE},
+  };
+
+  for (UINT i = 0; i < sizeof(shapes) / sizeof(shapes[0]); ++i) {
+    const pool_shape_t *const shape = &shapes[i];
+    const ID result = tk_cre_mpl(&(T_CMPL){.mplatr = TA_TFIFO | TA_USERBUF,
+                                           .mplsz = shape->mplsz,
+                                           .bufptr = shape->bufptr});
+    if (shape->accepted) {
+      TEST_ASSERT_GREATER_THAN_MESSAGE(0, result, shape->what);
+      check_free(result, shape->mplsz - UNIT, shape->mplsz - UNIT, shape->what);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mpl(result), shape->what);
+    } else {
+      TEST_ASSERT_EQUAL_MESSAGE(E_PAR, result, shape->what);
+    }
+  }
+}
+
 static const test_case_t s_cases[] = {
     CASE(memory_pool_hands_out_blocks_inside_buffer_and_merges_them_back),
     CASE(tk_get_mpl_returns_e_ok_and_block_of_released_area_to_waiting_task),
@@ -408,6 +448,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_get_mpl_returns_e_dlt_after_tk_del_mpl_and_leaves_pointer),
     CASE(tk_get_mpl_with_interrupts_disabled_returns_e_ctx_and_takes_no_block),
     CASE(memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled),
+    CASE(tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address_in_32_bits),
 };
 
 TEST_SUITE_MAIN("variable-memory-pool", s_cases, 5000)
