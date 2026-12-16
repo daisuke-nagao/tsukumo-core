@@ -174,18 +174,23 @@ enum { HELD = 4, HELD_BYTES = 56 };
 _Static_assert((HELD_BYTES + UNIT) * HELD == POOL_BYTES,
                "the blocks take the whole pool");
 
-// A pool with every block out, so that nothing is free, and a child that waits
-// for a block of asked bytes. Returns the child.
-static ID make_full_pool_and_start_waiting_child(SZ asked, void *block[HELD]) {
+// A pool with every block out, so that nothing is free.
+static void make_full_pool(void *block[HELD]) {
   s_mplid = create_pool();
   for (UINT i = 0; i < HELD; ++i) {
     block[i] = NULL;
     TEST_ASSERT_EQUAL(E_OK,
                       tk_get_mpl(s_mplid, HELD_BYTES, &block[i], TMO_POL));
   }
+  s_block = &s_no_block;
+}
+
+// A full pool, and a child that waits for a block of asked bytes. Returns the
+// child.
+static ID make_full_pool_and_start_waiting_child(SZ asked, void *block[HELD]) {
+  make_full_pool(block);
   s_asked = asked;
   s_result = RESULT_UNSET;
-  s_block = &s_no_block;
   s_interrupts_on = FALSE;
 
   const ID child = test_spawn(get_block_and_record, CHILD_PRIORITY, NULL);
@@ -263,9 +268,80 @@ tk_get_mpl_returns_e_ok_and_block_of_released_area_to_waiting_task(void) {
   }
 }
 
+// A wait that nobody ends returns E_TMOUT, and not before its time limit. Only
+// a lower bound is checked: a stalled host makes the wait longer, never
+// shorter. The call writes nothing, and leaves the pool with no waiter.
+enum { TIMEOUT_MS = 50 };
+
+static void tk_get_mpl_times_out_not_before_limit_and_leaves_pointer(void) {
+  void *block[HELD];
+  make_full_pool(block);
+
+  const UW start = test_mtime_mid_tick();
+  const ER result = tk_get_mpl(s_mplid, HELD_BYTES, &s_block, TIMEOUT_MS);
+  const UW elapsed = (UW)(test_mtime() - start);
+
+  const BOOL interrupts_on = test_irq_enabled();
+  T_RTSK own;
+  const ER referred = tk_ref_tsk(TSK_SELF, &own);
+  TEST_ASSERT_EQUAL(E_TMOUT, result);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(TIMEOUT_MS * TEST_MTIME_PER_MS, elapsed);
+  TEST_ASSERT_EQUAL_PTR(&s_no_block, s_block);
+  TEST_ASSERT_TRUE(interrupts_on);
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_EQUAL_HEX(TTS_RUN, own.tskstat);
+  TEST_ASSERT_EQUAL_HEX32(0, own.tskwait);
+  check_free(s_mplid, 0, 0, "no task waits after the time-out");
+  give_back_blocks_and_delete_pool(block);
+}
+
+// tk_rel_wai() ends the wait of the child with E_RLWAI, and the child writes
+// nothing.
+static void
+tk_get_mpl_returns_e_rlwai_after_tk_rel_wai_and_leaves_pointer(void) {
+  void *block[HELD];
+  const ID child = make_full_pool_and_start_waiting_child(HELD_BYTES, block);
+
+  const ER released = tk_rel_wai(child);
+
+  const INT result = s_result;
+  void *const got = s_block;
+  const BOOL interrupts_on = s_interrupts_on;
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, released);
+  TEST_ASSERT_EQUAL(E_RLWAI, result);
+  TEST_ASSERT_EQUAL_PTR(&s_no_block, got);
+  TEST_ASSERT_TRUE(interrupts_on);
+  check_free(s_mplid, 0, 0, "no task waits after the release");
+  give_back_blocks_and_delete_pool(block);
+}
+
+// tk_del_mpl() ends the wait of the child with E_DLT, and the child writes
+// nothing. The pool is gone, so the case has nothing to give back.
+static void tk_get_mpl_returns_e_dlt_after_tk_del_mpl_and_leaves_pointer(void) {
+  void *block[HELD];
+  make_full_pool_and_start_waiting_child(HELD_BYTES, block);
+
+  const ER deleted = tk_del_mpl(s_mplid);
+
+  const INT result = s_result;
+  void *const got = s_block;
+  const BOOL interrupts_on = s_interrupts_on;
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+  TEST_ASSERT_EQUAL(E_DLT, result);
+  TEST_ASSERT_EQUAL_PTR(&s_no_block, got);
+  TEST_ASSERT_TRUE(interrupts_on);
+  T_RMPL pool;
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_ref_mpl(s_mplid, &pool));
+}
+
 static const test_case_t s_cases[] = {
     CASE(memory_pool_hands_out_blocks_inside_buffer_and_merges_them_back),
     CASE(tk_get_mpl_returns_e_ok_and_block_of_released_area_to_waiting_task),
+    CASE(tk_get_mpl_times_out_not_before_limit_and_leaves_pointer),
+    CASE(tk_get_mpl_returns_e_rlwai_after_tk_rel_wai_and_leaves_pointer),
+    CASE(tk_get_mpl_returns_e_dlt_after_tk_del_mpl_and_leaves_pointer),
 };
 
 TEST_SUITE_MAIN("variable-memory-pool", s_cases, 5000)
