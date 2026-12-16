@@ -102,9 +102,10 @@ static ER check_tskid(ID tskid) {
   return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
 }
 
-// Checks the task ID of tk_ref_tsk() and tk_chg_pri(), which accept TSK_SELF:
-// from a task, 0 names the calling task. An ISR and the code before the first
-// task have no task of their own, so there 0 is out of range: E_ID.
+// Checks the task ID of tk_ref_tsk(), tk_chg_pri() and tk_can_wup(), which
+// accept TSK_SELF: from a task, 0 names the calling task. An ISR and the code
+// before the first task have no task of their own, so there 0 is out of range:
+// E_ID.
 static ER check_tskid_or_self(ID tskid) {
   if (tskid == TSK_SELF) {
     return current != NULL && !tkmc_in_isr() ? E_OK : E_ID;
@@ -764,8 +765,8 @@ ER tk_rel_wai(ID tskid) {
  * - Makes a task waiting in tk_slp_tsk ready without queuing a request.
  * - Otherwise queues one request for a ready, running or waiting task, up to
  *   TK_WAKEUP_MAXCNT. Other kinds of wait are not released.
- * - Queued requests are cleared only when the task is created or started, and
- *   used up one at a time by tk_slp_tsk(); there is no tk_can_wup().
+ * - Queued requests are cleared when the task is created or started, and by
+ *   tk_can_wup(), and used up one at a time by tk_slp_tsk().
  *
  * Parameters:
  * - tskid: ID of the task to wake up. TSK_SELF (0) is not accepted (see
@@ -827,6 +828,48 @@ ER tk_wup_tsk(ID tskid) {
   EI(intsts);
 
   return ercd;
+}
+
+/**
+ * @brief Cancel the queued wake-up requests of a task.
+ *
+ * Returns how many requests tk_wup_tsk() has queued for the task, and sets the
+ * count to 0: the next tk_slp_tsk() of the task waits, and tk_wup_tsk() has the
+ * whole room for requests again. It changes nothing else, so the task keeps its
+ * state and no task switch follows.
+ *
+ * The specification's context table marks the task-independent portion ×, and
+ * an ISR gets E_CTX after the ID check, as for tk_chg_pri().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @return The number of requests that were queued; E_ID for an ID out of range,
+ *         and for TSK_SELF from an ISR or before the first task; E_CTX in an
+ *         ISR; E_NOEXS; E_OBJ for a dormant task. The checks run in this order.
+ *         A refusal changes nothing.
+ */
+INT tk_can_wup(ID tskid) {
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  INT result;
+  if (tcb->tskstat == TTS_NOEXS) {
+    result = E_NOEXS;
+  } else if (tcb->tskstat == TTS_DMT) {
+    result = E_OBJ;
+  } else {
+    result = (INT)tcb->wupcnt;
+    tcb->wupcnt = 0;
+  }
+  EI(intsts);
+  return result;
 }
 
 /**
