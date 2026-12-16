@@ -784,6 +784,25 @@ void host_leave(host_context_t context) {
   }
 }
 
+ER host_call_in_context(ER (*call)(ID), ID target, BOOL interrupts_off,
+                        BOOL in_isr) {
+  const host_context_t entered = host_enter(in_isr, interrupts_off);
+  ER ercd = call(target);
+  BOOL enabled = host_interrupts_enabled();
+  BOOL still_in_isr = tkmc_in_isr();
+  host_leave(entered);
+  TEST_ASSERT_EQUAL(!interrupts_off, enabled);
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(in_isr, still_in_isr);
+  return ercd;
+}
+
+T_RTSK host_refer(ID tskid) {
+  T_RTSK state;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(tskid, &state));
+  return state;
+}
+
 void host_tick(UINT ticks) {
   for (UINT i = 0; i < ticks; ++i) {
     host_mtime += HOST_TICK;

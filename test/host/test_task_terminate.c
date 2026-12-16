@@ -34,16 +34,10 @@ static ID create_dormant_or_error(void) {
                               .bufptr = stack});
 }
 
-static T_RTSK refer(ID tskid) {
-  T_RTSK state;
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(tskid, &state));
-  return state;
-}
-
 // What a task that has ended looks like: dormant, at the priority of
 // tk_cre_tsk(), waiting for nothing. where names the case in a failure.
 static void assert_dormant(ID tskid, PRI itskpri, const char *where) {
-  const T_RTSK state = refer(tskid);
+  const T_RTSK state = host_refer(tskid);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_DMT, state.tskstat, where);
   TEST_ASSERT_EQUAL_INT_MESSAGE(itskpri, state.tskpri, where);
   TEST_ASSERT_EQUAL_INT_MESSAGE(itskpri, state.tskbpri, where);
@@ -245,7 +239,7 @@ static void test_tk_ter_tsk_makes_ready_task_dormant_and_startable(void) {
   host_check_kernel_state();
 
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(target, 0));
-  const T_RTSK restarted = refer(target);
+  const T_RTSK restarted = host_refer(target);
   TEST_ASSERT_EQUAL_UINT(TTS_RDY, restarted.tskstat);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, restarted.tskpri);
   host_check_kernel_state();
@@ -381,7 +375,7 @@ static void test_tk_ter_tsk_unlocks_every_mutex_task_holds(void) {
   const ID fifo_waiter = wait_as(LEVEL_B, fifo);
   const ID inherit_waiter = wait_as(LEVEL_B, inherit);
   host_set_current(host_make_task(LEVEL_A));
-  TEST_ASSERT_EQUAL_INT(LEVEL_B, refer(target).tskpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, host_refer(target).tskpri);
   host_tcb(fifo_waiter)->wupcause = E_SYS;
   host_tcb(inherit_waiter)->wupcause = E_SYS;
 
@@ -579,8 +573,8 @@ static void test_tk_ter_tsk_ends_every_kind_of_wait(void) {
       host_set_current(waiter);
       kinds[i].wait(&objects, limits[j]);
       host_set_current(caller);
-      TEST_ASSERT_EQUAL_UINT32_MESSAGE(kinds[i].tskwait, refer(waiter).tskwait,
-                                       where);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(kinds[i].tskwait,
+                                       host_refer(waiter).tskwait, where);
 
       TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ter_tsk(waiter), where);
       assert_dormant(waiter, LEVEL_B, where);
@@ -672,11 +666,11 @@ static void test_tk_ter_tsk_takes_back_priority_that_mutex_waiter_lent(void) {
   const ID holder = lock_as(LEVEL_C, mtxid);
   const ID waiter = wait_as(LEVEL_A, mtxid);
   host_set_current(host_make_task(LEVEL_B));
-  TEST_ASSERT_EQUAL_INT(LEVEL_A, refer(holder).tskpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, host_refer(holder).tskpri);
 
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(waiter));
   assert_dormant(waiter, LEVEL_A, "the waiter that lent its priority");
-  const T_RTSK state = refer(holder);
+  const T_RTSK state = host_refer(holder);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskpri);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskbpri);
   TEST_ASSERT_EQUAL_INT(holder, refer_mutex(mtxid).htsk);
@@ -696,12 +690,12 @@ static void test_tk_ter_tsk_breaks_deadlock_of_two_mutexes(void) {
   wait_with(other, first);
   host_set_current(host_make_task(LEVEL_B));
   TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(other)->tskstat);
-  TEST_ASSERT_EQUAL_INT(LEVEL_A, refer(other).tskpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, host_refer(other).tskpri);
   host_tcb(other)->wupcause = E_SYS;
 
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(stuck));
   assert_dormant(stuck, LEVEL_A, "the task that ended");
-  const T_RTSK state = refer(other);
+  const T_RTSK state = host_refer(other);
   TEST_ASSERT_EQUAL_UINT(TTS_RDY, state.tskstat);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskpri);
   TEST_ASSERT_EQUAL(E_OK, host_tcb(other)->wupcause);

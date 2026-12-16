@@ -471,26 +471,8 @@ static ID make_wakeup_target(UINT state) {
   return target;
 }
 
-// Calls call(target) in the given context and returns its result. The
-// host cannot take a trap, so an ISR is the state the RV32 trap entries set
-// (tkmc_isr_depth), whatever the interrupt flag says; the interrupt flag is
-// the task's own DI() or the MIE a handler left on or off. Neither the flag nor
-// the ISR state may be changed by the call.
-static ER call_in_context(ER (*call)(ID), ID target, BOOL interrupts_off,
-                          BOOL in_isr) {
-  const host_context_t entered = host_enter(in_isr, interrupts_off);
-  ER ercd = call(target);
-  BOOL enabled = host_interrupts_enabled();
-  BOOL still_in_isr = tkmc_in_isr();
-  host_leave(entered);
-  TEST_ASSERT_EQUAL(!interrupts_off, enabled);
-  TEST_ASSERT_TRUE(host_interrupts_enabled());
-  TEST_ASSERT_EQUAL(in_isr, still_in_isr);
-  return ercd;
-}
-
 static ER wake_in_context(ID target, BOOL interrupts_off, BOOL in_isr) {
-  return call_in_context(tk_wup_tsk, target, interrupts_off, in_isr);
+  return host_call_in_context(tk_wup_tsk, target, interrupts_off, in_isr);
 }
 
 // Only wupcnt may change on success; a refusal must leave the snapshot intact.
@@ -632,8 +614,8 @@ static void check_can_wup(UINT state, BOOL by_tsk_self, UINT count,
   host_snapshot_t before;
   host_take_snapshot(&before);
 
-  const ER result = call_in_context(tk_can_wup, by_tsk_self ? TSK_SELF : target,
-                                    interrupts_off, FALSE);
+  const ER result = host_call_in_context(
+      tk_can_wup, by_tsk_self ? TSK_SELF : target, interrupts_off, FALSE);
 
   TEST_ASSERT_EQUAL_INT_MESSAGE((INT)count, result, where);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(0, tcb->wupcnt, where);
@@ -744,8 +726,8 @@ static void test_tk_can_wup_refuses_bad_calls_and_changes_nothing(void) {
     host_snapshot_t before;
     host_take_snapshot(&before);
 
-    const ER result = call_in_context(tk_can_wup, id, interrupts_off,
-                                      rows[row].caller == HOST_CALLER_ISR);
+    const ER result = host_call_in_context(tk_can_wup, id, interrupts_off,
+                                           rows[row].caller == HOST_CALLER_ISR);
 
     TEST_ASSERT_EQUAL_INT_MESSAGE(rows[row].expected, result, where);
     host_assert_unchanged(&before, where);

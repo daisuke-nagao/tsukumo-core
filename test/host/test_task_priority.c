@@ -18,14 +18,8 @@ static T_MSG s_msg;
 static unsigned char s_bytes[8];
 static unsigned char s_ring[12];
 
-static T_RTSK refer(ID tskid) {
-  T_RTSK packet;
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(tskid, &packet));
-  return packet;
-}
-
 static void assert_priorities(ID tskid, PRI tskpri, PRI tskbpri) {
-  T_RTSK packet = refer(tskid);
+  T_RTSK packet = host_refer(tskid);
   TEST_ASSERT_EQUAL_INT(tskpri, packet.tskpri);
   TEST_ASSERT_EQUAL_INT(tskbpri, packet.tskbpri);
 }
@@ -233,7 +227,7 @@ static void test_tk_chg_pri_on_a_dormant_task_is_used_by_the_next_start(void) {
   host_run_idle_task();
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(id, LEVEL_A));
   assert_priorities(id, LEVEL_A, LEVEL_A);
-  TEST_ASSERT_EQUAL_UINT(TTS_DMT, refer(id).tskstat);
+  TEST_ASSERT_EQUAL_UINT(TTS_DMT, host_refer(id).tskstat);
 
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
   assert_priorities(id, LEVEL_A, LEVEL_A);

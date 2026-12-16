@@ -283,6 +283,15 @@ typedef struct {
 extern host_context_t host_enter(BOOL in_isr, BOOL interrupts_off);
 extern void host_leave(host_context_t context);
 
+// Calls call(target) in the given context and returns its result. Fails the
+// running test if the call changes the interrupt flag or the ISR state.
+extern ER host_call_in_context(ER (*call)(ID), ID target, BOOL interrupts_off,
+                               BOOL in_isr);
+
+// What tk_ref_tsk() writes for a task that exists; fails the running test if it
+// refuses.
+extern T_RTSK host_refer(ID tskid);
+
 // Advances the machine timer by n kernel ticks (HOST_TICK counts each), running
 // the timer interrupt handler after each.
 extern void host_tick(UINT ticks);
