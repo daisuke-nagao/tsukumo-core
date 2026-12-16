@@ -70,7 +70,7 @@ PRI tkmc_mtx_priority(TCB *tcb) {
 
 // The holder of the TA_INHERIT mutex that the task waits for, or NULL.
 static TCB *inherited_holder(const TCB *tcb) {
-  if (tcb->tskstat != TTS_WAI || tcb->tskwait != TTW_MTX) {
+  if (!tkmc_is_waiting(tcb) || tcb->tskwait != TTW_MTX) {
     return NULL;
   }
   const MTXCB *mtxcb = tcb->winfo.mutex.mtxcb;
@@ -84,7 +84,7 @@ BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
       return FALSE;
     }
   }
-  if (tcb->tskstat == TTS_WAI && tcb->tskwait == TTW_MTX) {
+  if (tkmc_is_waiting(tcb) && tcb->tskwait == TTW_MTX) {
     mtxcb = tcb->winfo.mutex.mtxcb;
     if (has_ceiling(mtxcb) && bpri < mtxcb->ceilpri) {
       return FALSE;

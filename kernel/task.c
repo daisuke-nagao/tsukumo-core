@@ -338,7 +338,7 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
     }
     return;
   }
-  if (tcb->tskstat != TTS_WAI || tkmc_list_empty(&tcb->winfo.wait_queue) ||
+  if (!tkmc_is_waiting(tcb) || tkmc_list_empty(&tcb->winfo.wait_queue) ||
       !tcb->winfo.by_priority) {
     return; // A dormant task, or a wait that has no order of priority.
   }
@@ -685,7 +685,7 @@ ER tk_ter_tsk(ID tskid) {
   } else if (tcb->tskstat == TTS_DMT || tcb == current) {
     ercd = E_OBJ;
   } else {
-    if (tcb->tskstat == TTS_WAI) {
+    if (tkmc_is_waiting(tcb)) {
       // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
       // others back (a semaphore request, a message of a message buffer) lets
       // them go on. The task is ready for a moment, and leaves the queue below.
@@ -747,7 +747,7 @@ ER tk_rel_wai(ID tskid) {
     ercd = E_NOEXS; // Task does not exist
   } else if (tcb == current && !tkmc_in_isr()) {
     ercd = E_OBJ; // A task cannot release itself
-  } else if (tcb->tskstat != TTS_WAI) {
+  } else if (!tkmc_is_waiting(tcb)) {
     ercd = E_OBJ; // Task is not in a waiting state
   }
 
@@ -812,7 +812,7 @@ ER tk_wup_tsk(ID tskid) {
     ercd = E_NOEXS; // Task does not exist
   } else if (tskstat == TTS_DMT) {
     ercd = E_OBJ; // A dormant task takes no request
-  } else if (tskstat == TTS_WAI && tcb->tskwait == TTW_SLP) {
+  } else if (tkmc_is_waiting(tcb) && tcb->tskwait == TTW_SLP) {
     // If the task is waiting to sleep, make it ready (normal wake-up)
     tkmc_complete_wait(tcb, E_OK);
 
@@ -1036,8 +1036,9 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->tskpri = tcb->tskpri;
   pk_rtsk->tskbpri = tcb->bpri;
   pk_rtsk->tskstat = tskstat;
-  pk_rtsk->tskwait = tskstat == TTS_WAI ? tcb->tskwait : 0;
-  pk_rtsk->wid = tskstat == TTS_WAI ? tcb->wid : 0;
+  const BOOL waits = (tskstat & TTS_WAI) != 0;
+  pk_rtsk->tskwait = waits ? tcb->tskwait : 0;
+  pk_rtsk->wid = waits ? tcb->wid : 0;
   pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;
   pk_rtsk->suscnt = (INT)tcb->suscnt;
   pk_rtsk->waitmask = 0;

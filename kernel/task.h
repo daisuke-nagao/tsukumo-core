@@ -87,6 +87,13 @@ typedef struct TCB {
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
 
+// Whether the task waits for something, a time or an object. TTS_WAS is TTS_WAI
+// with the bit of TTS_SUS added, and waits in the same way: it is on the same
+// queues, and the same calls end its wait.
+static inline BOOL tkmc_is_waiting(const TCB *tcb) {
+  return (tcb->tskstat & TTS_WAI) != 0;
+}
+
 // Called with interrupts disabled for the resumed task.
 static inline ER tkmc_take_wakeup_cause(TCB *tcb) {
   ER cause = ((volatile TCB *)tcb)->wupcause;

@@ -320,8 +320,8 @@ static void check_wait_queue(const tkmc_list_head *queue, UW kind,
   for (const tkmc_list_head *pos = queue->next; pos != queue; pos = pos->next) {
     const TCB *tcb =
         tkmc_list_entry((tkmc_list_head *)pos, TCB, winfo.wait_queue);
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, tcb->tskstat,
-                                   "a task on a wait queue is not waiting");
+    TEST_ASSERT_TRUE_MESSAGE(tcb->tskstat == TTS_WAI || tcb->tskstat == TTS_WAS,
+                             "a task on a wait queue is not waiting");
     TEST_ASSERT_EQUAL_UINT_MESSAGE(
         kind, tcb->tskwait,
         "a task waits on a queue of another kind of object");
@@ -395,7 +395,8 @@ static void check_mutexes(void) {
     const TCB *tcb = &tkmc_tcbs[i];
     check_ring(&tcb->held_mtx);
     if (tcb->tskstat == TTS_RDY || tcb->tskstat == TTS_RUN ||
-        tcb->tskstat == TTS_WAI || tcb->tskstat == TTS_SUS) {
+        tcb->tskstat == TTS_WAI || tcb->tskstat == TTS_SUS ||
+        tcb->tskstat == TTS_WAS) {
       // The strict rule: the current priority follows the mutexes at once.
       TEST_ASSERT_EQUAL_INT_MESSAGE(
           tkmc_mtx_priority((TCB *)tcb), tcb->tskpri,
@@ -490,7 +491,7 @@ void host_check_kernel_queues(void) {
       // still linked would be served again.
       TEST_ASSERT_TRUE_MESSAGE(tkmc_list_empty(&tcb->winfo.wait_queue),
                                "a ready task is still on a wait queue");
-    } else if (tcb->tskstat == TTS_WAI) {
+    } else if (tcb->tskstat == TTS_WAI || tcb->tskstat == TTS_WAS) {
       TEST_ASSERT_EQUAL_UINT_MESSAGE(0, on_ready,
                                      "a waiting task is on a ready queue");
       TEST_ASSERT_EQUAL_UINT_MESSAGE(
@@ -506,7 +507,7 @@ void host_check_kernel_queues(void) {
     // the task is suspended. A suspended task that does not wait is on no
     // queue, and has a ring of its own for tk_ter_tsk() to leave.
     TEST_ASSERT_EQUAL_MESSAGE(
-        tcb->tskstat == TTS_SUS, tcb->suscnt != 0,
+        tcb->tskstat == TTS_SUS || tcb->tskstat == TTS_WAS, tcb->suscnt != 0,
         "a task has forced-wait requests exactly when it is suspended");
     if (tcb->tskstat == TTS_SUS) {
       TEST_ASSERT_TRUE_MESSAGE(
