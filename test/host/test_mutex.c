@@ -1086,6 +1086,55 @@ static void test_ta_inherit_lends_priority_of_waiting_suspended_task(void) {
   host_check_kernel_state();
 }
 
+// The unlock hands the mutex to its first waiter also when that waiter is
+// suspended. The waiter holds the mutex, at the priority the protocol gives
+// its holder, and stays suspended: it is not ready, so no switch follows
+// although it outranks the old holder. The resume readies it at that priority.
+static void
+test_tk_unl_mtx_hands_mutex_to_waiting_suspended_task_which_stays_suspended(
+    void) {
+  static const struct {
+    const char *name;
+    ATR mtxatr;
+    PRI ceilpri;
+    PRI waiter_bpri; // Of the waiter
+    PRI holder_pri;  // What the mutex gives the new holder
+  } rows[] = {
+      {"TA_TFIFO", TA_TFIFO, 0, LEVEL_A, LEVEL_A},
+      {"TA_CEILING", TA_CEILING, LEVEL_B, LEVEL_C, LEVEL_B},
+      {"TA_INHERIT", TA_INHERIT, 0, LEVEL_A, LEVEL_A},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID mtxid = create_mutex(rows[i].mtxatr, rows[i].ceilpri);
+    const ID owner = lock_as(LEVEL_C, mtxid);
+    const ID waiter = wait_as(rows[i].waiter_bpri, mtxid, TMO_FEVR);
+    host_set_current(owner);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(waiter), where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAS, host_tcb(waiter)->tskstat, where);
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_unl_mtx(mtxid), where);
+
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_SUS, host_tcb(waiter)->tskstat, where);
+    TEST_ASSERT_TRUE_MESSAGE(holds(waiter, mtxid), where);
+    check_priorities(waiter, rows[i].holder_pri, rows[i].waiter_bpri, where);
+    check_priorities(owner, LEVEL_C, LEVEL_C, where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP),
+                                   where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(owner), next, where);
+    host_check_kernel_state();
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rsm_tsk(waiter), where);
+    TEST_ASSERT_TRUE_MESSAGE(is_ready(waiter), where);
+    TEST_ASSERT_TRUE_MESSAGE(first_in_ready_queue(waiter), where);
+    check_priorities(waiter, rows[i].holder_pri, rows[i].waiter_bpri, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(waiter), next, where);
+    host_check_kernel_state();
+  }
+}
+
 // H waits for M2, which M holds, and M waits for M1, which L holds: H lifts M
 // and L. X waits for M1 too, between H and M in rank, and M, now ahead of X,
 // goes first in the queue of M1. When H leaves, both go down step by step.
@@ -1462,6 +1511,8 @@ void run_mutex_tests(void) {
   RUN_TEST(test_the_unlock_puts_an_inheriting_holder_back);
   RUN_TEST(test_a_waiter_that_leaves_lowers_the_inheriting_holder);
   RUN_TEST(test_ta_inherit_lends_priority_of_waiting_suspended_task);
+  RUN_TEST(
+      test_tk_unl_mtx_hands_mutex_to_waiting_suspended_task_which_stays_suspended);
   RUN_TEST(test_inheritance_goes_along_a_chain_of_waits);
   RUN_TEST(test_tk_chg_pri_on_a_waiter_moves_the_holders);
   RUN_TEST(test_tk_del_mtx_ends_the_inheritance);
