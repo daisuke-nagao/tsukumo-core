@@ -7,6 +7,7 @@
 #include "fixed_memory_pool.h"
 
 #include "context.h"
+#include "dispatch.h"
 #include "object_id.h"
 #include "task.h"
 #include "timer.h"
@@ -162,7 +163,11 @@ ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf) {
  * @brief Deletes a fixed-size memory pool.
  *
  * The buffer is the application's again, and the kernel does not touch it:
- * blocks that tasks still hold are not tracked and need not be returned.
+ * blocks that tasks still hold are not tracked and need not be returned. The
+ * tasks that wait for a block end their wait with E_DLT, and a task switch is
+ * requested if one of them should run before the caller. Interrupts are
+ * disabled for a time that grows with the number of waiting tasks, at most
+ * CFN_MAX_TSKID.
  *
  * @return E_OK; E_ID for an ID out of range, then E_CTX in an ISR, then
  * E_NOEXS if the pool does not exist. A refusal changes nothing.
@@ -183,8 +188,21 @@ ER tk_del_mpf(ID mpfid) {
     return E_NOEXS;
   }
 
+  // The queue must be empty when the control block goes back to the free list:
+  // tk_cre_mpf() does not reset it.
+  BOOL released = FALSE;
+  while (!tkmc_list_empty(&mpfcb->wait_queue)) {
+    tkmc_complete_wait(
+        tkmc_list_first_entry(&mpfcb->wait_queue, TCB, winfo.wait_queue),
+        E_DLT);
+    released = TRUE;
+  }
+
   mpfcb->mpfid = mpfid | TKMC_NOEXS_MASK;
   tkmc_list_add_tail(&mpfcb->free_link, &tkmc_free_mpfcb);
+  if (released) {
+    tkmc_dispatch_if_needed();
+  }
 
   EI(intsts);
   return E_OK;

@@ -10,6 +10,7 @@
 
 #include <limits.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <sys/interrupt.h>
@@ -819,6 +820,124 @@ static void test_tk_get_mpf_queues_waiters_by_arrival_or_by_priority(void) {
 }
 
 // ---------------------------------------------------------------------------
+// tk_del_mpf(), for a pool that tasks wait for a block of.
+
+// Deleting the pool ends the wait of every task that waits for a block of it,
+// whatever its time limit, with E_DLT, and writes none of their block
+// pointers. A task that waits for another pool is left alone, the time limit
+// that was left ends nothing later, and the pool that takes the control block
+// over has no waiter.
+static void test_tk_del_mpf_ends_every_wait_with_e_dlt(void) {
+  enum { VICTIM = 1, OTHER = 2, WAITERS = 3 };
+  static const TMO limits[WAITERS] = {TMO_FEVR, HOST_WAIT_MS, TMO_FEVR};
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  TEST_ASSERT_EQUAL(VICTIM, create_empty_pool(s_pools[0], TA_TFIFO));
+  TEST_ASSERT_EQUAL(OTHER, create_empty_pool(s_pools[1], TA_TFIFO));
+  // No control block is free but the one of VICTIM when it is deleted, so that
+  // the next pool is made in it.
+  for (UINT i = OTHER; i < CFN_MAX_MPFID; ++i) {
+    create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES, s_pools[i]);
+  }
+  ID waiter[WAITERS];
+  void *blf[WAITERS];
+  for (UINT i = 0; i < WAITERS; ++i) {
+    blf[i] = &s_unwritten;
+    waiter[i] = start_waiting_for_a_block(VICTIM, HOST_HIGH_PRIORITY, &blf[i],
+                                          limits[i]);
+  }
+  void *other_blf = &s_unwritten;
+  const ID bystander = start_waiting_for_a_block(OTHER, HOST_HIGH_PRIORITY,
+                                                 &other_blf, TMO_FEVR);
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  for (UINT i = 0; i < WAITERS; ++i) {
+    // A cause no wait ends with, so that a wait that ends without one fails.
+    host_tcb(waiter[i])->wupcause = E_SYS;
+  }
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpf(VICTIM));
+  host_tick(2 * tkmc_ms_to_ticks(HOST_WAIT_MS));
+  for (UINT i = 0; i < WAITERS; ++i) {
+    char where[32];
+    snprintf(where, sizeof(where), "waiter %u", i);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter[i]).tskstat,
+                                  where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_DLT, host_tcb(waiter[i])->wupcause, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blf[i], where);
+  }
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, host_refer(bystander).tskstat);
+  TEST_ASSERT_EQUAL_PTR(&s_unwritten, other_blf);
+  check_state(OTHER, &s_extended_info, bystander, 0, "the other pool");
+
+  const T_CMPF pk =
+      packet(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES, s_pools[0]);
+  TEST_ASSERT_EQUAL(VICTIM, tk_cre_mpf(&pk));
+  check_state(VICTIM, &s_extended_info, 0, BLOCK_COUNT,
+              "the pool in its place");
+  host_check_kernel_state();
+}
+
+// The deleting task is asked to switch when a task it released outranks it,
+// and only then. The released tasks become ready in the order of the queue, so
+// that the one that runs next is the first of those with the highest priority.
+static void
+test_tk_del_mpf_requests_a_switch_only_when_a_released_task_outranks_the_caller(
+    void) {
+  enum { WAITERS = 3, CALLER = -1 };
+  static const struct {
+    const char *name;
+    ATR mpfatr;
+    PRI caller;
+    PRI waiters[WAITERS];
+    int runs_next; // The index of the waiter that runs next, or CALLER.
+  } rows[] = {
+      {"TA_TFIFO, the caller is outranked",
+       TA_TFIFO,
+       HOST_LOW_PRIORITY,
+       {HOST_LOW_PRIORITY + 1, HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       1},
+      {"TA_TPRI, the caller is outranked",
+       TA_TPRI,
+       HOST_LOW_PRIORITY,
+       {HOST_LOW_PRIORITY + 1, HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       1},
+      {"the caller outranks every waiter",
+       TA_TFIFO,
+       HOST_HIGH_PRIORITY - 1,
+       {HOST_LOW_PRIORITY + 1, HOST_HIGH_PRIORITY, HOST_HIGH_PRIORITY},
+       CALLER},
+      {"every waiter is below the caller",
+       TA_TFIFO,
+       HOST_LOW_PRIORITY,
+       {HOST_LOW_PRIORITY + 1, HOST_LOW_PRIORITY + 1, HOST_LOW_PRIORITY + 1},
+       CALLER},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID caller = host_make_task(rows[i].caller);
+    host_set_current(caller);
+    const ID mpfid = create_empty_pool(s_pools[0], rows[i].mpfatr);
+    ID waiter[WAITERS];
+    void *blf[WAITERS];
+    for (UINT k = 0; k < WAITERS; ++k) {
+      blf[k] = &s_unwritten;
+      waiter[k] = start_waiting_for_a_block(mpfid, rows[i].waiters[k], &blf[k],
+                                            TMO_FEVR);
+    }
+    host_set_current(caller);
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mpf(mpfid), where);
+    const BOOL switches = rows[i].runs_next != CALLER;
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests + (switches ? 1 : 0),
+                                   host_write_count(HOST_MSIP), where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(
+        host_tcb(switches ? waiter[rows[i].runs_next] : caller), next, where);
+    host_check_kernel_state();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // tk_rel_mpf(), and the blocks it gives back to tk_get_mpf().
 
 // The checks come in this order: the ID, the block (not NULL), the context,
@@ -1046,6 +1165,9 @@ void run_fixed_memory_pool_tests(void) {
   RUN_TEST(
       test_tk_get_mpf_wait_released_by_tk_rel_wai_leaves_pool_and_time_limit);
   RUN_TEST(test_tk_get_mpf_queues_waiters_by_arrival_or_by_priority);
+  RUN_TEST(test_tk_del_mpf_ends_every_wait_with_e_dlt);
+  RUN_TEST(
+      test_tk_del_mpf_requests_a_switch_only_when_a_released_task_outranks_the_caller);
   RUN_TEST(
       test_tk_rel_mpf_checks_id_then_block_then_context_then_existence_then_address);
   RUN_TEST(test_tk_get_and_rel_mpf_track_which_blocks_are_out);
