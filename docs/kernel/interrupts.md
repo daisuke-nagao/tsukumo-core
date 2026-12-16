@@ -279,15 +279,16 @@ implements and applies the policy in the table to the others:
 | `tk_del_tsk`, `tk_ter_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. The task that the handler interrupted could be the target of `tk_ter_tsk` (see [behavior.md](behavior.md#deleting-a-task-and-ending-another-task)). |
 | `tk_sus_tsk` | Required callable API; allowed by this kernel. A handler may suspend the task it interrupted: the task stops, and the switch at the end of the handler goes to the next ready task (see [behavior.md](behavior.md#cancelling-wake-up-requests-and-suspending-tasks)). |
 | `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
+| `tk_dis_wai`, `tk_ena_wai` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; a `waitmask` of `tk_dis_wai` with a bit that is no wait factor is `E_PAR` next; any other call returns `E_CTX` before it looks for the task, and changes nothing (see [behavior.md](behavior.md#disabling-waits-with-tk_dis_wai)). |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 | `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm` | Required callable APIs; allowed by this kernel. |
 | `tk_get_tid`, `tk_ref_sys`, `tk_rot_rdq` | Required callable APIs; allowed by this kernel. The running task is the task that the handler interrupted. `tk_ref_sys` reports `TSS_INDP` alone. `tk_rot_rdq` with `TPRI_RUN` rotates the priority of the interrupted task, and the switch is made when the handler ends (see [behavior.md](behavior.md#system-state-and-dispatch)). |
 | `tk_ref_ver`, `tk_dis_dsp`, `tk_ena_dsp` | The specification marks the task-independent portion ×. All three return `E_CTX`, write nothing and change nothing; `tk_ref_ver` returns `E_PAR` first for a NULL packet. |
 
 Every rule in this table is verified for calls from a single-level handler,
-except those of `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup` and the five mutex
-calls, and the `E_ID` of `tk_del_tsk`, `tk_ter_tsk`, `tk_rsm_tsk` and
-`tk_frsm_tsk`, which only the PC tests check. Apart
+except those of `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`,
+`tk_ena_wai` and the five mutex calls, and the `E_ID` of `tk_del_tsk`,
+`tk_ter_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk`, which only the PC tests check. Apart
 from them, the calls of the first, second and fourth
 rows, and the waits of the third row, are also verified from the inner handler
 of a nest of two levels, a

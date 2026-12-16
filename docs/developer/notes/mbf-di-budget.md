@@ -23,7 +23,8 @@ how long a message buffer call keeps interrupts disabled.
   [timer-delay-budget.md](timer-delay-budget.md#message-buffer-senders).
   `tk_chg_pri()` sends them in the same way when it makes a waiting sender the
   first one, from a task, with interrupts disabled and not measured on its
-  own. So does `tk_ter_tsk()` when it ends the first waiting sender.
+  own. So do `tk_ter_tsk()` when it ends the first waiting sender and
+  `tk_dis_wai()` when it ends the wait of the first waiting sender.
 - The budget is 31250 instructions for one call, the budget of the timer
   handler in [timer-delay-budget.md](timer-delay-budget.md) and of the mailbox
   send in [mailbox-di-budget.md](mailbox-di-budget.md).
