@@ -84,6 +84,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->wupcnt = 0;
   tcb->suscnt = 0;
   tcb->waitmask = 0;
+  tcb->tskevent = 0;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
@@ -487,6 +488,7 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   tcb->tskwait = 0;
   tcb->delay_ticks = 0;
   tcb->wupcnt = 0;
+  tcb->tskevent = 0;
   tcb->wupcause = E_OK;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
   tkmc_init_list_head(&tcb->winfo.wait_queue);
@@ -1034,8 +1036,9 @@ ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
  *
  * Writes into pk_rtsk the state the packet T_RTSK describes. suscnt is the
  * number of forced-wait requests, 0 unless the task is suspended. waitmask is
- * what tk_dis_wai() disabled. The kernel has no task exception or task event,
- * so texmask and tskevent are 0. tskwait and wid are 0 unless the task waits
+ * what tk_dis_wai() disabled. tskevent is the task events that occurred
+ * (tk_sig_tev()), 0 for a dormant task. The kernel has no task exception, so
+ * texmask is 0. tskwait and wid are 0 unless the task waits
  * (TTS_WAI, or TTS_WAS for one that is also suspended), and wupcnt is 0 for a
  * dormant task. A task that waits for an object made with TA_NODISWAI has
  * TTS_NODISWAI added to its tskstat; no other state has it.
@@ -1085,7 +1088,7 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->suscnt = (INT)tcb->suscnt;
   pk_rtsk->waitmask = tcb->waitmask;
   pk_rtsk->texmask = 0;
-  pk_rtsk->tskevent = 0;
+  pk_rtsk->tskevent = tskstat == TTS_DMT ? 0 : tcb->tskevent;
   EI(intsts);
   return E_OK;
 }

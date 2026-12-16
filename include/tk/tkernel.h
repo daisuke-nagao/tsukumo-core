@@ -152,8 +152,12 @@ extern ER tk_frsm_tsk(ID tskid);
 extern INT tk_dis_wai(ID tskid, UW waitmask);
 extern ER tk_ena_wai(ID tskid);
 
-// What tk_ref_tsk returns. The kernel has no task exception or task event, so
-// texmask and tskevent are 0.
+// Task events: each task keeps which of its events 1 to 8 occurred, and not how
+// often. tk_sig_tev sets the event tskevt of a task; tk_ref_tsk reports the
+// events that occurred in tskevent, bit n - 1 for event n.
+extern ER tk_sig_tev(ID tskid, INT tskevt);
+
+// What tk_ref_tsk returns. The kernel has no task exception, so texmask is 0.
 typedef struct T_RTSK {
   void *exinf;   /* Extended information */
   PRI tskpri;    /* Current priority */

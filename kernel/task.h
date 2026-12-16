@@ -89,6 +89,9 @@ typedef struct TCB {
                // exactly when the state is TTS_SUS or TTS_WAS.
   UW waitmask; // The wait factors that tk_dis_wai() disabled (TTW_xxx and
                // TTX_SVC).
+  UINT tskevent; // The task events that occurred, bit n - 1 for event n. A
+                 // dormant task has none, whatever this holds: tk_sta_tsk()
+                 // clears it, and tk_ref_tsk() reports 0 until then.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
