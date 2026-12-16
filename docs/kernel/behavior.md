@@ -584,10 +584,13 @@ gets `TSS_DINT` alone, as the specification's syntax of `sysstat` allows.
 
 `tk_rot_rdq` moves the first task of the ready queue of priority `tskpri` to the
 end of that queue, and asks for a switch when the first task of the best queue
-is not the running task. A task that rotates its own priority gives the CPU to
-the next task of that priority and runs again after the others. A queue of fewer
-than two tasks stays as it is, and the call returns `E_OK`. A priority below
-`TPRI_RUN` or above `CFN_MAX_PRI` is `E_PAR`. Any context may call it:
+is not the running task. With dispatch enabled, a task that rotates its own
+priority gives the CPU to the next task of that priority and runs again after
+the others. With dispatch disabled the caller keeps the CPU, and the task that
+moves to the end is the first of the queue, which may be another task: the
+specification does not promise that the caller ends up last there. A queue of
+fewer than two tasks stays as it is, and the call returns `E_OK`. A priority
+below `TPRI_RUN` or above `CFN_MAX_PRI` is `E_PAR`. Any context may call it:
 
 - `TPRI_RUN` (0) stands for the priority of the running task. In a handler that
   is the priority of the task it interrupted, and the switch is made when the
