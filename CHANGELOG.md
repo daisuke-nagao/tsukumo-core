@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_get_mpl` and `tk_rel_mpl`: a task takes a block from a variable-size memory pool (with polling, a time limit
+  or without one) and returns it. The block comes from the smallest free area that holds the request, and the first
+  waiting task has the first claim on memory: a task that finds others waiting waits too, even if a free area could
+  hold its block. `tk_get_mpl` returns `E_CTX` where a task cannot wait, also with `TMO_POL`, `E_DISWAI` when the task
+  banned `TTW_MPL` with `tk_dis_wai`, and `E_PAR` for a `blksz` above `mplsz - 8`. `tk_rel_mpl` returns `E_PAR` for an
+  address that is not the start of a block that the pool handed out and that is still out, joins the returned area
+  with the free areas next to it, and gives the free memory to the waiting tasks in queue order for as long as the
+  first one fits (see
+  [getting and releasing variable-size memory blocks](docs/kernel/behavior.md#getting-and-releasing-variable-size-memory-blocks))
+- Add `tk_cre_mpl`, `tk_del_mpl`, `tk_ref_mpl`, `T_CMPL`, `T_RMPL` and `CFN_MAX_MPLID` (default 4, the most pools at
+  once) for variable-size memory pools. The pool lies in a buffer of the caller, so `tk_cre_mpl` requires `TA_USERBUF`
+  and returns `E_NOSPT` without it, and it accepts `TA_NODISWAI`, which exempts the pool from `tk_dis_wai`. `mplsz` and
+  `bufptr` must be multiples of 8, and each area of the pool keeps a header of 8 bytes, so a block holds `mplsz - 8`
+  bytes at most. `tk_del_mpl` ends the wait of every task that waits for the pool with `E_DLT`, and `tk_ref_mpl`
+  reports the free bytes, the largest free area and the first waiting task. A task with interrupts disabled may call
+  these three calls, and an interrupt handler gets `E_CTX`. The kernel links the module only when the application calls
+  one of the pool APIs (see
+  [creating, deleting and referring to variable-size memory pools](docs/kernel/behavior.md#creating-deleting-and-referring-to-variable-size-memory-pools))
 - Add `tk_get_mpf` and `tk_rel_mpf`: a task takes a block from a fixed-size memory pool (with polling, a time limit or
   without one) and returns it, and a block that a task returns goes to the first waiting task at once. `tk_get_mpf`
   returns `E_CTX` where a task cannot wait, also with `TMO_POL`, and `E_DISWAI` when the task banned `TTW_MPF` with
