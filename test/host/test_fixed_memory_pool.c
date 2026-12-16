@@ -779,38 +779,43 @@ test_tk_get_mpf_wait_released_by_tk_rel_wai_leaves_pool_and_time_limit(void) {
   }
 }
 
-// Waiters line up by arrival under TA_TFIFO, and by priority under TA_TPRI,
-// where tasks of one priority keep the order of arrival. The pool names the
-// first of them; each leaves in turn, and the next one is named.
+// Four tasks that come to wait for a block one after the other, at the
+// priorities 5, 4, 6 and 4, and the order in which a queue of each kind keeps
+// them, first waiter first, as indexes into the priorities: by arrival under
+// TA_TFIFO; by priority under TA_TPRI, where tasks of one priority keep the
+// order of arrival.
+enum { QUEUED = 4 };
+static const PRI s_queued_priorities[QUEUED] = {
+    HOST_LOW_PRIORITY, HOST_HIGH_PRIORITY, HOST_LOW_PRIORITY + 1,
+    HOST_HIGH_PRIORITY};
+static const struct {
+  const char *name;
+  ATR mpfatr;
+  UINT order[QUEUED];
+} s_queue_orders[] = {
+    {"TA_TFIFO", TA_TFIFO, {0, 1, 2, 3}},
+    {"TA_TPRI", TA_TPRI, {1, 3, 0, 2}},
+};
+
+// The pool names the first waiter; each waiter leaves in turn, and the next one
+// is named.
 static void test_tk_get_mpf_queues_waiters_by_arrival_or_by_priority(void) {
-  enum { WAITERS = 4 };
-  static const PRI priorities[WAITERS] = {HOST_LOW_PRIORITY, HOST_HIGH_PRIORITY,
-                                          HOST_LOW_PRIORITY + 1,
-                                          HOST_HIGH_PRIORITY};
-  static const struct {
-    const char *name;
-    ATR mpfatr;
-    UINT order[WAITERS]; // The indexes of priorities[], first waiter first.
-  } rows[] = {
-      {"TA_TFIFO", TA_TFIFO, {0, 1, 2, 3}},
-      {"TA_TPRI", TA_TPRI, {1, 3, 0, 2}},
-  };
-  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
-    const char *where = rows[i].name;
+  for (UINT i = 0; i < HOST_COUNT(s_queue_orders); ++i) {
+    const char *where = s_queue_orders[i].name;
     host_reset();
     host_set_current(host_make_task(HOST_LOW_PRIORITY + 2));
-    const ID mpfid = create_empty_pool(s_pools[0], rows[i].mpfatr);
-    ID waiter[WAITERS];
-    void *blf[WAITERS];
-    for (UINT k = 0; k < WAITERS; ++k) {
+    const ID mpfid = create_empty_pool(s_pools[0], s_queue_orders[i].mpfatr);
+    ID waiter[QUEUED];
+    void *blf[QUEUED];
+    for (UINT k = 0; k < QUEUED; ++k) {
       blf[k] = &s_unwritten;
-      waiter[k] =
-          start_waiting_for_a_block(mpfid, priorities[k], &blf[k], TMO_FEVR);
+      waiter[k] = start_waiting_for_a_block(mpfid, s_queued_priorities[k],
+                                            &blf[k], TMO_FEVR);
     }
     host_set_current(host_make_task(HOST_LOW_PRIORITY + 2));
 
-    for (UINT k = 0; k < WAITERS; ++k) {
-      const ID first = waiter[rows[i].order[k]];
+    for (UINT k = 0; k < QUEUED; ++k) {
+      const ID first = waiter[s_queue_orders[i].order[k]];
       check_state(mpfid, &s_extended_info, first, 0, where);
       TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(first), where);
     }
@@ -1117,6 +1122,136 @@ static void test_tk_rel_mpf_allows_task_di_and_keeps_interrupts_off(void) {
   host_check_kernel_state();
 }
 
+// A block that is released while tasks wait for one goes straight to the first
+// waiter, in the order of the queue, into the pointer the waiter gave; the pool
+// never counts it as free. Blocks released when nobody waits are free again.
+// Two blocks, four waiters, six releases: the holder of the two blocks gives
+// them back, and then each task that got one gives it back, in the order they
+// were served.
+static void test_tk_rel_mpf_gives_each_block_to_the_first_waiter(void) {
+  enum { BLOCKS = 2, RELEASES = 6 };
+  for (UINT i = 0; i < HOST_COUNT(s_queue_orders); ++i) {
+    const UINT *order = s_queue_orders[i].order;
+    host_reset();
+    const ID holder = host_make_task(HOST_LOW_PRIORITY + 2);
+    host_set_current(holder);
+    const ID mpfid = create_pool(TA_USERBUF | s_queue_orders[i].mpfatr, BLOCKS,
+                                 BLOCK_BYTES, s_pools[0]);
+    void *block[BLOCKS];
+    for (UINT b = 0; b < BLOCKS; ++b) {
+      TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(mpfid, &block[b], TMO_POL));
+    }
+    ID waiter[QUEUED];
+    void *got[QUEUED];
+    for (UINT k = 0; k < QUEUED; ++k) {
+      got[k] = &s_unwritten;
+      waiter[k] = start_waiting_for_a_block(mpfid, s_queued_priorities[k],
+                                            &got[k], TMO_FEVR);
+    }
+
+    for (UINT r = 0; r < RELEASES; ++r) {
+      char where[48];
+      snprintf(where, sizeof(where), "%s, release %u", s_queue_orders[i].name,
+               r);
+      host_set_current(r < BLOCKS ? holder : waiter[order[r - BLOCKS]]);
+
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpf(mpfid, block[r % BLOCKS]),
+                                where);
+      if (r < QUEUED) {
+        TEST_ASSERT_EQUAL_PTR_MESSAGE(block[r % BLOCKS], got[order[r]], where);
+        TEST_ASSERT_EQUAL_HEX_MESSAGE(
+            TTS_RDY, host_refer(waiter[order[r]]).tskstat, where);
+      }
+      for (UINT k = r + 1; k < QUEUED; ++k) {
+        TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, got[order[k]], where);
+      }
+      check_state(mpfid, &s_extended_info,
+                  r + 1 < QUEUED ? waiter[order[r + 1]] : 0,
+                  r < QUEUED ? 0 : r - QUEUED + 1, where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// The wait of the first waiter ends with E_OK, and its time limit goes with it.
+// A task switch is requested when that waiter outranks the caller, and not
+// otherwise.
+static void
+test_tk_rel_mpf_wakes_first_waiter_with_e_ok_and_requests_switch_only_if_it_outranks_caller(
+    void) {
+  static const struct {
+    const char *name;
+    PRI waiter;
+    BOOL switches;
+  } rows[] = {
+      {"a waiter that outranks the caller", HOST_HIGH_PRIORITY, TRUE},
+      {"a waiter below the caller", HOST_LOW_PRIORITY + 1, FALSE},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID caller = host_make_task(HOST_LOW_PRIORITY);
+    host_set_current(caller);
+    const ID mpfid = create_empty_pool(s_pools[0], TA_TFIFO);
+    void *got = &s_unwritten;
+    const ID waiter =
+        start_waiting_for_a_block(mpfid, rows[i].waiter, &got, HOST_WAIT_MS);
+    host_set_current(caller);
+    // A cause no wait ends with, so that a wait that ends without one fails.
+    host_tcb(waiter)->wupcause = E_SYS;
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpf(mpfid, s_pools[0]), where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0], got, where);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter).tskstat, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, host_tcb(waiter)->wupcause, where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests + (rows[i].switches ? 1 : 0),
+                                   host_write_count(HOST_MSIP), where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(rows[i].switches ? waiter : caller),
+                                  next, where);
+
+    // The time limit that was left ends nothing later.
+    host_tick(2 * tkmc_ms_to_ticks(HOST_WAIT_MS));
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, host_tcb(waiter)->wupcause, where);
+    check_state(mpfid, &s_extended_info, 0, 0, where);
+    host_check_kernel_state();
+  }
+}
+
+// A release that is refused serves nobody: the waiter keeps waiting, with its
+// pointer unwritten, and nothing else changes.
+static void test_tk_rel_mpf_refusal_leaves_the_waiter_waiting(void) {
+  const ID caller = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(caller);
+  const ID mpfid = create_empty_pool(s_pools[0], TA_TFIFO);
+  void *got = &s_unwritten;
+  const ID waiter =
+      start_waiting_for_a_block(mpfid, HOST_HIGH_PRIORITY, &got, TMO_FEVR);
+  host_set_current(caller);
+
+  const struct {
+    const char *name;
+    void *blf;
+  } rows[] = {
+      {"an address inside the block", s_pools[0] + 1},
+      {"an address below the buffer",
+       (void *)((uintptr_t)s_pools[0] - BLOCK_BYTES)},
+      {"an address of another buffer", s_pools[1]},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_PAR, tk_rel_mpf(mpfid, rows[i].blf), where);
+    host_assert_unchanged(&before, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, got, where);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAI, host_refer(waiter).tskstat, where);
+  }
+  check_state(mpfid, &s_extended_info, waiter, 0, "the pool");
+  host_check_kernel_state();
+}
+
 // A pool created in the control block of a deleted one has every block free,
 // whatever the old pool had handed out and taken back, and the blocks that
 // were still out of the old pool cannot be given back to it.
@@ -1172,5 +1307,9 @@ void run_fixed_memory_pool_tests(void) {
       test_tk_rel_mpf_checks_id_then_block_then_context_then_existence_then_address);
   RUN_TEST(test_tk_get_and_rel_mpf_track_which_blocks_are_out);
   RUN_TEST(test_tk_rel_mpf_allows_task_di_and_keeps_interrupts_off);
+  RUN_TEST(test_tk_rel_mpf_gives_each_block_to_the_first_waiter);
+  RUN_TEST(
+      test_tk_rel_mpf_wakes_first_waiter_with_e_ok_and_requests_switch_only_if_it_outranks_caller);
+  RUN_TEST(test_tk_rel_mpf_refusal_leaves_the_waiter_waiting);
   RUN_TEST(test_tk_cre_mpf_after_tk_del_mpf_starts_with_every_block_free);
 }

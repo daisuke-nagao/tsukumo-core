@@ -251,6 +251,7 @@ ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
       EI(intsts);
       return E_TMOUT;
     }
+    current->winfo.fixed_memory_pool.p_blf = p_blf;
     tkmc_insert_waiter(&mpfcb->wait_queue, current,
                        (mpfcb->mpfatr & TA_TPRI) != 0);
     tkmc_start_wait(tmout, TTW_MPF, mpfid, mpfcb->mpfatr);
@@ -281,9 +282,12 @@ ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
 /**
  * @brief Returns a block to a fixed-size memory pool.
  *
- * The pool takes the block back and writes its link in the first word of the
- * block, so a task must not use the block after the call. A block released
- * twice is not detected: the pool would hand it out twice.
+ * The pool takes the block back, so a task must not use it after the call. If
+ * tasks wait for a block, the first waiter gets this one at once, in the
+ * pointer it gave to tk_get_mpf(): its wait ends with E_OK, and a task switch
+ * is requested if it should run before the caller. Otherwise the pool writes
+ * its link in the first word of the block and counts the block as free. A block
+ * released twice is not detected: the pool would hand it out twice.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL blf, then
  * E_CTX in an ISR, then E_NOEXS if the pool does not exist, then E_PAR if blf
@@ -318,10 +322,20 @@ ER tk_rel_mpf(ID mpfid, void *blf) {
     return E_PAR;
   }
 
-  tkmc_free_block *const block = blf;
-  block->next = mpfcb->freelist;
-  mpfcb->freelist = block;
-  ++mpfcb->frbcnt;
+  if (tkmc_list_empty(&mpfcb->wait_queue)) {
+    tkmc_free_block *const block = blf;
+    block->next = mpfcb->freelist;
+    mpfcb->freelist = block;
+    ++mpfcb->frbcnt;
+  } else {
+    // The pool has no free block while a task waits: the block goes to the
+    // first waiter, and the free count stays 0.
+    TCB *const waiter =
+        tkmc_list_first_entry(&mpfcb->wait_queue, TCB, winfo.wait_queue);
+    *waiter->winfo.fixed_memory_pool.p_blf = blf;
+    tkmc_complete_wait(waiter, E_OK);
+    tkmc_dispatch_if_needed();
+  }
 
   EI(intsts);
   return E_OK;

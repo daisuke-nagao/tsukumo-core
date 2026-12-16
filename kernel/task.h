@@ -52,6 +52,10 @@ typedef struct TaskEventInfo {
                // ones the task awaited were cleared: what tk_wai_tev() returns.
 } TaskEventInfo;
 
+typedef struct FixedMemoryPoolInfo {
+  void **p_blf; // Where tk_rel_mpf() puts the block it gives to the waiter.
+} FixedMemoryPoolInfo;
+
 typedef struct WaitInfo {
   tkmc_list_head wait_queue;
   // The queue wait_queue is linked on and whether it is in the order of
@@ -66,6 +70,7 @@ typedef struct WaitInfo {
     MessageBufferInfo message_buffer;
     MutexInfo mutex;
     TaskEventInfo task_event;
+    FixedMemoryPoolInfo fixed_memory_pool;
   };
 } WaitInfo;
 
