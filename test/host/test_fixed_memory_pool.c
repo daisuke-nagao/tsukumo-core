@@ -18,6 +18,7 @@
 
 #include "context.h"
 #include "fakes.h"
+#include "timer.h"
 
 // A free block holds the link to the next one, so the size and the address of a
 // block are multiples of the size of a pointer: 4 bytes on the target, 8 on the
@@ -662,6 +663,162 @@ static void test_tk_get_mpf_polls_an_empty_pool_with_e_tmout(void) {
 }
 
 // ---------------------------------------------------------------------------
+// tk_get_mpf(), for a task that waits for a block.
+
+// A pool of one block with that block out, so that the next get waits. The
+// running task must be set.
+static ID create_empty_pool(void *buffer, ATR mpfatr) {
+  const ID mpfid = create_pool(TA_USERBUF | mpfatr, 1, BLOCK_BYTES, buffer);
+  void *taken;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(mpfid, &taken, TMO_POL));
+  return mpfid;
+}
+
+// A new task of a priority asks the pool for a block and waits; *p_blf is where
+// the block would go. Returns the ID of the task, which stays the running one.
+static ID start_waiting_for_a_block(ID mpfid, PRI priority, void **p_blf,
+                                    TMO tmout) {
+  const ID tskid = host_make_task(priority);
+  host_set_current(tskid);
+  HOST_EXPECT_WAIT(tk_get_mpf(mpfid, p_blf, tmout));
+  return tskid;
+}
+
+// A task that asks a pool with no free block for one waits: the pool names it
+// as its first waiter, its state says what it waits for, and the pointer for
+// the block is not written. A wait with a time limit ends with E_TMOUT when the
+// limit has run out and not a tick before; a wait with TMO_FEVR does not end.
+static void
+test_tk_get_mpf_waits_on_an_empty_pool_until_its_time_limit_runs_out(void) {
+  enum { FIRST = 1, SECOND = 2 };
+  static const struct {
+    const char *name;
+    TMO tmout;
+    ATR mpfatr;
+    UINT tskstat; // as tk_ref_tsk() reports it
+  } rows[] = {
+      {"a time limit", HOST_WAIT_MS, TA_TFIFO, TTS_WAI},
+      {"TMO_FEVR", TMO_FEVR, TA_TFIFO, TTS_WAI},
+      {"TMO_FEVR on a TA_NODISWAI pool", TMO_FEVR, TA_NODISWAI,
+       TTS_WAI | TTS_NODISWAI},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_LOW_PRIORITY));
+    TEST_ASSERT_EQUAL_MESSAGE(FIRST, create_empty_pool(s_pools[0], TA_TFIFO),
+                              where);
+    TEST_ASSERT_EQUAL_MESSAGE(
+        SECOND, create_empty_pool(s_pools[1], rows[i].mpfatr), where);
+    void *blf = &s_unwritten;
+    const ID waiter = start_waiting_for_a_block(SECOND, HOST_HIGH_PRIORITY,
+                                                &blf, rows[i].tmout);
+
+    const T_RTSK task = host_refer(waiter);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(rows[i].tskstat, task.tskstat, where);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTW_MPF, task.tskwait, where);
+    TEST_ASSERT_EQUAL_MESSAGE(SECOND, task.wid, where);
+    check_state(FIRST, &s_extended_info, 0, 0, where);
+    check_state(SECOND, &s_extended_info, waiter, 0, where);
+
+    // The last tick before the time limit runs out; for TMO_FEVR, twice as long
+    // as that limit.
+    const UINT ticks = tkmc_ms_to_ticks(HOST_WAIT_MS);
+    host_tick(rows[i].tmout == TMO_FEVR ? 2 * ticks : ticks - 1);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(rows[i].tskstat, host_refer(waiter).tskstat,
+                                  where);
+    check_state(SECOND, &s_extended_info, waiter, 0, where);
+
+    if (rows[i].tmout != TMO_FEVR) {
+      // A cause no wait ends with, so that a wait that ends without one fails.
+      host_tcb(waiter)->wupcause = E_SYS;
+      host_tick(1);
+      TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter).tskstat, where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, host_tcb(waiter)->wupcause, where);
+      check_state(SECOND, &s_extended_info, 0, 0, where);
+    }
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blf, where);
+    host_check_kernel_state();
+  }
+}
+
+// tk_rel_wai() ends the wait with E_RLWAI. The task leaves the pool, and the
+// time limit goes with it: the limit that was left ends nothing afterwards.
+static void
+test_tk_get_mpf_wait_released_by_tk_rel_wai_leaves_pool_and_time_limit(void) {
+  static const struct {
+    const char *name;
+    TMO tmout;
+  } rows[] = {
+      {"a time limit", HOST_WAIT_MS},
+      {"TMO_FEVR", TMO_FEVR},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_LOW_PRIORITY));
+    const ID mpfid = create_empty_pool(s_pools[0], TA_TFIFO);
+    void *blf = &s_unwritten;
+    const ID waiter = start_waiting_for_a_block(mpfid, HOST_HIGH_PRIORITY, &blf,
+                                                rows[i].tmout);
+    host_set_current(host_make_task(HOST_LOW_PRIORITY));
+    // A cause no wait ends with, so that a wait that ends without one fails.
+    host_tcb(waiter)->wupcause = E_SYS;
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(waiter), where);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter).tskstat, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_RLWAI, host_tcb(waiter)->wupcause, where);
+    check_state(mpfid, &s_extended_info, 0, 0, where);
+
+    host_tick(2 * tkmc_ms_to_ticks(HOST_WAIT_MS));
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter).tskstat, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_RLWAI, host_tcb(waiter)->wupcause, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blf, where);
+    host_check_kernel_state();
+  }
+}
+
+// Waiters line up by arrival under TA_TFIFO, and by priority under TA_TPRI,
+// where tasks of one priority keep the order of arrival. The pool names the
+// first of them; each leaves in turn, and the next one is named.
+static void test_tk_get_mpf_queues_waiters_by_arrival_or_by_priority(void) {
+  enum { WAITERS = 4 };
+  static const PRI priorities[WAITERS] = {HOST_LOW_PRIORITY, HOST_HIGH_PRIORITY,
+                                          HOST_LOW_PRIORITY + 1,
+                                          HOST_HIGH_PRIORITY};
+  static const struct {
+    const char *name;
+    ATR mpfatr;
+    UINT order[WAITERS]; // The indexes of priorities[], first waiter first.
+  } rows[] = {
+      {"TA_TFIFO", TA_TFIFO, {0, 1, 2, 3}},
+      {"TA_TPRI", TA_TPRI, {1, 3, 0, 2}},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    host_set_current(host_make_task(HOST_LOW_PRIORITY + 2));
+    const ID mpfid = create_empty_pool(s_pools[0], rows[i].mpfatr);
+    ID waiter[WAITERS];
+    void *blf[WAITERS];
+    for (UINT k = 0; k < WAITERS; ++k) {
+      blf[k] = &s_unwritten;
+      waiter[k] =
+          start_waiting_for_a_block(mpfid, priorities[k], &blf[k], TMO_FEVR);
+    }
+    host_set_current(host_make_task(HOST_LOW_PRIORITY + 2));
+
+    for (UINT k = 0; k < WAITERS; ++k) {
+      const ID first = waiter[rows[i].order[k]];
+      check_state(mpfid, &s_extended_info, first, 0, where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(first), where);
+    }
+    check_state(mpfid, &s_extended_info, 0, 0, where);
+    host_check_kernel_state();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // tk_rel_mpf(), and the blocks it gives back to tk_get_mpf().
 
 // The checks come in this order: the ID, the block (not NULL), the context,
@@ -884,6 +1041,11 @@ void run_fixed_memory_pool_tests(void) {
       test_tk_get_mpf_checks_id_then_parameters_then_context_then_existence);
   RUN_TEST(test_tk_get_mpf_hands_out_every_block_once_without_waiting);
   RUN_TEST(test_tk_get_mpf_polls_an_empty_pool_with_e_tmout);
+  RUN_TEST(
+      test_tk_get_mpf_waits_on_an_empty_pool_until_its_time_limit_runs_out);
+  RUN_TEST(
+      test_tk_get_mpf_wait_released_by_tk_rel_wai_leaves_pool_and_time_limit);
+  RUN_TEST(test_tk_get_mpf_queues_waiters_by_arrival_or_by_priority);
   RUN_TEST(
       test_tk_rel_mpf_checks_id_then_block_then_context_then_existence_then_address);
   RUN_TEST(test_tk_get_and_rel_mpf_track_which_blocks_are_out);

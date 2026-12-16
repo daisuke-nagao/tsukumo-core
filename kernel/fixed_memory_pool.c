@@ -9,6 +9,7 @@
 #include "context.h"
 #include "object_id.h"
 #include "task.h"
+#include "timer.h"
 
 // <stdint.h> is out of reach (-nostdinc), and the pointers of the PC tests are
 // wider than UW: the arithmetic on addresses is done at their width.
@@ -195,14 +196,17 @@ ER tk_del_mpf(ID mpfid) {
  * Writes the start address of a free block to *p_blf. The block is not cleared,
  * and its contents are not defined. The call is for a task that may wait, so it
  * is refused even when a block is free if the caller could not wait (see
- * tk_slp_tsk()). A poll (TMO_POL) of a pool with no free block returns E_TMOUT.
- * A call that finds no free block and does not poll returns E_SYS: a task
- * cannot wait for a block yet.
+ * tk_slp_tsk()). When no block is free, a poll (TMO_POL) returns E_TMOUT, and
+ * any other call waits for tmout ms, counted as in tk_slp_tsk(), or for ever
+ * (TMO_FEVR). The waiting tasks queue in the order they came, or under TA_TPRI
+ * by priority, behind the waiters of their own priority.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blf or a
  * tmout below TMO_FEVR, then E_CTX in an ISR, with interrupts or dispatch
  * disabled, or with no current task, then E_NOEXS if the pool does not exist.
- * Only E_OK writes *p_blf, and a refusal changes nothing.
+ * A wait ends with E_TMOUT when tmout has run out, or with E_RLWAI when
+ * tk_rel_wai() ended it. Only E_OK writes *p_blf, and a refusal changes
+ * nothing.
  */
 ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
   if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
@@ -225,8 +229,20 @@ ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
   }
 
   if (mpfcb->frbcnt == 0) {
+    if (tmout == TMO_POL) {
+      EI(intsts);
+      return E_TMOUT;
+    }
+    tkmc_insert_waiter(&mpfcb->wait_queue, current,
+                       (mpfcb->mpfatr & TA_TPRI) != 0);
+    tkmc_start_wait(tmout, TTW_MPF, mpfid, mpfcb->mpfatr);
     EI(intsts);
-    return tmout == TMO_POL ? E_TMOUT : E_SYS;
+
+    // The task runs again here when its wait is over.
+    DI(intsts);
+    const ER ercd = tkmc_take_wakeup_cause(current);
+    EI(intsts);
+    return ercd;
   }
 
   // A block that was given back goes first; else the next one never handed out.
