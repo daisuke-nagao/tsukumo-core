@@ -188,3 +188,51 @@ ER tk_del_mpf(ID mpfid) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Takes a block from a fixed-size memory pool.
+ *
+ * Writes the start address of a free block to *p_blf. The block is not cleared,
+ * so it holds whatever it held. The call is for a task that may wait, so it is
+ * refused even when a block is free if the caller could not wait (see
+ * tk_slp_tsk()). A poll (TMO_POL) of a pool with no free block returns E_TMOUT.
+ * A call that finds no free block and does not poll returns E_SYS: a task
+ * cannot wait for a block yet.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blf or a
+ * tmout below TMO_FEVR, then E_CTX in an ISR, with interrupts or dispatch
+ * disabled, or with no current task, then E_NOEXS if the pool does not exist.
+ * Only E_OK writes *p_blf, and a refusal changes nothing.
+ */
+ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
+  if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
+    return E_ID;
+  }
+  if (p_blf == NULL || tmout < TMO_FEVR) {
+    return E_PAR;
+  }
+
+  MPFCB *mpfcb = &tkmc_mpfcbs[mpfid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if (!tkmc_can_block(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  if ((mpfcb->mpfid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  if (mpfcb->frbcnt == 0) {
+    EI(intsts);
+    return tmout == TMO_POL ? E_TMOUT : E_SYS;
+  }
+
+  *p_blf = (UB *)mpfcb->bufptr + mpfcb->carved * mpfcb->blfsz;
+  ++mpfcb->carved;
+  --mpfcb->frbcnt;
+
+  EI(intsts);
+  return E_OK;
+}
