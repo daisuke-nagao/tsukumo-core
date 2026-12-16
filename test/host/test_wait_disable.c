@@ -570,6 +570,7 @@ static void test_wait_calls_succeed_when_only_other_factors_are_disabled(void) {
 
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(FALSE, TMO_POL),
                                   APIS[a].name);
+    host_check_kernel_state();
   }
 }
 
@@ -581,6 +582,7 @@ static void test_wait_calls_ignore_wait_mask_of_other_tasks(void) {
 
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(FALSE, TMO_POL),
                                   APIS[a].name);
+    host_check_kernel_state();
   }
 }
 
@@ -602,6 +604,7 @@ test_wait_calls_on_object_made_with_ta_nodiswai_ignore_wait_mask(void) {
 
       TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, APIS[a].call(FALSE, LIMITS[l]),
                                     label);
+      host_check_kernel_state();
     }
   }
 }
@@ -630,6 +633,8 @@ test_wait_calls_check_context_arguments_and_object_before_wait_mask(void) {
       if (CALLERS[c].dispatch_disabled) {
         TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_dis_dsp(), label);
       }
+      host_snapshot_t before;
+      host_take_snapshot(&before);
       const host_context_t entered =
           host_enter(CALLERS[c].in_isr, CALLERS[c].interrupts_off);
 
@@ -637,22 +642,29 @@ test_wait_calls_check_context_arguments_and_object_before_wait_mask(void) {
 
       host_leave(entered);
       TEST_ASSERT_EQUAL_INT_MESSAGE(E_CTX, ercd, label);
+      host_assert_unchanged(&before, label);
     }
     fresh(0);
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(TSK_SELF, APIS[a].factor),
                                   APIS[a].name);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
     if (APIS[a].checks_tmo) {
       TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, APIS[a].call(FALSE, TMO_FEVR - 1),
                                     APIS[a].name);
+      host_assert_unchanged(&before, APIS[a].name);
     }
     if (APIS[a].call_bad_argument != NULL) {
       TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, APIS[a].call_bad_argument(TMO_POL),
                                     APIS[a].name);
+      host_assert_unchanged(&before, APIS[a].name);
     }
     if (APIS[a].has_object) {
       TEST_ASSERT_EQUAL_INT_MESSAGE(E_NOEXS, APIS[a].call(TRUE, HOST_WAIT_MS),
                                     APIS[a].name);
+      host_assert_unchanged(&before, APIS[a].name);
     }
+    host_check_kernel_state();
   }
 }
 
@@ -821,6 +833,7 @@ static void test_tk_ref_tsk_reports_nodiswai_only_while_task_waits(void) {
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_rsm_tsk(s_other), APIS[a].name);
     TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(s_other).tskstat,
                                   APIS[a].name);
+    host_check_kernel_state();
   }
 }
 
@@ -964,6 +977,7 @@ static void test_tk_dis_wai_leaves_released_task_suspended_if_it_was(void) {
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_rsm_tsk(s_other), APIS[a].name);
     TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(s_other).tskstat,
                                   APIS[a].name);
+    host_check_kernel_state();
   }
 }
 
