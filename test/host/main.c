@@ -31,6 +31,7 @@ void run_mutex_tests(void);
 void run_memset_tests(void);
 void run_object_id_tests(void);
 void run_semaphore_tests(void);
+void run_system_state_tests(void);
 void run_system_time_tests(void);
 void run_task_priority_tests(void);
 void run_task_ref_tests(void);
@@ -62,6 +63,7 @@ int main(void) {
   run_memset_tests();
   run_object_id_tests();
   run_semaphore_tests();
+  run_system_state_tests();
   run_system_time_tests();
   run_task_priority_tests();
   run_task_ref_tests();

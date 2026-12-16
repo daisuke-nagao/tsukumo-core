@@ -29,6 +29,7 @@ add_library(
   kernel-host STATIC
   ${PROJECT_SOURCE_DIR}/kernel/context.c
   ${PROJECT_SOURCE_DIR}/kernel/task.c
+  ${PROJECT_SOURCE_DIR}/kernel/system.c
   ${PROJECT_SOURCE_DIR}/kernel/timer.c
   ${PROJECT_SOURCE_DIR}/kernel/semaphore.c
   ${PROJECT_SOURCE_DIR}/kernel/event_flag.c
@@ -78,6 +79,7 @@ add_executable(
   test_memset.c
   test_object_id.c
   test_semaphore.c
+  test_system_state.c
   test_system_time.c
   test_task.c
   test_task_priority.c
