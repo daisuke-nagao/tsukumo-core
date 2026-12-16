@@ -109,6 +109,32 @@ static void test_tk_chg_pri_moves_a_ready_task_behind_its_new_peers(void) {
   host_check_kernel_state();
 }
 
+// A suspended task is on no ready queue, so a new priority only changes what it
+// is: the task joins the queue of that priority when it resumes.
+static void
+test_tk_chg_pri_on_suspended_task_takes_effect_when_it_resumes(void) {
+  ID caller = host_make_task(LEVEL_B);
+  ID target = host_make_task(LEVEL_C);
+  host_set_current(caller);
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(target));
+  const UINT requests = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(target, LEVEL_A));
+  assert_priorities(target, LEVEL_A, LEVEL_A);
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, host_refer(target).tskstat);
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_ready_queue[LEVEL_A - 1]));
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_ready_queue[LEVEL_C - 1]));
+  TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
+  host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(target));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(target), host_first_ready(LEVEL_A));
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_ready_queue[LEVEL_C - 1]));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(target), next);
+  TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
+  host_check_kernel_state();
+}
+
 static void
 test_tk_chg_pri_raising_a_ready_task_above_the_running_one_switches(void) {
   ID running = host_make_task(LEVEL_B);
@@ -784,6 +810,7 @@ void run_task_priority_tests(void) {
   RUN_TEST(test_tk_chg_pri_refuses_in_order_id_then_priority_then_existence);
   RUN_TEST(test_tk_chg_pri_accepts_tsk_self_only_from_a_task);
   RUN_TEST(test_tk_chg_pri_moves_a_ready_task_behind_its_new_peers);
+  RUN_TEST(test_tk_chg_pri_on_suspended_task_takes_effect_when_it_resumes);
   RUN_TEST(test_tk_chg_pri_raising_a_ready_task_above_the_running_one_switches);
   RUN_TEST(
       test_tk_chg_pri_lowering_the_running_task_below_a_ready_one_switches);

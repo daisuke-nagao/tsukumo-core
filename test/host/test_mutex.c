@@ -983,6 +983,29 @@ static void test_ta_inherit_lifts_the_holder_to_its_best_waiter(void) {
   host_check_kernel_state();
 }
 
+// A suspended holder is on no ready queue, so the priority a waiter lends it is
+// only stored. The resume puts the holder on the queue of that priority, not of
+// its base priority.
+static void
+test_tk_rsm_tsk_readies_suspended_holder_at_priority_a_waiter_lent(void) {
+  const ID mtxid = create_mutex(TA_INHERIT, 0);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  const ID caller = host_make_task(LEVEL_B);
+  host_set_current(caller);
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(holder));
+  wait_as(LEVEL_A, mtxid, TMO_FEVR);
+  host_set_current(caller);
+  check_priorities(holder, LEVEL_A, LEVEL_C, "a suspended holder");
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, host_tcb(holder)->tskstat);
+  host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(holder));
+  check_priorities(holder, LEVEL_A, LEVEL_C, "the resumed holder");
+  TEST_ASSERT_TRUE(first_in_ready_queue(holder));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(holder), next);
+  host_check_kernel_state();
+}
+
 // The first waiter has the best priority of the queue, so the unlock puts the
 // old holder back to its base priority, and the new one is at its own.
 static void test_the_unlock_puts_an_inheriting_holder_back(void) {
@@ -1389,6 +1412,7 @@ void run_mutex_tests(void) {
   RUN_TEST(test_tk_chg_pri_keeps_the_ceiling_boost);
   RUN_TEST(test_a_mutex_does_not_make_the_running_holder_yield);
   RUN_TEST(test_ta_inherit_lifts_the_holder_to_its_best_waiter);
+  RUN_TEST(test_tk_rsm_tsk_readies_suspended_holder_at_priority_a_waiter_lent);
   RUN_TEST(test_the_unlock_puts_an_inheriting_holder_back);
   RUN_TEST(test_a_waiter_that_leaves_lowers_the_inheriting_holder);
   RUN_TEST(test_inheritance_goes_along_a_chain_of_waits);

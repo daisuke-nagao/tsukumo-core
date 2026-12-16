@@ -927,6 +927,69 @@ ER tk_sus_tsk(ID tskid) {
   return ercd;
 }
 
+// tk_rsm_tsk() and tk_frsm_tsk() differ only in how many requests they undo.
+static ER resume_task(ID tskid, BOOL all_requests) {
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+  TCB *tcb = &tkmc_tcbs[tskid - 1];
+
+  ER ercd = E_OK;
+  UINT intsts = 0;
+  DI(intsts);
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if (tcb->tskstat != TTS_SUS) {
+    ercd = E_OBJ; // Also the calling task, and a dormant one.
+  } else {
+    tcb->suscnt = all_requests ? 0 : tcb->suscnt - 1;
+    if (tcb->suscnt == 0) {
+      tcb->tskstat = TTS_RDY;
+      tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->tskpri - 1]);
+      tkmc_dispatch_if_needed();
+    }
+  }
+  EI(intsts);
+  return ercd;
+}
+
+/**
+ * @brief Undo one forced-wait request of a task.
+ *
+ * The task stays suspended while requests remain. After the last one it is
+ * ready again, at the end of the ready queue of its priority: it ranks behind
+ * the ready tasks of that level, as the specification says of a resumed task.
+ * Its priorities and its queued wake-up requests are what the suspension left,
+ * and a resumed task that outranks the caller gets the processor.
+ *
+ * An ISR may not call it (the specification's context table). It still gets
+ * the specification's E_ID for TSK_SELF, and the arguments are checked before
+ * E_CTX, as for the other calls that an ISR may not make.
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_CTX in an ISR; E_NOEXS; E_OBJ for TSK_SELF
+ *         from a task, and for a task that is not suspended (the calling task,
+ *         a dormant task, a ready one, one that waits). The checks run in this
+ *         order. A refusal changes nothing.
+ */
+ER tk_rsm_tsk(ID tskid) { return resume_task(tskid, FALSE); }
+
+/**
+ * @brief Undo every forced-wait request of a task.
+ *
+ * As tk_rsm_tsk(), but the task is ready again whatever number of requests it
+ * had.
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return As tk_rsm_tsk().
+ */
+ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
+
 /**
  * @brief Refer to the state of a task.
  *
