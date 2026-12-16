@@ -363,7 +363,7 @@ Since 2026-11-11, the kernel provides `tk_set_utc` and `tk_get_utc` in
 milliseconds, as the
 [time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html)
 defines them, and `TK_SUPPORT_UTC` is true. `TK_SUPPORT_TRONTIME` and
-`TK_SUPPORT_USEC` stay false. The clock starts at 0 with the kernel timer,
+`TK_SUPPORT_USEC` were false then. The clock starts at 0 with the kernel timer,
 advances 10 ms per tick, keeps the millisecond remainder of a set value, and
 saturates at 2^63 − 1 ms. It is kept apart from the tick count that timed waits
 use, so a set moves no wait and no timer compare value. The
