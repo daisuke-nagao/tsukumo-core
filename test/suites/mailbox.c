@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Tests of mailboxes (tk_cre_mbx, tk_snd_mbx, tk_rcv_mbx, tk_del_mbx).
+// Tests of mailboxes (tk_cre_mbx, tk_snd_mbx, tk_rcv_mbx, tk_del_mbx,
+// tk_ref_mbx).
 //
 // Every case creates and deletes its own mailbox. A case that stops at a failed
 // assert leaves its mailbox behind, and the kernel has 8.
@@ -252,6 +253,70 @@ static void tk_del_mbx_leaves_messages_that_can_be_sent_again(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_mbx(mbxid));
 }
 
+// tk_ref_mbx() reports the extended information, the task at the head of the
+// wait queue and the message tk_rcv_mbx() takes next. A message sent to a
+// waiting receiver goes to it and is not queued, so pk_msg is NULL while a task
+// waits; one sent to a mailbox without a receiver is the one pk_msg reports.
+// The values are recorded first and asserted at the end.
+static message_t g_referred_message[2] = {{.value = 1}, {.value = 2}};
+static receiver_t g_referred_receiver;
+
+static void tk_ref_mbx_reports_waiting_task_and_next_message(void) {
+  static int marker;
+  static T_MSG unwritten;
+  ID mbxid =
+      tk_cre_mbx(&(T_CMBX){.exinf = &marker, .mbxatr = TA_TFIFO | TA_MFIFO});
+  TEST_ASSERT_GREATER_THAN(E_OK, mbxid);
+
+  // Each packet starts with values the kernel never reports.
+  T_RMBX idle = {.exinf = NULL, .wtsk = -1, .pk_msg = &unwritten};
+  ER idle_result = tk_ref_mbx(mbxid, &idle);
+  g_referred_receiver =
+      (receiver_t){mbxid, &g_referred_message[0].hdr, RECEIVE_WAIT_MS};
+  ID receiver = test_spawn(receive_expected, HI_PRIORITY, &g_referred_receiver);
+  T_RMBX waiting = {.exinf = NULL, .wtsk = -1, .pk_msg = &unwritten};
+  ER waiting_result = tk_ref_mbx(mbxid, &waiting);
+  ER handed_over = tk_snd_mbx(mbxid, &g_referred_message[0].hdr);
+  test_join_expect(1);
+  ER queued = tk_snd_mbx(mbxid, &g_referred_message[1].hdr);
+  T_RMBX holding = {.exinf = NULL, .wtsk = -1, .pk_msg = &unwritten};
+  ER holding_result = tk_ref_mbx(mbxid, &holding);
+  T_MSG *received = NULL;
+  ER received_result = tk_rcv_mbx(mbxid, &received, TMO_POL);
+  T_RMBX drained = {.exinf = NULL, .wtsk = -1, .pk_msg = &unwritten};
+  ER drained_result = tk_ref_mbx(mbxid, &drained);
+  ER deleted = tk_del_mbx(mbxid);
+  T_RMBX gone = {.exinf = NULL, .wtsk = -1, .pk_msg = &unwritten};
+  ER gone_result = tk_ref_mbx(mbxid, &gone);
+
+  TEST_ASSERT_EQUAL(E_OK, idle_result);
+  TEST_ASSERT_EQUAL_PTR(&marker, idle.exinf);
+  TEST_ASSERT_EQUAL(0, idle.wtsk);
+  TEST_ASSERT_NULL(idle.pk_msg);
+
+  TEST_ASSERT_EQUAL(E_OK, waiting_result);
+  TEST_ASSERT_EQUAL(receiver, waiting.wtsk);
+  TEST_ASSERT_NULL(waiting.pk_msg);
+  TEST_ASSERT_EQUAL(E_OK, handed_over);
+
+  TEST_ASSERT_EQUAL(E_OK, queued);
+  TEST_ASSERT_EQUAL(E_OK, holding_result);
+  TEST_ASSERT_EQUAL(0, holding.wtsk);
+  TEST_ASSERT_EQUAL_PTR(&g_referred_message[1].hdr, holding.pk_msg);
+  TEST_ASSERT_EQUAL(E_OK, received_result);
+  TEST_ASSERT_EQUAL_PTR(&g_referred_message[1].hdr, received);
+  TEST_ASSERT_EQUAL(E_OK, drained_result);
+  TEST_ASSERT_EQUAL(0, drained.wtsk);
+  TEST_ASSERT_NULL(drained.pk_msg);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+
+  // A mailbox that is gone is refused, and the packet is left alone.
+  TEST_ASSERT_EQUAL(E_NOEXS, gone_result);
+  TEST_ASSERT_NULL(gone.exinf);
+  TEST_ASSERT_EQUAL(-1, gone.wtsk);
+  TEST_ASSERT_EQUAL_PTR(&unwritten, gone.pk_msg);
+}
+
 static const test_case_t s_cases[] = {
     CASE(mailbox_fifo_queue_delivers_in_send_order),
     CASE(mailbox_priority_queue_delivers_by_message_priority),
@@ -261,6 +326,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_del_mbx_releases_waiter),
     CASE(tk_rcv_mbx_timeout_leaves_no_waiter),
     CASE(tk_del_mbx_leaves_messages_that_can_be_sent_again),
+    CASE(tk_ref_mbx_reports_waiting_task_and_next_message),
 };
 
 TEST_SUITE_MAIN("mailbox", s_cases, 5000)

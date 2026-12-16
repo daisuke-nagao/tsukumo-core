@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Tests of semaphores (tk_cre_sem, tk_wai_sem, tk_sig_sem, tk_del_sem).
+// Tests of semaphores (tk_cre_sem, tk_wai_sem, tk_sig_sem, tk_del_sem,
+// tk_ref_sem).
 //
 // semaphore_binary_is_exclusive and semaphore_counting_grants_whole_requests
 // run two children that compete for a semaphore. A child holds the semaphore
@@ -13,7 +14,8 @@
 // the child that arrives second. The others test a null packet, a time-out, a
 // signal after a time-out, a delete with waiters, the limit, the counts a
 // semaphore accepts, the order in which a new request may take units ahead of
-// the tasks that wait, and what the units of a head that leaves unserved go to.
+// the tasks that wait, what the units of a head that leaves unserved go to, and
+// what tk_ref_sem reports.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -420,6 +422,57 @@ static void semaphore_leaving_head_hands_its_units_on(void) {
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+// tk_ref_sem() reports the extended information, the count and the task at the
+// head of the wait queue. A request that the count does not cover waits and
+// takes no units, so the count stays while the child waits, and a signal that
+// brings it up to the request serves the child. The values are recorded first
+// and asserted after the delete, which ends a wait that a failed case left.
+static request_t g_referred_request;
+
+static void tk_ref_sem_reports_waiting_task_and_count(void) {
+  static int marker;
+  ID semid = tk_cre_sem(&(T_CSEM){
+      .exinf = &marker, .sematr = TA_TFIFO, .isemcnt = 1, .maxsem = 3});
+  TEST_ASSERT_GREATER_THAN(E_OK, semid);
+
+  // Each packet starts with values the kernel never reports.
+  T_RSEM idle = {.exinf = NULL, .wtsk = -1, .semcnt = -1};
+  ER idle_result = tk_ref_sem(semid, &idle);
+  ID waiter =
+      start_request(&g_referred_request, semid, 2, TMO_FEVR, FIRST_PRIORITY);
+  T_RSEM waiting = {.exinf = NULL, .wtsk = -1, .semcnt = -1};
+  ER waiting_result = tk_ref_sem(semid, &waiting);
+  ER signalled = tk_sig_sem(semid, 1);
+  T_RSEM served = {.exinf = NULL, .wtsk = -1, .semcnt = -1};
+  ER served_result = tk_ref_sem(semid, &served);
+  ER deleted = tk_del_sem(semid);
+  test_join_expect(1);
+  T_RSEM gone = {.exinf = NULL, .wtsk = -1, .semcnt = -1};
+  ER gone_result = tk_ref_sem(semid, &gone);
+
+  TEST_ASSERT_EQUAL(E_OK, idle_result);
+  TEST_ASSERT_EQUAL_PTR(&marker, idle.exinf);
+  TEST_ASSERT_EQUAL(0, idle.wtsk);
+  TEST_ASSERT_EQUAL(1, idle.semcnt);
+
+  TEST_ASSERT_EQUAL(E_OK, waiting_result);
+  TEST_ASSERT_EQUAL(waiter, waiting.wtsk);
+  TEST_ASSERT_EQUAL(1, waiting.semcnt);
+
+  TEST_ASSERT_EQUAL(E_OK, signalled);
+  TEST_ASSERT_EQUAL(E_OK, served_result);
+  TEST_ASSERT_EQUAL(0, served.wtsk);
+  TEST_ASSERT_EQUAL(0, served.semcnt);
+  TEST_ASSERT_EQUAL(E_OK, g_referred_request.result);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+
+  // A semaphore that is gone is refused, and the packet is left alone.
+  TEST_ASSERT_EQUAL(E_NOEXS, gone_result);
+  TEST_ASSERT_NULL(gone.exinf);
+  TEST_ASSERT_EQUAL(-1, gone.wtsk);
+  TEST_ASSERT_EQUAL(-1, gone.semcnt);
+}
+
 static void tk_cre_sem_refuses_null_packet(void) {
   TEST_ASSERT_EQUAL(E_PAR, tk_cre_sem(NULL));
   UINT intsts, after;
@@ -450,6 +503,7 @@ static const test_case_t s_cases[] = {
     CASE(semaphore_cnt_lets_small_request_pass),
     CASE(semaphore_refused_request_is_served_after_head),
     CASE(semaphore_leaving_head_hands_its_units_on),
+    CASE(tk_ref_sem_reports_waiting_task_and_count),
 };
 
 TEST_SUITE_MAIN("semaphore", s_cases, 10000)
