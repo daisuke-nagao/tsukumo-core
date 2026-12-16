@@ -783,6 +783,18 @@ if(QEMU_EXECUTABLE)
   # kernel/task_event.c
   list(APPEND unused_module_symbols tk_sig_tev tk_wai_tev)
 
+  # kernel/fixed_memory_pool.c
+  set(fixed_memory_pool_symbols
+      tk_cre_mpf
+      tk_del_mpf
+      tk_get_mpf
+      tk_ref_mpf
+      tk_rel_mpf
+      tkmc_mpfcbs
+      tkmc_free_mpfcb
+      can_hold_pool)
+  list(APPEND unused_module_symbols ${fixed_memory_pool_symbols})
+
   # kernel/intctl.c, and tk_ret_int of kernel/asm/rv32/ret_int.S, which refers
   # to it. The hooks that start.S calls (tkmc_prepare_external_interrupt,
   # tkmc_finish_external_interrupt and tkmc_invalid_ret_int) are listed: start.S
@@ -845,6 +857,7 @@ if(QEMU_EXECUTABLE)
       "cyclic|tk_cre_cyc;tkmc_cyccbs"
       "alarm|tk_cre_alm;tkmc_almcbs"
       "task-event|tk_sig_tev;tk_wai_tev"
+      "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"
   )
     string(REPLACE "|" ";" control "${control}")
@@ -859,15 +872,18 @@ if(QEMU_EXECUTABLE)
         -DREQUIRED=tk_cre_tsk -P
         ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
   endforeach()
-  # An application that uses one of these modules does not link the other two,
-  # nor the interrupt management module: the suite of a module calls the APIs of
+  # An application that uses one of these modules does not link the others, nor
+  # the interrupt management module: the suite of a module calls the APIs of
   # that module only. (Every suite with the runner links mailboxes, so the
   # mailbox symbols are not checked here.)
   foreach(
     independence IN
-    ITEMS "semaphore|message_buffer_symbols;mutex_symbols;intctl_symbols"
-          "message-buffer|semaphore_symbols;mutex_symbols;intctl_symbols"
-          "mutex|semaphore_symbols;message_buffer_symbols;intctl_symbols")
+    ITEMS
+      "semaphore|message_buffer_symbols;mutex_symbols;fixed_memory_pool_symbols;intctl_symbols"
+      "message-buffer|semaphore_symbols;mutex_symbols;fixed_memory_pool_symbols;intctl_symbols"
+      "mutex|semaphore_symbols;message_buffer_symbols;fixed_memory_pool_symbols;intctl_symbols"
+      "fixed-memory-pool|semaphore_symbols;message_buffer_symbols;mutex_symbols;intctl_symbols"
+  )
     string(REPLACE "|" ";" independence "${independence}")
     list(GET independence 0 independence_suite)
     list(REMOVE_AT independence 0)
