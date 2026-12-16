@@ -6,10 +6,11 @@
 
 // Task events on the target: what tk_wai_tev() gives a task whose wait ends, by
 // tk_sig_tev(), by tk_rel_wai() or by its time limit, and which events the task
-// keeps. The PC cannot check the value: its fake schedule() never runs a task
-// on after a wake-up. The order of the checks, the queues and the task states
-// are checked on the PC (test/host/test_task_event.c). Every case ends the
-// tasks it made.
+// keeps; tk_sig_tev() in an alarm handler; and that a task starts again without
+// the events of its last run. The PC cannot check the value that a woken task
+// gets: its fake schedule() never runs a task on after a wake-up. The order of
+// the checks, the queues and the task states are checked on the PC
+// (test/host/test_task_event.c). Every case ends the tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -110,13 +111,18 @@ static release_row_t s_rows[] = {
      .left = 0},
 };
 
+// Waits, then records the result and the events that the task has after it.
+static void wait_and_record(UINT waiptn) {
+  s_result = tk_wai_tev(waiptn, WAIT_LIMIT_MS);
+  T_RTSK own;
+  s_left = tk_ref_tsk(TSK_SELF, &own) == E_OK ? own.tskevent : RESULT_UNSET;
+}
+
 // After its wait the child only records: the case checks what it recorded.
 static void set_events_wait_and_record(void *arg) {
   const release_row_t *row = arg;
   TEST_ASSERT_EQUAL(E_OK, send_events(TSK_SELF, row->pending));
-  s_result = tk_wai_tev(row->waiptn, WAIT_LIMIT_MS);
-  T_RTSK own;
-  s_left = tk_ref_tsk(TSK_SELF, &own) == E_OK ? own.tskevent : RESULT_UNSET;
+  wait_and_record(row->waiptn);
   test_checkpoint();
 }
 
@@ -227,11 +233,110 @@ tk_sig_tev_leaves_released_task_suspended_if_it_was_suspended(void) {
   TEST_ASSERT_EQUAL_HEX(EV2, s_left);
 }
 
+// An alarm handler, which the real timer trap calls in the task-independent
+// portion. It sends events to a child that waits for them.
+enum { ALARM_MS = 50 };
+
+static ID s_target;
+static volatile BOOL s_handler_done;
+static volatile BOOL s_waiter_saw_done;
+static volatile ER s_handler_sent;
+static volatile ER s_handler_self_sent;
+
+// Sends the two events that the child waits for, one after the other, and then
+// an event to TSK_SELF, which is no task in a handler.
+static void send_events_in_handler(void *exinf) {
+  (void)exinf;
+  s_handler_done = FALSE;
+  s_handler_sent = send_events(s_target, EV1 | EV2);
+  s_handler_self_sent = tk_sig_tev(TSK_SELF, 1);
+  s_handler_done = TRUE;
+}
+
+static void wait_for_both_events_and_record(void *arg) {
+  (void)arg;
+  wait_and_record(EV1 | EV2);
+  s_waiter_saw_done = s_handler_done;
+  test_checkpoint();
+}
+
+// The first event ends the wait, and the child runs only after the handler
+// returns. The second event reaches a child that is ready and has not run yet:
+// the child gets the events as they were at the release, and the second event
+// stays set.
+static void
+tk_sig_tev_in_alarm_handler_releases_task_after_handler_returns(void) {
+  s_result = RESULT_UNSET;
+  s_left = RESULT_UNSET;
+  s_waiter_saw_done = FALSE;
+  s_handler_sent = E_SYS;
+  s_handler_self_sent = E_SYS;
+  s_target = test_spawn(wait_for_both_events_and_record, CHILD_PRIORITY, NULL);
+  CONST T_CALM pk = {
+      .exinf = NULL, .almatr = TA_HLNG, .almhdr = (FP)send_events_in_handler};
+  const ID almid = tk_cre_alm(&pk);
+  TEST_ASSERT_GREATER_THAN(0, almid);
+
+  const ER started = tk_sta_alm(almid, ALARM_MS);
+  test_join_expect(1);
+
+  const ER deleted = tk_del_alm(almid);
+  TEST_ASSERT_EQUAL(E_OK, started);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+  TEST_ASSERT_EQUAL(E_OK, s_handler_sent);
+  TEST_ASSERT_EQUAL(E_ID, s_handler_self_sent);
+  TEST_ASSERT_TRUE_MESSAGE(s_waiter_saw_done,
+                           "the released task ran before the handler returned");
+  TEST_ASSERT_EQUAL_HEX(EV1, s_result);
+  TEST_ASSERT_EQUAL_HEX(EV2, s_left);
+}
+
+static _Alignas(16) UW s_stack[256];
+
+static volatile UINT s_runs;
+static volatile UINT s_events_at_entry;
+
+// Records the events it starts with, sets an event for itself, and returns
+// through the ra that tk_sta_tsk() set, which is tk_ext_tsk().
+static void record_events_set_one_and_end(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  T_RTSK own;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(TSK_SELF, &own));
+  s_events_at_entry = own.tskevent;
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_tev(TSK_SELF, 3));
+  ++s_runs;
+}
+
+// The task outranks the case, so it has ended when tk_sta_tsk() returns.
+static void tk_sta_tsk_starts_task_without_events_of_its_last_run(void) {
+  enum { RUNS = 2 };
+  s_runs = 0;
+  const ID id = tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                                     .tskatr = TA_HLNG | TA_USERBUF,
+                                     .task = (FP)record_events_set_one_and_end,
+                                     .itskpri = CHILD_PRIORITY,
+                                     .stksz = sizeof(s_stack),
+                                     .bufptr = s_stack});
+  TEST_ASSERT_GREATER_THAN(0, id);
+  for (UINT run = 1; run <= RUNS; ++run) {
+    s_events_at_entry = EV_ALL; // The task writes it, and it must be 0.
+
+    TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+
+    TEST_ASSERT_EQUAL_UINT(run, s_runs);
+    TEST_ASSERT_EQUAL_HEX(0, s_events_at_entry);
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(id));
+}
+
 static const test_case_t s_cases[] = {
     CASE(tk_wai_tev_returns_events_at_release_and_leaves_unawaited_events_set),
     CASE(tk_wai_tev_returns_e_rlwai_after_tk_rel_wai_and_keeps_events),
     CASE(tk_wai_tev_times_out_not_before_limit_and_keeps_events),
     CASE(tk_sig_tev_leaves_released_task_suspended_if_it_was_suspended),
+    CASE(tk_sig_tev_in_alarm_handler_releases_task_after_handler_returns),
+    CASE(tk_sta_tsk_starts_task_without_events_of_its_last_run),
 };
 
 TEST_SUITE_MAIN("task-event", s_cases, 5000)
