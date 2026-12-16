@@ -78,10 +78,10 @@
 #define TK_ALLOW_MISALIGN FALSE /* Memory misalign access is permitted */
 #define TK_BIGENDIAN FALSE      /* Is big endian (Must be defined) */
 #define TK_TRAP_SVC FALSE /* Use CPU Trap instruction for system call entry */
-#define TK_HAS_SYSSTACK FALSE     /* Task has a separate system stack */
-#define TK_SUPPORT_PTIMER FALSE   /* Support of physical timer function */
-#define TK_SUPPORT_UTC TRUE       /* Support of UNIX time */
-#define TK_SUPPORT_TRONTIME FALSE /* Support of TRON time */
+#define TK_HAS_SYSSTACK FALSE    /* Task has a separate system stack */
+#define TK_SUPPORT_PTIMER FALSE  /* Support of physical timer function */
+#define TK_SUPPORT_UTC TRUE      /* Support of UNIX time */
+#define TK_SUPPORT_TRONTIME TRUE /* Support of TRON time */
 
 /* Debugger Support Functions */
 #define TK_SUPPORT_DSNAME FALSE /* Support of DS object name */

@@ -457,6 +457,35 @@ ER tk_get_tim(SYSTIM *pk_tim) {
 ER tk_get_otm(SYSTIM *pk_tim) { return read_ms_clock(pk_tim, FALSE, 0); }
 
 /*
+ * Set the UTC clock to pk_tim plus epoch_ms, for tk_set_utc() and tk_set_tim(),
+ * which share their parameters and returns.
+ */
+static ER set_utc_clock(CONST SYSTIM *pk_tim, UD epoch_ms) {
+  if (pk_tim == NULL) {
+    return E_PAR;
+  }
+  const SYSTIM time = *pk_tim;
+  if (time.hi < 0) {
+    return E_PAR;
+  }
+  const UD value = ((UD)(UW)time.hi << 32) | time.lo;
+  if (value > UTC_MAX - epoch_ms) {
+    return E_PAR;
+  }
+
+  UINT intsts;
+  DI(intsts);
+  if (current == NULL || tkmc_in_isr()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  s_utc_base_tick = ticks_now();
+  s_utc_base = value + epoch_ms;
+  EI(intsts);
+  return E_OK;
+}
+
+/*
  * Set the UTC clock to pk_tim, in ms. The clock counts on from the moment of
  * the call in steps of 10 ms; see tk_get_utc(). A wait is not affected.
  *
@@ -470,24 +499,26 @@ ER tk_get_otm(SYSTIM *pk_tim) { return read_ms_clock(pk_tim, FALSE, 0); }
  * - E_CTX if no current task exists or execution is in an ISR. Nothing is
  *   changed.
  */
-ER tk_set_utc(CONST SYSTIM *pk_tim) {
-  if (pk_tim == NULL) {
-    return E_PAR;
-  }
-  const SYSTIM time = *pk_tim;
-  if (time.hi < 0) {
-    return E_PAR;
-  }
-  const UD base = ((UD)(UW)time.hi << 32) | time.lo;
+ER tk_set_utc(CONST SYSTIM *pk_tim) { return set_utc_clock(pk_tim, 0); }
 
-  UINT intsts;
-  DI(intsts);
-  if (current == NULL || tkmc_in_isr()) {
-    EI(intsts);
-    return E_CTX;
-  }
-  s_utc_base_tick = ticks_now();
-  s_utc_base = base;
-  EI(intsts);
-  return E_OK;
+/*
+ * Set the UTC clock to a time in ms since 1985-01-01 00:00:00, the origin of
+ * the TRON representation, so that tk_get_utc() reads 473385600000 ms more than
+ * pk_tim. Otherwise as tk_set_utc().
+ *
+ * Parameters:
+ * - pk_tim: the new time, {hi, lo}: the high 32 bits (0 or more) and low 32
+ *   bits of the ms count, 0 to 2^63 - 1 - 473385600000, the last time that the
+ *   clock can hold. It is read once. A time before 1985 is negative, so only
+ *   tk_set_utc() sets the years from 1970 to 1985.
+ *
+ * Returns:
+ * - E_OK on success. Interrupts are as the caller had them.
+ * - E_PAR if pk_tim is NULL, its hi is negative, or the time is past the end of
+ *   the range above.
+ * - E_CTX if no current task exists or execution is in an ISR. Nothing is
+ *   changed.
+ */
+ER tk_set_tim(CONST SYSTIM *pk_tim) {
+  return set_utc_clock(pk_tim, TRON_EPOCH_MS);
 }

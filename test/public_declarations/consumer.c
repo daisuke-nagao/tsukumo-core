@@ -12,7 +12,7 @@
 _Static_assert(TK_SUPPORT_USEC == FALSE, "microsecond profile changed");
 _Static_assert(TK_SUPPORT_ASM == TRUE, "assembly support profile changed");
 _Static_assert(TK_SUPPORT_UTC == TRUE, "UNIX time profile changed");
-_Static_assert(TK_SUPPORT_TRONTIME == FALSE, "TRON time profile changed");
+_Static_assert(TK_SUPPORT_TRONTIME == TRUE, "TRON time profile changed");
 _Static_assert(TSK_SELF == 0,
                "TSK_SELF must be a constant expression with the value 0");
 _Static_assert(TA_SSTKSZ == 0x00000002UL, "TA_SSTKSZ value changed");
@@ -22,6 +22,8 @@ _Static_assert(_Generic(&tk_cre_tsk, ID (*)(const T_CTSK *): 1, default: 0),
                "CONST must make the public task definition parameter const");
 _Static_assert(_Generic(&tk_set_utc, ER (*)(const SYSTIM *): 1, default: 0),
                "CONST must make the tk_set_utc() parameter const");
+_Static_assert(_Generic(&tk_set_tim, ER (*)(const SYSTIM *): 1, default: 0),
+               "CONST must make the tk_set_tim() parameter const");
 _Static_assert(_Generic(&tk_cre_mbf, ID (*)(const T_CMBF *): 1, default: 0),
                "CONST must make the tk_cre_mbf() parameter const");
 _Static_assert(_Generic(&tk_cre_mtx, ID (*)(const T_CMTX *): 1, default: 0),
@@ -37,6 +39,8 @@ _Static_assert(_Generic(&tk_cre_tsk, ID (*)(T_CTSK *): 1, default: 0),
                "disabled CONST must leave the public parameter mutable");
 _Static_assert(_Generic(&tk_set_utc, ER (*)(SYSTIM *): 1, default: 0),
                "disabled CONST must leave the tk_set_utc() parameter mutable");
+_Static_assert(_Generic(&tk_set_tim, ER (*)(SYSTIM *): 1, default: 0),
+               "disabled CONST must leave the tk_set_tim() parameter mutable");
 _Static_assert(_Generic(&tk_cre_mbf, ID (*)(T_CMBF *): 1, default: 0),
                "disabled CONST must leave the tk_cre_mbf() parameter mutable");
 _Static_assert(_Generic(&tk_cre_mtx, ID (*)(T_CMTX *): 1, default: 0),
@@ -140,6 +144,8 @@ _Static_assert(sizeof(T_RCYC) == 12 && offsetof(T_RCYC, exinf) == 0 &&
 #endif
 _Static_assert(_Generic(&tk_get_utc, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_utc() must take a mutable SYSTIM pointer");
+_Static_assert(_Generic(&tk_get_tim, ER (*)(SYSTIM *): 1, default: 0),
+               "tk_get_tim() must take a mutable SYSTIM pointer");
 _Static_assert(_Generic(&tk_get_otm, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_otm() must take a mutable SYSTIM pointer");
 _Static_assert(_Generic(&tk_ret_int, void (*)(void): 1, default: 0),
