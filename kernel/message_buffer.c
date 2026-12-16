@@ -42,7 +42,7 @@ ID tk_cre_mbf(CONST T_CMBF *pk_cmbf) {
   }
 
   const ATR mbfatr = pk_cmbf->mbfatr;
-  static const ATR VALID_MBFATR = TA_TPRI | TA_USERBUF;
+  static const ATR VALID_MBFATR = TA_TPRI | TA_USERBUF | TA_NODISWAI;
   if ((mbfatr & ~VALID_MBFATR) != 0) {
     return E_RSATR;
   }
@@ -257,10 +257,13 @@ static BOOL may_send_at_once(CONST MBFCB *mbfcb, INT msgsz) {
  *         task, execution is in an ISR, or interrupts are disabled (see
  *         tk_slp_tsk()), checked before the buffer is looked at; E_NOEXS;
  *         E_PAR for msgsz above maxmsz, after E_NOEXS because it needs the
- *         buffer; E_TMOUT at once for TMO_POL when the message would wait, or
- *         when tmout runs out; E_RLWAI after tk_rel_wai(); E_DLT when the
- *         buffer is deleted. Only E_OK sends the message, and a refusal
- *         changes nothing.
+ *         buffer; E_DISWAI if the caller disabled TTW_SMBF with tk_dis_wai()
+ *         and the buffer was not made with TA_NODISWAI, checked after that
+ *         E_PAR, so a message that a waiting receiver would take, one that fits
+ *         into the ring and a poll are refused too; E_TMOUT at once for
+ *         TMO_POL when the message would wait, or when tmout runs out; E_RLWAI
+ *         after tk_rel_wai(); E_DLT when the buffer is deleted. Only E_OK sends
+ *         the message, and a refusal changes nothing.
  */
 ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
   if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
@@ -284,6 +287,10 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
   if (msgsz > mbfcb->maxmsz) {
     EI(intsts);
     return E_PAR;
+  }
+  if (tkmc_wait_disabled(current, TTW_SMBF, mbfcb->mbfatr)) {
+    EI(intsts);
+    return E_DISWAI;
   }
   // After the size check: the receiver's buffer holds maxmsz bytes.
   if (!tkmc_list_empty(&mbfcb->recv_queue)) {
@@ -352,10 +359,13 @@ static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
  * TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
  *
  * @return The size of the message; E_ID; E_PAR for a NULL msg or tmout below
- *         TMO_FEVR; E_CTX as for tk_snd_mbf(); E_NOEXS; E_TMOUT at once for
- *         TMO_POL when there is no message, or when tmout runs out; E_RLWAI
- *         after tk_rel_wai(); E_DLT when the buffer is deleted. Only a message
- *         that was received writes msg, and a refusal changes nothing.
+ *         TMO_FEVR; E_CTX as for tk_snd_mbf(); E_NOEXS; E_DISWAI if the caller
+ *         disabled TTW_RMBF with tk_dis_wai() and the buffer was not made with
+ *         TA_NODISWAI, so a message in the ring, one that a waiting sender
+ *         would give and a poll are refused too; E_TMOUT at once for TMO_POL
+ *         when there is no message, or when tmout runs out; E_RLWAI after
+ *         tk_rel_wai(); E_DLT when the buffer is deleted. Only a message that
+ *         was received writes msg, and a refusal changes nothing.
  */
 INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
   if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
@@ -375,6 +385,10 @@ INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
   if ((mbfcb->mbfid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
+  }
+  if (tkmc_wait_disabled(current, TTW_RMBF, mbfcb->mbfatr)) {
+    EI(intsts);
+    return E_DISWAI;
   }
 
   INT msgsz;

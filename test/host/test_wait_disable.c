@@ -7,6 +7,7 @@
 // tk_dis_wai() and tk_ena_wai(): the wait factors that a task may not wait for.
 
 #include <stdio.h>
+#include <string.h>
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -384,12 +385,19 @@ static T_MSG s_message;
 static T_MSG s_sentinel;
 static T_MSG *s_received;
 static ID s_mtxid;
+enum { MBF_RING_BYTES = 16, MBF_MESSAGE_BYTES = 4, MBF_SENTINEL = 0xa5 };
+// One byte more than the buffer takes, for the call with a message too long.
+static const UB s_mbf_message[MBF_MESSAGE_BYTES + 1] = {1, 2, 3, 4, 5};
+static UB s_mbf_ring[MBF_RING_BYTES];
+static UB s_mbf_received[MBF_MESSAGE_BYTES];
+static ID s_mbfid;
 
 // Two tasks of one priority, the first one running: a call that wrongly yields
 // would change a snapshot. Every call has what it needs to succeed at once: a
 // wake-up request is queued for the running task, the semaphore has its one
-// unit, bit 0 of the flag is set, the mailbox holds a message and the mutex is
-// free. The objects are made with objatr besides their own attributes.
+// unit, bit 0 of the flag is set, the mailbox holds a message, the mutex is
+// free, and the message buffer holds one message and has room for another. The
+// objects are made with objatr besides their own attributes.
 static void fresh(ATR objatr) {
   host_reset();
   s_self = host_make_task(HOST_HIGH_PRIORITY);
@@ -409,6 +417,14 @@ static void fresh(ATR objatr) {
   TEST_ASSERT_EQUAL(E_OK, tk_snd_mbx(s_mbxid, &s_message));
   s_mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_TFIFO | objatr});
   TEST_ASSERT_GREATER_THAN(0, s_mtxid);
+  memset(s_mbf_received, MBF_SENTINEL, sizeof(s_mbf_received)); // Likewise.
+  s_mbfid = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF | objatr,
+                                 .bufsz = MBF_RING_BYTES,
+                                 .maxmsz = MBF_MESSAGE_BYTES,
+                                 .bufptr = s_mbf_ring});
+  TEST_ASSERT_GREATER_THAN(0, s_mbfid);
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_snd_mbf(s_mbfid, s_mbf_message, MBF_MESSAGE_BYTES, TMO_POL));
 }
 
 typedef struct {
@@ -452,6 +468,24 @@ static ER call_mbx_without_output(TMO tmo) {
 static ER call_mtx(BOOL missing, TMO tmo) {
   return tk_loc_mtx(missing ? UNUSED_ID : s_mtxid, tmo);
 }
+static ER call_smbf(BOOL missing, TMO tmo) {
+  return tk_snd_mbf(missing ? UNUSED_ID : s_mbfid, s_mbf_message,
+                    MBF_MESSAGE_BYTES, tmo);
+}
+// A message above the maximum size of the buffer.
+static ER call_smbf_too_long(TMO tmo) {
+  return tk_snd_mbf(s_mbfid, s_mbf_message, MBF_MESSAGE_BYTES + 1, tmo);
+}
+// tk_rcv_mbf() returns the size of the message: E_OK stands for the size the
+// fixture holds.
+static ER call_rmbf(BOOL missing, TMO tmo) {
+  const INT size =
+      tk_rcv_mbf(missing ? UNUSED_ID : s_mbfid, s_mbf_received, tmo);
+  return size == MBF_MESSAGE_BYTES ? E_OK : (size < 0 ? size : E_SYS);
+}
+static ER call_rmbf_without_buffer(TMO tmo) {
+  return tk_rcv_mbf(s_mbfid, NULL, tmo);
+}
 
 static const wait_api_t APIS[] = {
     {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL},
@@ -460,6 +494,8 @@ static const wait_api_t APIS[] = {
     {"tk_wai_flg", TTW_FLG, call_flg, TRUE, TRUE, call_flg_without_pattern},
     {"tk_rcv_mbx", TTW_MBX, call_mbx, TRUE, TRUE, call_mbx_without_output},
     {"tk_loc_mtx", TTW_MTX, call_mtx, TRUE, TRUE, NULL},
+    {"tk_snd_mbf", TTW_SMBF, call_smbf, TRUE, TRUE, call_smbf_too_long},
+    {"tk_rcv_mbf", TTW_RMBF, call_rmbf, TRUE, TRUE, call_rmbf_without_buffer},
 };
 
 // The time limits to try: a poll, which never waits, and one that may.
@@ -485,6 +521,8 @@ test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed(
       host_assert_unchanged(&before, label);
       TEST_ASSERT_EQUAL_HEX32_MESSAGE(FLAG_SENTINEL, s_flgptn, label);
       TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, s_received, label);
+      TEST_ASSERT_EACH_EQUAL_HEX8_MESSAGE(MBF_SENTINEL, s_mbf_received,
+                                          MBF_MESSAGE_BYTES, label);
       host_check_kernel_state();
     }
   }
@@ -638,6 +676,50 @@ test_tk_loc_mtx_returns_e_diswai_before_e_iluse_for_held_mutex_and_low_ceiling(
   host_check_kernel_state();
 }
 
+// A message buffer without a ring passes a message only from a sender to a
+// receiver. A send that a waiting receiver would take at once and a receive
+// that a waiting sender would serve at once are refused too, and that task goes
+// on waiting.
+static void
+test_tk_snd_mbf_and_tk_rcv_mbf_return_e_diswai_even_if_waiting_task_could_be_served(
+    void) {
+  static const T_CMBF RINGLESS = {
+      .mbfatr = TA_TFIFO | TA_USERBUF, .bufsz = 0, .maxmsz = MBF_MESSAGE_BYTES};
+  UB received[MBF_MESSAGE_BYTES];
+
+  fresh(0);
+  ID mbfid = tk_cre_mbf(&RINGLESS);
+  TEST_ASSERT_GREATER_THAN(0, mbfid);
+  host_set_current(s_other);
+  HOST_EXPECT_WAIT(tk_rcv_mbf(mbfid, received, TMO_FEVR));
+  host_set_current(s_self);
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, TTW_SMBF));
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+
+  TEST_ASSERT_EQUAL_INT(
+      E_DISWAI, tk_snd_mbf(mbfid, s_mbf_message, MBF_MESSAGE_BYTES, TMO_POL));
+
+  host_assert_unchanged(&before, "a send to a waiting receiver");
+  host_check_kernel_state();
+
+  fresh(0);
+  mbfid = tk_cre_mbf(&RINGLESS);
+  TEST_ASSERT_GREATER_THAN(0, mbfid);
+  host_set_current(s_other);
+  HOST_EXPECT_WAIT(
+      tk_snd_mbf(mbfid, s_mbf_message, MBF_MESSAGE_BYTES, TMO_FEVR));
+  host_set_current(s_self);
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, TTW_RMBF));
+  host_take_snapshot(&before);
+
+  TEST_ASSERT_EQUAL_INT(E_DISWAI, tk_rcv_mbf(mbfid, s_mbf_received, TMO_POL));
+
+  host_assert_unchanged(&before, "a receive from a waiting sender");
+  TEST_ASSERT_EACH_EQUAL_HEX8(MBF_SENTINEL, s_mbf_received, MBF_MESSAGE_BYTES);
+  host_check_kernel_state();
+}
+
 static ID create_semaphore(ATR attributes) {
   return tk_cre_sem(&(T_CSEM){.sematr = attributes, .isemcnt = 0, .maxsem = 1});
 }
@@ -650,15 +732,18 @@ static ID create_mailbox(ATR attributes) {
 static ID create_mutex(ATR attributes) {
   return tk_cre_mtx(&(T_CMTX){.mtxatr = attributes});
 }
+static ID create_message_buffer(ATR attributes) {
+  return tk_cre_mbf(
+      &(T_CMBF){.mbfatr = TA_USERBUF | attributes, .bufsz = 0, .maxmsz = 1});
+}
 
 static const struct {
   const char *name;
   ID (*create)(ATR attributes);
 } CREATORS[] = {
-    {"tk_cre_sem", create_semaphore},
-    {"tk_cre_flg", create_flag},
-    {"tk_cre_mbx", create_mailbox},
-    {"tk_cre_mtx", create_mutex},
+    {"tk_cre_sem", create_semaphore},      {"tk_cre_flg", create_flag},
+    {"tk_cre_mbx", create_mailbox},        {"tk_cre_mtx", create_mutex},
+    {"tk_cre_mbf", create_message_buffer},
 };
 
 // TA_NODISWAI is one of the attributes of an object, with the others.
@@ -705,5 +790,7 @@ void run_wait_disable_tests(void) {
   RUN_TEST(test_tk_wai_flg_returns_e_diswai_before_e_obj_of_flag_with_a_waiter);
   RUN_TEST(
       test_tk_loc_mtx_returns_e_diswai_before_e_iluse_for_held_mutex_and_low_ceiling);
+  RUN_TEST(
+      test_tk_snd_mbf_and_tk_rcv_mbf_return_e_diswai_even_if_waiting_task_could_be_served);
   RUN_TEST(test_object_creation_accepts_ta_nodiswai_with_other_attributes);
 }
