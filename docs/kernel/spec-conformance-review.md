@@ -412,7 +412,7 @@ presets and test commands in more detail.
    `task-create`, `task-restart`, `task-timer`, `wakeup-context`, `semaphore`,
    `event-flag`, `mailbox`, `message-buffer`, `interrupt`, `task-context`,
    `wait-context`, `system-time`, `task-priority`, `task-terminate`,
-   `task-suspend`, `mbf-cost`, `mutex` and `mutex-cost`.
+   `task-suspend`, `system-state`, `mbf-cost`, `mutex` and `mutex-cost`.
    Pass `ctest -R` a regular expression that matches their CTest names
    (`qemu-<name>`). With the default instruction-count clock, each suite but
    `mbf-cost` and `mutex-cost`, which count instructions, also has a
