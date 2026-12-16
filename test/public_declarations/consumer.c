@@ -60,6 +60,8 @@ _Static_assert(_Generic(&tk_ref_cyc, ER (*)(ID, T_RCYC *): 1, default: 0),
                "tk_ref_cyc() must return ER and take a mutable packet");
 _Static_assert(TCYC_STP == 0x00 && TCYC_STA == 0x01,
                "cyclic handler status values changed");
+_Static_assert(_Generic(&tk_del_flg, ER (*)(ID): 1, default: 0),
+               "tk_del_flg() must return ER and take an ID");
 _Static_assert(_Generic(&tk_del_mbf, ER (*)(ID): 1, default: 0),
                "tk_del_mbf() must return ER and take an ID");
 _Static_assert(_Generic(&tk_rcv_mbf, INT (*)(ID, void *, TMO): 1, default: 0),

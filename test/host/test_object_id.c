@@ -44,6 +44,7 @@ static ER call_wai_flg(ID id) {
 }
 static ER call_set_flg(ID id) { return tk_set_flg(id, 1); }
 static ER call_clr_flg(ID id) { return tk_clr_flg(id, 0); }
+static ER call_del_flg(ID id) { return tk_del_flg(id); }
 static ER call_snd_mbx(ID id) { return tk_snd_mbx(id, &s_message); }
 static ER call_rcv_mbx(ID id) { return tk_rcv_mbx(id, &s_received, TMO_POL); }
 static ER call_del_mbx(ID id) { return tk_del_mbx(id); }
@@ -79,6 +80,7 @@ static const api_t s_apis[] = {
     {"tk_wai_flg", call_wai_flg, CFN_MAX_FLGID, TRUE, FALSE},
     {"tk_set_flg", call_set_flg, CFN_MAX_FLGID, FALSE, FALSE},
     {"tk_clr_flg", call_clr_flg, CFN_MAX_FLGID, FALSE, FALSE},
+    {"tk_del_flg", call_del_flg, CFN_MAX_FLGID, FALSE, FALSE},
     {"tk_snd_mbx", call_snd_mbx, CFN_MAX_MBXID, FALSE, FALSE},
     {"tk_rcv_mbx", call_rcv_mbx, CFN_MAX_MBXID, TRUE, FALSE},
     {"tk_del_mbx", call_del_mbx, CFN_MAX_MBXID, FALSE, FALSE},

@@ -95,6 +95,51 @@ ID tk_cre_flg(CONST T_CFLG *pk_cflg) {
 }
 
 /**
+ * @brief Delete an event flag.
+ *
+ * Tasks that wait for the flag are released with E_DLT, and a task switch is
+ * requested if one of them should run before the caller. The call is allowed
+ * from a handler and with interrupts disabled.
+ */
+ER tk_del_flg(ID flgid) {
+  if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
+    return E_ID;
+  }
+  FLGCB *flgcb = &tkmc_flgcbs[flgid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+
+  if ((flgcb->flgid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  // Release the waiters first: the wait queue head is about to become a link
+  // of the free list, and a waiter still linked to it would later be unlinked
+  // from the free list (by its time limit, for one), which corrupts it.
+  BOOL released = FALSE;
+  while (!tkmc_list_empty(&flgcb->wait_queue)) {
+    tkmc_complete_wait(
+        tkmc_list_first_entry(&flgcb->wait_queue, TCB, winfo.wait_queue),
+        E_DLT);
+    released = TRUE;
+  }
+
+  flgcb->flgid |= TKMC_NOEXS_MASK;
+  flgcb->exinf = NULL;
+  flgcb->flgatr = 0;
+  flgcb->flgptn = 0;
+  tkmc_list_add_tail(&flgcb->wait_queue, &tkmc_free_flgcb);
+
+  if (released) {
+    tkmc_dispatch_if_needed();
+  }
+
+  EI(intsts);
+  return E_OK;
+}
+
+/**
  * @brief Check if the flag pattern matches the waiting pattern and mode.
  *
  * @param flgptn Current flag pattern

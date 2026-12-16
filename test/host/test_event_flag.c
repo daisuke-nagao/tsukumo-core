@@ -20,12 +20,16 @@
 // set meets, in queue order, and a clear one waiter asked for is seen by the
 // waiters behind it. Under TA_TPRI the queue is ordered by priority, then by
 // arrival.
+//
+// tk_del_flg() releases every task that waits for the flag with E_DLT. The flag
+// is gone afterwards, and its control block can be made into a new flag.
 
 #include <sys/interrupt.h>
 #include <tk/tkernel.h>
 #include <unity.h>
 
 #include "fakes.h"
+#include "timer.h"
 
 static const UINT SENTINEL = 0xdeadbeefU;
 
@@ -403,6 +407,75 @@ static void test_tk_wai_flg_rejects_combined_clear_modes_without_waiting(void) {
   }
 }
 
+// The waiters of the deleted flag are ready with the cause that says it was
+// deleted, a task of another flag keeps waiting, and a time limit goes with its
+// wait: it would otherwise end a wait that has ended, later, and replace the
+// cause.
+static void
+test_tk_del_flg_releases_every_waiter_with_e_dlt_and_no_other(void) {
+  const ID flgid = create_flag(TA_TFIFO | TA_WMUL, 0);
+  const ID other = create_flag(TA_TFIFO | TA_WMUL, 0);
+  UINT ptn_forever = SENTINEL, ptn_timed = SENTINEL, ptn_other = SENTINEL;
+  const ID forever =
+      make_waiter(flgid, HOST_HIGH_PRIORITY, 0x1, TWF_ORW, &ptn_forever);
+  const ID timed = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(timed);
+  HOST_EXPECT_WAIT(tk_wai_flg(flgid, 0x2, TWF_ANDW, &ptn_timed, HOST_WAIT_MS));
+  const ID bystander =
+      make_waiter(other, HOST_HIGH_PRIORITY, 0x1, TWF_ORW, &ptn_other);
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  host_check_kernel_state();
+  // A cause no wake writes, so a wake that skips it fails below.
+  host_tcb(forever)->wupcause = E_SYS;
+  host_tcb(timed)->wupcause = E_SYS;
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
+
+  const ID released[] = {forever, timed};
+  for (UINT i = 0; i < HOST_COUNT(released); ++i) {
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, host_tcb(released[i])->tskstat,
+                                   "a released waiter");
+    TEST_ASSERT_EQUAL_MESSAGE(E_DLT, host_tcb(released[i])->wupcause,
+                              "a released waiter");
+  }
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(bystander)->tskstat);
+  TEST_ASSERT_TRUE(host_in_queue(&tkmc_flgcbs[other - 1].wait_queue,
+                                 &host_tcb(bystander)->winfo.wait_queue));
+  host_check_kernel_state();
+
+  host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+  TEST_ASSERT_EQUAL(E_DLT, host_tcb(timed)->wupcause);
+  host_check_kernel_state();
+}
+
+// Every call that names the flag then finds none, and all the flags the kernel
+// has can be created again. The call leaves interrupts as it found them.
+static void test_tk_del_flg_removes_the_flag_and_frees_its_control_block(void) {
+  for (UINT interrupts_off = 0; interrupts_off < 2; ++interrupts_off) {
+    const char *where = interrupts_off ? "interrupts off" : "interrupts on";
+    host_reset();
+    host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+    const ID flgid = create_flag(TA_TFIFO | TA_WMUL, 0xff);
+
+    const host_context_t entered = host_enter(FALSE, interrupts_off != 0);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_flg(flgid), where);
+    TEST_ASSERT_EQUAL_MESSAGE(!interrupts_off, host_interrupts_enabled(),
+                              where);
+    host_leave(entered);
+
+    UINT flgptn = SENTINEL;
+    TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, tk_set_flg(flgid, 0x1), where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, tk_clr_flg(flgid, 0), where);
+    TEST_ASSERT_EQUAL_MESSAGE(
+        E_NOEXS, tk_wai_flg(flgid, 0x1, TWF_ORW, &flgptn, TMO_POL), where);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(SENTINEL, flgptn, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_NOEXS, tk_del_flg(flgid), where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(CFN_MAX_FLGID, host_count_creatable_flags(),
+                                   where);
+    host_check_kernel_state();
+  }
+}
+
 void run_event_flag_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_clr_flg_keeps_bits_of_mask);
@@ -418,4 +491,6 @@ void run_event_flag_tests(void) {
   RUN_TEST(test_tk_wai_flg_andw_needs_every_bit_of_pattern);
   RUN_TEST(test_tk_wai_flg_bitclr_clears_only_bits_of_pattern);
   RUN_TEST(test_tk_wai_flg_rejects_combined_clear_modes_without_waiting);
+  RUN_TEST(test_tk_del_flg_releases_every_waiter_with_e_dlt_and_no_other);
+  RUN_TEST(test_tk_del_flg_removes_the_flag_and_frees_its_control_block);
 }

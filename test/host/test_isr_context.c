@@ -52,6 +52,7 @@ static ER create_mailbox(void) {
 static ER delete_sem(void) { return tk_del_sem(s_obj.semid); }
 static ER delete_mailbox(void) { return tk_del_mbx(s_obj.mbxid); }
 static ER clear_flag(void) { return tk_clr_flg(s_obj.flgid, 0); }
+static ER delete_flag(void) { return tk_del_flg(s_obj.flgid); }
 static ER send_mailbox(void) { return tk_snd_mbx(s_obj.mbxid, &s_message); }
 
 // What each call left behind, checked after the ISR has been left.
@@ -81,6 +82,10 @@ static void check_flag_cleared(ER result) {
   (void)result;
   TEST_ASSERT_EQUAL_UINT(0, tkmc_flgcbs[s_obj.flgid - 1].flgptn);
 }
+static void check_flag_deleted(ER result) {
+  (void)result;
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_set_flg(s_obj.flgid, 1));
+}
 static void check_message_sent(ER result) {
   (void)result;
   T_MSG *received = NULL;
@@ -103,6 +108,7 @@ static const api_case_t s_calls[] = {
     {"tk_del_sem", delete_sem, FALSE, check_sem_deleted},
     {"tk_del_mbx", delete_mailbox, FALSE, check_mailbox_deleted},
     {"tk_clr_flg", clear_flag, FALSE, check_flag_cleared},
+    {"tk_del_flg", delete_flag, FALSE, check_flag_deleted},
     {"tk_snd_mbx", send_mailbox, FALSE, check_message_sent},
 };
 

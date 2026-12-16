@@ -722,6 +722,14 @@ UINT host_count_creatable_semaphores(void) {
                                       CFN_MAX_SEMID);
 }
 
+static ID create_flag_for_count(void) {
+  return tk_cre_flg(&(T_CFLG){.exinf = 0, .flgatr = TA_TFIFO});
+}
+
+UINT host_count_creatable_flags(void) {
+  return host_count_creatable_objects(create_flag_for_count, CFN_MAX_FLGID);
+}
+
 host_context_t host_enter(BOOL in_isr, BOOL interrupts_off) {
   host_context_t context = {.interrupts_off = interrupts_off, .intsts = 0};
   if (interrupts_off) {

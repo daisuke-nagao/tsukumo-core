@@ -584,6 +584,10 @@ static ER wake_set_flg(ID tskid) {
   (void)tskid;
   return tk_set_flg(s_wake.flgid, 0x1);
 }
+static ER wake_del_flg(ID tskid) {
+  (void)tskid;
+  return tk_del_flg(s_wake.flgid);
+}
 static ER wake_snd_mbx(ID tskid) {
   (void)tskid;
   return tk_snd_mbx(s_wake.mbxid, &s_wake_message);
@@ -633,6 +637,7 @@ static const wake_call_t s_wake_calls[] = {
     {"tk_wup_tsk", wait_sleep, wake_wup, E_OK, TRUE},
     {"tk_rel_wai", wait_sleep, wake_rel_wai, E_RLWAI, TRUE},
     {"tk_set_flg", wait_flag, wake_set_flg, E_OK, TRUE},
+    {"tk_del_flg", wait_flag, wake_del_flg, E_DLT, TRUE},
     {"tk_snd_mbx", wait_mailbox, wake_snd_mbx, E_OK, TRUE},
     {"tk_del_mbx", wait_mailbox, wake_del_mbx, E_DLT, TRUE},
     {"tk_snd_mbf", wait_message_buffer, wake_snd_mbf, E_OK, FALSE},
