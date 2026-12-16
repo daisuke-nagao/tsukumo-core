@@ -704,7 +704,6 @@ if(QEMU_EXECUTABLE)
       tkmc_mbfcbs
       tkmc_free_mbfcb
       copy_bytes
-      first_task_id
       fits
       may_send_at_once
       release_all

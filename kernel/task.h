@@ -92,6 +92,15 @@ static inline ER tkmc_take_wakeup_cause(TCB *tcb) {
   return cause;
 }
 
+// The ID of the first task on a wait queue that is linked through
+// winfo.wait_queue, or 0 when no task waits: the wtsk and stsk of the
+// tk_ref_xxx() packets.
+static inline ID tkmc_first_waiter_id(const tkmc_list_head *queue) {
+  return tkmc_list_empty(queue)
+             ? 0
+             : tkmc_list_first_entry(queue, TCB, winfo.wait_queue)->tskid;
+}
+
 extern void tkmc_init_tcb(void);
 
 // Resumes the task whose saved frame *sp points to, with interrupts on, and
