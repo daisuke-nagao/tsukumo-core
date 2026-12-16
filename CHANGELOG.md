@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `tk_cre_alm`, `tk_del_alm`, `T_CALM` and `CFN_MAX_ALMID` (default 8) for up to eight alarm handlers, which the
-  timer interrupt calls once, at the time that `tk_sta_alm` sets. The kernel links the module only when the application
-  calls one of the alarm APIs (see [alarm handlers](docs/kernel/behavior.md#alarm-handlers))
+- Add `tk_cre_alm`, `tk_del_alm`, `T_CALM` and `CFN_MAX_ALMID` (default 8, the most alarm handlers at once) for alarm
+  handlers, which the timer interrupt calls once, at the time that `tk_sta_alm` sets. The kernel links the module only
+  when the application calls one of the alarm APIs (see [alarm handlers](docs/kernel/behavior.md#alarm-handlers))
 - Add `tk_sta_alm` and `tk_stp_alm`, which start and stop an alarm handler, also from an interrupt handler. A start of a
   started handler replaces its time, and an `almtim` of 0 calls the handler before `tk_sta_alm` returns
 - Add `tk_ref_alm`, `T_RALM`, `TALM_STA` and `TALM_STP`, which report an alarm handler's state and the time left until
