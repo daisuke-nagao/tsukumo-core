@@ -24,6 +24,13 @@ extern volatile UINT tkmc_isr_depth;
 
 static inline BOOL tkmc_in_isr(void) { return tkmc_isr_depth != 0; }
 
+// Whether dispatch is disabled: tk_dis_dsp() sets it and tk_ena_dsp() clears
+// it. It does not count, so one tk_ena_dsp() enables dispatch after any number
+// of tk_dis_dsp(). A task that outranks the running one does not preempt it
+// while this is set (see tkmc_dispatch_if_needed() in dispatch.h). Single hart
+// only; written with interrupts disabled.
+extern volatile BOOL tkmc_dispatch_disabled;
+
 // intsts is the interrupt state saved on API entry, before DI().
 static inline BOOL tkmc_can_block(UINT intsts) {
   return !isDI(intsts) && current != NULL && !tkmc_in_isr();

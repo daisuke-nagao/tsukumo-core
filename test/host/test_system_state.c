@@ -52,6 +52,22 @@ static ID make_running_task_with_a_better_one_ready(void) {
   return running;
 }
 
+// Readies a task that outranks the running one and tells whether the switch to
+// it was asked for. It is, unless dispatch is disabled; then neither next nor
+// the switch requests change.
+static BOOL starting_better_task_asks_for_switch(void) {
+  const TCB *held = next;
+  const UINT requests = host_write_count(HOST_MSIP);
+  const TCB *better = host_tcb(host_make_task(HOST_HIGH_PRIORITY));
+  if (next == better) {
+    TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
+    return TRUE;
+  }
+  TEST_ASSERT_EQUAL_PTR(held, next);
+  TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
+  return FALSE;
+}
+
 static void test_tk_get_tid_returns_id_of_running_task_not_of_next_task(void) {
   const ID running = make_running_task_with_a_better_one_ready();
 
@@ -475,6 +491,183 @@ test_tk_rot_rdq_rotates_before_first_task_without_asking_for_switch(void) {
   host_check_kernel_queues();
 }
 
+// Calls that make a task the best one to run while the running task is at
+// HOST_LOW_PRIORITY. prepare() builds what call() needs, with the running task
+// current, and returns the task that call() makes the best one.
+typedef struct {
+  const char *name;
+  ID (*prepare)(void);
+  ER (*call)(ID target);
+} readying_call_t;
+
+static ID create_dormant_better_task(void) {
+  return host_create_dormant_task(HOST_HIGH_PRIORITY, NULL);
+}
+
+static ID make_ready_task_of_running_priority(void) {
+  return host_make_task(HOST_LOW_PRIORITY);
+}
+
+static ER start_task(ID target) { return tk_sta_tsk(target, 0); }
+
+static ER raise_to_best_priority(ID target) {
+  return tk_chg_pri(target, HOST_HIGH_PRIORITY);
+}
+
+// The running task goes to the end of its queue, and its peer is at the head.
+static ER rotate_priority_of_running_task(ID target) {
+  (void)target;
+  return tk_rot_rdq(TPRI_RUN);
+}
+
+static const readying_call_t READYING_CALLS[] = {
+    {"tk_sta_tsk of a better task", create_dormant_better_task, start_task},
+    {"tk_chg_pri raising a ready task", make_ready_task_of_running_priority,
+     raise_to_best_priority},
+    {"tk_rot_rdq with a peer of the running task",
+     make_ready_task_of_running_priority, rotate_priority_of_running_task},
+};
+
+static void
+test_tk_dis_dsp_holds_back_switch_until_tk_ena_dsp_for_every_call_that_readies_better_task(
+    void) {
+  for (UINT i = 0; i < HOST_COUNT(READYING_CALLS); ++i) {
+    const readying_call_t *row = &READYING_CALLS[i];
+    host_reset();
+    const ID running = host_make_task(HOST_LOW_PRIORITY);
+    host_set_current(running);
+    const ID target = row->prepare();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_dis_dsp(), row->name);
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, row->call(target), row->name);
+
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(running), next, row->name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP),
+                                   row->name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ena_dsp(), row->name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(target), next, row->name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests + 1, host_write_count(HOST_MSIP),
+                                   row->name);
+    host_check_kernel_queues();
+  }
+}
+
+static void
+test_tk_dis_dsp_disables_dispatch_in_task_and_is_refused_in_isr_with_e_ctx(
+    void) {
+  for (UINT i = 0; i < HOST_COUNT(CONTEXTS); ++i) {
+    const context_t *context = &CONTEXTS[i];
+    host_reset();
+    host_set_current(host_make_task(HOST_LOW_PRIORITY));
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const host_context_t entered =
+        host_enter(context->in_isr, context->interrupts_off);
+    const ER ercd = tk_dis_dsp();
+    const BOOL enabled = host_interrupts_enabled();
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(entered);
+
+    assert_context_kept(context, enabled, in_isr);
+    if (context->in_isr) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_CTX, ercd, context->name);
+      host_assert_unchanged(&before, context->name);
+      TEST_ASSERT_TRUE_MESSAGE(starting_better_task_asks_for_switch(),
+                               context->name);
+    } else {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, ercd, context->name);
+      TEST_ASSERT_FALSE_MESSAGE(starting_better_task_asks_for_switch(),
+                                context->name);
+    }
+  }
+}
+
+static void
+test_tk_ena_dsp_enables_dispatch_in_task_and_is_refused_in_isr_with_e_ctx(
+    void) {
+  for (UINT i = 0; i < HOST_COUNT(CONTEXTS); ++i) {
+    const context_t *context = &CONTEXTS[i];
+    host_reset();
+    const ID running = host_make_task(HOST_LOW_PRIORITY);
+    host_set_current(running);
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+    const ID better = host_make_task(HOST_HIGH_PRIORITY); // Held back.
+    const UINT requests = host_write_count(HOST_MSIP);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const host_context_t entered =
+        host_enter(context->in_isr, context->interrupts_off);
+    const ER ercd = tk_ena_dsp();
+    const BOOL enabled = host_interrupts_enabled();
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(entered);
+
+    assert_context_kept(context, enabled, in_isr);
+    if (context->in_isr) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_CTX, ercd, context->name);
+      host_assert_unchanged(&before, context->name);
+    } else {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, ercd, context->name);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(better), next, context->name);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(requests + 1, host_write_count(HOST_MSIP),
+                                     context->name);
+    }
+  }
+}
+
+static void
+test_tk_ena_dsp_enables_dispatch_after_any_number_of_tk_dis_dsp(void) {
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+  }
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_dsp());
+
+  TEST_ASSERT_TRUE(starting_better_task_asks_for_switch());
+}
+
+static void
+test_tk_ena_dsp_asks_for_no_switch_when_running_task_is_still_best(void) {
+  const ID running = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(running);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+  host_make_task(HOST_LOW_PRIORITY); // Ready, but outranked.
+  const UINT requests = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_dsp());
+
+  TEST_ASSERT_EQUAL_PTR(host_tcb(running), next);
+  TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
+}
+
+// A switch is pending here. A call that ran the scheduling again would show in
+// the count of switch requests.
+static void test_tk_ena_dsp_changes_nothing_while_dispatch_is_enabled(void) {
+  make_running_task_with_a_better_one_ready();
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_dsp());
+
+  host_assert_unchanged(&before, "tk_ena_dsp with dispatch enabled");
+}
+
+static void
+test_tk_dis_dsp_and_tk_ena_dsp_refuse_before_first_task_with_e_ctx(void) {
+  host_make_task(HOST_HIGH_PRIORITY); // Ready, but nothing runs yet.
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+
+  TEST_ASSERT_EQUAL_INT(E_CTX, tk_dis_dsp());
+  host_assert_unchanged(&before, "tk_dis_dsp before the first task");
+  TEST_ASSERT_EQUAL_INT(E_CTX, tk_ena_dsp());
+  host_assert_unchanged(&before, "tk_ena_dsp before the first task");
+}
+
 void run_system_state_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_get_tid_returns_id_of_running_task_not_of_next_task);
@@ -505,4 +698,14 @@ void run_system_state_tests(void) {
       test_tk_rot_rdq_accepts_priorities_up_to_range_ends_and_refuses_others_with_e_par);
   RUN_TEST(test_tk_rot_rdq_with_tpri_run_changes_nothing_before_first_task);
   RUN_TEST(test_tk_rot_rdq_rotates_before_first_task_without_asking_for_switch);
+  RUN_TEST(
+      test_tk_dis_dsp_holds_back_switch_until_tk_ena_dsp_for_every_call_that_readies_better_task);
+  RUN_TEST(
+      test_tk_dis_dsp_disables_dispatch_in_task_and_is_refused_in_isr_with_e_ctx);
+  RUN_TEST(
+      test_tk_ena_dsp_enables_dispatch_in_task_and_is_refused_in_isr_with_e_ctx);
+  RUN_TEST(test_tk_ena_dsp_enables_dispatch_after_any_number_of_tk_dis_dsp);
+  RUN_TEST(test_tk_ena_dsp_asks_for_no_switch_when_running_task_is_still_best);
+  RUN_TEST(test_tk_ena_dsp_changes_nothing_while_dispatch_is_enabled);
+  RUN_TEST(test_tk_dis_dsp_and_tk_ena_dsp_refuse_before_first_task_with_e_ctx);
 }

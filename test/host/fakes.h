@@ -94,7 +94,8 @@ extern ALMCB tkmc_almcbs[CFN_MAX_ALMID];
 // Everything the kernel keeps, as bytes: every task, ready queue, the timer
 // queue, every semaphore, event flag, mailbox, message buffer, mutex, cyclic
 // handler and alarm handler, the current
-// and next task, and the number of context switch requests (writes to the
+// and next task, whether dispatch is disabled, and the number of context
+// switch requests (writes to the
 // software interrupt register; its level is no use, setup may have left it
 // set). host_check_kernel_queues() is not enough to show that a call changed
 // nothing: it accepts a task that is waiting without being on any queue.
@@ -113,6 +114,7 @@ typedef struct {
   unsigned char alms[sizeof(tkmc_almcbs)];
   TCB *current;
   TCB *next;
+  BOOL dispatch_disabled;
   UINT switch_requests;
 } host_snapshot_t;
 

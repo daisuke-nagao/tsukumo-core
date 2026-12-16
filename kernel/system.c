@@ -128,3 +128,52 @@ ER tk_rot_rdq(PRI tskpri) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Disable dispatch.
+ *
+ * While dispatch is disabled, a task that outranks the running one does not
+ * preempt it, whether an ISR or the running task made that task ready: the
+ * switch waits for tk_ena_dsp(). Interrupts stay enabled, so handlers still
+ * run. The calls do not nest: calling it again changes nothing, and one
+ * tk_ena_dsp() enables dispatch however many calls came before.
+ *
+ * Not a wait call: a task may call it, with interrupts disabled too.
+ *
+ * @return E_OK; E_CTX from an ISR and before the first task starts.
+ */
+ER tk_dis_dsp(void) {
+  if (tkmc_in_isr() || current == NULL) {
+    return E_CTX;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  tkmc_dispatch_disabled = TRUE;
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Enable dispatch.
+ *
+ * Ends the state that tk_dis_dsp() began, and asks for the switch to the task
+ * that should run if it is not the running one. Does nothing when dispatch is
+ * enabled already.
+ *
+ * Not a wait call: a task may call it, with interrupts disabled too.
+ *
+ * @return E_OK; E_CTX from an ISR and before the first task starts.
+ */
+ER tk_ena_dsp(void) {
+  if (tkmc_in_isr() || current == NULL) {
+    return E_CTX;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (tkmc_dispatch_disabled) {
+    tkmc_dispatch_disabled = FALSE;
+    tkmc_dispatch_if_needed();
+  }
+  EI(intsts);
+  return E_OK;
+}

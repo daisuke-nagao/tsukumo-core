@@ -129,6 +129,10 @@ _Static_assert(sizeof(T_RSYS) == 12 && offsetof(T_RSYS, sysstat) == 0 &&
 _Static_assert(TPRI_RUN == 0, "TPRI_RUN changed");
 _Static_assert(_Generic(&tk_rot_rdq, ER (*)(PRI): 1, default: 0),
                "tk_rot_rdq() must return ER and take a priority");
+_Static_assert(_Generic(&tk_dis_dsp, ER (*)(void): 1, default: 0),
+               "tk_dis_dsp() must return ER and take no argument");
+_Static_assert(_Generic(&tk_ena_dsp, ER (*)(void): 1, default: 0),
+               "tk_ena_dsp() must return ER and take no argument");
 _Static_assert(_Generic(&tk_del_mtx, ER (*)(ID): 1, default: 0),
                "tk_del_mtx() must return ER and take an ID");
 _Static_assert(_Generic(&tk_loc_mtx, ER (*)(ID, TMO): 1, default: 0),

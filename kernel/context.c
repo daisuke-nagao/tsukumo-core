@@ -7,3 +7,4 @@
 #include "context.h"
 
 volatile UINT tkmc_isr_depth;
+volatile BOOL tkmc_dispatch_disabled;
