@@ -201,6 +201,10 @@ typedef struct T_RSYS {
 
 extern ER tk_ref_sys(T_RSYS *pk_rsys);
 
+#define TPRI_RUN 0 /* tk_rot_rdq: the priority of the running task */
+
+extern ER tk_rot_rdq(PRI tskpri);
+
 extern ER tk_set_utc(CONST SYSTIM *pk_tim);
 extern ER tk_set_tim(CONST SYSTIM *pk_tim);
 extern ER tk_get_utc(SYSTIM *pk_tim);

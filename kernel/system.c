@@ -5,6 +5,7 @@
  */
 
 #include "context.h"
+#include "dispatch.h"
 #include "task.h"
 
 /**
@@ -84,6 +85,46 @@ ER tk_ref_sys(T_RSYS *pk_rsys) {
       task_part ? TSS_TSK | (isDI(intsts) ? TSS_DINT : 0) : TSS_INDP;
   pk_rsys->runtskid = current != NULL ? current->tskid : 0;
   pk_rsys->schedtskid = scheduled != NULL ? scheduled->tskid : 0;
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Rotate the ready tasks of one priority.
+ *
+ * Moves the first task of the ready queue of tskpri to the end of the queue,
+ * and asks for a switch if the task that should run is not the running one. A
+ * task that passes its own priority (or TPRI_RUN) so gives the CPU to the next
+ * task of that priority. A queue of fewer than two tasks stays as it is, and
+ * that is no error. TPRI_RUN stands for the priority of the running task (for
+ * an ISR, of the task it interrupted); before the first task there is none,
+ * and nothing happens.
+ *
+ * Not a wait call: any context may call it, with interrupts disabled too.
+ *
+ * @param tskpri TPRI_RUN, or a priority from 1 to CFN_MAX_PRI.
+ * @return E_OK; E_PAR for any other tskpri.
+ */
+ER tk_rot_rdq(PRI tskpri) {
+  if (tskpri < TPRI_RUN || tskpri > CFN_MAX_PRI) {
+    return E_PAR;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (tskpri == TPRI_RUN && current != NULL) {
+    tskpri = current->tskpri;
+  }
+  if (tskpri != TPRI_RUN) {
+    tkmc_list_head *queue = &tkmc_ready_queue[tskpri - 1];
+    // Two or more tasks: an empty queue and a queue of one both end at
+    // themselves.
+    if (queue->next != queue->prev) {
+      tkmc_list_head *first = queue->next;
+      tkmc_list_del(first);
+      tkmc_list_add_tail(first, queue);
+      tkmc_dispatch_if_needed();
+    }
+  }
   EI(intsts);
   return E_OK;
 }
