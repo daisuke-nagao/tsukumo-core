@@ -130,6 +130,10 @@ _Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
 // The result of a call that has not returned.
 enum { RESULT_UNSET = 0x7fffffff };
 
+// The pointer that a call is given holds the address of s_no_block until a
+// block reaches it: a call that writes anything else to it, NULL included,
+// fails the check.
+static UB s_no_block;
 static ID s_mpfid;
 static void *s_block;
 static volatile INT s_result;
@@ -142,13 +146,13 @@ static void get_block_and_record(void *arg) {
   test_checkpoint();
 }
 
-// A pool with every block out, and a child that waits for one. The pointer
-// that the child gave stays NULL until a block reaches it.
-static void make_pool_and_start_waiting_child(void *block[BLOCKS]) {
+// A pool with every block out, and a child that waits for one. Returns the
+// child.
+static ID make_pool_and_start_waiting_child(void *block[BLOCKS]) {
   s_mpfid = create_pool(LARGE_BLOCK_BYTES);
   take_every_block(s_mpfid, LARGE_BLOCK_BYTES, block, "the pool");
   s_result = RESULT_UNSET;
-  s_block = NULL;
+  s_block = &s_no_block;
   s_interrupts_on = FALSE;
 
   const ID child = test_spawn(get_block_and_record, CHILD_PRIORITY, NULL);
@@ -161,6 +165,7 @@ static void make_pool_and_start_waiting_child(void *block[BLOCKS]) {
   TEST_ASSERT_EQUAL(E_OK, tk_ref_mpf(s_mpfid, &pool));
   TEST_ASSERT_EQUAL(child, pool.wtsk);
   TEST_ASSERT_EQUAL(0, pool.frbcnt);
+  return child;
 }
 
 static void give_back_every_block_and_delete_pool(void *block[BLOCKS]) {
@@ -194,9 +199,86 @@ static void tk_get_mpf_returns_e_ok_and_released_block_to_waiting_task(void) {
   give_back_every_block_and_delete_pool(block);
 }
 
+// A wait that nobody ends returns E_TMOUT, and not before its time limit. Only
+// a lower bound is checked: a stalled host makes the wait longer, never
+// shorter. The call writes nothing, and leaves the pool with no waiter.
+enum { TIMEOUT_MS = 50 };
+
+static void tk_get_mpf_times_out_not_before_limit_and_leaves_pointer(void) {
+  void *block[BLOCKS];
+  s_mpfid = create_pool(LARGE_BLOCK_BYTES);
+  take_every_block(s_mpfid, LARGE_BLOCK_BYTES, block, "the pool");
+  s_block = &s_no_block;
+
+  const UW start = test_mtime_mid_tick();
+  const ER result = tk_get_mpf(s_mpfid, &s_block, TIMEOUT_MS);
+  const UW elapsed = (UW)(test_mtime() - start);
+
+  const BOOL interrupts_on = test_irq_enabled();
+  T_RTSK own;
+  const ER referred = tk_ref_tsk(TSK_SELF, &own);
+  TEST_ASSERT_EQUAL(E_TMOUT, result);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(TIMEOUT_MS * TEST_MTIME_PER_MS, elapsed);
+  TEST_ASSERT_EQUAL_PTR(&s_no_block, s_block);
+  TEST_ASSERT_TRUE(interrupts_on);
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_EQUAL_HEX(TTS_RUN, own.tskstat);
+  TEST_ASSERT_EQUAL_HEX32(0, own.tskwait);
+  check_free_blocks(s_mpfid, 0, "no task waits after the time-out");
+  give_back_every_block_and_delete_pool(block);
+}
+
+// tk_rel_wai() ends the wait of the child with E_RLWAI, and the child writes
+// nothing.
+static void
+tk_get_mpf_returns_e_rlwai_after_tk_rel_wai_and_leaves_pointer(void) {
+  void *block[BLOCKS];
+  const ID child = make_pool_and_start_waiting_child(block);
+  const INT before = s_result;
+
+  const ER released = tk_rel_wai(child);
+
+  const INT result = s_result;
+  void *const got = s_block;
+  const BOOL interrupts_on = s_interrupts_on;
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(RESULT_UNSET, before);
+  TEST_ASSERT_EQUAL(E_OK, released);
+  TEST_ASSERT_EQUAL(E_RLWAI, result);
+  TEST_ASSERT_EQUAL_PTR(&s_no_block, got);
+  TEST_ASSERT_TRUE(interrupts_on);
+  check_free_blocks(s_mpfid, 0, "no task waits after the release");
+  give_back_every_block_and_delete_pool(block);
+}
+
+// tk_del_mpf() ends the wait of the child with E_DLT, and the child writes
+// nothing. The pool is gone, so the case has nothing to give back.
+static void tk_get_mpf_returns_e_dlt_after_tk_del_mpf_and_leaves_pointer(void) {
+  void *block[BLOCKS];
+  make_pool_and_start_waiting_child(block);
+  const INT before = s_result;
+
+  const ER deleted = tk_del_mpf(s_mpfid);
+
+  const INT result = s_result;
+  void *const got = s_block;
+  const BOOL interrupts_on = s_interrupts_on;
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(RESULT_UNSET, before);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+  TEST_ASSERT_EQUAL(E_DLT, result);
+  TEST_ASSERT_EQUAL_PTR(&s_no_block, got);
+  TEST_ASSERT_TRUE(interrupts_on);
+  T_RMPF pool;
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_ref_mpf(s_mpfid, &pool));
+}
+
 static const test_case_t s_cases[] = {
     CASE(memory_pool_hands_out_each_block_once_inside_buffer_and_takes_it_back),
     CASE(tk_get_mpf_returns_e_ok_and_released_block_to_waiting_task),
+    CASE(tk_get_mpf_times_out_not_before_limit_and_leaves_pointer),
+    CASE(tk_get_mpf_returns_e_rlwai_after_tk_rel_wai_and_leaves_pointer),
+    CASE(tk_get_mpf_returns_e_dlt_after_tk_del_mpf_and_leaves_pointer),
 };
 
 TEST_SUITE_MAIN("fixed-memory-pool", s_cases, 5000)
