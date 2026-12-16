@@ -6,6 +6,7 @@
 
 #include "fakes.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -415,6 +416,39 @@ static void check_mutexes(void) {
   }
 }
 
+// The free blocks of a fixed-size memory pool are those never handed out and
+// the released ones, which the free list holds once each; the count says how
+// many there are. A task waits only while none is free.
+static void check_memory_pool(const MPFCB *mpfcb) {
+  if ((mpfcb->mpfid & OBJECT_NOEXS) != 0) {
+    return;
+  }
+  check_wait_queue(&mpfcb->wait_queue, TTW_MPF, (mpfcb->mpfatr & TA_TPRI) != 0);
+  TEST_ASSERT_TRUE_MESSAGE(mpfcb->carved >= 0 && mpfcb->carved <= mpfcb->mpfcnt,
+                           "a pool has handed out blocks it does not have");
+
+  SZ released = 0;
+  for (const tkmc_free_block *block = mpfcb->freelist; block != NULL;
+       block = block->next) {
+    // A list longer than the blocks handed out has a cycle or a block twice.
+    TEST_ASSERT_LESS_THAN_INT_MESSAGE(
+        mpfcb->carved, released,
+        "a pool's free list is longer than the blocks it handed out");
+    ++released;
+    const uintptr_t offset = (uintptr_t)block - (uintptr_t)mpfcb->bufptr;
+    TEST_ASSERT_TRUE_MESSAGE(
+        offset % (uintptr_t)mpfcb->blfsz == 0 &&
+            offset / (uintptr_t)mpfcb->blfsz < (uintptr_t)mpfcb->carved,
+        "a pool's free list holds something that is not one of its blocks");
+  }
+  TEST_ASSERT_EQUAL_INT_MESSAGE(mpfcb->mpfcnt - mpfcb->carved + released,
+                                mpfcb->frbcnt,
+                                "a pool's free count is not its free blocks");
+  TEST_ASSERT_TRUE_MESSAGE(
+      tkmc_list_empty(&mpfcb->wait_queue) || mpfcb->frbcnt == 0,
+      "tasks wait for a block of a pool that has a free one");
+}
+
 void host_check_kernel_queues(void) {
   for (UINT prio = 0; prio < CFN_MAX_PRI; ++prio) {
     check_ring(&tkmc_ready_queue[prio]);
@@ -465,6 +499,9 @@ void host_check_kernel_queues(void) {
             "the first waiting sender's message fits in the ring");
       }
     }
+  }
+  for (UINT i = 0; i < CFN_MAX_MPFID; ++i) {
+    check_memory_pool(&tkmc_mpfcbs[i]);
   }
 
   for (UINT i = 0; i < CFN_MAX_TSKID; ++i) {
@@ -535,6 +572,8 @@ void host_take_snapshot(host_snapshot_t *s) {
   memcpy(s->free_mbf, &tkmc_free_mbfcb, sizeof(s->free_mbf));
   memcpy(s->mtxs, tkmc_mtxcbs, sizeof(s->mtxs));
   memcpy(s->free_mtx, &tkmc_free_mtxcb, sizeof(s->free_mtx));
+  memcpy(s->mpfs, tkmc_mpfcbs, sizeof(s->mpfs));
+  memcpy(s->free_mpf, &tkmc_free_mpfcb, sizeof(s->free_mpf));
   memcpy(s->cycs, tkmc_cyccbs, sizeof(s->cycs));
   memcpy(s->alms, tkmc_almcbs, sizeof(s->alms));
   s->current = current;
@@ -558,6 +597,9 @@ void host_assert_unchanged(const host_snapshot_t *s, const char *what) {
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->mtxs, tkmc_mtxcbs, sizeof(s->mtxs), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->free_mtx, &tkmc_free_mtxcb,
                                    sizeof(s->free_mtx), what);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->mpfs, tkmc_mpfcbs, sizeof(s->mpfs), what);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->free_mpf, &tkmc_free_mpfcb,
+                                   sizeof(s->free_mpf), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->cycs, tkmc_cyccbs, sizeof(s->cycs), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->alms, tkmc_almcbs, sizeof(s->alms), what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->current, current, what);
@@ -600,6 +642,7 @@ void host_reset(void) {
   tkmc_init_mbxcb();
   tkmc_init_mbfcb();
   tkmc_init_mtxcb();
+  tkmc_init_mpfcb();
   tkmc_init_cyccb();
   tkmc_init_almcb();
   tkmc_init_intctl();

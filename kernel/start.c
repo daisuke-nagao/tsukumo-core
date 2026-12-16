@@ -10,6 +10,7 @@
 #include "cyclic.h"
 #include "dispatch.h"
 #include "event_flag.h"
+#include "fixed_memory_pool.h"
 #include "idl_tsk.h"
 #include "ini_tsk.h"
 #include "intctl.h"
@@ -39,6 +40,7 @@ __attribute__((weak)) void tkmc_init_mbxcb(void) {}
 __attribute__((weak)) void tkmc_init_semcb(void) {}
 __attribute__((weak)) void tkmc_init_mbfcb(void) {}
 __attribute__((weak)) void tkmc_init_mtxcb(void) {}
+__attribute__((weak)) void tkmc_init_mpfcb(void) {}
 __attribute__((weak)) void tkmc_init_cyccb(void) {}
 __attribute__((weak)) void tkmc_init_almcb(void) {}
 __attribute__((weak)) void tkmc_init_intctl(void) {}
@@ -84,6 +86,7 @@ void tkmc_start(int a0, const void *dtb) {
   tkmc_init_mbxcb();
   tkmc_init_mbfcb();
   tkmc_init_mtxcb();
+  tkmc_init_mpfcb();
   tkmc_init_cyccb();
   tkmc_init_almcb();
   tkmc_init_intctl();

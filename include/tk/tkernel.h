@@ -408,6 +408,14 @@ extern ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout);
 extern INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout);
 extern ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf);
 
+// The pool is the caller's buffer, which TA_USERBUF in mpfatr says (without it
+// E_NOSPT; TA_DSNAME is refused with E_RSATR, and TA_RNG0 to TA_RNG3 are
+// accepted): mpfcnt blocks of blfsz bytes at bufptr. The caller leaves it to
+// the pool until tk_del_mpf(), apart from the blocks it holds, as the kernel
+// writes the link of a free block in its first word. For that, blfsz and bufptr
+// must be multiples of the size of a pointer. E_PAR also for an mpfcnt or blfsz
+// below 1, a pool of more than INT_MAX bytes, a NULL bufptr, and a pool that
+// runs past the end of the address space; an ISR gets E_CTX.
 typedef struct T_CMPF {
   void *exinf;  // Extended information
   ATR mpfatr;   // Memory pool attributes

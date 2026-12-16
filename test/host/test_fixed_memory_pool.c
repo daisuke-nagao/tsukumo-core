@@ -1,0 +1,293 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// Fixed-size memory pools: creation (argument precedence, the attributes and
+// the sizes and addresses that are accepted or refused, the contexts in which
+// the call is permitted).
+
+#include <limits.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <sys/interrupt.h>
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "context.h"
+#include "fakes.h"
+
+// A free block holds the link to the next one, so the size and the address of a
+// block are multiples of the size of a pointer: 4 bytes on the target, 8 on the
+// PC, where these tests run.
+enum {
+  LINK_BYTES = sizeof(void *),
+  BLOCK_BYTES = 4 * LINK_BYTES,
+  BLOCK_COUNT = 6,
+  POOL_BYTES = BLOCK_COUNT * BLOCK_BYTES,
+};
+
+_Alignas(16) static unsigned char s_pools[CFN_MAX_MPFID][POOL_BYTES];
+_Alignas(16) static unsigned char s_unaligned_pool[POOL_BYTES + 1];
+static int s_extended_info;
+
+// Addresses that creation must accept or refuse without touching them, so they
+// need not be memory: the kernel only does arithmetic with them. The highest
+// address a pool may end at (the end itself is one past its last byte) is the
+// last multiple of the link size.
+#define FAKE_BUFFER ((void *)0x10000)
+#define HIGHEST_END (UINTPTR_MAX - (LINK_BYTES - 1))
+
+static T_CMPF packet(ATR mpfatr, SZ mpfcnt, SZ blfsz, void *bufptr) {
+  return (T_CMPF){.exinf = &s_extended_info,
+                  .mpfatr = mpfatr,
+                  .mpfcnt = mpfcnt,
+                  .blfsz = blfsz,
+                  .bufptr = bufptr};
+}
+
+static ID create_pool(ATR mpfatr, SZ mpfcnt, SZ blfsz, void *bufptr) {
+  T_CMPF pk = packet(mpfatr, mpfcnt, blfsz, bufptr);
+  ID mpfid = tk_cre_mpf(&pk);
+  TEST_ASSERT_GREATER_THAN(0, mpfid);
+  return mpfid;
+}
+
+static void exhaust_pools(void) {
+  for (UINT i = 0; i < CFN_MAX_MPFID; ++i) {
+    ID mpfid = create_pool(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES,
+                           s_pools[i]);
+    TEST_ASSERT_EQUAL(i + 1, mpfid);
+  }
+}
+
+// A created pool holds what the packet gave, has handed out nothing, and is off
+// the list of free control blocks.
+static void check_created_fields(ID mpfid, const T_CMPF *pk) {
+  const MPFCB *mpfcb = &tkmc_mpfcbs[mpfid - 1];
+  TEST_ASSERT_EQUAL(mpfid, mpfcb->mpfid);
+  TEST_ASSERT_EQUAL_PTR(pk->exinf, mpfcb->exinf);
+  TEST_ASSERT_EQUAL_HEX(pk->mpfatr, mpfcb->mpfatr);
+  TEST_ASSERT_EQUAL(pk->mpfcnt, mpfcb->mpfcnt);
+  TEST_ASSERT_EQUAL(pk->blfsz, mpfcb->blfsz);
+  TEST_ASSERT_EQUAL_PTR(pk->bufptr, mpfcb->bufptr);
+  TEST_ASSERT_EQUAL(pk->mpfcnt, mpfcb->frbcnt);
+  TEST_ASSERT_EQUAL(0, mpfcb->carved);
+  TEST_ASSERT_NULL(mpfcb->freelist);
+  TEST_ASSERT_FALSE(host_in_queue(&tkmc_free_mpfcb, &mpfcb->free_link));
+}
+
+typedef struct {
+  const char *name;
+  BOOL packet_is_null;
+  ATR mpfatr;
+  SZ mpfcnt;
+  SZ blfsz;
+  void *bufptr;
+  BOOL in_isr;
+  ER expected;
+} create_refusal_t;
+
+// Each row also has all later failure conditions present: an exhausted table,
+// and where relevant an ISR. The first failing check must determine the result.
+static const create_refusal_t s_precedence[] = {
+    {"NULL packet", TRUE, TA_USERBUF | TA_DSNAME, -1, -1, NULL, TRUE, E_PAR},
+    {"reserved attribute", FALSE, TA_DSNAME, -1, -1, NULL, TRUE, E_RSATR},
+    {"missing TA_USERBUF", FALSE, TA_TPRI, -1, -1, NULL, TRUE, E_NOSPT},
+    {"bad fields", FALSE, TA_USERBUF | TA_TPRI, 0, BLOCK_BYTES, s_pools[0],
+     TRUE, E_PAR},
+    {"ISR", FALSE, TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES, s_pools[0],
+     TRUE, E_CTX},
+    {"full table", FALSE, TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES,
+     s_pools[0], FALSE, E_LIMIT},
+};
+
+static void test_tk_cre_mpf_checks_arguments_before_isr_and_limit(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_precedence); ++i) {
+    const char *where = s_precedence[i].name;
+    host_reset();
+    exhaust_pools();
+
+    host_context_t context = {0};
+    if (s_precedence[i].in_isr) {
+      context = host_enter(TRUE, FALSE);
+    }
+    T_CMPF pk = packet(s_precedence[i].mpfatr, s_precedence[i].mpfcnt,
+                       s_precedence[i].blfsz, s_precedence[i].bufptr);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    const BOOL interrupts = host_interrupts_enabled();
+
+    ID result = tk_cre_mpf(s_precedence[i].packet_is_null ? NULL : &pk);
+    TEST_ASSERT_EQUAL_MESSAGE(s_precedence[i].expected, result, where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(interrupts, host_interrupts_enabled(),
+                                   where);
+    if (s_precedence[i].in_isr) {
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_in_isr(), where);
+    }
+    host_assert_unchanged(&before, where);
+    if (s_precedence[i].in_isr) {
+      host_leave(context);
+    }
+  }
+  host_check_kernel_state();
+}
+
+static const struct {
+  const char *name;
+  ATR mpfatr;
+} s_attributes[] = {
+    {"TA_TFIFO", TA_USERBUF | TA_TFIFO},
+    {"TA_TPRI", TA_USERBUF | TA_TPRI},
+    {"TA_NODISWAI", TA_USERBUF | TA_NODISWAI},
+    {"TA_TPRI and TA_NODISWAI", TA_USERBUF | TA_TPRI | TA_NODISWAI},
+    // The kernel has one privilege level, and the specification has it accept
+    // the protection levels all the same.
+    {"TA_RNG1", TA_USERBUF | TA_RNG1},
+    {"TA_RNG2", TA_USERBUF | TA_RNG2},
+    {"TA_RNG3 and TA_TPRI", TA_USERBUF | TA_RNG3 | TA_TPRI},
+};
+
+static void test_tk_cre_mpf_accepts_attributes_and_leaves_buffer_alone(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_attributes); ++i) {
+    const char *where = s_attributes[i].name;
+    host_reset();
+    memset(s_pools[0], 0xa5, POOL_BYTES);
+    unsigned char original[POOL_BYTES];
+    memcpy(original, s_pools[0], POOL_BYTES);
+    T_CMPF pk =
+        packet(s_attributes[i].mpfatr, BLOCK_COUNT, BLOCK_BYTES, s_pools[0]);
+
+    ID mpfid = tk_cre_mpf(&pk);
+    TEST_ASSERT_GREATER_THAN_MESSAGE(0, mpfid, where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    check_created_fields(mpfid, &pk);
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(original, s_pools[0], POOL_BYTES, where);
+    host_check_kernel_state();
+  }
+}
+
+static const struct {
+  const char *name;
+  SZ mpfcnt;
+  SZ blfsz;
+  void *bufptr;
+} s_limits[] = {
+    {"one block of the smallest size", 1, LINK_BYTES, s_pools[0]},
+    {"one block that fills the buffer", 1, POOL_BYTES, s_pools[0]},
+    {"the most blocks of the smallest size", INT_MAX / LINK_BYTES, LINK_BYTES,
+     FAKE_BUFFER},
+    {"one block of the largest size", 1, INT_MAX - INT_MAX % LINK_BYTES,
+     FAKE_BUFFER},
+    {"a pool that ends at the highest address", BLOCK_COUNT, BLOCK_BYTES,
+     (void *)(HIGHEST_END - POOL_BYTES)},
+};
+
+static void test_tk_cre_mpf_accepts_sizes_and_addresses_at_the_limits(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_limits); ++i) {
+    const char *where = s_limits[i].name;
+    host_reset();
+    T_CMPF pk = packet(TA_USERBUF | TA_TFIFO, s_limits[i].mpfcnt,
+                       s_limits[i].blfsz, s_limits[i].bufptr);
+
+    ID mpfid = tk_cre_mpf(&pk);
+    TEST_ASSERT_GREATER_THAN_MESSAGE(0, mpfid, where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    check_created_fields(mpfid, &pk);
+    host_check_kernel_state();
+  }
+}
+
+static const struct {
+  const char *name;
+  SZ mpfcnt;
+  SZ blfsz;
+  void *bufptr;
+} s_bad_pools[] = {
+    {"no blocks", 0, BLOCK_BYTES, s_pools[0]},
+    {"negative block count", -1, BLOCK_BYTES, s_pools[0]},
+    // As an unsigned number, -1 blocks of BLOCK_BYTES wrap to a size that fits
+    // below a buffer at a low address, so only the count itself can refuse it.
+    {"negative block count with a buffer at a low address", -1, BLOCK_BYTES,
+     (void *)LINK_BYTES},
+    {"block size 0", BLOCK_COUNT, 0, s_pools[0]},
+    {"negative block size", BLOCK_COUNT, -BLOCK_BYTES, s_pools[0]},
+    {"block size too small for the link", BLOCK_COUNT, LINK_BYTES / 2,
+     s_pools[0]},
+    {"block size that is no multiple of the link size", BLOCK_COUNT,
+     LINK_BYTES + LINK_BYTES / 2, s_pools[0]},
+    {"a pool of one byte more than INT_MAX", INT_MAX / LINK_BYTES + 1,
+     LINK_BYTES, FAKE_BUFFER},
+    {"a size in bytes that overflows INT", INT_MAX, BLOCK_BYTES, FAKE_BUFFER},
+    {"NULL buffer", BLOCK_COUNT, BLOCK_BYTES, NULL},
+    {"buffer one byte past an aligned address", BLOCK_COUNT, BLOCK_BYTES,
+     s_unaligned_pool + 1},
+    {"buffer half a link past an aligned address", BLOCK_COUNT, BLOCK_BYTES,
+     s_pools[0] + LINK_BYTES / 2},
+    {"a pool that ends past the highest address", BLOCK_COUNT, BLOCK_BYTES,
+     (void *)(HIGHEST_END - POOL_BYTES + LINK_BYTES)},
+};
+
+static void test_tk_cre_mpf_rejects_bad_sizes_and_addresses(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_bad_pools); ++i) {
+    const char *where = s_bad_pools[i].name;
+    host_reset();
+    T_CMPF pk = packet(TA_USERBUF | TA_TFIFO, s_bad_pools[i].mpfcnt,
+                       s_bad_pools[i].blfsz, s_bad_pools[i].bufptr);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_PAR, tk_cre_mpf(&pk), where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    host_assert_unchanged(&before, where);
+    host_check_kernel_state();
+  }
+}
+
+static void test_tk_cre_mpf_allows_task_di_and_restores_disabled_state(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  T_CMPF pk =
+      packet(TA_USERBUF | TA_TPRI, BLOCK_COUNT, BLOCK_BYTES, s_pools[0]);
+  UINT intsts = 0;
+  DI(intsts);
+
+  ID mpfid = tk_cre_mpf(&pk);
+  TEST_ASSERT_GREATER_THAN(0, mpfid);
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  check_created_fields(mpfid, &pk);
+
+  for (UINT i = 1; i < CFN_MAX_MPFID; ++i) {
+    TEST_ASSERT_GREATER_THAN(0, tk_cre_mpf(&pk));
+  }
+  TEST_ASSERT_EQUAL(E_LIMIT, tk_cre_mpf(&pk));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+
+  EI(intsts);
+  host_check_kernel_state();
+}
+
+static void test_tk_cre_mpf_returns_ids_in_order_and_refuses_when_full(void) {
+  exhaust_pools();
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_free_mpfcb));
+
+  T_CMPF full =
+      packet(TA_USERBUF | TA_TFIFO, BLOCK_COUNT, BLOCK_BYTES, s_pools[0]);
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  TEST_ASSERT_EQUAL(E_LIMIT, tk_cre_mpf(&full));
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  host_assert_unchanged(&before, "a refused create at the pool limit");
+  host_check_kernel_state();
+}
+
+void run_fixed_memory_pool_tests(void) {
+  UnitySetTestFile(__FILE__);
+  RUN_TEST(test_tk_cre_mpf_checks_arguments_before_isr_and_limit);
+  RUN_TEST(test_tk_cre_mpf_accepts_attributes_and_leaves_buffer_alone);
+  RUN_TEST(test_tk_cre_mpf_accepts_sizes_and_addresses_at_the_limits);
+  RUN_TEST(test_tk_cre_mpf_rejects_bad_sizes_and_addresses);
+  RUN_TEST(test_tk_cre_mpf_allows_task_di_and_restores_disabled_state);
+  RUN_TEST(test_tk_cre_mpf_returns_ids_in_order_and_refuses_when_full);
+}

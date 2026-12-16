@@ -18,6 +18,7 @@ void run_alarm_tests(void);
 void run_cyclic_tests(void);
 void run_errno_tests(void);
 void run_event_flag_tests(void);
+void run_fixed_memory_pool_tests(void);
 void run_fixture_tests(void);
 void run_intctl_tests(void);
 void run_asm_interrupt_tests(void);
@@ -52,6 +53,7 @@ int main(void) {
   run_cyclic_tests();
   run_errno_tests();
   run_event_flag_tests();
+  run_fixed_memory_pool_tests();
   run_fixture_tests();
   run_intctl_tests();
   run_asm_interrupt_tests();
