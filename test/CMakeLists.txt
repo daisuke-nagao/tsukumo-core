@@ -692,8 +692,14 @@ if(QEMU_EXECUTABLE)
     pop_waiting_receiver)
 
   # kernel/semaphore.c
-  set(semaphore_symbols tk_cre_sem tk_del_sem tk_sig_sem tk_wai_sem tkmc_semcbs
-                        tkmc_free_semcb)
+  set(semaphore_symbols
+      tk_cre_sem
+      tk_del_sem
+      tk_ref_sem
+      tk_sig_sem
+      tk_wai_sem
+      tkmc_semcbs
+      tkmc_free_semcb)
   list(APPEND unused_module_symbols ${semaphore_symbols})
 
   # kernel/message_buffer.c

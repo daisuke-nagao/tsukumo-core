@@ -231,10 +231,17 @@ typedef struct T_CSEM {
   INT maxsem;  // Maximum semaphore count
 } T_CSEM;
 
+typedef struct T_RSEM {
+  void *exinf; // Extended information
+  ID wtsk;     // First task waiting for the semaphore, or 0
+  INT semcnt;  // Current count
+} T_RSEM;
+
 extern ID tk_cre_sem(CONST T_CSEM *pk_csem);
 extern ER tk_wai_sem(ID semid, INT cnt, TMO tmout);
 extern ER tk_sig_sem(ID semid, INT cnt);
 extern ER tk_del_sem(ID semid);
+extern ER tk_ref_sem(ID semid, T_RSEM *pk_rsem);
 
 typedef struct T_CMBX {
   void *exinf; // Extended information

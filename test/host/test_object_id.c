@@ -64,9 +64,11 @@ static ER call_ref_mbf(ID id) { return tk_ref_mbf(id, &s_rmbf); }
 // it with a byte no call writes.
 static union {
   T_RFLG flg;
+  T_RSEM sem;
 } s_packet;
 enum { UNWRITTEN = 0xa5 };
 static ER call_ref_flg(ID id) { return tk_ref_flg(id, &s_packet.flg); }
+static ER call_ref_sem(ID id) { return tk_ref_sem(id, &s_packet.sem); }
 
 typedef struct {
   const char *name;
@@ -85,6 +87,7 @@ static const api_t s_apis[] = {
     {"tk_wai_sem", call_wai_sem, CFN_MAX_SEMID, TRUE, FALSE},
     {"tk_sig_sem", call_sig_sem, CFN_MAX_SEMID, FALSE, FALSE},
     {"tk_del_sem", call_del_sem, CFN_MAX_SEMID, FALSE, FALSE},
+    {"tk_ref_sem", call_ref_sem, CFN_MAX_SEMID, FALSE, FALSE},
     {"tk_wai_flg", call_wai_flg, CFN_MAX_FLGID, TRUE, FALSE},
     {"tk_set_flg", call_set_flg, CFN_MAX_FLGID, FALSE, FALSE},
     {"tk_clr_flg", call_clr_flg, CFN_MAX_FLGID, FALSE, FALSE},

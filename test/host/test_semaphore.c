@@ -17,6 +17,10 @@
 //
 // The limits are written as numbers, not as TK_SEMAPHORE_MAXCNT, so that a
 // wrong value in the profile fails here.
+//
+// tk_ref_sem() reports the extended information, the count and the first
+// waiter. It refuses an ID outside the table, a NULL packet and a missing
+// semaphore, in that order, and a refusal writes nothing.
 
 #include <limits.h>
 #include <stdio.h>
@@ -969,6 +973,131 @@ test_tk_del_sem_releases_head_and_next_waiter_with_e_dlt_handing_nothing_on(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Referring to a semaphore.
+
+static int s_extended_info;
+static int s_unwritten;
+
+static ID create_referred_semaphore(ATR sematr, INT isemcnt, INT maxsem) {
+  T_CSEM pk = packet(isemcnt, maxsem);
+  pk.exinf = &s_extended_info;
+  pk.sematr = sematr;
+  ID semid = tk_cre_sem(&pk);
+  TEST_ASSERT_GREATER_THAN(0, semid);
+  return semid;
+}
+
+static T_RSEM unwritten_packet(void) {
+  return (T_RSEM){.exinf = &s_unwritten, .wtsk = -1, .semcnt = -1};
+}
+
+// Refers to the semaphore and checks the three fields, and that the call
+// changed nothing.
+static void check_reference(ID semid, ID wtsk, INT semcnt, const char *where) {
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  T_RSEM state = unwritten_packet();
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_sem(semid, &state), where);
+  host_assert_unchanged(&before, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_extended_info, state.exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(wtsk, state.wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(semcnt, state.semcnt, where);
+}
+
+// The checks come in this order: the ID, the packet, and then whether the
+// semaphore exists. Each row also has every later failure present. A refused
+// call writes nothing to the packet and changes nothing.
+static void test_tk_ref_sem_checks_id_then_packet_then_existence(void) {
+  enum { EXISTING = 1, MISSING = 2 };
+  static const struct {
+    const char *name;
+    ID semid;
+    BOOL null_packet;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, E_ID},
+      {"an ID past the table", CFN_MAX_SEMID + 1, TRUE, E_ID},
+      {"ID 0 with a packet", 0, FALSE, E_ID},
+      {"a NULL packet and a deleted semaphore", MISSING, TRUE, E_PAR},
+      {"a NULL packet and an existing semaphore", EXISTING, TRUE, E_PAR},
+      {"a deleted semaphore", MISSING, FALSE, E_NOEXS},
+  };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TEST_ASSERT_EQUAL(EXISTING, create_semaphore(0, 1));
+  TEST_ASSERT_EQUAL(MISSING, create_semaphore(0, 1));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(MISSING));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    T_RSEM state = unwritten_packet();
+
+    const ER result =
+        tk_ref_sem(rows[i].semid, rows[i].null_packet ? NULL : &state);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, rows[i].name);
+    host_assert_unchanged(&before, rows[i].name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, state.exinf, rows[i].name);
+    TEST_ASSERT_EQUAL_MESSAGE(-1, state.wtsk, rows[i].name);
+    TEST_ASSERT_EQUAL_MESSAGE(-1, state.semcnt, rows[i].name);
+  }
+  host_check_kernel_state();
+}
+
+// exinf is as created, and the count follows every call that changes it.
+// Start-up code may refer to a semaphore before the first task exists.
+static void test_tk_ref_sem_reports_exinf_and_count(void) {
+  const ID semid = create_referred_semaphore(TA_TFIFO | TA_FIRST, 3, 5);
+  check_reference(semid, 0, 3, "before the first task");
+
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  TEST_ASSERT_EQUAL(E_OK, tk_wai_sem(semid, 2, TMO_POL));
+  check_reference(semid, 0, 1, "after taking units");
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 4));
+  check_reference(semid, 0, 5, "after a signal");
+  host_check_kernel_state();
+}
+
+// wtsk is the task at the head of the wait queue: the first to arrive under
+// TA_TFIFO, the one of the highest priority under TA_TPRI. A request that the
+// count does not cover takes no units, so the count stays. wtsk moves on when
+// that task leaves, and is 0 once no task waits.
+static void test_tk_ref_sem_reports_the_first_waiter(void) {
+  static const struct {
+    const char *name;
+    ATR sematr;
+    UINT first; // Which of the two waiters (0 or 1) is at the head.
+  } rows[] = {
+      {"TA_TFIFO", TA_TFIFO | TA_FIRST, 0},
+      {"TA_TPRI", TA_TPRI | TA_FIRST, 1},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID semid = create_referred_semaphore(rows[i].sematr, 1, 5);
+    check_reference(semid, 0, 1, where);
+
+    const ID low = host_make_task(HOST_LOW_PRIORITY);
+    host_set_current(low);
+    HOST_EXPECT_WAIT(tk_wai_sem(semid, 2, TMO_FEVR));
+    check_reference(semid, low, 1, where);
+    const ID high = host_make_task(HOST_HIGH_PRIORITY);
+    host_set_current(high);
+    HOST_EXPECT_WAIT(tk_wai_sem(semid, 3, TMO_FEVR));
+    const ID waiters[] = {low, high};
+    const ID first = waiters[rows[i].first];
+    const ID second = waiters[1 - rows[i].first];
+    check_reference(semid, first, 1, where);
+
+    host_set_current(host_make_task(HOST_LOW_PRIORITY + 1));
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(first), where);
+    check_reference(semid, second, 1, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(second), where);
+    check_reference(semid, 0, 1, where);
+    host_check_kernel_state();
+  }
+}
+
 void run_semaphore_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_sem_refuses_count_outside_range);
@@ -993,4 +1122,7 @@ void run_semaphore_tests(void) {
       test_semaphore_head_departure_hands_units_to_next_waiter_per_attribute);
   RUN_TEST(
       test_tk_del_sem_releases_head_and_next_waiter_with_e_dlt_handing_nothing_on);
+  RUN_TEST(test_tk_ref_sem_checks_id_then_packet_then_existence);
+  RUN_TEST(test_tk_ref_sem_reports_exinf_and_count);
+  RUN_TEST(test_tk_ref_sem_reports_the_first_waiter);
 }

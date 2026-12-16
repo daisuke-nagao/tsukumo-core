@@ -50,6 +50,11 @@ static ER create_mailbox(void) {
   return tk_cre_mbx(&(T_CMBX){.exinf = 0, .mbxatr = TA_TFIFO});
 }
 static ER delete_sem(void) { return tk_del_sem(s_obj.semid); }
+static T_RSEM s_rsem;
+static ER refer_sem(void) {
+  s_rsem = (T_RSEM){.exinf = &s_rsem, .wtsk = -1, .semcnt = -1};
+  return tk_ref_sem(s_obj.semid, &s_rsem);
+}
 static ER delete_mailbox(void) { return tk_del_mbx(s_obj.mbxid); }
 static ER clear_flag(void) { return tk_clr_flg(s_obj.flgid, 0); }
 static ER delete_flag(void) { return tk_del_flg(s_obj.flgid); }
@@ -78,6 +83,14 @@ static void check_mailbox_created(ER mbxid) {
 static void check_sem_deleted(ER result) {
   (void)result;
   TEST_ASSERT_EQUAL(E_NOEXS, tk_sig_sem(s_obj.semid, 1));
+}
+// host_make_objects() creates the semaphore with no extended information and no
+// units.
+static void check_sem_referred(ER result) {
+  (void)result;
+  TEST_ASSERT_NULL(s_rsem.exinf);
+  TEST_ASSERT_EQUAL(0, s_rsem.wtsk);
+  TEST_ASSERT_EQUAL(0, s_rsem.semcnt);
 }
 static void check_mailbox_deleted(ER result) {
   (void)result;
@@ -118,6 +131,7 @@ static const api_case_t s_calls[] = {
     {"tk_cre_flg", create_flag, TRUE, check_flag_created},
     {"tk_cre_mbx", create_mailbox, TRUE, check_mailbox_created},
     {"tk_del_sem", delete_sem, FALSE, check_sem_deleted},
+    {"tk_ref_sem", refer_sem, FALSE, check_sem_referred},
     {"tk_del_mbx", delete_mailbox, FALSE, check_mailbox_deleted},
     {"tk_clr_flg", clear_flag, FALSE, check_flag_cleared},
     {"tk_del_flg", delete_flag, FALSE, check_flag_deleted},
