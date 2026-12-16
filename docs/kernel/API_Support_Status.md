@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-62 provided APIs against the official
+64 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 46 | 113 |
+| μT-Kernel/OS | 48 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 62 | 236 |
+| Total | 64 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -93,7 +93,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_get_otm_u` - Refer system operating time (microsecond unit)
 * [ ] `tk_get_reg` - Get task register
 * [ ] `tk_get_tid` - Refer task ID of running task
-* [ ] `tk_get_tim` - Refer system time (TRON expression)
+* [x] `tk_get_tim` - Refer system time (TRON expression)
 * [ ] `tk_get_tim_u` - Refer system time (TRON expression, microsecond unit)
 * [x] `tk_get_utc` - Refer system time
 * [ ] `tk_get_utc_u` - Refer system time (microsecond unit)
@@ -130,7 +130,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_set_flg` - Set event flag
 * [ ] `tk_set_pow` - Set power-saving mode
 * [ ] `tk_set_reg` - Set task register
-* [ ] `tk_set_tim` - Set system time (TRON expression)
+* [x] `tk_set_tim` - Set system time (TRON expression)
 * [ ] `tk_set_tim_u` - Set system time (TRON expression, microsecond unit)
 * [x] `tk_set_utc` - Set system time
 * [ ] `tk_set_utc_u` - Set system time (microsecond unit)
