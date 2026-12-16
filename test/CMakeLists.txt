@@ -504,6 +504,7 @@ add_test_suite(semaphore-wait-release SOURCES suites/semaphore_wait_release.c)
 add_test_suite(mailbox SOURCES suites/mailbox.c)
 add_test_suite(message-buffer SOURCES suites/message_buffer.c)
 add_test_suite(mutex SOURCES suites/mutex.c)
+add_test_suite(fixed-memory-pool SOURCES suites/fixed_memory_pool.c)
 add_test_suite(wait-context SOURCES suites/wait_context.c)
 add_test_suite(interrupt-state SOURCES suites/interrupt_state.c)
 # External interrupts through the PLIC, and the stack the traps run on. The

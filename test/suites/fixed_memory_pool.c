@@ -1,0 +1,122 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// Fixed-size memory pools on the target. A pointer has 32 bits here and 64 on
+// the PC, where the unit tests run, so the sizes and the addresses of the
+// blocks are checked on the target: the least block is 4 bytes, the size of the
+// link that a free block keeps. The order of the checks, the queues and the
+// states are checked on the PC (test/host/test_fixed_memory_pool.c).
+//
+// Every case deletes the pools it creates. A case that stops at a failed
+// assert leaves them behind, and the kernel has CFN_MAX_MPFID.
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "runner.h"
+
+enum { BLOCKS = 5, LARGE_BLOCK_BYTES = 16, GUARD_BYTES = 16, GUARD = 0x5a };
+enum { AREA_BYTES = GUARD_BYTES + BLOCKS * LARGE_BLOCK_BYTES + GUARD_BYTES };
+
+// The buffer of a pool, with a guard on each side. A pool of the least block
+// size does not reach the end of it.
+static _Alignas(16) UB s_area[AREA_BYTES];
+static UB *const s_buffer = s_area + GUARD_BYTES;
+
+static void fill(UB *start, UINT bytes, UB value) {
+  for (UINT i = 0; i < bytes; ++i) {
+    start[i] = value;
+  }
+}
+
+static void check_filled(const UB *start, UINT bytes, UB value,
+                         const char *where) {
+  for (UINT i = 0; i < bytes; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(value, start[i], where);
+  }
+}
+
+static ID create_pool(UINT blfsz) {
+  const ID mpfid = tk_cre_mpf(&(T_CMPF){.mpfatr = TA_TFIFO | TA_USERBUF,
+                                        .mpfcnt = BLOCKS,
+                                        .blfsz = (SZ)blfsz,
+                                        .bufptr = s_buffer});
+  TEST_ASSERT_GREATER_THAN(0, mpfid);
+  return mpfid;
+}
+
+// The pool has no waiter and frbcnt free blocks.
+static void check_free_blocks(ID mpfid, SZ frbcnt, const char *where) {
+  T_RMPF state = {.wtsk = -1, .frbcnt = -1};
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_mpf(mpfid, &state), where);
+  TEST_ASSERT_EQUAL_MESSAGE(0, state.wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(frbcnt, state.frbcnt, where);
+}
+
+// Takes every block with polls. Each block is the start of a block of the
+// buffer, and none comes out twice; the result has a bit for each block, in the
+// order of the buffer.
+static UINT take_every_block(ID mpfid, UINT blfsz, void *block[BLOCKS],
+                             const char *where) {
+  UINT taken = 0;
+  for (UINT i = 0; i < BLOCKS; ++i) {
+    block[i] = NULL;
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_get_mpf(mpfid, &block[i], TMO_POL),
+                              where);
+    const UW offset = (UW)block[i] - (UW)s_buffer;
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, offset % blfsz, where);
+    TEST_ASSERT_LESS_THAN_UINT_MESSAGE(BLOCKS, offset / blfsz, where);
+    const UINT bit = 1U << (offset / blfsz);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, taken & bit, where);
+    taken |= bit;
+  }
+  return taken;
+}
+
+// The blocks come out whole: each one holds its own bytes after all of them
+// are out, and the guards on both sides of the pool are as they were. They go
+// back, and come out again: a block that went back is not lost.
+static void check_pool_of_blocks_of(UINT blfsz, const char *where) {
+  fill(s_area, sizeof(s_area), GUARD);
+  const ID mpfid = create_pool(blfsz);
+  for (UINT round = 0; round < 2; ++round) {
+    void *block[BLOCKS];
+    const UINT taken = take_every_block(mpfid, blfsz, block, where);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE((1U << BLOCKS) - 1, taken, where);
+    check_free_blocks(mpfid, 0, where);
+    for (UINT i = 0; i < BLOCKS; ++i) {
+      fill(block[i], blfsz, (UB)(i + 1));
+    }
+    for (UINT i = 0; i < BLOCKS; ++i) {
+      check_filled(block[i], blfsz, (UB)(i + 1), where);
+    }
+    void *none = NULL;
+    TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, tk_get_mpf(mpfid, &none, TMO_POL),
+                              where);
+    TEST_ASSERT_NULL_MESSAGE(none, where);
+
+    for (UINT i = BLOCKS; i-- > 0;) {
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpf(mpfid, block[i]), where);
+    }
+    check_free_blocks(mpfid, BLOCKS, where);
+    check_filled(s_area, GUARD_BYTES, GUARD, where);
+    const UINT used = GUARD_BYTES + BLOCKS * blfsz;
+    check_filled(s_area + used, sizeof(s_area) - used, GUARD, where);
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mpf(mpfid), where);
+}
+
+static void
+memory_pool_hands_out_each_block_once_inside_buffer_and_takes_it_back(void) {
+  check_pool_of_blocks_of(sizeof(void *), "the least block size");
+  check_pool_of_blocks_of(LARGE_BLOCK_BYTES, "blocks of 16 bytes");
+}
+
+static const test_case_t s_cases[] = {
+    CASE(memory_pool_hands_out_each_block_once_inside_buffer_and_takes_it_back),
+};
+
+TEST_SUITE_MAIN("fixed-memory-pool", s_cases, 5000)
