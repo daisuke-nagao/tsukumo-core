@@ -74,6 +74,10 @@ typedef struct TCB {
   UINT tskstat;
   UW tskwait;
   ID wid; // The object waited for; valid only while tskwait is not 0.
+  // Whether that object was made with TA_NODISWAI, so that tk_dis_wai() does
+  // not end the wait and tk_ref_tsk() reports TTS_NODISWAI; valid only while
+  // tskwait is not 0.
+  BOOL nodiswai;
   void *sp;
   void *initial_sp;
   FP task;

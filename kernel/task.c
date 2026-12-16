@@ -1032,7 +1032,8 @@ ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
  * what tk_dis_wai() disabled. The kernel has no task exception or task event,
  * so texmask and tskevent are 0. tskwait and wid are 0 unless the task waits
  * (TTS_WAI, or TTS_WAS for one that is also suspended), and wupcnt is 0 for a
- * dormant task.
+ * dormant task. A task that waits for an object made with TA_NODISWAI has
+ * TTS_NODISWAI added to its tskstat; no other state has it.
  * An ISR that asks about the task it interrupted gets
  * TTS_RUN, even if that task has called a wait call that asked for the switch
  * and is not yet switched out (see tk_wup_tsk()), but not when the task is
@@ -1071,8 +1072,8 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->exinf = tcb->exinf;
   pk_rtsk->tskpri = tcb->tskpri;
   pk_rtsk->tskbpri = tcb->bpri;
-  pk_rtsk->tskstat = tskstat;
   const BOOL waits = (tskstat & TTS_WAI) != 0;
+  pk_rtsk->tskstat = waits && tcb->nodiswai ? tskstat | TTS_NODISWAI : tskstat;
   pk_rtsk->tskwait = waits ? tcb->tskwait : 0;
   pk_rtsk->wid = waits ? tcb->wid : 0;
   pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;

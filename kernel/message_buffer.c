@@ -317,7 +317,7 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
   current->winfo.message_buffer.msgsz = msgsz;
   tkmc_insert_waiter(&mbfcb->send_queue, current,
                      (mbfcb->mbfatr & TA_TPRI) != 0);
-  tkmc_start_wait(tmout, TTW_SMBF, mbfid);
+  tkmc_start_wait(tmout, TTW_SMBF, mbfid, mbfcb->mbfatr);
   EI(intsts);
 
   DI(intsts);
@@ -334,7 +334,7 @@ static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
   current->winfo.message_buffer.msg = msg;
   current->winfo.message_buffer.msgsz = 0;
   tkmc_insert_waiter(&mbfcb->recv_queue, current, FALSE);
-  tkmc_start_wait(tmout, TTW_RMBF, mbfcb->mbfid);
+  tkmc_start_wait(tmout, TTW_RMBF, mbfcb->mbfid, mbfcb->mbfatr);
   EI(intsts);
 
   DI(intsts);

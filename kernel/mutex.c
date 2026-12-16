@@ -323,7 +323,7 @@ ER tk_loc_mtx(ID mtxid, TMO tmout) {
   if (inherits(mtxcb)) {
     update_priority(mtxcb->holder);
   }
-  tkmc_start_wait(tmout, TTW_MTX, mtxid);
+  tkmc_start_wait(tmout, TTW_MTX, mtxid, mtxcb->mtxatr);
   EI(intsts);
 
   // After the wait, re-disable interrupts and fetch the wakeup cause.

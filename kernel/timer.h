@@ -29,7 +29,7 @@ extern void tkmc_start_timer(void);
 extern UD tkmc_now_ms(void);
 extern void tkmc_init_timer(void);
 extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait,
-                                ID wid);
+                                ID wid, ATR objatr);
 
 /**
  * @brief Take the running task off the ready queue to wait as tskwait, on the
@@ -46,8 +46,10 @@ extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait,
  * @param tskwait The wait factor (TTW_xxx) the task waits with.
  * @param wid The ID of the object the task waits for, 0 for a wait for none
  *        (tk_slp_tsk(), tk_dly_tsk()).
+ * @param objatr The attributes of that object, 0 for a wait for none. The
+ *        task keeps whether it has TA_NODISWAI while it waits.
  */
-extern void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid);
+extern void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr);
 
 /**
  * @brief Convert a time limit or a delay in milliseconds to the ticks a wait

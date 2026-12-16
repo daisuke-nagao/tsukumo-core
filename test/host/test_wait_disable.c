@@ -434,9 +434,14 @@ typedef struct {
   // exist (the row has an object).
   ER (*call)(BOOL missing, TMO tmo);
   BOOL has_object; // The call names an object, which TA_NODISWAI exempts.
-  BOOL checks_tmo; // E_PAR for a time limit below TMO_FEVR.
+  // tmo is a time limit: TMO_FEVR waits for ever, and a value below it is
+  // E_PAR.
+  BOOL checks_tmo;
   // A call with an argument error other than the time limit, or NULL.
   ER (*call_bad_argument)(TMO tmo);
+  // Takes away what the call would take at once, so that it waits; the running
+  // task calls it. NULL for a call that always waits.
+  void (*make_unavailable)(void);
 } wait_api_t;
 
 static ER call_slp(BOOL missing, TMO tmo) {
@@ -487,15 +492,42 @@ static ER call_rmbf_without_buffer(TMO tmo) {
   return tk_rcv_mbf(s_mbfid, NULL, tmo);
 }
 
+static void use_up_semaphore(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_wai_sem(s_semid, 1, TMO_POL));
+}
+static void clear_flag(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_clr_flg(s_flgid, 0));
+}
+static void take_message(void) {
+  T_MSG *msg;
+  TEST_ASSERT_EQUAL(E_OK, tk_rcv_mbx(s_mbxid, &msg, TMO_POL));
+}
+static void lock_mutex(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_mtxid, TMO_POL));
+}
+static void fill_message_buffer(void) {
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_snd_mbf(s_mbfid, s_mbf_message, MBF_MESSAGE_BYTES, TMO_POL));
+}
+static void empty_message_buffer(void) {
+  UB message[MBF_MESSAGE_BYTES];
+  TEST_ASSERT_EQUAL(MBF_MESSAGE_BYTES, tk_rcv_mbf(s_mbfid, message, TMO_POL));
+}
+
 static const wait_api_t APIS[] = {
-    {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL},
-    {"tk_dly_tsk", TTW_DLY, call_dly, FALSE, FALSE, NULL},
-    {"tk_wai_sem", TTW_SEM, call_sem, TRUE, TRUE, call_sem_too_many},
-    {"tk_wai_flg", TTW_FLG, call_flg, TRUE, TRUE, call_flg_without_pattern},
-    {"tk_rcv_mbx", TTW_MBX, call_mbx, TRUE, TRUE, call_mbx_without_output},
-    {"tk_loc_mtx", TTW_MTX, call_mtx, TRUE, TRUE, NULL},
-    {"tk_snd_mbf", TTW_SMBF, call_smbf, TRUE, TRUE, call_smbf_too_long},
-    {"tk_rcv_mbf", TTW_RMBF, call_rmbf, TRUE, TRUE, call_rmbf_without_buffer},
+    {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL, NULL},
+    {"tk_dly_tsk", TTW_DLY, call_dly, FALSE, FALSE, NULL, NULL},
+    {"tk_wai_sem", TTW_SEM, call_sem, TRUE, TRUE, call_sem_too_many,
+     use_up_semaphore},
+    {"tk_wai_flg", TTW_FLG, call_flg, TRUE, TRUE, call_flg_without_pattern,
+     clear_flag},
+    {"tk_rcv_mbx", TTW_MBX, call_mbx, TRUE, TRUE, call_mbx_without_output,
+     take_message},
+    {"tk_loc_mtx", TTW_MTX, call_mtx, TRUE, TRUE, NULL, lock_mutex},
+    {"tk_snd_mbf", TTW_SMBF, call_smbf, TRUE, TRUE, call_smbf_too_long,
+     fill_message_buffer},
+    {"tk_rcv_mbf", TTW_RMBF, call_rmbf, TRUE, TRUE, call_rmbf_without_buffer,
+     empty_message_buffer},
 };
 
 // The time limits to try: a poll, which never waits, and one that may.
@@ -720,6 +752,108 @@ test_tk_snd_mbf_and_tk_rcv_mbf_return_e_diswai_even_if_waiting_task_could_be_ser
   host_check_kernel_state();
 }
 
+// Tasks that wait. s_other waits in a call of the table, which s_self, the
+// running task, has made unable to go on at once.
+
+// A wait that ends by itself, and one that does not. A delay is always finite.
+static const TMO WAIT_LIMITS[] = {TMO_FEVR, HOST_WAIT_MS};
+
+static BOOL limit_applies(const wait_api_t *api, TMO tmo) {
+  return tmo != TMO_FEVR || api->checks_tmo;
+}
+
+// s_other waits in the call of api, and s_self runs again.
+static void other_task_waits(const wait_api_t *api, TMO tmo) {
+  if (api->make_unavailable != NULL) {
+    api->make_unavailable();
+  }
+  host_set_current(s_other);
+  HOST_EXPECT_WAIT((void)api->call(FALSE, tmo));
+  host_set_current(s_self);
+  host_check_kernel_state();
+}
+
+// tk_ref_tsk() adds TTS_NODISWAI to the state of a task that waits for an
+// object made with TA_NODISWAI, and to no other.
+static void
+test_tk_ref_tsk_reports_nodiswai_of_task_waiting_for_object_made_with_ta_nodiswai(
+    void) {
+  static const ATR OBJECT_ATTRIBUTES[] = {0, TA_NODISWAI};
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    for (UINT o = 0; o < HOST_COUNT(OBJECT_ATTRIBUTES); ++o) {
+      for (UINT l = 0; l < HOST_COUNT(WAIT_LIMITS); ++l) {
+        const ATR objatr = OBJECT_ATTRIBUTES[o];
+        if ((objatr != 0 && !APIS[a].has_object) ||
+            !limit_applies(&APIS[a], WAIT_LIMITS[l])) {
+          continue;
+        }
+        char label[96];
+        snprintf(label, sizeof(label), "%s, object attributes 0x%x, limit %d",
+                 APIS[a].name, (unsigned)objatr, (int)WAIT_LIMITS[l]);
+        fresh(objatr);
+        other_task_waits(&APIS[a], WAIT_LIMITS[l]);
+
+        const T_RTSK state = host_refer(s_other);
+
+        TEST_ASSERT_EQUAL_HEX_MESSAGE(
+            TTS_WAI | (objatr != 0 ? TTS_NODISWAI : 0), state.tskstat, label);
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(APIS[a].factor, state.tskwait, label);
+      }
+    }
+  }
+}
+
+// TTS_NODISWAI goes with TTS_WAI and TTS_WAS, and with no other state.
+static void test_tk_ref_tsk_reports_nodiswai_only_while_task_waits(void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    if (!APIS[a].has_object) {
+      continue;
+    }
+    fresh(TA_NODISWAI);
+    other_task_waits(&APIS[a], HOST_WAIT_MS);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_sus_tsk(s_other), APIS[a].name);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAS | TTS_NODISWAI,
+                                  host_refer(s_other).tskstat, APIS[a].name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_rel_wai(s_other), APIS[a].name);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_SUS, host_refer(s_other).tskstat,
+                                  APIS[a].name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_rsm_tsk(s_other), APIS[a].name);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(s_other).tskstat,
+                                  APIS[a].name);
+  }
+}
+
+// A wait does not keep what an earlier wait of the task left: after a wait for
+// an object made with TA_NODISWAI, any other wait is reported without the flag.
+static void test_tk_ref_tsk_does_not_keep_nodiswai_of_earlier_wait(void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    for (UINT l = 0; l < HOST_COUNT(WAIT_LIMITS); ++l) {
+      if (!limit_applies(&APIS[a], WAIT_LIMITS[l])) {
+        continue;
+      }
+      char label[64];
+      snprintf(label, sizeof(label), "%s, limit %d", APIS[a].name,
+               (int)WAIT_LIMITS[l]);
+      fresh(0);
+      const ID exempt = tk_cre_sem(&(T_CSEM){
+          .sematr = TA_TFIFO | TA_NODISWAI, .isemcnt = 0, .maxsem = 1});
+      TEST_ASSERT_GREATER_THAN_MESSAGE(0, exempt, label);
+      host_set_current(s_other);
+      HOST_EXPECT_WAIT(tk_wai_sem(exempt, 1, TMO_FEVR));
+      host_set_current(s_self);
+      TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAI | TTS_NODISWAI,
+                                    host_refer(s_other).tskstat, label);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_rel_wai(s_other), label);
+
+      other_task_waits(&APIS[a], WAIT_LIMITS[l]);
+
+      TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAI, host_refer(s_other).tskstat,
+                                    label);
+    }
+  }
+}
+
 static ID create_semaphore(ATR attributes) {
   return tk_cre_sem(&(T_CSEM){.sematr = attributes, .isemcnt = 0, .maxsem = 1});
 }
@@ -792,5 +926,9 @@ void run_wait_disable_tests(void) {
       test_tk_loc_mtx_returns_e_diswai_before_e_iluse_for_held_mutex_and_low_ceiling);
   RUN_TEST(
       test_tk_snd_mbf_and_tk_rcv_mbf_return_e_diswai_even_if_waiting_task_could_be_served);
+  RUN_TEST(
+      test_tk_ref_tsk_reports_nodiswai_of_task_waiting_for_object_made_with_ta_nodiswai);
+  RUN_TEST(test_tk_ref_tsk_reports_nodiswai_only_while_task_waits);
+  RUN_TEST(test_tk_ref_tsk_does_not_keep_nodiswai_of_earlier_wait);
   RUN_TEST(test_object_creation_accepts_ta_nodiswai_with_other_attributes);
 }

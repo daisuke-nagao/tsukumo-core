@@ -222,7 +222,7 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
 
   tkmc_insert_waiter(&semcb->wait_queue, tcb, (semcb->sematr & TA_TPRI) != 0);
 
-  tkmc_start_wait(tmout, TTW_SEM, semid);
+  tkmc_start_wait(tmout, TTW_SEM, semid, semcb->sematr);
 
   EI(intsts);
 

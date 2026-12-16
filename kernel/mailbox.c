@@ -376,7 +376,7 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
   tkmc_init_list_head(&tcb->winfo.wait_queue);
   tkmc_insert_waiter(&mbxcb->wait_queue, tcb, (mbxcb->mbxatr & TA_TPRI) != 0);
 
-  tkmc_start_wait(tmout, TTW_MBX, mbxid);
+  tkmc_start_wait(tmout, TTW_MBX, mbxid, mbxcb->mbxatr);
 
   EI(intsts);
 
