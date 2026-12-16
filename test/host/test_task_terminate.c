@@ -52,7 +52,7 @@ static void assert_dormant(ID tskid, PRI itskpri) {
 
 // The entry of a deleted task goes back to the table: a table that was full has
 // room for one more task, and for no more.
-static void test_tk_del_tsk_gives_the_table_entry_back_to_tk_cre_tsk(void) {
+static void test_tk_del_tsk_gives_table_entry_back_to_tk_cre_tsk(void) {
   TEST_ASSERT_EQUAL_UINT(
       CFN_MAX_TSKID,
       host_count_creatable_objects(create_dormant_or_error, CFN_MAX_TSKID));
@@ -225,7 +225,7 @@ static void test_task_end_calls_refuse_bad_calls_and_change_nothing(void) {
 
 // A ready task ends: dormant, at the priority of tk_cre_tsk() whatever
 // tk_chg_pri() set, and it starts again. The caller keeps the processor.
-static void test_tk_ter_tsk_makes_a_ready_task_dormant_and_startable(void) {
+static void test_tk_ter_tsk_makes_ready_task_dormant_and_startable(void) {
   const ID caller = host_make_task(LEVEL_A);
   const ID target = host_make_task(LEVEL_C);
   host_set_current(caller);
@@ -248,7 +248,7 @@ static void test_tk_ter_tsk_makes_a_ready_task_dormant_and_startable(void) {
 }
 
 // A dormant task that tk_ter_tsk() made can be deleted.
-static void test_tk_ter_tsk_leaves_a_task_that_tk_del_tsk_deletes(void) {
+static void test_tk_ter_tsk_leaves_task_that_tk_del_tsk_deletes(void) {
   const ID caller = host_make_task(LEVEL_A);
   const ID target = host_make_task(LEVEL_C);
   host_set_current(caller);
@@ -263,7 +263,7 @@ static void test_tk_ter_tsk_leaves_a_task_that_tk_del_tsk_deletes(void) {
 // The switch that a task in DI state asked for goes to the task chosen when
 // interrupts come back. When that task ends, the one chosen has to change.
 static void
-test_tk_ter_tsk_picks_the_next_task_again_when_it_ends_the_chosen_one(void) {
+test_tk_ter_tsk_picks_next_task_again_when_it_ends_chosen_one(void) {
   const ID caller = host_make_task(LEVEL_B);
   const ID chosen = host_create_dormant_task(LEVEL_A, NULL);
   host_set_current(caller);
@@ -298,7 +298,7 @@ test_tk_ter_tsk_without_current_task_picks_no_next_and_requests_no_switch(
 
 // A task that waits with a time limit leaves the timer queue, so the limit does
 // not make it ready after it ended.
-static void test_tk_ter_tsk_cancels_the_time_limit_of_a_waiting_task(void) {
+static void test_tk_ter_tsk_cancels_time_limit_of_waiting_task(void) {
   const ID target = host_sleep_for(5);
   host_set_current(host_make_task(LEVEL_B));
 
@@ -314,8 +314,7 @@ static void test_tk_ter_tsk_cancels_the_time_limit_of_a_waiting_task(void) {
 
 // What the task took stays taken: the specification leaves it to the user to
 // give the resources back before the task ends.
-static void
-test_tk_ter_tsk_does_not_return_semaphore_units_the_task_took(void) {
+static void test_tk_ter_tsk_does_not_return_semaphore_units_task_took(void) {
   const ID semid = tk_cre_sem(
       &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 3, .maxsem = 3});
   TEST_ASSERT_GREATER_THAN(0, semid);
@@ -363,7 +362,7 @@ static T_RMTX refer_mutex(ID mtxid) {
 // Each mutex the task holds goes to the first task that waits for it, which
 // becomes ready and holds it; a mutex without a waiter becomes free. The task
 // itself gets back the priority that a waiter lent it.
-static void test_tk_ter_tsk_unlocks_every_mutex_the_task_holds(void) {
+static void test_tk_ter_tsk_unlocks_every_mutex_task_holds(void) {
   const ID fifo = create_mutex(TA_TFIFO);
   const ID free_one = create_mutex(TA_TPRI);
   const ID inherit = create_mutex(TA_INHERIT);
@@ -392,7 +391,7 @@ static void test_tk_ter_tsk_unlocks_every_mutex_the_task_holds(void) {
 
 // A waiter that outranks the caller takes the processor from it, as after
 // tk_unl_mtx().
-static void test_tk_ter_tsk_switches_to_a_waiter_that_takes_a_mutex(void) {
+static void test_tk_ter_tsk_switches_to_waiter_that_takes_mutex(void) {
   const ID mtxid = create_mutex(TA_TFIFO);
   const ID target = lock_as(LEVEL_C, mtxid);
   const ID waiter = wait_as(LEVEL_A, mtxid);
@@ -409,17 +408,16 @@ static void test_tk_ter_tsk_switches_to_a_waiter_that_takes_a_mutex(void) {
 
 void run_task_terminate_tests(void) {
   UnitySetTestFile(__FILE__);
-  RUN_TEST(test_tk_del_tsk_gives_the_table_entry_back_to_tk_cre_tsk);
+  RUN_TEST(test_tk_del_tsk_gives_table_entry_back_to_tk_cre_tsk);
   RUN_TEST(test_tk_del_tsk_keeps_interrupts_off_in_task_di);
   RUN_TEST(test_task_end_calls_refuse_bad_calls_and_change_nothing);
-  RUN_TEST(test_tk_ter_tsk_makes_a_ready_task_dormant_and_startable);
-  RUN_TEST(test_tk_ter_tsk_leaves_a_task_that_tk_del_tsk_deletes);
-  RUN_TEST(
-      test_tk_ter_tsk_picks_the_next_task_again_when_it_ends_the_chosen_one);
+  RUN_TEST(test_tk_ter_tsk_makes_ready_task_dormant_and_startable);
+  RUN_TEST(test_tk_ter_tsk_leaves_task_that_tk_del_tsk_deletes);
+  RUN_TEST(test_tk_ter_tsk_picks_next_task_again_when_it_ends_chosen_one);
   RUN_TEST(
       test_tk_ter_tsk_without_current_task_picks_no_next_and_requests_no_switch);
-  RUN_TEST(test_tk_ter_tsk_cancels_the_time_limit_of_a_waiting_task);
-  RUN_TEST(test_tk_ter_tsk_does_not_return_semaphore_units_the_task_took);
-  RUN_TEST(test_tk_ter_tsk_unlocks_every_mutex_the_task_holds);
-  RUN_TEST(test_tk_ter_tsk_switches_to_a_waiter_that_takes_a_mutex);
+  RUN_TEST(test_tk_ter_tsk_cancels_time_limit_of_waiting_task);
+  RUN_TEST(test_tk_ter_tsk_does_not_return_semaphore_units_task_took);
+  RUN_TEST(test_tk_ter_tsk_unlocks_every_mutex_task_holds);
+  RUN_TEST(test_tk_ter_tsk_switches_to_waiter_that_takes_mutex);
 }
