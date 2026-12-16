@@ -23,7 +23,7 @@ call-by-call review against it, see the
 | `wfi` | The RISC-V "wait for interrupt" instruction. The default hooks stop the system in a loop of `wfi`. |
 | `tkmc_` prefix | Marks a name that belongs to this kernel's own interface and is not part of the μT-Kernel API. |
 | PLIC | The platform-level interrupt controller of the QEMU `virt` machine, which delivers external interrupts. The level of `EnableInt` is a PLIC priority, 1 to 7. |
-| TCB | Task control block, the kernel's record of one task. `tk_exd_tsk` returns the TCB to a free list, and `tk_cre_tsk` reuses it. |
+| TCB | Task control block, the kernel's record of one task. `tk_exd_tsk` and `tk_del_tsk` return the TCB to a free list, and `tk_cre_tsk` reuses it. |
 
 The ISR state does not depend on `MIE`. A handler that turns interrupts on with
 `EI()` is still in the ISR state, and a task that calls `DI()` is still a task.
@@ -293,9 +293,9 @@ Tests: `test/host/test_task_ref.c`, on the PC.
 it (the two differ only once mutexes change the current one). `TPRI_INI` (0)
 means the priority given to `tk_cre_tsk`.
 
-- The priority lasts until the task ends. A task that ends, by `tk_ext_tsk` or
-  by returning, is back at the priority of `tk_cre_tsk`. A priority set while
-  the task is dormant is the one the next start uses.
+- The priority lasts until the task ends. A task that ends, by `tk_ext_tsk`, by
+  returning or by `tk_ter_tsk`, is back at the priority of `tk_cre_tsk`. A
+  priority set while the task is dormant is the one the next start uses.
 - A ready or running task goes to the end of the ready queue of the new
   priority. A task that passes its own priority therefore gives up the
   processor to the tasks of its level, and does nothing if it has no peer. The
@@ -331,6 +331,63 @@ Tests: `test/host/test_task_priority.c` on the PC, and the `task-priority`
 QEMU suite for the priority of a task that has ended, the switch to a task
 that `tk_chg_pri` raises above the caller, the switch to a peer when a task
 passes its own priority, and a semaphore wait that the change ends.
+
+## Deleting a task and ending another task
+
+`tk_del_tsk` deletes a dormant task. Its entry in the task table goes to the
+end of the free list, so `tk_cre_tsk` hands out the entry, and its ID, again
+only after the entries in front of it. The stack buffer belongs to the caller
+throughout, and the kernel does not use it once the task is deleted.
+
+`tk_ter_tsk` ends a task other than the caller. The task becomes dormant at the
+priority that `tk_cre_tsk` gave it, whatever `tk_chg_pri` set since, and a later
+`tk_sta_tsk` starts it at its entry. The target may be in any state except
+dormant:
+
+- A ready task leaves the ready queue. A task that the scheduler had preempted
+  does not run again.
+- A waiting task leaves the wait queue of its object and the timer queue. The
+  wait ends as it does for `tk_rel_wai`, so that the tasks this one held back go
+  on: under `TA_FIRST`, a semaphore waiter behind it whose request now fits
+  takes its units, and when it was the first sender of a message buffer, the
+  messages behind it go into the ring. This happens in the call, so the time
+  with interrupts disabled grows with the bytes sent (see
+  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)).
+- The mutexes it holds go to the tasks that wait for them, as when a task ends
+  with `tk_ext_tsk`. A waiter that outranks the caller runs before the call
+  returns.
+- What the task took stays taken: the units of a semaphore that it had acquired
+  are not given back.
+- A task that the scheduler had chosen for a switch that is still pending, for
+  example one started with interrupts disabled, does not run: the call chooses
+  the next task again.
+
+Both calls check, in this order, the ID (`E_ID`), the context (`E_CTX`),
+whether the task exists (`E_NOEXS`) and its state (`E_OBJ`): `tk_del_tsk`
+refuses a task that is not dormant, and `tk_ter_tsk` a dormant task and the
+calling task. `TSK_SELF` is not accepted: from a task it is `E_OBJ`, and from an
+ISR or before the first task it is `E_ID` (see
+[TSK_SELF](API_Support_Status.md#tsk_self)). A refusal changes nothing. Neither
+call waits, so a task with interrupts disabled may call them, and they leave the
+interrupt state as it was. Before the first task starts they work as in a task,
+except that `tk_ter_tsk` picks no next task and asks for no switch (see
+[making a task ready before the first task](#making-a-task-ready-before-the-first-task)).
+
+The specification marks the task-independent portion × for both calls, and this
+kernel refuses them there, as it does `tk_chg_pri`: an ISR gets `E_CTX` after
+the ID check, before the kernel looks at the task. For `tk_ter_tsk` this also
+keeps out a race. The task that a handler interrupted could be the target, and
+the switch at the end of the handler would save the context of the ended task
+over a restart that the handler had made. `tk_ext_tsk` avoids the same race by
+switching at once.
+
+Tests: `test/host/test_task_terminate.c` on the PC (the order of the checks,
+every queue that an ended task leaves, what the end of each kind of wait does to
+the tasks behind it, and the hand-over of mutexes), and the `task-terminate`
+QEMU suite (an ended task does not run again, whether it was preempted, waiting
+for a semaphore, waiting with a time limit or chosen for a pending switch; the
+hand-over of a mutex to a waiter that runs before the call returns; the reuse of
+the entry and the stack of a deleted task; and `E_CTX` in an alarm handler).
 
 ## Creating and deleting mutexes
 
@@ -386,8 +443,9 @@ gives the mutex to the first task in the queue at the same time as it ends the
 wait of that task, and switches to it if it now outranks the caller. A mutex
 that nobody waits for becomes free. A refused call changes nothing.
 
-A task that ends with `tk_ext_tsk` or `tk_exd_tsk` unlocks every mutex it holds
-(`tkmc_mtx_unlock_all`). Each goes to its first waiter as for `tk_unl_mtx`.
+A task that ends with `tk_ext_tsk`, `tk_exd_tsk` or `tk_ter_tsk` unlocks every
+mutex it holds (`tkmc_mtx_unlock_all`). Each goes to its first waiter as for
+`tk_unl_mtx`.
 
 Under `TA_INHERIT` the holder also runs at the priority of the first waiter
 of the mutex, which is the best one, as long as that is above its own. A task
