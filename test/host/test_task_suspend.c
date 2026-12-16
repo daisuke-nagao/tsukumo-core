@@ -445,6 +445,248 @@ test_tk_rsm_tsk_and_tk_frsm_tsk_refuse_bad_calls_and_change_nothing(void) {
   }
 }
 
+// The ways a task begins to wait, and what ends each wait, for the tests of a
+// task that waits and is suspended. The target outranks the caller, so a wait
+// that wrongly made it ready would show as a switch.
+enum { TICKS_PAST_LIMIT = 12 }; // More than HOST_WAIT_MS lasts
+
+static ER call_sleep(ID semid) {
+  (void)semid;
+  return tk_slp_tsk(TMO_FEVR);
+}
+static ER call_timed_sleep(ID semid) {
+  (void)semid;
+  return tk_slp_tsk(HOST_WAIT_MS);
+}
+static ER call_delay(ID semid) {
+  (void)semid;
+  return tk_dly_tsk(HOST_WAIT_MS);
+}
+static ER call_semaphore(ID semid) { return tk_wai_sem(semid, 1, TMO_FEVR); }
+static ER call_timed_semaphore(ID semid) {
+  return tk_wai_sem(semid, 1, HOST_WAIT_MS);
+}
+
+static void end_by_wakeup(ID target, ID semid) {
+  (void)semid;
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(target));
+}
+static void end_by_release(ID target, ID semid) {
+  (void)semid;
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(target));
+}
+static void end_by_time_limit(ID target, ID semid) {
+  (void)target;
+  (void)semid;
+  host_tick(TICKS_PAST_LIMIT);
+}
+// The unit goes to the waiter, which takes it, so none is left.
+static void end_by_signal(ID target, ID semid) {
+  (void)target;
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 1));
+  T_RSEM state;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_sem(semid, &state));
+  TEST_ASSERT_EQUAL_INT(0, state.semcnt);
+  TEST_ASSERT_EQUAL_INT(0, state.wtsk);
+}
+static void end_by_delete(ID target, ID semid) {
+  (void)target;
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(semid));
+}
+
+static const struct {
+  const char *name;
+  ER (*call)(ID semid); // What the target calls to wait
+  UW tskwait;           // What tk_ref_tsk() says the wait is for
+  void (*end)(ID target, ID semid);
+  ER cause; // What the call that ends the wait leaves in the task
+} s_waits[] = {
+    {"sleeping, woken", call_sleep, TTW_SLP, end_by_wakeup, E_OK},
+    {"sleeping, released", call_sleep, TTW_SLP, end_by_release, E_RLWAI},
+    {"sleeping with a time limit, which passes", call_timed_sleep, TTW_SLP,
+     end_by_time_limit, E_TMOUT},
+    {"delaying, which passes", call_delay, TTW_DLY, end_by_time_limit, E_TMOUT},
+    {"waiting for a semaphore, which is signalled", call_semaphore, TTW_SEM,
+     end_by_signal, E_OK},
+    {"waiting for a semaphore, which is deleted", call_semaphore, TTW_SEM,
+     end_by_delete, E_DLT},
+    {"waiting for a semaphore with a time limit, which passes",
+     call_timed_semaphore, TTW_SEM, end_by_time_limit, E_TMOUT},
+};
+
+typedef struct {
+  ID semid, target, caller;
+} waiting_scene_t;
+
+// The target begins the wait of a row and waits. The caller is the running
+// task.
+static waiting_scene_t make_waiting_scene(UINT row) {
+  waiting_scene_t scene;
+  scene.semid = host_create_semaphore();
+  scene.target = host_make_task(LEVEL_A);
+  host_set_current(scene.target);
+  HOST_EXPECT_WAIT(s_waits[row].call(scene.semid));
+  scene.caller = host_make_task(LEVEL_B);
+  host_set_current(scene.caller);
+  return scene;
+}
+
+// A task that waits is suspended without leaving its wait: it waits for the
+// same thing, and the caller keeps the processor.
+static void
+test_tk_sus_tsk_makes_waiting_task_waiting_suspended_and_keeps_its_wait(void) {
+  for (UINT row = 0; row < HOST_COUNT(s_waits); ++row) {
+    const char *where = s_waits[row].name;
+    host_reset();
+    const waiting_scene_t scene = make_waiting_scene(row);
+    const T_RTSK before = host_refer(scene.target);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, before.tskstat, where);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_waits[row].tskwait, before.tskwait,
+                                     where);
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(scene.target), where);
+
+    const T_RTSK state = host_refer(scene.target);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAS, state.tskstat, where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, state.suscnt, where);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(before.tskwait, state.tskwait, where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(before.wid, state.wid, where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP),
+                                   where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(scene.caller), next, where);
+    host_check_kernel_state();
+  }
+}
+
+// An ISR may suspend the task it interrupted when that task has called a wait
+// call whose switch is not taken yet. The task is then suspended and waiting,
+// which the ISR sees, and not the running task it would otherwise see.
+static void
+test_tk_sus_tsk_in_isr_suspends_interrupted_task_that_has_begun_to_wait(void) {
+  const ID other = host_make_task(LEVEL_B);
+  const ID target = host_make_task(LEVEL_A);
+  host_set_current(target);
+  HOST_EXPECT_WAIT(tk_slp_tsk(TMO_FEVR));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(other), next);
+
+  host_context_t context = host_enter(TRUE, FALSE);
+  const ER result = tk_sus_tsk(target);
+  const T_RTSK seen_by_isr = host_refer(target);
+  host_leave(context);
+
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAS, seen_by_isr.tskstat);
+  TEST_ASSERT_EQUAL_INT(1, seen_by_isr.suscnt);
+  TEST_ASSERT_EQUAL_UINT32(TTW_SLP, seen_by_isr.tskwait);
+  TEST_ASSERT_EQUAL_PTR(host_tcb(other), next);
+  host_check_kernel_state();
+}
+
+// The wait of a suspended task ends as any wait does, by the call or the time
+// limit that would have ended it. The task is then suspended, not ready: it is
+// on no queue, and keeps the cause until it runs again. A resume readies it.
+static void test_wait_of_waiting_suspended_task_ends_in_suspended_state(void) {
+  for (UINT row = 0; row < HOST_COUNT(s_waits); ++row) {
+    const char *where = s_waits[row].name;
+    host_reset();
+    const waiting_scene_t scene = make_waiting_scene(row);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(scene.target), where);
+    // A cause that no wait ends with, so a wait that ends without writing one
+    // fails the checks below.
+    host_tcb(scene.target)->wupcause = E_SYS;
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    s_waits[row].end(scene.target, scene.semid);
+
+    const T_RTSK state = host_refer(scene.target);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_SUS, state.tskstat, where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, state.suscnt, where);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, state.tskwait, where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, state.wid, where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(s_waits[row].cause,
+                                  host_tcb(scene.target)->wupcause, where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP),
+                                   where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(scene.caller), next, where);
+    host_check_kernel_state();
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rsm_tsk(scene.target), where);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, host_refer(scene.target).tskstat,
+                                   where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(s_waits[row].cause,
+                                  host_tcb(scene.target)->wupcause, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(scene.target), next, where);
+    host_check_kernel_state();
+  }
+}
+
+// After the last request is undone the task waits as it did before the
+// suspension, with no switch asked for, and the call that ends the wait makes
+// it ready with the cause it ends with.
+static void assert_waits_as_before(const char *where, UINT row,
+                                   const waiting_scene_t *scene,
+                                   UINT requests) {
+  const T_RTSK state = host_refer(scene->target);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, state.tskstat, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, state.suscnt, where);
+  TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_waits[row].tskwait, state.tskwait, where);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP), where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(scene->caller), next, where);
+  host_check_kernel_state();
+
+  host_tcb(scene->target)->wupcause = E_SYS;
+  s_waits[row].end(scene->target, scene->semid);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, host_refer(scene->target).tskstat,
+                                 where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(s_waits[row].cause,
+                                host_tcb(scene->target)->wupcause, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(scene->target), next, where);
+  host_check_kernel_state();
+}
+
+// A suspended task that waits stays suspended until the last request is
+// undone, however its wait goes on.
+static void
+test_tk_rsm_tsk_returns_waiting_suspended_task_to_waiting_one_request_at_a_time(
+    void) {
+  for (UINT row = 0; row < HOST_COUNT(s_waits); ++row) {
+    const char *where = s_waits[row].name;
+    host_reset();
+    const waiting_scene_t scene = make_waiting_scene(row);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(scene.target), where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(scene.target), where);
+    const T_RTSK both = host_refer(scene.target);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAS, both.tskstat, where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(2, both.suscnt, where);
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rsm_tsk(scene.target), where);
+    const T_RTSK one_left = host_refer(scene.target);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAS, one_left.tskstat, where);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, one_left.suscnt, where);
+    host_check_kernel_state();
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rsm_tsk(scene.target), where);
+    assert_waits_as_before(where, row, &scene, requests);
+  }
+}
+
+static void
+test_tk_frsm_tsk_returns_waiting_suspended_task_to_waiting_at_once(void) {
+  for (UINT row = 0; row < HOST_COUNT(s_waits); ++row) {
+    const char *where = s_waits[row].name;
+    host_reset();
+    const waiting_scene_t scene = make_waiting_scene(row);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(scene.target), where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(scene.target), where);
+    const UINT requests = host_write_count(HOST_MSIP);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_frsm_tsk(scene.target), where);
+    assert_waits_as_before(where, row, &scene, requests);
+  }
+}
+
 void run_task_suspend_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_sus_tsk_suspends_ready_task_and_keeps_its_other_state);
@@ -463,4 +705,12 @@ void run_task_suspend_tests(void) {
   RUN_TEST(
       test_tk_rsm_tsk_and_tk_frsm_tsk_without_current_task_pick_no_next_and_request_no_switch);
   RUN_TEST(test_tk_rsm_tsk_and_tk_frsm_tsk_refuse_bad_calls_and_change_nothing);
+  RUN_TEST(
+      test_tk_sus_tsk_makes_waiting_task_waiting_suspended_and_keeps_its_wait);
+  RUN_TEST(
+      test_tk_sus_tsk_in_isr_suspends_interrupted_task_that_has_begun_to_wait);
+  RUN_TEST(test_wait_of_waiting_suspended_task_ends_in_suspended_state);
+  RUN_TEST(
+      test_tk_rsm_tsk_returns_waiting_suspended_task_to_waiting_one_request_at_a_time);
+  RUN_TEST(test_tk_frsm_tsk_returns_waiting_suspended_task_to_waiting_at_once);
 }

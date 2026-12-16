@@ -164,7 +164,9 @@ extern void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end);
 // Ends the wait of a task and makes it ready, with the given wake-up cause. It
 // takes the task off the timer queue and off the wait queue of the object it
 // waited for, clears what it waited for and its time limit, and puts it on its
-// ready queue once. The caller owns the rest: what the wait was for (units of a
+// ready queue once. A task that is also suspended (TTS_WAS) becomes suspended
+// (TTS_SUS) instead, on no queue, and is not ready until it is resumed. The
+// caller owns the rest: what the wait was for (units of a
 // semaphore, a flag pattern, a message), and the scheduling. Two exceptions,
 // for a task that leaves with E_TMOUT or E_RLWAI: a semaphore waiter took no
 // units, so the waiters behind it are served here (tkmc_sem_serve_waiters()),
