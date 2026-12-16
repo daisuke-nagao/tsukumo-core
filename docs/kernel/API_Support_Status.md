@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-81 provided APIs against the official
+83 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 65 | 113 |
+| μT-Kernel/OS | 67 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 81 | 236 |
+| Total | 83 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -73,12 +73,12 @@ when reserved-attribute checking is enabled.
 * [x] `tk_del_tsk` - Delete task
 * [x] `tk_dis_dsp` - Disable dispatch
 * [ ] `tk_dis_tex` - Disable task exception
-* [ ] `tk_dis_wai` - Disable task wait state
+* [x] `tk_dis_wai` - Disable task wait state
 * [x] `tk_dly_tsk` - Delay task
 * [ ] `tk_dly_tsk_u` - Delay task (microsecond unit)
 * [x] `tk_ena_dsp` - Enable dispatch
 * [ ] `tk_ena_tex` - Enable task exception
-* [ ] `tk_ena_wai` - Enable task wait state
+* [x] `tk_ena_wai` - Enable task wait state
 * [ ] `tk_end_tex` - End task exception handler
 * [ ] `tk_evt_ssy` - Call event processing function
 * [x] `tk_exd_tsk` - Exit and delete self-task
@@ -289,7 +289,8 @@ when reserved-attribute checking is enabled.
 
 ## Message buffer creation and deletion
 
-`tk_cre_mbf` requires `TA_USERBUF` and accepts `TA_TFIFO` or `TA_TPRI`.
+`tk_cre_mbf` requires `TA_USERBUF` and accepts `TA_TFIFO` or `TA_TPRI`, and
+`TA_NODISWAI` (see [disabling waits](#disabling-waits)).
 Omitting `TA_USERBUF` returns `E_NOSPT`. The caller owns the storage and must
 keep it valid until `tk_del_mbf` succeeds. For positive `bufsz`, `bufptr`
 must point to storage of at least `bufsz` bytes. The address has no alignment
@@ -317,7 +318,10 @@ writes only the bytes of the message, so `msg` must hold `maxmsz` bytes.
 Both are wait calls (see
 [context rules for wait calls](behavior.md#context-rules-for-wait-calls)): from
 an ISR, from a task with interrupts disabled, or with no current task they
-return `E_CTX`, even for `TMO_POL`.
+return `E_CTX`, even for `TMO_POL`. A task that banned `TTW_SMBF` or `TTW_RMBF`
+with `tk_dis_wai` gets `E_DISWAI` after the checks of the arguments, the context
+and the buffer, even when the call could finish at once, unless the buffer was
+made with `TA_NODISWAI` (see [disabling waits](#disabling-waits)).
 
 A receive that finds no message, in the ring or from a waiting sender (see
 below), returns `E_TMOUT` for `TMO_POL`; with any other `tmout` the task waits.
@@ -326,8 +330,8 @@ senders only. A send to a buffer with a waiting receiver copies the message
 straight into the first receiver's `msg`, not through the ring, and succeeds
 even for `TMO_POL`. That is how a ring of size 0 passes a message, and how a
 message larger than the ring passes. A receive wait ends with `E_TMOUT` when
-`tmout` runs out, `E_RLWAI` after `tk_rel_wai`, and `E_DLT` when the buffer is
-deleted; then nothing is written to `msg`.
+`tmout` runs out, `E_RLWAI` after `tk_rel_wai`, `E_DISWAI` after `tk_dis_wai`,
+and `E_DLT` when the buffer is deleted; then nothing is written to `msg`.
 
 With no receiver waiting, a send goes into the ring at once only when it fits
 and no sender waits before it: none waits, or the buffer is `TA_TPRI` and the
@@ -345,13 +349,14 @@ while a sender waits takes the message straight from the first sender, and
 succeeds even for `TMO_POL`. That is how a ring of size 0 passes a message when
 the send comes first, and how a message larger than the ring passes then. A
 send wait ends with `E_TMOUT` when `tmout` runs out, `E_RLWAI` after
-`tk_rel_wai`, and `E_DLT` when the buffer is deleted; then the message is not
-sent. A call that needs no wait succeeds whatever its `tmout`.
+`tk_rel_wai`, `E_DISWAI` after `tk_dis_wai`, and `E_DLT` when the buffer is
+deleted; then the message is not sent. A call that needs no wait succeeds
+whatever its `tmout`, unless the caller banned the wait with `tk_dis_wai`.
 
-When the first sender leaves its wait without its message sent (`E_TMOUT` or
-`E_RLWAI`, or because `tk_ter_tsk` ends the task), the messages of the senders
-behind it go into the ring at once, in the same way: first sender first, while
-they fit. A time-out does this in the
+When the first sender leaves its wait without its message sent (`E_TMOUT`,
+`E_RLWAI` or `E_DISWAI`, or because `tk_ter_tsk` ends the task), the messages of
+the senders behind it go into the ring at once, in the same way: first sender
+first, while they fit. A time-out does this in the
 timer interrupt, and `tk_rel_wai` from a handler in that handler, so their
 time grows with the bytes sent (see
 [mbf-di-budget.md](../developer/notes/mbf-di-budget.md) and
@@ -396,23 +401,36 @@ microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
 The kernel provides all five mutex APIs, `tk_cre_mtx`, `tk_del_mtx`,
 `tk_loc_mtx`, `tk_unl_mtx` and `tk_ref_mtx`; the microsecond form
 `tk_loc_mtx_u` is not provided. `tk_cre_mtx` accepts the four protocols of the
-specification, `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`, and
-returns `E_RSATR` for `TA_DSNAME` and `TA_NODISWAI`. `TA_CEILING` and `TA_INHERIT` change the
-priority of the holder by the strict rule of the specification (see
+specification, `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`, accepts
+`TA_NODISWAI` (see [disabling waits](#disabling-waits)) and returns `E_RSATR`
+for `TA_DSNAME`. `TA_CEILING` and `TA_INHERIT` change the priority of the
+holder by the strict rule of the specification (see
 [locking and unlocking mutexes](behavior.md#locking-and-unlocking-mutexes)).
 The kernel has `CFN_MAX_MTXID` (4) mutexes.
+
+## Disabling waits
+
+The kernel provides both wait-disabling APIs, `tk_dis_wai` and `tk_ena_wai`,
+and `TK_SUPPORT_DISWAI` is true. A task that banned a wait factor gets
+`E_DISWAI` from the wait call of that factor, and a task that already waits for
+it leaves the wait with `E_DISWAI`. `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`,
+`tk_cre_mtx` and `tk_cre_mbf` accept `TA_NODISWAI`, which exempts the object,
+and `tk_ref_tsk` reports `TTS_NODISWAI` for a task that waits for such an
+object. The kernel has no extended SVC, so `TTX_SVC` is kept in `waitmask` and
+does nothing else. The rules are in
+[disabling waits](behavior.md#disabling-waits-with-tk_dis_wai).
 
 ## TSK_SELF
 
 `<tk/tkernel.h>` defines `TSK_SELF` as 0. Only APIs that explicitly support
 the alias can use it to identify the calling task. Only `tk_ref_tsk`,
-`tk_chg_pri` and `tk_can_wup` among the APIs provided by tsukumo-core accept
-the alias.
+`tk_chg_pri`, `tk_can_wup`, `tk_dis_wai` and `tk_ena_wai` among the APIs
+provided by tsukumo-core accept the alias.
 Semaphore, event flag, mailbox, message buffer and mutex IDs of 0 return `E_ID`.
 
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |
-| `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. `tk_can_wup` returns `E_ID` and `E_CTX` the same way. |
+| `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. `tk_can_wup`, `tk_dis_wai` and `tk_ena_wai` return `E_ID` and `E_CTX` the same way, and `tk_dis_wai` returns `E_PAR` for a `waitmask` with a bit that is no wait factor before it returns `E_CTX`. |
 | `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 
 When a running task calls `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`,
