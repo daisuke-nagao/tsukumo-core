@@ -634,6 +634,63 @@ void tk_exd_tsk(void) {
   tkmc_force_dispatch();
 }
 
+/**
+ * @brief Terminate a task other than the caller.
+ *
+ * The task becomes dormant at the priority of tk_cre_tsk(), whatever state it
+ * was in. A waiting task leaves what it waits for and its time limit, as for
+ * tk_rel_wai(), and then goes no further. What the task took (units of a
+ * semaphore, memory) stays taken.
+ *
+ * The specification's context table marks the task-independent portion ×, and
+ * an ISR gets E_CTX after the ID check. The interrupted task could be the
+ * target: the switch at the end of the handler would save the context of a
+ * dormant task over a restart that came before it, the race that tk_ext_tsk()
+ * avoids by switching at once.
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_OBJ for TSK_SELF from a task, for the
+ *         calling task and for a dormant task; E_CTX in an ISR; E_NOEXS. The
+ *         checks run in this order. A refusal changes nothing.
+ */
+ER tk_ter_tsk(ID tskid) {
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+  TCB *tcb = &tkmc_tcbs[tskid - 1];
+
+  ER ercd = E_OK;
+  UINT intsts = 0;
+  DI(intsts);
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if (tcb->tskstat == TTS_DMT || tcb == current) {
+    ercd = E_OBJ;
+  } else {
+    if (tcb->tskstat == TTS_WAI) {
+      // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
+      // others back (a semaphore request, a message of a message buffer) lets
+      // them go on. The task is ready for a moment, and leaves the queue below.
+      tkmc_complete_wait(tcb, E_RLWAI);
+    }
+    tkmc_list_del(&tcb->head);
+    // The mutexes it holds go to the tasks waiting for them, which may outrank
+    // the caller.
+    tkmc_mtx_unlock_all(tcb);
+    tcb->tskstat = TTS_DMT;
+    tcb->tskpri = tcb->bpri = tcb->itskpri;
+    // The task may have been the one chosen for a switch that is pending.
+    tkmc_dispatch_if_needed();
+  }
+  EI(intsts);
+  return ercd;
+}
+
 /*
  * Release a waiting task.
  * - Moves the specified task from the TTS_WAI state to the TTS_RDY state.
