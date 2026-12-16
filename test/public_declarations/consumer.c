@@ -66,6 +66,8 @@ _Static_assert(_Generic(&tk_ref_flg, ER (*)(ID, T_RFLG *): 1, default: 0),
                "tk_ref_flg() must return ER and take a mutable packet");
 _Static_assert(_Generic(&tk_ref_sem, ER (*)(ID, T_RSEM *): 1, default: 0),
                "tk_ref_sem() must return ER and take a mutable packet");
+_Static_assert(_Generic(&tk_ref_mbx, ER (*)(ID, T_RMBX *): 1, default: 0),
+               "tk_ref_mbx() must return ER and take a mutable packet");
 _Static_assert(_Generic(&tk_del_mbf, ER (*)(ID): 1, default: 0),
                "tk_del_mbf() must return ER and take an ID");
 _Static_assert(_Generic(&tk_rcv_mbf, INT (*)(ID, void *, TMO): 1, default: 0),
@@ -122,6 +124,9 @@ _Static_assert(sizeof(T_RFLG) == 12 && offsetof(T_RFLG, exinf) == 0 &&
 _Static_assert(sizeof(T_RSEM) == 12 && offsetof(T_RSEM, exinf) == 0 &&
                    offsetof(T_RSEM, wtsk) == 4 && offsetof(T_RSEM, semcnt) == 8,
                "RV32 T_RSEM layout changed");
+_Static_assert(sizeof(T_RMBX) == 12 && offsetof(T_RMBX, exinf) == 0 &&
+                   offsetof(T_RMBX, wtsk) == 4 && offsetof(T_RMBX, pk_msg) == 8,
+               "RV32 T_RMBX layout changed");
 _Static_assert(sizeof(T_CCYC) == 20 && offsetof(T_CCYC, exinf) == 0 &&
                    offsetof(T_CCYC, cycatr) == 4 &&
                    offsetof(T_CCYC, cychdr) == 8 &&

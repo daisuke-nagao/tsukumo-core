@@ -387,3 +387,42 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
 
   return ercd;
 }
+
+/**
+ * @brief Refer to the state of a mailbox.
+ *
+ * Writes into pk_rmbx: exinf as created, wtsk (the task at the head of the wait
+ * queue, or 0) and pk_msg (the message tk_rcv_mbx() takes next, or NULL if none
+ * is queued). Whenever a task waits no message is queued, so pk_msg is NULL or
+ * wtsk is 0. Not a wait call: a task with interrupts disabled, a handler and
+ * start-up code before the first task may call it. Interrupts are disabled for
+ * a time that does not depend on the number of queued messages.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rmbx,
+ *         then E_NOEXS if the mailbox does not exist. A refusal writes
+ *         nothing into pk_rmbx.
+ */
+ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx) {
+  if (!tkmc_id_in_range(mbxid, CFN_MAX_MBXID)) {
+    return E_ID;
+  }
+  if (pk_rmbx == NULL) {
+    return E_PAR;
+  }
+  const MBXCB *mbxcb = &tkmc_mbxcbs[mbxid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+
+  if ((mbxcb->mbxid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  pk_rmbx->exinf = mbxcb->exinf;
+  pk_rmbx->wtsk = tkmc_first_waiter_id(&mbxcb->wait_queue);
+  pk_rmbx->pk_msg = tkmc_list_empty(&mbxcb->mbx_queue)
+                        ? NULL
+                        : msg_from_link(mbxcb->mbx_queue.next);
+  EI(intsts);
+  return E_OK;
+}

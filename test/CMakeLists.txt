@@ -682,6 +682,7 @@ if(QEMU_EXECUTABLE)
     tk_del_mbx
     tk_snd_mbx
     tk_rcv_mbx
+    tk_ref_mbx
     tkmc_mbxcbs
     tkmc_free_mbxcb
     insert_msg_fifo

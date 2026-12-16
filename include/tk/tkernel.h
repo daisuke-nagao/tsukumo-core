@@ -266,10 +266,17 @@ typedef struct T_MSG_PRI {
   PRI msgpri;   // Message priority
 } T_MSG_PRI;
 
+typedef struct T_RMBX {
+  void *exinf;   // Extended information
+  ID wtsk;       // First task waiting for a message, or 0
+  T_MSG *pk_msg; // The message tk_rcv_mbx() takes next, or NULL
+} T_RMBX;
+
 extern ID tk_cre_mbx(CONST T_CMBX *pk_cmbx);
 extern ER tk_del_mbx(ID mbxid);
 extern ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg);
 extern ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout);
+extern ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx);
 
 // ceilpri is read only under TA_CEILING. The two low bits of mtxatr are the
 // protocol (TA_TFIFO, TA_TPRI, TA_INHERIT, TA_CEILING); TA_DSNAME and

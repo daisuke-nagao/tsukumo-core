@@ -56,6 +56,11 @@ static ER refer_sem(void) {
   return tk_ref_sem(s_obj.semid, &s_rsem);
 }
 static ER delete_mailbox(void) { return tk_del_mbx(s_obj.mbxid); }
+static T_RMBX s_rmbx;
+static ER refer_mailbox(void) {
+  s_rmbx = (T_RMBX){.exinf = &s_rmbx, .wtsk = -1, .pk_msg = &s_message};
+  return tk_ref_mbx(s_obj.mbxid, &s_rmbx);
+}
 static ER clear_flag(void) { return tk_clr_flg(s_obj.flgid, 0); }
 static ER delete_flag(void) { return tk_del_flg(s_obj.flgid); }
 static T_RFLG s_rflg;
@@ -96,6 +101,14 @@ static void check_mailbox_deleted(ER result) {
   (void)result;
   TEST_ASSERT_EQUAL(E_NOEXS, tk_snd_mbx(s_obj.mbxid, &s_message));
 }
+// host_make_objects() creates the mailbox with no extended information, and
+// nothing is queued or waiting.
+static void check_mailbox_referred(ER result) {
+  (void)result;
+  TEST_ASSERT_NULL(s_rmbx.exinf);
+  TEST_ASSERT_EQUAL(0, s_rmbx.wtsk);
+  TEST_ASSERT_NULL(s_rmbx.pk_msg);
+}
 static void check_flag_cleared(ER result) {
   (void)result;
   TEST_ASSERT_EQUAL_UINT(0, tkmc_flgcbs[s_obj.flgid - 1].flgptn);
@@ -133,6 +146,7 @@ static const api_case_t s_calls[] = {
     {"tk_del_sem", delete_sem, FALSE, check_sem_deleted},
     {"tk_ref_sem", refer_sem, FALSE, check_sem_referred},
     {"tk_del_mbx", delete_mailbox, FALSE, check_mailbox_deleted},
+    {"tk_ref_mbx", refer_mailbox, FALSE, check_mailbox_referred},
     {"tk_clr_flg", clear_flag, FALSE, check_flag_cleared},
     {"tk_del_flg", delete_flag, FALSE, check_flag_deleted},
     {"tk_ref_flg", refer_flag, FALSE, check_flag_referred},

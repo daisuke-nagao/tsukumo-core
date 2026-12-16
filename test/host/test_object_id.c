@@ -65,10 +65,12 @@ static ER call_ref_mbf(ID id) { return tk_ref_mbf(id, &s_rmbf); }
 static union {
   T_RFLG flg;
   T_RSEM sem;
+  T_RMBX mbx;
 } s_packet;
 enum { UNWRITTEN = 0xa5 };
 static ER call_ref_flg(ID id) { return tk_ref_flg(id, &s_packet.flg); }
 static ER call_ref_sem(ID id) { return tk_ref_sem(id, &s_packet.sem); }
+static ER call_ref_mbx(ID id) { return tk_ref_mbx(id, &s_packet.mbx); }
 
 typedef struct {
   const char *name;
@@ -96,6 +98,7 @@ static const api_t s_apis[] = {
     {"tk_snd_mbx", call_snd_mbx, CFN_MAX_MBXID, FALSE, FALSE},
     {"tk_rcv_mbx", call_rcv_mbx, CFN_MAX_MBXID, TRUE, FALSE},
     {"tk_del_mbx", call_del_mbx, CFN_MAX_MBXID, FALSE, FALSE},
+    {"tk_ref_mbx", call_ref_mbx, CFN_MAX_MBXID, FALSE, FALSE},
     {"tk_del_mtx", call_del_mtx, CFN_MAX_MTXID, FALSE, FALSE},
     {"tk_loc_mtx", call_loc_mtx, CFN_MAX_MTXID, TRUE, FALSE},
     {"tk_unl_mtx", call_unl_mtx, CFN_MAX_MTXID, FALSE, FALSE},
