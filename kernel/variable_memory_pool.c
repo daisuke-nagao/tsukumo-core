@@ -8,6 +8,7 @@
 
 #include "context.h"
 #include "object_id.h"
+#include "task.h"
 
 // <stdint.h> is out of reach (-nostdinc), and the pointers of the PC tests are
 // wider than UW: the arithmetic on addresses is done at their width.
@@ -107,4 +108,47 @@ ID tk_cre_mpl(CONST T_CMPL *pk_cmpl) {
 
   EI(intsts);
   return mplid;
+}
+
+/**
+ * @brief Refers to the state of a variable-size memory pool.
+ *
+ * Writes into pk_rmpl: exinf as created; wtsk, the first task waiting for a
+ * block, or 0; frsz, the bytes that blocks can take from all the free areas
+ * together; and maxsz, the size of the largest block that a call to tk_get_mpl
+ * could take at once. A block takes a header of 8 bytes besides its own, which
+ * frsz and maxsz leave out of the free areas. Not a wait call: a task with
+ * interrupts disabled, and the start-up code before the first task, may call
+ * it.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rmpl,
+ * then E_CTX in an ISR, then E_NOEXS if the pool does not exist. A refusal
+ * writes nothing into pk_rmpl.
+ */
+ER tk_ref_mpl(ID mplid, T_RMPL *pk_rmpl) {
+  if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
+    return E_ID;
+  }
+  if (pk_rmpl == NULL) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  const MPLCB *mplcb = &tkmc_mplcbs[mplid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mplcb->mplid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  pk_rmpl->exinf = mplcb->exinf;
+  pk_rmpl->wtsk = tkmc_first_waiter_id(&mplcb->wait_queue);
+  // Nothing takes a block yet, so the pool is the one free area of creation.
+  pk_rmpl->frsz = mplcb->mplsz - TKMC_MPL_UNIT;
+  pk_rmpl->maxsz = pk_rmpl->frsz;
+  EI(intsts);
+  return E_OK;
 }

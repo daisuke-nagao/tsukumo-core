@@ -75,9 +75,44 @@ static void assert_filled(const unsigned char *buffer, size_t bytes,
   }
 }
 
+// A packet that holds values the kernel never reports, so that a refused call
+// that writes to it, and an accepted call that leaves a field out, both show.
+static int s_unwritten;
+
+static T_RMPL unwritten_state(void) {
+  return (T_RMPL){.exinf = &s_unwritten, .wtsk = -1, .frsz = -1, .maxsz = -1};
+}
+
+static void assert_unwritten(const T_RMPL *state, const char *where) {
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, state->exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(-1, state->wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(-1, state->frsz, where);
+  TEST_ASSERT_EQUAL_MESSAGE(-1, state->maxsz, where);
+}
+
+// Refers to the pool, and checks what it reports and that the call changed
+// nothing and left interrupts as they were.
+static void check_state(ID mplid, void *exinf, ID wtsk, SZ frsz, SZ maxsz,
+                        const char *where) {
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  const BOOL interrupts = host_interrupts_enabled();
+  T_RMPL state = unwritten_state();
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_mpl(mplid, &state), where);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(interrupts, host_interrupts_enabled(), where);
+  host_assert_unchanged(&before, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(exinf, state.exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(wtsk, state.wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(frsz, state.frsz, where);
+  TEST_ASSERT_EQUAL_MESSAGE(maxsz, state.maxsz, where);
+}
+
 // A created pool has the fields of its packet, no task waiting, and is off the
-// list of free control blocks.
+// list of free control blocks. It is one free area, and a block takes a header
+// of one unit besides its own bytes, so it offers a unit less than its size.
 static void check_created_fields(ID mplid, const T_CMPL *pk) {
+  check_state(mplid, pk->exinf, 0, pk->mplsz - UNIT, pk->mplsz - UNIT,
+              "a created pool");
   const MPLCB *mplcb = &tkmc_mplcbs[mplid - 1];
   TEST_ASSERT_EQUAL(mplid, mplcb->mplid);
   TEST_ASSERT_EQUAL_PTR(pk->exinf, mplcb->exinf);
@@ -305,6 +340,100 @@ static void test_tk_cre_mpl_returns_ids_in_order_and_refuses_when_full(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// tk_ref_mpl().
+
+// The checks come in this order: the ID, the packet, the context, and then
+// whether the pool exists. Each row also has every later failure present. A
+// refused call writes nothing to the packet and changes nothing.
+static void
+test_tk_ref_mpl_checks_id_then_packet_then_context_then_existence(void) {
+  enum { EXISTING = 1, MISSING = 2 };
+  static const struct {
+    const char *name;
+    ID mplid;
+    BOOL null_packet;
+    BOOL in_isr;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, TRUE, E_ID},
+      {"an ID above the limit", CFN_MAX_MPLID + 1, TRUE, TRUE, E_ID},
+      {"ID 0 with a packet", 0, FALSE, TRUE, E_ID},
+      {"a NULL packet", MISSING, TRUE, TRUE, E_PAR},
+      {"a missing pool in an ISR", MISSING, FALSE, TRUE, E_CTX},
+      {"an existing pool in an ISR", EXISTING, FALSE, TRUE, E_CTX},
+      {"a pool that was never created", MISSING, FALSE, FALSE, E_NOEXS},
+  };
+  TEST_ASSERT_EQUAL(EXISTING,
+                    create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_context_t context = {0};
+    if (rows[i].in_isr) {
+      context = host_enter(TRUE, FALSE);
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    T_RMPL state = unwritten_state();
+
+    const ER result =
+        tk_ref_mpl(rows[i].mplid, rows[i].null_packet ? NULL : &state);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), where);
+    host_assert_unchanged(&before, where);
+    assert_unwritten(&state, where);
+    if (rows[i].in_isr) {
+      TEST_ASSERT_TRUE_MESSAGE(tkmc_in_isr(), where);
+      host_leave(context);
+    }
+  }
+  host_check_kernel_state();
+}
+
+// Two pools that differ in every field the call reports, referred to in turn,
+// so that the call reads the pool it is given.
+static void
+test_tk_ref_mpl_reports_extended_information_and_free_sizes_of_each_pool(void) {
+  static int other_info;
+  T_CMPL first = packet(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  T_CMPL second = {.exinf = &other_info,
+                   .mplatr = TA_USERBUF | TA_TPRI,
+                   .mplsz = 2 * SMALLEST_POOL,
+                   .bufptr = s_pools[1]};
+  ID first_id = tk_cre_mpl(&first);
+  ID second_id = tk_cre_mpl(&second);
+  TEST_ASSERT_GREATER_THAN(0, first_id);
+  TEST_ASSERT_GREATER_THAN(0, second_id);
+
+  check_state(first_id, &s_extended_info, 0, POOL_BYTES - UNIT,
+              POOL_BYTES - UNIT, "the first pool");
+  check_state(second_id, &other_info, 0, 2 * SMALLEST_POOL - UNIT,
+              2 * SMALLEST_POOL - UNIT, "the second pool");
+  check_state(first_id, &s_extended_info, 0, POOL_BYTES - UNIT,
+              POOL_BYTES - UNIT, "the first again");
+  host_check_kernel_state();
+}
+
+// tk_ref_mpl() is not a wait call: the start-up code may call it before the
+// first task, and a task with interrupts disabled, which stay disabled.
+static void test_tk_ref_mpl_allows_no_current_task_and_task_di(void) {
+  ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  TEST_ASSERT_NULL(current);
+  check_state(mplid, &s_extended_info, 0, POOL_BYTES - UNIT, POOL_BYTES - UNIT,
+              "no current task");
+
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  UINT intsts = 0;
+  DI(intsts);
+  T_RMPL state = unwritten_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mpl(mplid, &state));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  TEST_ASSERT_EQUAL(POOL_BYTES - UNIT, state.frsz);
+  EI(intsts);
+  host_check_kernel_state();
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -313,4 +442,8 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(test_tk_cre_mpl_rejects_bad_sizes_and_addresses);
   RUN_TEST(test_tk_cre_mpl_allows_task_di_and_keeps_interrupts_off);
   RUN_TEST(test_tk_cre_mpl_returns_ids_in_order_and_refuses_when_full);
+  RUN_TEST(test_tk_ref_mpl_checks_id_then_packet_then_context_then_existence);
+  RUN_TEST(
+      test_tk_ref_mpl_reports_extended_information_and_free_sizes_of_each_pool);
+  RUN_TEST(test_tk_ref_mpl_allows_no_current_task_and_task_di);
 }
