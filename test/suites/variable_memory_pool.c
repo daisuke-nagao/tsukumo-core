@@ -7,9 +7,11 @@
 // Variable-size memory pools on the target. A pointer has 32 bits here and 64
 // on the PC, where the unit tests run, and the presets build the kernel at
 // every optimization level, so the blocks and the headers that lie between them
-// in the buffer are checked on the target. The order of the checks, the queues
-// and the states are checked on the PC
-// (test/host/test_variable_memory_pool.c).
+// in the buffer are checked on the target. What a task gets when its wait for a
+// block ends is checked here too, as the PC cannot run a task on after a
+// wake-up: the value the call returns, the block it writes, and that interrupts
+// are enabled again. The order of the checks, the queues and the states are
+// checked on the PC (test/host/test_variable_memory_pool.c).
 //
 // Every case deletes the pools it creates. A case that stops at a failed
 // assert leaves them behind, and the kernel has CFN_MAX_MPLID.
@@ -49,14 +51,20 @@ static ID create_pool(void) {
   return mplid;
 }
 
-// The pool has no waiter, frsz bytes that blocks can take from its free areas
-// together, and maxsz in the largest block that it could give at once.
-static void check_free(ID mplid, SZ frsz, SZ maxsz, const char *where) {
+// The task wtsk is the first to wait for the pool (0: none waits). The pool has
+// frsz bytes that blocks can take from its free areas together, and maxsz in
+// the largest block that it could give at once.
+static void check_pool(ID mplid, ID wtsk, SZ frsz, SZ maxsz,
+                       const char *where) {
   T_RMPL state = {.wtsk = -1, .frsz = -1, .maxsz = -1};
   TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_mpl(mplid, &state), where);
-  TEST_ASSERT_EQUAL_MESSAGE(0, state.wtsk, where);
+  TEST_ASSERT_EQUAL_MESSAGE(wtsk, state.wtsk, where);
   TEST_ASSERT_EQUAL_MESSAGE(frsz, state.frsz, where);
   TEST_ASSERT_EQUAL_MESSAGE(maxsz, state.maxsz, where);
+}
+
+static void check_free(ID mplid, SZ frsz, SZ maxsz, const char *where) {
+  check_pool(mplid, 0, frsz, maxsz, where);
 }
 
 // Blocks of 1, 8, 24 and 100 bytes take areas of 16, 16, 32 and 112 bytes. The
@@ -132,8 +140,132 @@ memory_pool_hands_out_blocks_inside_buffer_and_merges_them_back(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
 }
 
+// A child that waits for a block. It outranks the case, so it waits before
+// test_spawn() returns and has run on before the call that ends its wait
+// returns: what the case reads then is what the child saw. The call has a time
+// limit, so that a wait that nothing ends fails an assert and does not hang the
+// suite.
+enum { CHILD_PRIORITY = 2, WAIT_LIMIT_MS = 2000 };
+_Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
+               "the child must run before its parent resumes");
+
+// The result of a call that has not returned.
+enum { RESULT_UNSET = 0x7fffffff };
+
+// The pointer that a call is given holds the address of s_no_block until a
+// block reaches it: a call that writes anything else to it, NULL included,
+// fails the check.
+static UB s_no_block;
+static ID s_mplid;
+static SZ s_asked;
+static void *s_block;
+static volatile INT s_result;
+static volatile BOOL s_interrupts_on;
+
+static void get_block_and_record(void *arg) {
+  (void)arg;
+  s_result = tk_get_mpl(s_mplid, s_asked, &s_block, WAIT_LIMIT_MS);
+  s_interrupts_on = test_irq_enabled();
+  test_checkpoint();
+}
+
+// Blocks of 56 bytes take areas of 64 bytes, so four of them take the pool.
+enum { HELD = 4, HELD_BYTES = 56 };
+_Static_assert((HELD_BYTES + UNIT) * HELD == POOL_BYTES,
+               "the blocks take the whole pool");
+
+// A pool with every block out, so that nothing is free, and a child that waits
+// for a block of asked bytes. Returns the child.
+static ID make_full_pool_and_start_waiting_child(SZ asked, void *block[HELD]) {
+  s_mplid = create_pool();
+  for (UINT i = 0; i < HELD; ++i) {
+    block[i] = NULL;
+    TEST_ASSERT_EQUAL(E_OK,
+                      tk_get_mpl(s_mplid, HELD_BYTES, &block[i], TMO_POL));
+  }
+  s_asked = asked;
+  s_result = RESULT_UNSET;
+  s_block = &s_no_block;
+  s_interrupts_on = FALSE;
+
+  const ID child = test_spawn(get_block_and_record, CHILD_PRIORITY, NULL);
+  T_RTSK waiting;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(child, &waiting));
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, waiting.tskstat);
+  TEST_ASSERT_EQUAL_HEX32(TTW_MPL, waiting.tskwait);
+  TEST_ASSERT_EQUAL(s_mplid, waiting.wid);
+  check_pool(s_mplid, child, 0, 0, "the child waits");
+  return child;
+}
+
+// The blocks that are still out go back, and the pool is one free area again.
+static void give_back_blocks_and_delete_pool(void *const block[HELD]) {
+  for (UINT i = 0; i < HELD; ++i) {
+    if (block[i] != NULL) {
+      TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(s_mplid, block[i]));
+    }
+  }
+  check_free(s_mplid, POOL_BYTES - UNIT, POOL_BYTES - UNIT,
+             "every block is back");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_mplid));
+}
+
+// What the child gets. It waits for asked bytes, and the blocks in back go back
+// in this order: the last one serves it, and the ones before leave it waiting.
+// It gets the block at the address of block[start], and the pool offers frsz
+// bytes after that, all in one area.
+static const struct {
+  const char *what;
+  SZ asked;
+  UINT back[2];
+  UINT backs;
+  UINT start;
+  SZ frsz;
+} SERVED[] = {
+    {"an area that is the size asked for", HELD_BYTES, {2}, 1, 2, 0},
+    // The rest of the area, 48 bytes, keeps a header of 8 bytes.
+    {"an area that is larger than the size asked for", 8, {2}, 1, 2, 40},
+    {"two areas that join to the size asked for", 120, {1, 2}, 2, 1, 0},
+};
+
+// The block that the child gets comes out of the area that went back, with
+// E_OK, and the child runs on with interrupts enabled. The child ends holding
+// the block, and the case gives it back.
+static void
+tk_get_mpl_returns_e_ok_and_block_of_released_area_to_waiting_task(void) {
+  for (UINT row = 0; row < sizeof(SERVED) / sizeof(SERVED[0]); ++row) {
+    const char *const what = SERVED[row].what;
+    void *block[HELD];
+    const ID child =
+        make_full_pool_and_start_waiting_child(SERVED[row].asked, block);
+    void *const expected = block[SERVED[row].start];
+
+    for (UINT n = 0; n < SERVED[row].backs; ++n) {
+      const UINT i = SERVED[row].back[n];
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpl(s_mplid, block[i]), what);
+      block[i] = NULL;
+      if (n + 1 < SERVED[row].backs) {
+        TEST_ASSERT_EQUAL_MESSAGE(RESULT_UNSET, s_result, what);
+        check_pool(s_mplid, child, HELD_BYTES, HELD_BYTES, what);
+      }
+    }
+
+    const INT result = s_result;
+    void *const got = s_block;
+    const BOOL interrupts_on = s_interrupts_on;
+    test_join_expect(row + 1); // The case counts the checkpoints of every row.
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, result, what);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(expected, got, what);
+    TEST_ASSERT_TRUE_MESSAGE(interrupts_on, what);
+    check_free(s_mplid, SERVED[row].frsz, SERVED[row].frsz, what);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpl(s_mplid, got), what);
+    give_back_blocks_and_delete_pool(block);
+  }
+}
+
 static const test_case_t s_cases[] = {
     CASE(memory_pool_hands_out_blocks_inside_buffer_and_merges_them_back),
+    CASE(tk_get_mpl_returns_e_ok_and_block_of_released_area_to_waiting_task),
 };
 
 TEST_SUITE_MAIN("variable-memory-pool", s_cases, 5000)
