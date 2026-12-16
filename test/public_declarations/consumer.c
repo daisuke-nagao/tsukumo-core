@@ -111,6 +111,13 @@ _Static_assert(_Generic(&tk_frsm_tsk, ER (*)(ID): 1, default: 0),
 _Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 _Static_assert(_Generic(&tk_get_tid, ID (*)(void): 1, default: 0),
                "tk_get_tid() must return ID and take no argument");
+_Static_assert(_Generic(&tk_ref_ver, ER (*)(T_RVER *): 1, default: 0),
+               "tk_ref_ver() must return ER and take a mutable packet");
+_Static_assert(sizeof(T_RVER) == 16 && offsetof(T_RVER, maker) == 0 &&
+                   offsetof(T_RVER, prid) == 2 &&
+                   offsetof(T_RVER, spver) == 4 &&
+                   offsetof(T_RVER, prver) == 6 && offsetof(T_RVER, prno) == 8,
+               "T_RVER layout changed");
 _Static_assert(_Generic(&tk_del_mtx, ER (*)(ID): 1, default: 0),
                "tk_del_mtx() must return ER and take an ID");
 _Static_assert(_Generic(&tk_loc_mtx, ER (*)(ID, TMO): 1, default: 0),

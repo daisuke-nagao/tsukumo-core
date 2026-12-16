@@ -7,6 +7,7 @@
 // The system state calls of kernel/system.c: tk_get_tid, tk_ref_ver,
 // tk_ref_sys, tk_rot_rdq, tk_dis_dsp and tk_ena_dsp.
 
+#include <string.h>
 #include <tk/tkernel.h>
 #include <unity.h>
 
@@ -28,6 +29,14 @@ static const context_t CONTEXTS[] = {
     {"an ISR", TRUE, TRUE},
     {"an ISR with interrupts on", TRUE, FALSE},
 };
+
+// A call made in a context leaves the interrupt state and the ISR state of
+// that context as they were. enabled and in_isr are read before host_leave().
+static void assert_context_kept(const context_t *context, BOOL enabled,
+                                BOOL in_isr) {
+  TEST_ASSERT_EQUAL_MESSAGE(!context->interrupts_off, enabled, context->name);
+  TEST_ASSERT_EQUAL_MESSAGE(context->in_isr, in_isr, context->name);
+}
 
 // The running task is the one that outranks nothing here, and a task that
 // outranks it is ready, so that the running task and the task chosen to run
@@ -69,8 +78,78 @@ test_tk_get_tid_returns_running_task_in_every_context_and_changes_nothing(
     host_leave(entered);
 
     TEST_ASSERT_EQUAL_INT_MESSAGE(running, tskid, context->name);
-    TEST_ASSERT_EQUAL_MESSAGE(!context->interrupts_off, enabled, context->name);
-    TEST_ASSERT_EQUAL_MESSAGE(context->in_isr, in_isr, context->name);
+    assert_context_kept(context, enabled, in_isr);
+    host_assert_unchanged(&before, context->name);
+  }
+}
+
+// Every byte of a packet is POISON before a call, and no field of a version
+// has that value, so a field that the call leaves alone fails its check.
+enum { POISON = 0xA5 };
+
+static void test_tk_ref_ver_reports_spec_version_3_00_and_zero_elsewhere(void) {
+  T_RVER ver;
+  memset(&ver, POISON, sizeof ver);
+
+  const ER ercd = tk_ref_ver(&ver);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, ercd);
+  TEST_ASSERT_EQUAL_HEX16(0x6300, ver.spver); // MAGIC 6 (uT-Kernel), Ver 3.00
+  TEST_ASSERT_EQUAL_HEX16(0, ver.maker);
+  TEST_ASSERT_EQUAL_HEX16(0, ver.prid);
+  TEST_ASSERT_EQUAL_HEX16(0, ver.prver);
+  TEST_ASSERT_EACH_EQUAL_HEX16(0, ver.prno, HOST_COUNT(ver.prno));
+}
+
+static void
+test_tk_ref_ver_returns_version_in_task_and_refuses_isr_with_e_ctx(void) {
+  make_running_task_with_a_better_one_ready();
+  for (UINT i = 0; i < HOST_COUNT(CONTEXTS); ++i) {
+    const context_t *context = &CONTEXTS[i];
+    T_RVER ver;
+    T_RVER untouched;
+    memset(&ver, POISON, sizeof ver);
+    memset(&untouched, POISON, sizeof untouched);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const host_context_t entered =
+        host_enter(context->in_isr, context->interrupts_off);
+    const ER ercd = tk_ref_ver(&ver);
+    const BOOL enabled = host_interrupts_enabled();
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(entered);
+
+    if (context->in_isr) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_CTX, ercd, context->name);
+      TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&untouched, &ver, sizeof ver,
+                                       context->name);
+    } else {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, ercd, context->name);
+      TEST_ASSERT_EQUAL_HEX16_MESSAGE(0x6300, ver.spver, context->name);
+    }
+    assert_context_kept(context, enabled, in_isr);
+    host_assert_unchanged(&before, context->name);
+  }
+}
+
+static void
+test_tk_ref_ver_refuses_null_packet_with_e_par_before_checking_context(void) {
+  make_running_task_with_a_better_one_ready();
+  for (UINT i = 0; i < HOST_COUNT(CONTEXTS); ++i) {
+    const context_t *context = &CONTEXTS[i];
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const host_context_t entered =
+        host_enter(context->in_isr, context->interrupts_off);
+    const ER ercd = tk_ref_ver(NULL);
+    const BOOL enabled = host_interrupts_enabled();
+    const BOOL in_isr = tkmc_in_isr();
+    host_leave(entered);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, ercd, context->name);
+    assert_context_kept(context, enabled, in_isr);
     host_assert_unchanged(&before, context->name);
   }
 }
@@ -81,4 +160,8 @@ void run_system_state_tests(void) {
   RUN_TEST(test_tk_get_tid_returns_zero_before_first_task);
   RUN_TEST(
       test_tk_get_tid_returns_running_task_in_every_context_and_changes_nothing);
+  RUN_TEST(test_tk_ref_ver_reports_spec_version_3_00_and_zero_elsewhere);
+  RUN_TEST(test_tk_ref_ver_returns_version_in_task_and_refuses_isr_with_e_ctx);
+  RUN_TEST(
+      test_tk_ref_ver_refuses_null_packet_with_e_par_before_checking_context);
 }

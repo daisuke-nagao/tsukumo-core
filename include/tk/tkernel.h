@@ -170,6 +170,19 @@ extern ER tk_chg_pri(ID tskid, PRI tskpri);
 
 extern ID tk_get_tid(void);
 
+// What tk_ref_ver returns. The kernel has no maker code, product ID, product
+// version or product number to report, so those fields are 0. spver holds
+// TK_SPECVER_MAGIC in bits 15 to 12 and TK_SPECVER in bits 11 to 0.
+typedef struct T_RVER {
+  UH maker;   /* Maker code */
+  UH prid;    /* Product ID */
+  UH spver;   /* Specification version */
+  UH prver;   /* Product version */
+  UH prno[4]; /* Product number */
+} T_RVER;
+
+extern ER tk_ref_ver(T_RVER *pk_rver);
+
 extern ER tk_set_utc(CONST SYSTIM *pk_tim);
 extern ER tk_set_tim(CONST SYSTIM *pk_tim);
 extern ER tk_get_utc(SYSTIM *pk_tim);
