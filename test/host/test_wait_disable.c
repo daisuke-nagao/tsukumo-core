@@ -854,6 +854,230 @@ static void test_tk_ref_tsk_does_not_keep_nodiswai_of_earlier_wait(void) {
   }
 }
 
+// What tk_dis_wai() does to a task that already waits. A task that waits for a
+// factor in the mask leaves the wait as after tk_rel_wai(), but with E_DISWAI:
+// it is ready (suspended, if it was waiting and suspended) and the call that it
+// waits in returns E_DISWAI. tk_dis_wai() returns what the task waits for
+// after that, so 0.
+
+// The mask has the factor of the wait, alone and among all the others: more
+// bits than the wait has still end it. The released task has the priority of
+// the caller, so it does not take the processor.
+static void
+test_tk_dis_wai_ends_wait_of_task_waiting_for_disabled_factor_with_e_diswai(
+    void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    const UW masks[] = {APIS[a].factor, all_factors()};
+    for (UINT m = 0; m < HOST_COUNT(masks); ++m) {
+      for (UINT l = 0; l < HOST_COUNT(WAIT_LIMITS); ++l) {
+        if (!limit_applies(&APIS[a], WAIT_LIMITS[l])) {
+          continue;
+        }
+        char label[96];
+        snprintf(label, sizeof(label), "%s, mask 0x%x, limit %d", APIS[a].name,
+                 (unsigned)masks[m], (int)WAIT_LIMITS[l]);
+        fresh(0);
+        other_task_waits(&APIS[a], WAIT_LIMITS[l]);
+        // No wait gives this cause, so a task that is not told shows.
+        host_tcb(s_other)->wupcause = E_SYS;
+        const UINT requests = host_write_count(HOST_MSIP);
+
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(s_other, masks[m]), label);
+
+        const T_RTSK state = host_refer(s_other);
+        TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, state.tskstat, label);
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(0, state.tskwait, label);
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(masks[m], state.waitmask, label);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(E_DISWAI, host_tcb(s_other)->wupcause,
+                                      label);
+        TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(s_self), next, label);
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(requests, host_write_count(HOST_MSIP),
+                                       label);
+        host_check_kernel_state();
+      }
+    }
+  }
+}
+
+// A task that waits for another factor than the ones disabled, or for an object
+// made with TA_NODISWAI, goes on waiting, and the call says what it waits for.
+static void
+test_tk_dis_wai_does_not_end_wait_for_other_factor_or_exempt_object(void) {
+  static const struct {
+    const char *name;
+    ATR objatr;
+    BOOL all_but_own; // Disables every factor but the one the task waits for.
+  } CASES[] = {
+      {"another factor", 0, TRUE},
+      {"an object made with TA_NODISWAI", TA_NODISWAI, FALSE},
+  };
+  for (UINT c = 0; c < HOST_COUNT(CASES); ++c) {
+    for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+      for (UINT l = 0; l < HOST_COUNT(WAIT_LIMITS); ++l) {
+        if ((CASES[c].objatr != 0 && !APIS[a].has_object) ||
+            !limit_applies(&APIS[a], WAIT_LIMITS[l])) {
+          continue;
+        }
+        char label[128];
+        snprintf(label, sizeof(label), "%s, %s, limit %d", APIS[a].name,
+                 CASES[c].name, (int)WAIT_LIMITS[l]);
+        fresh(CASES[c].objatr);
+        other_task_waits(&APIS[a], WAIT_LIMITS[l]);
+        host_tcb(s_other)->wupcause = E_SYS;
+        const UW mask = CASES[c].all_but_own ? all_factors() & ~APIS[a].factor
+                                             : APIS[a].factor;
+
+        TEST_ASSERT_EQUAL_INT_MESSAGE(APIS[a].factor, tk_dis_wai(s_other, mask),
+                                      label);
+
+        const T_RTSK state = host_refer(s_other);
+        TEST_ASSERT_EQUAL_HEX_MESSAGE(
+            TTS_WAI | (CASES[c].objatr != 0 ? TTS_NODISWAI : 0), state.tskstat,
+            label);
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(APIS[a].factor, state.tskwait, label);
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(mask, state.waitmask, label);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(E_SYS, host_tcb(s_other)->wupcause,
+                                      label);
+        host_check_kernel_state();
+      }
+    }
+  }
+}
+
+// A task that waits and is suspended is suspended after the release, and ready
+// once it is resumed.
+static void test_tk_dis_wai_leaves_released_task_suspended_if_it_was(void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    fresh(0);
+    other_task_waits(&APIS[a], HOST_WAIT_MS);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_sus_tsk(s_other), APIS[a].name);
+    host_tcb(s_other)->wupcause = E_SYS;
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(s_other, APIS[a].factor),
+                                  APIS[a].name);
+
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_SUS, host_refer(s_other).tskstat,
+                                  APIS[a].name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_DISWAI, host_tcb(s_other)->wupcause,
+                                  APIS[a].name);
+    host_check_kernel_state();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_rsm_tsk(s_other), APIS[a].name);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(s_other).tskstat,
+                                  APIS[a].name);
+  }
+}
+
+// A released task that outranks the caller takes the processor.
+static void
+test_tk_dis_wai_requests_switch_to_released_task_that_outranks_caller(void) {
+  fresh(0);
+  const ID urgent = host_make_task(HOST_HIGH_PRIORITY - 1);
+  host_set_current(urgent);
+  HOST_EXPECT_WAIT(tk_slp_tsk(TMO_FEVR));
+  host_set_current(s_self);
+  const UINT requests = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(urgent, TTW_SLP));
+
+  TEST_ASSERT_EQUAL_PTR(host_tcb(urgent), next);
+  TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
+  host_check_kernel_state();
+}
+
+// A task that leaves a wait without what it waited for may have held others
+// back. The wait that tk_dis_wai() ends is such a leave, as one that
+// tk_rel_wai() ends or a time limit is. The first waiter of a semaphore makes
+// the others wait even when the units would serve them.
+static void
+test_tk_dis_wai_serves_semaphore_waiters_held_back_by_released_task(void) {
+  fresh(0);
+  const ID semid =
+      tk_cre_sem(&(T_CSEM){.sematr = TA_TFIFO, .isemcnt = 1, .maxsem = 2});
+  TEST_ASSERT_GREATER_THAN(0, semid);
+  const ID behind = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(s_other);
+  HOST_EXPECT_WAIT(tk_wai_sem(semid, 2, TMO_FEVR));
+  host_set_current(behind);
+  HOST_EXPECT_WAIT(tk_wai_sem(semid, 1, TMO_FEVR));
+  host_set_current(s_self);
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, host_refer(behind).tskstat);
+  host_tcb(behind)->wupcause = E_SYS;
+
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(s_other, TTW_SEM));
+
+  TEST_ASSERT_EQUAL_HEX(TTS_RDY, host_refer(behind).tskstat);
+  TEST_ASSERT_EQUAL_INT(E_OK, host_tcb(behind)->wupcause);
+  T_RSEM sem;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_sem(semid, &sem));
+  TEST_ASSERT_EQUAL_INT(0, sem.semcnt);
+  host_check_kernel_state();
+}
+
+// The first sender of a message buffer makes the others wait even when their
+// messages would fit.
+static void
+test_tk_dis_wai_sends_messages_of_senders_held_back_by_released_sender(void) {
+  enum { RING_BYTES = 12, HEADER_BYTES = 4, LONG_BYTES = 4, SHORT_BYTES = 1 };
+  static UB ring[RING_BYTES];
+  static const UB long_message[LONG_BYTES] = {1, 2, 3, 4};
+  static const UB short_message[SHORT_BYTES] = {5};
+  fresh(0);
+  // A message takes its size, HEADER_BYTES, besides its own bytes: with one
+  // short message in the ring, 7 bytes are free, which hold another short
+  // message (5 bytes) and not a long one (8 bytes).
+  const ID mbfid = tk_cre_mbf(&(T_CMBF){.mbfatr = TA_TFIFO | TA_USERBUF,
+                                        .bufsz = RING_BYTES,
+                                        .maxmsz = LONG_BYTES,
+                                        .bufptr = ring});
+  TEST_ASSERT_GREATER_THAN(0, mbfid);
+  TEST_ASSERT_EQUAL_INT(E_OK,
+                        tk_snd_mbf(mbfid, short_message, SHORT_BYTES, TMO_POL));
+  const ID behind = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(s_other);
+  HOST_EXPECT_WAIT(tk_snd_mbf(mbfid, long_message, LONG_BYTES, TMO_FEVR));
+  host_set_current(behind);
+  HOST_EXPECT_WAIT(tk_snd_mbf(mbfid, short_message, SHORT_BYTES, TMO_FEVR));
+  host_set_current(s_self);
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, host_refer(behind).tskstat);
+  host_tcb(behind)->wupcause = E_SYS;
+
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(s_other, TTW_SMBF));
+
+  TEST_ASSERT_EQUAL_HEX(TTS_RDY, host_refer(behind).tskstat);
+  TEST_ASSERT_EQUAL_INT(E_OK, host_tcb(behind)->wupcause);
+  T_RMBF mbf;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_mbf(mbfid, &mbf));
+  TEST_ASSERT_EQUAL_INT(0, mbf.stsk);
+  TEST_ASSERT_EQUAL_INT(RING_BYTES - 2 * (HEADER_BYTES + SHORT_BYTES),
+                        mbf.frbufsz);
+  host_check_kernel_state();
+}
+
+// The first waiter of a TA_INHERIT mutex gives its priority to the holder. The
+// holder goes back to the next one when that waiter leaves, as it does when the
+// time limit of the waiter runs out or tk_rel_wai() ends the wait.
+static void
+test_tk_dis_wai_ends_priority_inheritance_of_released_mutex_waiter(void) {
+  host_reset();
+  const ID waiter = host_make_task(HOST_HIGH_PRIORITY - 1);
+  const ID caller = host_make_task(HOST_HIGH_PRIORITY);
+  const ID holder = host_make_task(HOST_LOW_PRIORITY);
+  const ID mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_INHERIT});
+  TEST_ASSERT_GREATER_THAN(0, mtxid);
+  host_set_current(holder);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_loc_mtx(mtxid, TMO_POL));
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_loc_mtx(mtxid, TMO_FEVR));
+  host_set_current(caller);
+  TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY - 1, host_refer(holder).tskpri);
+
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(waiter, TTW_MTX));
+
+  TEST_ASSERT_EQUAL_INT(HOST_LOW_PRIORITY, host_refer(holder).tskpri);
+  TEST_ASSERT_EQUAL_INT(HOST_LOW_PRIORITY, host_refer(holder).tskbpri);
+  host_check_kernel_state();
+}
+
 static ID create_semaphore(ATR attributes) {
   return tk_cre_sem(&(T_CSEM){.sematr = attributes, .isemcnt = 0, .maxsem = 1});
 }
@@ -930,5 +1154,15 @@ void run_wait_disable_tests(void) {
       test_tk_ref_tsk_reports_nodiswai_of_task_waiting_for_object_made_with_ta_nodiswai);
   RUN_TEST(test_tk_ref_tsk_reports_nodiswai_only_while_task_waits);
   RUN_TEST(test_tk_ref_tsk_does_not_keep_nodiswai_of_earlier_wait);
+  RUN_TEST(
+      test_tk_dis_wai_ends_wait_of_task_waiting_for_disabled_factor_with_e_diswai);
+  RUN_TEST(test_tk_dis_wai_does_not_end_wait_for_other_factor_or_exempt_object);
+  RUN_TEST(test_tk_dis_wai_leaves_released_task_suspended_if_it_was);
+  RUN_TEST(
+      test_tk_dis_wai_requests_switch_to_released_task_that_outranks_caller);
+  RUN_TEST(test_tk_dis_wai_serves_semaphore_waiters_held_back_by_released_task);
+  RUN_TEST(
+      test_tk_dis_wai_sends_messages_of_senders_held_back_by_released_sender);
+  RUN_TEST(test_tk_dis_wai_ends_priority_inheritance_of_released_mutex_waiter);
   RUN_TEST(test_object_creation_accepts_ta_nodiswai_with_other_attributes);
 }

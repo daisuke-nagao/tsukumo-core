@@ -178,7 +178,8 @@ static BOOL check_ptn(UINT flgptn, UINT waiptn, UINT wfmode) {
  * flag was not made with TA_NODISWAI. That check follows E_NOEXS and comes
  * before the single-waiter check (E_OBJ), the pattern and the poll: even a
  * pattern that is already set, a poll and a second task on a TA_WSGL flag are
- * refused, and nothing changes.
+ * refused, and nothing changes. A wait that tk_dis_wai() ends returns E_DISWAI
+ * too.
  *
  * Returns E_OBJ when a task already waits for a flag that allows one waiter
  * (TA_WSGL). That check too comes before the pattern: a set pattern does not

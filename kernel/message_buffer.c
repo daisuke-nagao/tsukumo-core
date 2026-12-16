@@ -260,7 +260,8 @@ static BOOL may_send_at_once(CONST MBFCB *mbfcb, INT msgsz) {
  *         buffer; E_DISWAI if the caller disabled TTW_SMBF with tk_dis_wai()
  *         and the buffer was not made with TA_NODISWAI, checked after that
  *         E_PAR, so a message that a waiting receiver would take, one that fits
- *         into the ring and a poll are refused too; E_TMOUT at once for
+ *         into the ring and a poll are refused too, and a wait that
+ *         tk_dis_wai() ends returns it as well; E_TMOUT at once for
  *         TMO_POL when the message would wait, or when tmout runs out; E_RLWAI
  *         after tk_rel_wai(); E_DLT when the buffer is deleted. Only E_OK sends
  *         the message, and a refusal changes nothing.
@@ -362,7 +363,8 @@ static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
  *         TMO_FEVR; E_CTX as for tk_snd_mbf(); E_NOEXS; E_DISWAI if the caller
  *         disabled TTW_RMBF with tk_dis_wai() and the buffer was not made with
  *         TA_NODISWAI, so a message in the ring, one that a waiting sender
- *         would give and a poll are refused too; E_TMOUT at once for TMO_POL
+ *         would give and a poll are refused too, and a wait that tk_dis_wai()
+ *         ends returns it as well; E_TMOUT at once for TMO_POL
  *         when there is no message, or when tmout runs out; E_RLWAI after
  *         tk_rel_wai(); E_DLT when the buffer is deleted. Only a message that
  *         was received writes msg, and a refusal changes nothing.

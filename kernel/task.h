@@ -182,12 +182,13 @@ extern void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end);
 // ready queue once. A task that is also suspended (TTS_WAS) becomes suspended
 // (TTS_SUS) instead, on no queue, and is not ready until it is resumed. The
 // caller owns the rest: what the wait was for (units of a semaphore, a flag
-// pattern, a message), and the scheduling. Two exceptions, for a task that
-// leaves with E_TMOUT or E_RLWAI: a semaphore waiter took no units, so the
-// waiters behind it are served here (tkmc_sem_serve_waiters()), and a message
-// buffer sender sent nothing, so the messages of the senders behind it are
-// sent here (tkmc_mbf_send_waiting_messages()). Either may end the wait of
-// more tasks. Interrupts must be disabled.
+// pattern, a message), and the scheduling. Three exceptions, for a task that
+// leaves with E_TMOUT, E_RLWAI or E_DISWAI: a semaphore waiter took no units,
+// so the waiters behind it are served here (tkmc_sem_serve_waiters()), a
+// message buffer sender sent nothing, so the messages of the senders behind it
+// are sent here (tkmc_mbf_send_waiting_messages()), and a mutex waiter no
+// longer lifts the holder (tkmc_mtx_wait_left()). The first two may end the
+// wait of more tasks. Interrupts must be disabled.
 extern void tkmc_complete_wait(TCB *tcb, ER cause);
 // Called only by idle, with interrupts disabled until after the possible WFI.
 extern BOOL tkmc_idle_can_halt(void);

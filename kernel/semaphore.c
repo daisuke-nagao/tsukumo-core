@@ -152,7 +152,7 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
  * E_DISWAI if the caller disabled TTW_SEM with tk_dis_wai() and the semaphore
  * was not made with TA_NODISWAI: checked after E_PAR for the count, so a
  * request that could succeed at once, or poll, is refused and nothing is
- * changed.
+ * changed. A wait that tk_dis_wai() ends returns E_DISWAI too.
  */
 ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
   // Validate parameters: semid must be within valid range, cnt positive,
@@ -297,9 +297,9 @@ ER tk_sig_sem(ID semid, INT cnt) {
 
 /*
  * See semaphore.h. Also called when a waiter leaves without its units (its
- * time limit, tk_rel_wai()): under TA_FIRST it may have held back the waiters
- * behind it. Not under TA_CNT: the walk would find nothing, as every request
- * the units covered was served when they were signalled (see
+ * time limit, tk_rel_wai(), tk_dis_wai()): under TA_FIRST it may have held
+ * back the waiters behind it. Not under TA_CNT: the walk would find nothing,
+ * as every request the units covered was served when they were signalled (see
  * tkmc_complete_wait()).
  */
 void tkmc_sem_serve_waiters(SEMCB *semcb) {

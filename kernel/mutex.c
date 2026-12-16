@@ -269,7 +269,8 @@ ER tk_del_mtx(ID mtxid) {
  *         looked at (see tk_wai_sem()); E_NOEXS; E_DISWAI if the caller
  *         disabled TTW_MTX with tk_dis_wai() and the mutex was not made with
  *         TA_NODISWAI, checked before E_ILUSE, so a free mutex and a poll are
- *         refused too; E_ILUSE when the caller holds the mutex already, or its
+ *         refused too, and a wait that tk_dis_wai() ends returns it as well;
+ *         E_ILUSE when the caller holds the mutex already, or its
  *         base priority is above the ceiling of a TA_CEILING mutex (also for
  *         TMO_POL); E_TMOUT for a poll of a held mutex or a limit that ran
  *         out; E_RLWAI; E_DLT. A refusal changes nothing.

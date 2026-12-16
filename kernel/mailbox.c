@@ -326,7 +326,8 @@ ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg) {
  * Returns E_DISWAI if the caller disabled TTW_MBX with tk_dis_wai() and the
  * mailbox was not made with TA_NODISWAI. That check follows E_NOEXS and comes
  * before the message is looked at: even a queued message and a poll are
- * refused, and nothing is changed.
+ * refused, and nothing is changed. A wait that tk_dis_wai() ends returns
+ * E_DISWAI too.
  */
 ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
   if (!tkmc_id_in_range(mbxid, CFN_MAX_MBXID)) {

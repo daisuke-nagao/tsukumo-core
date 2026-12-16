@@ -359,15 +359,23 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
   }
 }
 
+// Whether a task that leaves a wait with cause goes without what it waited for,
+// while the object stays: its time limit ran out, or tk_rel_wai() or
+// tk_dis_wai() ended the wait. Not E_OK, which is a task that got it, and not
+// E_DLT, which is an object that goes with every waiter.
+static BOOL leaves_unserved(ER cause) {
+  return cause == E_TMOUT || cause == E_RLWAI || cause == E_DISWAI;
+}
+
 /*
  * End the wait of a task and make it ready, or suspended if it was waiting and
  * suspended (see task.h).
  *
  * Every way a wait ends goes through here: the time limit, a signal or a set,
- * a delete, tk_rel_wai(), tk_wup_tsk(). The task must leave every queue the
- * wait put it on at the moment the wait ends. If it stayed on the wait queue
- * of an object, a signal that comes before the task runs again would find it
- * there and make it ready a second time.
+ * a delete, tk_rel_wai(), tk_dis_wai(), tk_wup_tsk(). The task must leave every
+ * queue the wait put it on at the moment the wait ends. If it stayed on the
+ * wait queue of an object, a signal that comes before the task runs again would
+ * find it there and make it ready a second time.
  *
  * Whether the task is on the timer queue is told by its head being on a queue,
  * not by delay_ticks: a wait for ever has none, and the timer handler sets the
@@ -375,11 +383,12 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
  */
 void tkmc_complete_wait(TCB *tcb, ER cause) {
   const UINT tskwait = tcb->tskwait;
+  const BOOL unserved = leaves_unserved(cause);
   // The message buffer of which the task is the first sender, if it leaves
   // without its message sent, looked at before it leaves the queue (see
   // below).
   MBFCB *first_of = NULL;
-  if (tskwait == TTW_SMBF && (cause == E_TMOUT || cause == E_RLWAI)) {
+  if (tskwait == TTW_SMBF && unserved) {
     MBFCB *mbfcb = tcb->winfo.message_buffer.mbfcb;
     if (mbfcb->send_queue.next == &tcb->winfo.wait_queue) {
       first_of = mbfcb;
@@ -414,7 +423,7 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   // them at once, tk_sig_sem() serves every request they cover), so a waiter
   // that leaves frees nobody, and the walk would only cost time in the timer
   // interrupt, as long as the wait queue.
-  if (tskwait == TTW_SEM && (cause == E_TMOUT || cause == E_RLWAI)) {
+  if (tskwait == TTW_SEM && unserved) {
     SEMCB *semcb = tcb->winfo.semaphore.semcb;
     if ((semcb->sematr & TA_CNT) == 0) {
       tkmc_sem_serve_waiters(semcb);
@@ -437,7 +446,7 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   // A mutex waiter that leaves without the mutex no longer lifts the holder.
   // Not after E_OK: the waiter is the new holder. Not after E_DLT: the mutex
   // is being deleted, and tk_del_mtx() looks after the holder.
-  if (tskwait == TTW_MTX && (cause == E_TMOUT || cause == E_RLWAI)) {
+  if (tskwait == TTW_MTX && unserved) {
     tkmc_mtx_wait_left(tcb->winfo.mutex.mtxcb);
   }
 }
@@ -1162,7 +1171,10 @@ static const UW VALID_WAITMASK =
  * @brief Disable the waits of a task for the wait factors in waitmask.
  *
  * The factors are added to those that earlier calls disabled, until
- * tk_ena_wai() clears them all.
+ * tk_ena_wai() clears them all. A task that waits for one of them leaves the
+ * wait with E_DISWAI, as after tk_rel_wai() with E_RLWAI: it is ready, or
+ * suspended if it was also suspended, and the waiters it held back go on. A
+ * wait for an object made with TA_NODISWAI is not ended.
  *
  * The specification's context table marks the task-independent portion ×. An
  * ISR gets E_CTX after the arguments are checked, as for tk_chg_pri().
@@ -1170,11 +1182,11 @@ static const UW VALID_WAITMASK =
  * @param tskid The task, or TSK_SELF from a task.
  * @param waitmask The factors: TTW_xxx and TTX_SVC, or'd.
  * @return What the task waits for after the call, in the bits of tskwait of
- *         tk_ref_tsk(), 0 if it does not wait. Otherwise E_ID for an ID out of
- *         range, and for TSK_SELF from an ISR or before the first task; E_PAR
- *         for a bit that is not a wait factor of the header or TTX_SVC; E_CTX
- *         in an ISR; E_NOEXS. They are checked in this order. A refusal
- *         changes nothing.
+ *         tk_ref_tsk(): 0 if it does not wait, and for a task that this call
+ *         released. Otherwise E_ID for an ID out of range, and for TSK_SELF
+ *         from an ISR or before the first task; E_PAR for a bit that is not a
+ *         wait factor of the header or TTX_SVC; E_CTX in an ISR; E_NOEXS. They
+ *         are checked in this order. A refusal changes nothing.
  */
 INT tk_dis_wai(ID tskid, UW waitmask) {
   const ER idcheck = check_tskid_or_self(tskid);
@@ -1196,6 +1208,11 @@ INT tk_dis_wai(ID tskid, UW waitmask) {
     return E_NOEXS;
   }
   tcb->waitmask |= waitmask;
+  if (tkmc_is_waiting(tcb) && (tcb->tskwait & waitmask) != 0 &&
+      !tcb->nodiswai) {
+    tkmc_complete_wait(tcb, E_DISWAI);
+    tkmc_dispatch_if_needed();
+  }
   const INT tskwait = tkmc_is_waiting(tcb) ? (INT)tcb->tskwait : 0;
   EI(intsts);
   return tskwait;

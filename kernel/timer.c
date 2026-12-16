@@ -276,7 +276,8 @@ void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr) {
  * - E_CTX if interrupts are disabled, no current task exists, or execution is
  *   in an ISR, even for dlytm == 0. Nothing is changed. See tk_slp_tsk().
  * - E_DISWAI if the caller disabled TTW_DLY with tk_dis_wai(), even for
- *   dlytm == 0. The check follows E_CTX, and nothing is changed.
+ *   dlytm == 0. The check follows E_CTX, and nothing is changed. A delay that
+ *   tk_dis_wai() ends returns E_DISWAI too.
  */
 ER tk_dly_tsk(RELTIM dlytm) {
   UINT intsts;
@@ -328,7 +329,8 @@ ER tk_dly_tsk(RELTIM dlytm) {
  *   handler that has turned interrupts on.
  * - E_DISWAI if the caller disabled TTW_SLP with tk_dis_wai(), even when a
  *   wakeup is queued, and even for TMO_POL. The check follows E_PAR and E_CTX,
- *   and nothing is changed: the queued wakeup stays.
+ *   and nothing is changed: the queued wakeup stays. A sleep that tk_dis_wai()
+ *   ends returns E_DISWAI too.
  */
 ER tk_slp_tsk(TMO tmout) {
   if (tmout < TMO_FEVR) {
