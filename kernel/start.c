@@ -173,9 +173,20 @@ static void clear_bss(void) {
  *
  * Returns:
  * - The saved stack pointer of the next task to run: the address of the frame
- *   the trap exit restores. The trap entries move it into sp as it is.
+ *   the trap exit restores. The trap entries move it into sp as it is. While
+ *   dispatch is disabled, sp itself: the interrupted task goes on.
  */
 void *schedule(void *sp) {
+  /*
+   * A switch that was asked for before tk_dis_dsp() can still be pending: a
+   * call made with interrupts disabled asks for it, and the trap that serves
+   * it comes when they are enabled again, which may be after tk_dis_dsp(). The
+   * trap entries have cleared the request, and tk_ena_dsp() asks again.
+   */
+  if (tkmc_dispatch_disabled) {
+    return sp;
+  }
+
   /* Save the stack pointer of the current task. */
   TCB *tmp = current;
   tmp->sp = sp;

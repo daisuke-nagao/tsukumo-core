@@ -444,6 +444,34 @@ tk_dis_dsp_holds_back_task_that_alarm_handler_makes_ready_until_tk_ena_dsp(
   TEST_ASSERT_EQUAL(E_OK, tk_del_alm(almid));
 }
 
+// A call made with interrupts disabled asks for a switch, and the trap that
+// makes it comes when interrupts are enabled again. Here tk_dis_dsp() runs in
+// between, so dispatch is disabled when the trap comes, and the switch is not
+// made: the case goes on until tk_ena_dsp().
+static void tk_dis_dsp_holds_back_switch_asked_for_before_it(void) {
+  s_woke = FALSE;
+  const ID sleeper = test_spawn(sleep_until_woken, BETTER_THAN_CASE, NULL);
+  const UINT state_asleep = test_task_state(sleeper);
+  UINT intsts;
+
+  DI(intsts);
+  const ER woken = tk_wup_tsk(sleeper);
+  const ER disabled = tk_dis_dsp();
+  EI(intsts);
+  const BOOL woke_in_window = s_woke;
+  const UINT state_in_window = test_task_state(sleeper);
+  const ER enabled = tk_ena_dsp();
+  const BOOL woke_after_enable = s_woke;
+
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, state_asleep);
+  TEST_ASSERT_EQUAL(E_OK, woken);
+  TEST_ASSERT_EQUAL(E_OK, disabled);
+  TEST_ASSERT_FALSE(woke_in_window);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, state_in_window);
+  TEST_ASSERT_EQUAL(E_OK, enabled);
+  TEST_ASSERT_TRUE(woke_after_enable);
+}
+
 // The peer waits behind the case at its priority. The rotation puts the case
 // behind the peer, and the switch to the peer waits for tk_ena_dsp().
 static void tk_rot_rdq_holds_back_switch_until_tk_ena_dsp(void) {
@@ -583,6 +611,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_dis_dsp_holds_back_task_that_timer_makes_ready_until_tk_ena_dsp),
     CASE(
         tk_dis_dsp_holds_back_task_that_alarm_handler_makes_ready_until_tk_ena_dsp),
+    CASE(tk_dis_dsp_holds_back_switch_asked_for_before_it),
     CASE(tk_rot_rdq_holds_back_switch_until_tk_ena_dsp),
     CASE(tk_dis_dsp_makes_wait_calls_return_e_ctx_until_tk_ena_dsp),
     CASE(
