@@ -1168,6 +1168,221 @@ static void test_tk_get_mpl_takes_the_smallest_free_area_that_fits(void) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// A model of the pool.
+
+// The model lists the areas of a pool in the order of their addresses and
+// applies the rules of the pool to the list: a request takes the smallest free
+// area that holds it (the lowest of equals), a free rest of 16 bytes or more is
+// split off and a smaller one stays with the block, and a block that goes back
+// merges with the free areas next to it.
+typedef struct {
+  SZ offset; // From the start of the buffer
+  SZ size;   // Header included
+  BOOL used;
+} model_area_t;
+
+typedef struct {
+  model_area_t areas[POOL_BYTES / SMALLEST_POOL];
+  UINT count;
+} model_t;
+
+static void model_init(model_t *model) {
+  model->areas[0] = (model_area_t){.offset = 0, .size = POOL_BYTES};
+  model->count = 1;
+}
+
+static SZ model_size_for(SZ blksz) {
+  return UNIT + (blksz + UNIT - 1) / UNIT * UNIT;
+}
+
+// The index of the smallest free area of at least `size` bytes, or -1.
+static int model_best(const model_t *model, SZ size) {
+  int best = -1;
+  for (UINT i = 0; i < model->count; ++i) {
+    const model_area_t *area = &model->areas[i];
+    if (!area->used && area->size >= size &&
+        (best < 0 || area->size < model->areas[best].size)) {
+      best = (int)i;
+    }
+  }
+  return best;
+}
+
+static int model_first(const model_t *model, SZ size) {
+  for (UINT i = 0; i < model->count; ++i) {
+    if (!model->areas[i].used && model->areas[i].size >= size) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+static void model_remove(model_t *model, UINT i) {
+  memmove(&model->areas[i], &model->areas[i + 1],
+          (model->count - i - 1) * sizeof model->areas[0]);
+  --model->count;
+}
+
+static void model_take(model_t *model, UINT i, SZ size) {
+  model_area_t *area = &model->areas[i];
+  const SZ rest = area->size - size;
+  if (rest >= SMALLEST_POOL) {
+    memmove(&model->areas[i + 2], &model->areas[i + 1],
+            (model->count - i - 1) * sizeof model->areas[0]);
+    ++model->count;
+    model->areas[i + 1] =
+        (model_area_t){.offset = area->offset + size, .size = rest};
+    area->size = size;
+  }
+  area->used = TRUE;
+}
+
+static UINT model_find_offset(const model_t *model, SZ offset) {
+  for (UINT i = 0; i < model->count; ++i) {
+    if (model->areas[i].offset == offset) {
+      return i;
+    }
+  }
+  TEST_FAIL_MESSAGE("a block that is no area of the model");
+  return 0;
+}
+
+static void model_give_back(model_t *model, UINT i) {
+  model->areas[i].used = FALSE;
+  if (i + 1 < model->count && !model->areas[i + 1].used) {
+    model->areas[i].size += model->areas[i + 1].size;
+    model_remove(model, i + 1);
+  }
+  if (i > 0 && !model->areas[i - 1].used) {
+    model->areas[i - 1].size += model->areas[i].size;
+    model_remove(model, i);
+  }
+}
+
+static void model_free_sizes(const model_t *model, SZ *frsz, SZ *maxsz) {
+  *frsz = 0;
+  *maxsz = 0;
+  for (UINT i = 0; i < model->count; ++i) {
+    if (!model->areas[i].used) {
+      const SZ block_bytes = model->areas[i].size - UNIT;
+      *frsz += block_bytes;
+      if (block_bytes > *maxsz) {
+        *maxsz = block_bytes;
+      }
+    }
+  }
+}
+
+typedef struct {
+  block_t block;
+  SZ offset; // Of the area, from the start of the buffer
+} held_t;
+
+// Runs of requests and returns, of sizes and in an order that a small generator
+// picks (the same runs every time), on a pool of 256 bytes. Every call gives
+// the result, the block address and the free sizes that the model gives; a
+// block that is out keeps what its task wrote; and once every block is back,
+// the pool is one free area again. The runs must have met each rule: a request
+// that finds no room, a rest too small to split off, a smallest area that is
+// not the first that fits, and a block that goes back next to a free area on
+// one side, on the other, and on both.
+static void test_tk_get_mpl_and_tk_rel_mpl_follow_a_model_of_the_areas(void) {
+  enum { RUNS = 30, STEPS = 150, MAX_HELD = POOL_BYTES / SMALLEST_POOL };
+  UINT refused = 0;
+  UINT absorbed = 0;
+  UINT not_first_fit = 0;
+  UINT merged_before = 0;
+  UINT merged_after = 0;
+  UINT merged_both = 0;
+
+  for (UINT run = 0; run < RUNS; ++run) {
+    host_reset();
+    host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+    fill_buffers();
+    const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+    model_t model;
+    model_init(&model);
+    held_t held[MAX_HELD];
+    UINT held_count = 0;
+    UINT seed = run + 1;
+
+    for (UINT step = 0; step < STEPS; ++step) {
+      // The low bits of this generator repeat after a few hundred steps.
+      const BOOL take =
+          held_count == 0 || (host_next_random(&seed) >> 8) % 5 < 3;
+      if (take) {
+        const SZ blksz = 1 + (SZ)((host_next_random(&seed) >> 8) % 56);
+        const SZ size = model_size_for(blksz);
+        const int best = model_best(&model, size);
+        void *blk = &s_unwritten;
+        const ER result = tk_get_mpl(mplid, blksz, &blk, TMO_POL);
+        if (best < 0) {
+          TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, result, "a request with no room");
+          TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, blk,
+                                        "a request with no room");
+          ++refused;
+        } else {
+          const SZ offset = model.areas[best].offset;
+          TEST_ASSERT_EQUAL_MESSAGE(E_OK, result, "a request with room");
+          TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0] + offset + UNIT, blk,
+                                        "the area of a request");
+          not_first_fit += model_first(&model, size) != best;
+          absorbed += model.areas[best].size > size &&
+                      model.areas[best].size - size < SMALLEST_POOL;
+          model_take(&model, (UINT)best, size);
+          held[held_count] =
+              (held_t){.block = {.start = blk,
+                                 .bytes = blksz,
+                                 .fill = (unsigned char)(1 + step % 255)},
+                       .offset = offset};
+          fill_block(&held[held_count].block);
+          ++held_count;
+        }
+      } else {
+        const UINT k = (host_next_random(&seed) >> 8) % held_count;
+        const UINT i = model_find_offset(&model, held[k].offset);
+        const BOOL before = i > 0 && !model.areas[i - 1].used;
+        const BOOL after = i + 1 < model.count && !model.areas[i + 1].used;
+        merged_before += before && !after;
+        merged_after += after && !before;
+        merged_both += before && after;
+        TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_mpl(mplid, held[k].block.start),
+                                  "a block that is out");
+        model_give_back(&model, i);
+        held[k] = held[--held_count];
+      }
+
+      for (UINT k = 0; k < held_count; ++k) {
+        TEST_ASSERT_TRUE_MESSAGE(is_filled(&held[k].block),
+                                 "a block was written while it was out");
+      }
+      SZ frsz = 0;
+      SZ maxsz = 0;
+      model_free_sizes(&model, &frsz, &maxsz);
+      check_state(mplid, &s_extended_info, 0, frsz, maxsz, "after a step");
+      host_check_kernel_state();
+    }
+
+    while (held_count > 0) {
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_OK, tk_rel_mpl(mplid, held[--held_count].block.start),
+          "a block that is out");
+    }
+    check_state(mplid, &s_extended_info, 0, POOL_BYTES - UNIT,
+                POOL_BYTES - UNIT, "the pool with every block back");
+    host_check_kernel_state();
+  }
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, refused, "requests with no room");
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, absorbed, "rests that were too small");
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, not_first_fit, "smaller areas behind");
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, merged_before,
+                                   "merges with the area before");
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, merged_after,
+                                   "merges with the area after");
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, merged_both, "merges with both areas");
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -1199,4 +1414,5 @@ void run_variable_memory_pool_tests(void) {
       test_tk_rel_mpl_refuses_an_address_after_bytes_that_look_like_a_header);
   RUN_TEST(test_tk_rel_mpl_allows_task_di_and_keeps_interrupts_off);
   RUN_TEST(test_tk_get_mpl_takes_the_smallest_free_area_that_fits);
+  RUN_TEST(test_tk_get_mpl_and_tk_rel_mpl_follow_a_model_of_the_areas);
 }
