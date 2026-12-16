@@ -489,6 +489,7 @@ add_test_suite(task-priority SOURCES suites/task_priority.c)
 add_test_suite(task-create SOURCES suites/task_create.c)
 add_test_suite(task-terminate SOURCES suites/task_terminate.c)
 add_test_suite(task-suspend SOURCES suites/task_suspend.c)
+add_test_suite(task-event SOURCES suites/task_event.c)
 add_test_suite(timer-wrap SOURCES suites/timer_wrap.c)
 # tk_set_utc()/tk_get_utc()/tk_set_tim()/tk_get_tim()/tk_get_otm(); the wrap of
 # tkmc_timer_handler() runs the calls in a real interrupt handler.
@@ -778,6 +779,9 @@ if(QEMU_EXECUTABLE)
     tk_stp_alm
     tkmc_almcbs)
 
+  # kernel/task_event.c
+  list(APPEND unused_module_symbols tk_sig_tev tk_wai_tev)
+
   # kernel/intctl.c, and tk_ret_int of kernel/asm/rv32/ret_int.S, which refers
   # to it. The hooks that start.S calls (tkmc_prepare_external_interrupt,
   # tkmc_finish_external_interrupt and tkmc_invalid_ret_int) are listed: start.S
@@ -829,7 +833,8 @@ if(QEMU_EXECUTABLE)
       "-DSYMBOLS=tk_cre_flg;tkmc_flgcbs;tkmc_mbxcbs" -DREQUIRED=tk_cre_tsk -P
       ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
   # The same control for each module that the suite above does not link: the
-  # suite of the module has the module's API and table in its ELF.
+  # suite of the module has the module's API in its ELF, and its table if it has
+  # one.
   foreach(
     control IN
     ITEMS
@@ -838,6 +843,7 @@ if(QEMU_EXECUTABLE)
       "mutex|tk_cre_mtx;tkmc_mtxcbs"
       "cyclic|tk_cre_cyc;tkmc_cyccbs"
       "alarm|tk_cre_alm;tkmc_almcbs"
+      "task-event|tk_sig_tev;tk_wai_tev"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"
   )
     string(REPLACE "|" ";" control "${control}")
