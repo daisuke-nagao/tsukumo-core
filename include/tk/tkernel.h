@@ -103,6 +103,7 @@ extern "C" {
 #define TTW_EV6 0x00200000 /**< Waiting for Task Event #6 */
 #define TTW_EV7 0x00400000 /**< Waiting for Task Event #7 */
 #define TTW_EV8 0x00800000 /**< Waiting for Task Event #8 */
+#define TTX_SVC 0x80000000 /**< Extended SVC calls; not a wait (tk_dis_wai) */
 
 #define TWF_ANDW 0x00   /* AND wait */
 #define TWF_ORW 0x01    /* OR wait */
@@ -146,8 +147,13 @@ extern ER tk_sus_tsk(ID tskid);
 extern ER tk_rsm_tsk(ID tskid);
 extern ER tk_frsm_tsk(ID tskid);
 
-// What tk_ref_tsk returns. The kernel has no wait disabling, task exception or
-// task event, so waitmask, texmask and tskevent are 0.
+// tk_dis_wai returns what the task waits for after the call, in the bits of
+// tskwait of tk_ref_tsk (0 if it does not wait), or an error code.
+extern INT tk_dis_wai(ID tskid, UW waitmask);
+extern ER tk_ena_wai(ID tskid);
+
+// What tk_ref_tsk returns. The kernel has no task exception or task event, so
+// texmask and tskevent are 0.
 typedef struct T_RTSK {
   void *exinf;   /* Extended information */
   PRI tskpri;    /* Current priority */

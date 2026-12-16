@@ -1,0 +1,298 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// tk_dis_wai() and tk_ena_wai(): the wait factors that a task may not wait for.
+
+#include <stdio.h>
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "context.h"
+#include "fakes.h"
+
+// Where a call is made: whether the ISR state is set and whether interrupts are
+// off, as host_enter() takes them. "An ISR, interrupts on" is a handler that
+// has turned them on again.
+typedef struct {
+  const char *name;
+  BOOL in_isr;
+  BOOL interrupts_off;
+} context_t;
+
+static const context_t CONTEXTS[] = {
+    {"a task", FALSE, FALSE},
+    {"a task inside DI()", FALSE, TRUE},
+    {"an ISR", TRUE, TRUE},
+    {"an ISR with interrupts on", TRUE, FALSE},
+};
+
+// A call made in a context leaves the interrupt state and the ISR state of
+// that context as they were. enabled and in_isr are read before host_leave().
+static void assert_context_kept(const context_t *context, BOOL enabled,
+                                BOOL in_isr) {
+  TEST_ASSERT_EQUAL_MESSAGE(!context->interrupts_off, enabled, context->name);
+  TEST_ASSERT_EQUAL_MESSAGE(context->in_isr, in_isr, context->name);
+}
+
+// Every wait factor of the header, and TTX_SVC, which is not a wait but is one
+// of the bits tk_dis_wai() takes.
+static const UW FACTORS[] = {TTW_SLP, TTW_DLY,  TTW_SEM,  TTW_FLG, TTW_MBX,
+                             TTW_MTX, TTW_SMBF, TTW_RMBF, TTW_MPF, TTW_MPL,
+                             TTW_EV1, TTW_EV2,  TTW_EV3,  TTW_EV4, TTW_EV5,
+                             TTW_EV6, TTW_EV7,  TTW_EV8,  TTX_SVC};
+
+static UW all_factors(void) {
+  UW all = 0;
+  for (UINT i = 0; i < HOST_COUNT(FACTORS); ++i) {
+    all |= FACTORS[i];
+  }
+  return all;
+}
+
+static void
+test_tk_dis_wai_adds_factors_to_wait_mask_of_task_that_does_not_wait(void) {
+  const ID running = host_make_task(HOST_HIGH_PRIORITY);
+  const ID ready = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(running);
+
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(ready, TTW_SEM));
+  TEST_ASSERT_EQUAL_UINT32(TTW_SEM, host_refer(ready).waitmask);
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(ready, TTW_FLG | TTX_SVC));
+  TEST_ASSERT_EQUAL_UINT32(TTW_SEM | TTW_FLG | TTX_SVC,
+                           host_refer(ready).waitmask);
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(ready, TTW_SEM));
+  TEST_ASSERT_EQUAL_UINT32(TTW_SEM | TTW_FLG | TTX_SVC,
+                           host_refer(ready).waitmask);
+  TEST_ASSERT_EQUAL_UINT32(0, host_refer(running).waitmask);
+  host_check_kernel_state();
+}
+
+// A task that waits for another factor than the ones disabled goes on waiting,
+// and the call says what it waits for.
+static void
+test_tk_dis_wai_sets_wait_mask_of_task_in_each_state_and_returns_its_wait(
+    void) {
+  const host_scene_t scene = host_build_scene(HOST_CALLER_TASK);
+  static const struct {
+    const char *name;
+    host_target_t target;
+    UW tskwait;
+  } TARGETS[] = {
+      {"the running task", HOST_TARGET_RUNNING, 0},
+      {"a ready task", HOST_TARGET_READY, 0},
+      {"a task that sleeps", HOST_TARGET_WAITING, TTW_SLP},
+      {"a dormant task", HOST_TARGET_DORMANT, 0},
+  };
+  for (UINT i = 0; i < HOST_COUNT(TARGETS); ++i) {
+    const ID tskid = host_target_id(&scene, TARGETS[i].target, 0);
+    const UINT tskstat = host_refer(tskid).tskstat;
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(TARGETS[i].tskwait,
+                                  tk_dis_wai(tskid, TTW_SEM | TTW_FLG),
+                                  TARGETS[i].name);
+
+    const T_RTSK after = host_refer(tskid);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(TTW_SEM | TTW_FLG, after.waitmask,
+                                     TARGETS[i].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(tskstat, after.tskstat, TARGETS[i].name);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(TARGETS[i].tskwait, after.tskwait,
+                                     TARGETS[i].name);
+  }
+  host_check_kernel_state();
+}
+
+static void test_tk_dis_wai_accepts_each_wait_factor_and_ttx_svc(void) {
+  for (UINT i = 0; i < HOST_COUNT(FACTORS); ++i) {
+    host_reset();
+    const ID running = host_make_task(HOST_HIGH_PRIORITY);
+    const ID other = host_make_task(HOST_HIGH_PRIORITY);
+    host_set_current(running);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, tk_dis_wai(other, FACTORS[i]), "result");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(FACTORS[i], host_refer(other).waitmask,
+                                     "waitmask");
+  }
+}
+
+static void test_tk_dis_wai_accepts_all_factors_together_and_none(void) {
+  const ID running = host_make_task(HOST_HIGH_PRIORITY);
+  const ID other = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(running);
+
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(other, 0));
+  TEST_ASSERT_EQUAL_UINT32(0, host_refer(other).waitmask);
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(other, all_factors()));
+  TEST_ASSERT_EQUAL_UINT32(all_factors(), host_refer(other).waitmask);
+}
+
+static void
+test_tk_dis_wai_refuses_undefined_bit_with_e_par_and_changes_nothing(void) {
+  static const struct {
+    const char *name;
+    UW waitmask;
+  } MASKS[] = {
+      {"reserved TTW_CAL", 0x00000400},
+      {"reserved TTW_ACP", 0x00000800},
+      {"reserved TTW_RDV", 0x00001000},
+      {"bit 15", 0x00008000},
+      {"bit 24", 0x01000000},
+      {"bit 30", 0x40000000},
+      {"every bit", 0xffffffff},
+      {"a defined factor and an undefined bit", TTW_SEM | 0x00008000},
+  };
+  const ID running = host_make_task(HOST_HIGH_PRIORITY);
+  const ID other = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(running);
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(other, TTW_FLG));
+  for (UINT i = 0; i < HOST_COUNT(MASKS); ++i) {
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_PAR, tk_dis_wai(other, MASKS[i].waitmask),
+                                  MASKS[i].name);
+
+    host_assert_unchanged(&before, MASKS[i].name);
+  }
+  TEST_ASSERT_EQUAL_UINT32(TTW_FLG, host_refer(other).waitmask);
+}
+
+static void test_tk_ena_wai_clears_every_disabled_factor(void) {
+  const ID running = host_make_task(HOST_HIGH_PRIORITY);
+  const ID other = host_make_task(HOST_HIGH_PRIORITY);
+  const ID bystander = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(running);
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(other, TTW_SEM | TTW_MTX | TTX_SVC));
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(bystander, TTW_FLG));
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_wai(other));
+
+  TEST_ASSERT_EQUAL_UINT32(0, host_refer(other).waitmask);
+  TEST_ASSERT_EQUAL_UINT32(TTW_FLG, host_refer(bystander).waitmask);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_wai(other));
+  TEST_ASSERT_EQUAL_UINT32(0, host_refer(other).waitmask);
+}
+
+static void test_tk_dis_wai_and_tk_ena_wai_name_caller_for_tsk_self(void) {
+  const ID running = host_make_task(HOST_HIGH_PRIORITY);
+  const ID other = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(running);
+
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, TTW_DLY));
+  TEST_ASSERT_EQUAL_UINT32(TTW_DLY, host_refer(running).waitmask);
+  TEST_ASSERT_EQUAL_UINT32(0, host_refer(other).waitmask);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_wai(TSK_SELF));
+  TEST_ASSERT_EQUAL_UINT32(0, host_refer(running).waitmask);
+}
+
+// What a call returns in each context, by the order of the checks: E_ID, then
+// E_PAR, then E_CTX for an ISR (the specification's context table marks the
+// task-independent portion ×), then E_NOEXS.
+static void
+test_tk_dis_wai_and_tk_ena_wai_check_in_order_in_every_context(void) {
+  enum { MISSING = 2 }; // Only task 1 exists.
+  static const struct {
+    const char *name;
+    ID tskid;
+    UW waitmask;
+    ER in_task;
+    ER in_isr;
+  } CALLS[] = {
+      {"an ID out of range", -1, TTW_SEM, E_ID, E_ID},
+      {"an ID above the range", CFN_MAX_TSKID + 1, TTW_SEM, E_ID, E_ID},
+      {"an ID out of range and a bad mask", -1, 0x8000, E_ID, E_ID},
+      {"a bad mask and a missing task", MISSING, 0x8000, E_PAR, E_PAR},
+      {"a missing task", MISSING, TTW_SEM, E_NOEXS, E_CTX},
+      {"a task", 1, TTW_SEM, 0, E_CTX},
+      {"TSK_SELF", TSK_SELF, TTW_SEM, 0, E_ID},
+  };
+  for (UINT c = 0; c < HOST_COUNT(CONTEXTS); ++c) {
+    const context_t *context = &CONTEXTS[c];
+    for (UINT i = 0; i < HOST_COUNT(CALLS); ++i) {
+      host_reset();
+      host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+      char label[96];
+      snprintf(label, sizeof(label), "%s, %s", context->name, CALLS[i].name);
+      const ER expected = context->in_isr ? CALLS[i].in_isr : CALLS[i].in_task;
+      host_snapshot_t before;
+      host_take_snapshot(&before);
+
+      const host_context_t entered =
+          host_enter(context->in_isr, context->interrupts_off);
+      const INT dis = tk_dis_wai(CALLS[i].tskid, CALLS[i].waitmask);
+      const BOOL enabled = host_interrupts_enabled();
+      const BOOL in_isr = tkmc_in_isr();
+      host_leave(entered);
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(expected, dis, label);
+      assert_context_kept(context, enabled, in_isr);
+      if (expected != 0) {
+        host_assert_unchanged(&before, label);
+      }
+    }
+  }
+}
+
+static void
+test_tk_ena_wai_checks_id_and_context_and_changes_nothing_on_refusal(void) {
+  enum { MISSING = 2 }; // Only task 1 exists.
+  static const struct {
+    const char *name;
+    ID tskid;
+    ER in_task;
+    ER in_isr;
+  } CALLS[] = {
+      {"an ID out of range", -1, E_ID, E_ID},
+      {"an ID above the range", CFN_MAX_TSKID + 1, E_ID, E_ID},
+      {"a missing task", MISSING, E_NOEXS, E_CTX},
+      {"a task", 1, E_OK, E_CTX},
+      {"TSK_SELF", TSK_SELF, E_OK, E_ID},
+  };
+  for (UINT c = 0; c < HOST_COUNT(CONTEXTS); ++c) {
+    const context_t *context = &CONTEXTS[c];
+    for (UINT i = 0; i < HOST_COUNT(CALLS); ++i) {
+      host_reset();
+      host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+      TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, TTW_SEM));
+      char label[96];
+      snprintf(label, sizeof(label), "%s, %s", context->name, CALLS[i].name);
+      const ER expected = context->in_isr ? CALLS[i].in_isr : CALLS[i].in_task;
+      host_snapshot_t before;
+      host_take_snapshot(&before);
+
+      const host_context_t entered =
+          host_enter(context->in_isr, context->interrupts_off);
+      const ER ercd = tk_ena_wai(CALLS[i].tskid);
+      const BOOL enabled = host_interrupts_enabled();
+      const BOOL in_isr = tkmc_in_isr();
+      host_leave(entered);
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(expected, ercd, label);
+      assert_context_kept(context, enabled, in_isr);
+      if (expected != E_OK) {
+        host_assert_unchanged(&before, label);
+      }
+    }
+  }
+}
+
+void run_wait_disable_tests(void) {
+  UnitySetTestFile(__FILE__);
+  RUN_TEST(
+      test_tk_dis_wai_adds_factors_to_wait_mask_of_task_that_does_not_wait);
+  RUN_TEST(
+      test_tk_dis_wai_sets_wait_mask_of_task_in_each_state_and_returns_its_wait);
+  RUN_TEST(test_tk_dis_wai_accepts_each_wait_factor_and_ttx_svc);
+  RUN_TEST(test_tk_dis_wai_accepts_all_factors_together_and_none);
+  RUN_TEST(
+      test_tk_dis_wai_refuses_undefined_bit_with_e_par_and_changes_nothing);
+  RUN_TEST(test_tk_ena_wai_clears_every_disabled_factor);
+  RUN_TEST(test_tk_dis_wai_and_tk_ena_wai_name_caller_for_tsk_self);
+  RUN_TEST(test_tk_dis_wai_and_tk_ena_wai_check_in_order_in_every_context);
+  RUN_TEST(
+      test_tk_ena_wai_checks_id_and_context_and_changes_nothing_on_refusal);
+}

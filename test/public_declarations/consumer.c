@@ -108,6 +108,11 @@ _Static_assert(_Generic(&tk_rsm_tsk, ER (*)(ID): 1, default: 0),
                "tk_rsm_tsk() must return ER and take an ID");
 _Static_assert(_Generic(&tk_frsm_tsk, ER (*)(ID): 1, default: 0),
                "tk_frsm_tsk() must return ER and take an ID");
+_Static_assert(_Generic(&tk_dis_wai, INT (*)(ID, UW): 1, default: 0),
+               "tk_dis_wai() must return INT and take an ID and a wait mask");
+_Static_assert(_Generic(&tk_ena_wai, ER (*)(ID): 1, default: 0),
+               "tk_ena_wai() must return ER and take an ID");
+_Static_assert(TTX_SVC == 0x80000000U, "TTX_SVC changed");
 _Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 _Static_assert(_Generic(&tk_get_tid, ID (*)(void): 1, default: 0),
                "tk_get_tid() must return ID and take no argument");

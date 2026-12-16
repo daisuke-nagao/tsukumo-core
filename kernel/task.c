@@ -83,6 +83,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->wupcause = E_OK;
   tcb->wupcnt = 0;
   tcb->suscnt = 0;
+  tcb->waitmask = 0;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
@@ -1022,10 +1023,11 @@ ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
  * @brief Refer to the state of a task.
  *
  * Writes into pk_rtsk the state the packet T_RTSK describes. suscnt is the
- * number of forced-wait requests, 0 unless the task is suspended. The kernel
- * has no wait disabling, task exception or task event, so waitmask, texmask and
- * tskevent are 0. tskwait and wid are 0 unless the task waits (TTS_WAI, or
- * TTS_WAS for one that is also suspended), and wupcnt is 0 for a dormant task.
+ * number of forced-wait requests, 0 unless the task is suspended. waitmask is
+ * what tk_dis_wai() disabled. The kernel has no task exception or task event,
+ * so texmask and tskevent are 0. tskwait and wid are 0 unless the task waits
+ * (TTS_WAI, or TTS_WAS for one that is also suspended), and wupcnt is 0 for a
+ * dormant task.
  * An ISR that asks about the task it interrupted gets
  * TTS_RUN, even if that task has called a wait call that asked for the switch
  * and is not yet switched out (see tk_wup_tsk()), but not when the task is
@@ -1070,7 +1072,7 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->wid = waits ? tcb->wid : 0;
   pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;
   pk_rtsk->suscnt = (INT)tcb->suscnt;
-  pk_rtsk->waitmask = 0;
+  pk_rtsk->waitmask = tcb->waitmask;
   pk_rtsk->texmask = 0;
   pk_rtsk->tskevent = 0;
   EI(intsts);
@@ -1138,6 +1140,88 @@ ER tk_chg_pri(ID tskid, PRI tskpri) {
   }
   tkmc_mtx_waiter_priority_changed(tcb);
   tkmc_dispatch_if_needed();
+  EI(intsts);
+  return E_OK;
+}
+
+// The bits tk_dis_wai() takes: the wait factors of the header, and TTX_SVC. The
+// reserved factors (TTW_CAL, TTW_ACP, TTW_RDV) are not among them: no call of
+// this kernel waits for them.
+static const UW VALID_WAITMASK =
+    TTW_SLP | TTW_DLY | TTW_SEM | TTW_FLG | TTW_MBX | TTW_MTX | TTW_SMBF |
+    TTW_RMBF | TTW_MPF | TTW_MPL | TTW_EV1 | TTW_EV2 | TTW_EV3 | TTW_EV4 |
+    TTW_EV5 | TTW_EV6 | TTW_EV7 | TTW_EV8 | TTX_SVC;
+
+/**
+ * @brief Disable the waits of a task for the wait factors in waitmask.
+ *
+ * The factors are added to those that earlier calls disabled, until
+ * tk_ena_wai() clears them all.
+ *
+ * The specification's context table marks the task-independent portion ×. An
+ * ISR gets E_CTX after the arguments are checked, as for tk_chg_pri().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param waitmask The factors: TTW_xxx and TTX_SVC, or'd.
+ * @return What the task waits for after the call, in the bits of tskwait of
+ *         tk_ref_tsk(), 0 if it does not wait. Otherwise E_ID for an ID out of
+ *         range, and for TSK_SELF from an ISR or before the first task; E_PAR
+ *         for a bit that is not a wait factor of the header or TTX_SVC; E_CTX
+ *         in an ISR; E_NOEXS. They are checked in this order. A refusal
+ *         changes nothing.
+ */
+INT tk_dis_wai(ID tskid, UW waitmask) {
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if ((waitmask & ~VALID_WAITMASK) != 0) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  if (tcb->tskstat == TTS_NOEXS) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  tcb->waitmask |= waitmask;
+  const INT tskwait = tkmc_is_waiting(tcb) ? (INT)tcb->tskwait : 0;
+  EI(intsts);
+  return tskwait;
+}
+
+/**
+ * @brief Enable the waits of a task: clear every factor tk_dis_wai() disabled.
+ *
+ * The checks and the context are those of tk_dis_wai().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_CTX in an ISR; E_NOEXS. They are checked in
+ *         this order. A refusal changes nothing.
+ */
+ER tk_ena_wai(ID tskid) {
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  if (tcb->tskstat == TTS_NOEXS) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  tcb->waitmask = 0;
   EI(intsts);
   return E_OK;
 }

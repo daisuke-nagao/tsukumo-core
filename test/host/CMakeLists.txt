@@ -90,6 +90,7 @@ add_executable(
   test_timer.c
   test_wait.c
   test_wait_context.c
+  test_wait_disable.c
   ${PROJECT_SOURCE_DIR}/test/memset_matrix.c)
 target_link_libraries(host-tests PRIVATE kernel-host unity::framework)
 target_compile_options(host-tests PRIVATE -Wno-macro-redefined
