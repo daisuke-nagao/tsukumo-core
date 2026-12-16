@@ -13,6 +13,7 @@
 #include <unity.h>
 
 #include "fakes.h"
+#include "timer.h"
 
 enum { LEVEL_A = 3, LEVEL_B = 6, LEVEL_C = 9 };
 
@@ -40,14 +41,14 @@ static T_RTSK refer(ID tskid) {
 }
 
 // What a task that has ended looks like: dormant, at the priority of
-// tk_cre_tsk(), waiting for nothing.
-static void assert_dormant(ID tskid, PRI itskpri) {
+// tk_cre_tsk(), waiting for nothing. where names the case in a failure.
+static void assert_dormant(ID tskid, PRI itskpri, const char *where) {
   const T_RTSK state = refer(tskid);
-  TEST_ASSERT_EQUAL_UINT(TTS_DMT, state.tskstat);
-  TEST_ASSERT_EQUAL_INT(itskpri, state.tskpri);
-  TEST_ASSERT_EQUAL_INT(itskpri, state.tskbpri);
-  TEST_ASSERT_EQUAL_UINT32(0, state.tskwait);
-  TEST_ASSERT_EQUAL_INT(0, state.wid);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_DMT, state.tskstat, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(itskpri, state.tskpri, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(itskpri, state.tskbpri, where);
+  TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, state.tskwait, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, state.wid, where);
 }
 
 // The entry of a deleted task goes back to the table: a table that was full has
@@ -234,7 +235,7 @@ static void test_tk_ter_tsk_makes_ready_task_dormant_and_startable(void) {
   const UINT requests = host_write_count(HOST_MSIP);
 
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(target));
-  assert_dormant(target, LEVEL_C);
+  assert_dormant(target, LEVEL_C, "a ready task that ended");
   TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
   TEST_ASSERT_EQUAL_PTR(host_tcb(caller), next);
   host_disarm_wait();
@@ -290,7 +291,7 @@ test_tk_ter_tsk_without_current_task_picks_no_next_and_requests_no_switch(
   const UINT requests = host_write_count(HOST_MSIP);
 
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(target));
-  assert_dormant(target, LEVEL_B);
+  assert_dormant(target, LEVEL_B, "before the first task");
   TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
   TEST_ASSERT_NULL(next);
   host_check_kernel_state();
@@ -303,12 +304,12 @@ static void test_tk_ter_tsk_cancels_time_limit_of_waiting_task(void) {
   host_set_current(host_make_task(LEVEL_B));
 
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(target));
-  assert_dormant(target, HOST_HIGH_PRIORITY);
+  assert_dormant(target, HOST_HIGH_PRIORITY, "after the call");
   TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_timer_queue));
   host_check_kernel_state();
 
   host_tick(10);
-  assert_dormant(target, HOST_HIGH_PRIORITY);
+  assert_dormant(target, HOST_HIGH_PRIORITY, "after the time limit");
   host_check_kernel_state();
 }
 
@@ -345,11 +346,16 @@ static ID lock_as(PRI prio, ID mtxid) {
   return tskid;
 }
 
+// The task waits for the mutex, and is the running task.
+static void wait_with(ID tskid, ID mtxid) {
+  host_set_current(tskid);
+  HOST_EXPECT_WAIT(tk_loc_mtx(mtxid, TMO_FEVR));
+}
+
 // A new task that waits for the mutex, and is the running task.
 static ID wait_as(PRI prio, ID mtxid) {
   const ID tskid = host_make_task(prio);
-  host_set_current(tskid);
-  HOST_EXPECT_WAIT(tk_loc_mtx(mtxid, TMO_FEVR));
+  wait_with(tskid, mtxid);
   return tskid;
 }
 
@@ -377,7 +383,7 @@ static void test_tk_ter_tsk_unlocks_every_mutex_task_holds(void) {
   host_tcb(inherit_waiter)->wupcause = E_SYS;
 
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(target));
-  assert_dormant(target, LEVEL_C);
+  assert_dormant(target, LEVEL_C, "a task that held mutexes");
   TEST_ASSERT_EQUAL_INT(fifo_waiter, refer_mutex(fifo).htsk);
   TEST_ASSERT_EQUAL_INT(0, refer_mutex(fifo).wtsk);
   TEST_ASSERT_EQUAL_INT(0, refer_mutex(free_one).htsk);
@@ -406,6 +412,270 @@ static void test_tk_ter_tsk_switches_to_waiter_that_takes_mutex(void) {
   host_check_kernel_state();
 }
 
+// The calls below that wait keep the addresses of these buffers, and a task
+// that woke up (only a failing kernel lets one) would write to them after the
+// call that set them up has returned: they are not locals.
+static unsigned char s_bytes[4];
+static unsigned char s_ring[12];
+static T_MSG *s_received;
+static UINT s_flag_pattern;
+
+static ID create_semaphore(ATR sematr, INT isemcnt) {
+  const ID semid = tk_cre_sem(&(T_CSEM){
+      .exinf = NULL, .sematr = sematr, .isemcnt = isemcnt, .maxsem = 4});
+  TEST_ASSERT_GREATER_THAN(0, semid);
+  return semid;
+}
+
+// A message in the ring takes this many bytes besides its size.
+enum { MESSAGE_OVERHEAD = 4 };
+
+// A message buffer for messages of up to 4 bytes. A ring of bufsz bytes keeps
+// them; with bufsz 0 a message goes from a sender to a receiver and is not
+// kept.
+static ID create_message_buffer(SZ bufsz) {
+  const ID mbfid = tk_cre_mbf(&(T_CMBF){.exinf = NULL,
+                                        .mbfatr = TA_TFIFO | TA_USERBUF,
+                                        .bufsz = bufsz,
+                                        .maxmsz = sizeof(s_bytes),
+                                        .bufptr = bufsz == 0 ? NULL : s_ring});
+  TEST_ASSERT_GREATER_THAN(0, mbfid);
+  return mbfid;
+}
+
+// What the tasks of the next test wait for. A call that waits on one of these
+// finds nothing to take: no unit, flag, message or mutex, and no room in the
+// ring.
+typedef struct {
+  ID semid, flgid, mbxid;
+  ID full_mbfid;  // Has no room for a message of 4 bytes
+  ID empty_mbfid; // Keeps no message, and has no ring
+  ID mtxid;       // Locked by another task
+} wait_objects_t;
+
+// The running task afterwards is the one that locked the mutex and sent the
+// message.
+static wait_objects_t make_wait_objects(void) {
+  const host_objects_t basic = host_make_objects();
+  const wait_objects_t objects = {
+      .semid = basic.semid,
+      .flgid = basic.flgid,
+      .mbxid = basic.mbxid,
+      .full_mbfid = create_message_buffer(sizeof(s_ring)),
+      .empty_mbfid = create_message_buffer(0),
+      .mtxid = create_mutex(TA_TFIFO),
+  };
+  lock_as(LEVEL_C, objects.mtxid);
+  // 5 of the 12 bytes are taken. The 7 that are left hold a message of 1 byte,
+  // and not one of 4 bytes, which needs 8.
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(objects.full_mbfid, s_bytes, 1, TMO_POL));
+  return objects;
+}
+
+static void wait_to_sleep(const wait_objects_t *objects, TMO tmout) {
+  (void)objects;
+  HOST_EXPECT_WAIT(tk_slp_tsk(tmout));
+}
+
+static void wait_to_delay(const wait_objects_t *objects, TMO tmout) {
+  (void)objects;
+  HOST_EXPECT_WAIT(tk_dly_tsk((RELTIM)tmout));
+}
+
+static void wait_for_a_unit(const wait_objects_t *objects, TMO tmout) {
+  HOST_EXPECT_WAIT(tk_wai_sem(objects->semid, 1, tmout));
+}
+
+static void wait_for_a_flag(const wait_objects_t *objects, TMO tmout) {
+  HOST_EXPECT_WAIT(
+      tk_wai_flg(objects->flgid, 1, TWF_ORW, &s_flag_pattern, tmout));
+}
+
+static void wait_for_a_message(const wait_objects_t *objects, TMO tmout) {
+  HOST_EXPECT_WAIT(tk_rcv_mbx(objects->mbxid, &s_received, tmout));
+}
+
+static void wait_to_send(const wait_objects_t *objects, TMO tmout) {
+  HOST_EXPECT_WAIT(tk_snd_mbf(objects->full_mbfid, s_bytes, 4, tmout));
+}
+
+static void wait_to_receive(const wait_objects_t *objects, TMO tmout) {
+  HOST_EXPECT_WAIT(tk_rcv_mbf(objects->empty_mbfid, s_bytes, tmout));
+}
+
+static void wait_for_the_mutex(const wait_objects_t *objects, TMO tmout) {
+  HOST_EXPECT_WAIT(tk_loc_mtx(objects->mtxid, tmout));
+}
+
+// Whatever the task waits for, it leaves the wait for good: dormant at the
+// priority of tk_cre_tsk(), on no queue of the object and not on the timer
+// queue, so that the time limit passing does not make it ready.
+static void test_tk_ter_tsk_ends_every_kind_of_wait(void) {
+  static const struct {
+    const char *name;
+    void (*wait)(const wait_objects_t *, TMO);
+    UINT tskwait;     // What tk_ref_tsk() reports during the wait
+    BOOL needs_limit; // The call has no wait for ever
+  } kinds[] = {
+      {"tk_slp_tsk", wait_to_sleep, TTW_SLP, FALSE},
+      {"tk_dly_tsk", wait_to_delay, TTW_DLY, TRUE},
+      {"tk_wai_sem", wait_for_a_unit, TTW_SEM, FALSE},
+      {"tk_wai_flg", wait_for_a_flag, TTW_FLG, FALSE},
+      {"tk_rcv_mbx", wait_for_a_message, TTW_MBX, FALSE},
+      {"tk_snd_mbf", wait_to_send, TTW_SMBF, FALSE},
+      {"tk_rcv_mbf", wait_to_receive, TTW_RMBF, FALSE},
+      {"tk_loc_mtx", wait_for_the_mutex, TTW_MTX, FALSE},
+  };
+  static const TMO limits[] = {TMO_FEVR, HOST_WAIT_MS};
+  for (UINT i = 0; i < HOST_COUNT(kinds); ++i) {
+    for (UINT j = 0; j < HOST_COUNT(limits); ++j) {
+      if (limits[j] == TMO_FEVR && kinds[i].needs_limit) {
+        continue;
+      }
+      char where[64];
+      snprintf(where, sizeof(where), "%s, %s", kinds[i].name,
+               limits[j] == TMO_FEVR ? "no time limit" : "a time limit");
+
+      host_reset();
+      const wait_objects_t objects = make_wait_objects();
+      const ID waiter = host_make_task(LEVEL_B);
+      const ID caller = host_make_task(LEVEL_A);
+      host_set_current(waiter);
+      kinds[i].wait(&objects, limits[j]);
+      host_set_current(caller);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(kinds[i].tskwait, refer(waiter).tskwait,
+                                       where);
+
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ter_tsk(waiter), where);
+      assert_dormant(waiter, LEVEL_B, where);
+      host_check_kernel_state();
+
+      host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+      assert_dormant(waiter, LEVEL_B, where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// A new task that waits for count units of the semaphore, and is the running
+// task.
+static ID wait_for_units(PRI prio, ID semid, INT count) {
+  const ID tskid = host_make_task(prio);
+  host_set_current(tskid);
+  HOST_EXPECT_WAIT(tk_wai_sem(semid, count, TMO_FEVR));
+  return tskid;
+}
+
+// A new task that waits to send a message of size bytes, and is the running
+// task.
+static ID send_as(PRI prio, ID mbfid, INT size) {
+  const ID tskid = host_make_task(prio);
+  host_set_current(tskid);
+  HOST_EXPECT_WAIT(tk_snd_mbf(mbfid, s_bytes, size, TMO_FEVR));
+  return tskid;
+}
+
+// A waiter whose request the units do not cover holds back the waiters behind
+// it (TA_FIRST). When it ends, they go on as when it leaves by tk_rel_wai(),
+// and one that outranks the caller takes the processor.
+static void
+test_tk_ter_tsk_serves_semaphore_waiters_held_back_by_ended_task(void) {
+  const ID semid = create_semaphore(TA_TFIFO | TA_FIRST, 1);
+  const ID big = wait_for_units(LEVEL_B, semid, 3);
+  const ID small = wait_for_units(LEVEL_A, semid, 1);
+  host_set_current(host_make_task(LEVEL_C));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(small)->tskstat);
+  host_tcb(small)->wupcause = E_SYS;
+  host_arm_wait();
+  const UINT requests = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(big));
+  assert_dormant(big, LEVEL_B, "the waiter that held others back");
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, host_tcb(small)->tskstat);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(small)->wupcause);
+  T_RSEM state;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_sem(semid, &state));
+  TEST_ASSERT_EQUAL_INT(0, state.semcnt);
+  TEST_ASSERT_EQUAL_INT(0, state.wtsk);
+  TEST_ASSERT_EQUAL_PTR(host_tcb(small), next);
+  TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
+  host_disarm_wait();
+  host_check_kernel_state();
+}
+
+// The first sender of a message buffer, whose message does not fit, holds back
+// the senders behind it. When it ends, their messages go into the ring.
+static void
+test_tk_ter_tsk_sends_messages_held_back_by_ended_first_sender(void) {
+  const ID mbfid = create_message_buffer(sizeof(s_ring));
+  host_set_current(host_make_task(LEVEL_A));
+  TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(mbfid, s_bytes, 1, TMO_POL));
+  // 7 bytes are left: a message of 4 bytes does not fit, one of 1 byte does.
+  const ID big = send_as(LEVEL_B, mbfid, 4);
+  const ID small = send_as(LEVEL_C, mbfid, 1);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+  T_RMBF state;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &state));
+  TEST_ASSERT_EQUAL_INT(big, state.stsk);
+  const SZ free_before = state.frbufsz;
+  host_tcb(small)->wupcause = E_SYS;
+
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(big));
+  assert_dormant(big, LEVEL_B, "the first sender");
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mbf(mbfid, &state));
+  TEST_ASSERT_EQUAL_INT(0, state.stsk);
+  TEST_ASSERT_EQUAL_UINT(free_before - (1 + MESSAGE_OVERHEAD), state.frbufsz);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, host_tcb(small)->tskstat);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(small)->wupcause);
+  host_check_kernel_state();
+}
+
+// A waiter that ends no longer lends its priority to the holder of the mutex.
+static void test_tk_ter_tsk_takes_back_priority_that_mutex_waiter_lent(void) {
+  const ID mtxid = create_mutex(TA_INHERIT);
+  const ID holder = lock_as(LEVEL_C, mtxid);
+  const ID waiter = wait_as(LEVEL_A, mtxid);
+  host_set_current(host_make_task(LEVEL_B));
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, refer(holder).tskpri);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(waiter));
+  assert_dormant(waiter, LEVEL_A, "the waiter that lent its priority");
+  const T_RTSK state = refer(holder);
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskbpri);
+  TEST_ASSERT_EQUAL_INT(holder, refer_mutex(mtxid).htsk);
+  TEST_ASSERT_EQUAL_INT(0, refer_mutex(mtxid).wtsk);
+  host_check_kernel_state();
+}
+
+// Two tasks wait for the mutexes that the other holds, and neither goes on.
+// Ending one gives its mutex to the other. The other no longer holds a
+// priority that the ended task lent through the second mutex.
+static void test_tk_ter_tsk_breaks_deadlock_of_two_mutexes(void) {
+  const ID first = create_mutex(TA_INHERIT);
+  const ID second = create_mutex(TA_INHERIT);
+  const ID stuck = lock_as(LEVEL_A, first);
+  const ID other = lock_as(LEVEL_C, second);
+  wait_with(stuck, second);
+  wait_with(other, first);
+  host_set_current(host_make_task(LEVEL_B));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(other)->tskstat);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, refer(other).tskpri);
+  host_tcb(other)->wupcause = E_SYS;
+
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(stuck));
+  assert_dormant(stuck, LEVEL_A, "the task that ended");
+  const T_RTSK state = refer(other);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, state.tskstat);
+  TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskpri);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(other)->wupcause);
+  TEST_ASSERT_EQUAL_INT(other, refer_mutex(first).htsk);
+  TEST_ASSERT_EQUAL_INT(0, refer_mutex(first).wtsk);
+  TEST_ASSERT_EQUAL_INT(other, refer_mutex(second).htsk);
+  TEST_ASSERT_EQUAL_INT(0, refer_mutex(second).wtsk);
+  host_check_kernel_state();
+}
+
 void run_task_terminate_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_del_tsk_gives_table_entry_back_to_tk_cre_tsk);
@@ -420,4 +690,9 @@ void run_task_terminate_tests(void) {
   RUN_TEST(test_tk_ter_tsk_does_not_return_semaphore_units_task_took);
   RUN_TEST(test_tk_ter_tsk_unlocks_every_mutex_task_holds);
   RUN_TEST(test_tk_ter_tsk_switches_to_waiter_that_takes_mutex);
+  RUN_TEST(test_tk_ter_tsk_ends_every_kind_of_wait);
+  RUN_TEST(test_tk_ter_tsk_serves_semaphore_waiters_held_back_by_ended_task);
+  RUN_TEST(test_tk_ter_tsk_sends_messages_held_back_by_ended_first_sender);
+  RUN_TEST(test_tk_ter_tsk_takes_back_priority_that_mutex_waiter_lent);
+  RUN_TEST(test_tk_ter_tsk_breaks_deadlock_of_two_mutexes);
 }
