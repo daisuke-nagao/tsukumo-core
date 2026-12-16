@@ -272,12 +272,8 @@ static BOOL would_be_first(const MPLCB *mplcb, const TCB *caller) {
   return (mplcb->mplatr & TA_TPRI) != 0 && caller->tskpri < first->tskpri;
 }
 
-// Gives free areas to the waiting tasks, the first waiter first, for as long as
-// the request of the first waiter fits. A waiter behind one whose request does
-// not fit stays, though its own request would fit: the first waiter has the
-// first claim on memory. Returns whether a task was served. Interrupts must be
-// disabled.
-static BOOL serve_waiters(MPLCB *mplcb) {
+// See variable_memory_pool.h.
+BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb) {
   BOOL served = FALSE;
   while (!tkmc_list_empty(&mplcb->wait_queue)) {
     TCB *const waiter =
@@ -355,8 +351,8 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
       EI(intsts);
       return E_TMOUT;
     }
-    current->winfo.variable_memory_pool =
-        (VariableMemoryPoolInfo){.p_blk = p_blk, .blksz = blksz};
+    current->winfo.variable_memory_pool = (VariableMemoryPoolInfo){
+        .p_blk = p_blk, .blksz = blksz, .mplcb = mplcb};
     tkmc_insert_waiter(&mplcb->wait_queue, current,
                        (mplcb->mplatr & TA_TPRI) != 0);
     tkmc_start_wait(tmout, TTW_MPL, mplid, mplcb->mplatr);
@@ -439,7 +435,7 @@ ER tk_rel_mpl(ID mplid, void *blk) {
     previous->size += area->size;
   }
 
-  if (serve_waiters(mplcb)) {
+  if (tkmc_mpl_serve_waiters(mplcb)) {
     tkmc_dispatch_if_needed();
   }
 

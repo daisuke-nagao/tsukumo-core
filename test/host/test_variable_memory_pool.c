@@ -2035,6 +2035,138 @@ test_tk_rel_mpl_gives_a_block_to_a_suspended_waiter_and_keeps_it_suspended(
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// A first waiter that leaves a pool without a block.
+
+// The first waiter holds the others back, so when it leaves without a block,
+// the waiter behind it gets its turn: it takes the free memory if its request
+// fits, and so do the waiters after it, one after the other, until a request
+// does not fit. The first waiter leaves in each way that a wait ends without a
+// block: its time limit runs out, tk_rel_wai(), tk_ter_tsk() and tk_dis_wai().
+// The caller holds a block of 120 bytes, so a free area of 128 bytes is left
+// (the pool has 256), and four tasks wait for 200, 40, 56 and 100 bytes, which
+// need areas of 208, 48, 64 and 112 bytes: only the first request does not fit.
+static void
+test_tk_get_mpl_first_waiter_that_leaves_lets_the_next_waiters_take_the_free_memory(
+    void) {
+  enum {
+    HELD = 120,
+    FREE = POOL_BYTES - HELD - 2 * UNIT, // The block the free area offers
+    WAITERS = 4,
+    SERVED = 2
+  };
+  static const SZ requests[WAITERS] = {200, 40, 56, 100};
+  // The free area starts at 128, and the second waiter's area has 48 bytes.
+  static const size_t offsets[SERVED] = {128 + UNIT, 128 + 48 + UNIT};
+  typedef enum { TIME_LIMIT, RELEASED, TERMINATED, DISABLED } leave_t;
+  static const struct {
+    const char *name;
+    leave_t leave;
+    UINT tskstat; // Of the first waiter afterwards
+    ER cause;     // Its wake-up cause, if it is ready
+  } rows[] = {
+      {"its time limit runs out", TIME_LIMIT, TTS_RDY, E_TMOUT},
+      {"tk_rel_wai()", RELEASED, TTS_RDY, E_RLWAI},
+      {"tk_ter_tsk()", TERMINATED, TTS_DMT, E_OK},
+      {"tk_dis_wai()", DISABLED, TTS_RDY, E_DISWAI},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID holder = host_make_task(HOST_LOW_PRIORITY + 2);
+    host_set_current(holder);
+    const ID mplid = create_pool_with_a_block_out(s_pools[0], TA_TFIFO, HELD);
+    ID waiter[WAITERS];
+    void *got[WAITERS];
+    for (UINT k = 0; k < WAITERS; ++k) {
+      got[k] = &s_unwritten;
+      waiter[k] = start_waiting_for_a_block(
+          mplid, HOST_HIGH_PRIORITY, requests[k], &got[k],
+          k == 0 && rows[i].leave == TIME_LIMIT ? HOST_WAIT_MS : TMO_FEVR);
+    }
+    host_set_current(holder);
+    for (UINT k = 0; k < WAITERS; ++k) {
+      // A cause no wait ends with, so that a wait that ends without one fails.
+      host_tcb(waiter[k])->wupcause = E_SYS;
+    }
+    check_state(mplid, &s_extended_info, waiter[0], FREE, FREE, where);
+
+    switch (rows[i].leave) {
+    case TIME_LIMIT:
+      host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+      break;
+    case RELEASED:
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(waiter[0]), where);
+      break;
+    case TERMINATED:
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ter_tsk(waiter[0]), where);
+      break;
+    case DISABLED:
+      TEST_ASSERT_EQUAL_MESSAGE(0, tk_dis_wai(waiter[0], TTW_MPL), where);
+      break;
+    }
+
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(rows[i].tskstat,
+                                  host_refer(waiter[0]).tskstat, where);
+    if (rows[i].tskstat == TTS_RDY) {
+      TEST_ASSERT_EQUAL_MESSAGE(rows[i].cause, host_tcb(waiter[0])->wupcause,
+                                where);
+    }
+    for (UINT k = 0; k < WAITERS; ++k) {
+      const BOOL served = k >= 1 && k <= SERVED;
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(
+          served ? (void *)(s_pools[0] + offsets[k - 1]) : (void *)&s_unwritten,
+          got[k], where);
+      if (served) {
+        TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter[k]).tskstat,
+                                      where);
+        TEST_ASSERT_EQUAL_MESSAGE(E_OK, host_tcb(waiter[k])->wupcause, where);
+      }
+    }
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAI, host_refer(waiter[3]).tskstat,
+                                  where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_SYS, host_tcb(waiter[3])->wupcause, where);
+    // 16 bytes are left of the free area: a header and 8 bytes.
+    check_state(mplid, &s_extended_info, waiter[3], UNIT, UNIT, where);
+    host_check_kernel_state();
+  }
+}
+
+// A pool that is deleted ends every wait with E_DLT, also the wait of a task
+// whose request a free area could hold, which waits behind a first waiter that
+// does not fit: the first waiter that leaves does not give it the memory.
+static void
+test_tk_del_mpl_ends_the_wait_of_a_task_that_a_free_area_could_hold(void) {
+  enum { HELD = 120, WAITERS = 2 };
+  static const SZ requests[WAITERS] = {200, 40};
+  const ID holder = host_make_task(HOST_LOW_PRIORITY + 2);
+  host_set_current(holder);
+  const ID mplid = create_pool_with_a_block_out(s_pools[0], TA_TFIFO, HELD);
+  ID waiter[WAITERS];
+  void *got[WAITERS];
+  for (UINT k = 0; k < WAITERS; ++k) {
+    got[k] = &s_unwritten;
+    waiter[k] = start_waiting_for_a_block(mplid, HOST_HIGH_PRIORITY,
+                                          requests[k], &got[k], TMO_FEVR);
+  }
+  host_set_current(holder);
+  for (UINT k = 0; k < WAITERS; ++k) {
+    // A cause no wait ends with, so that a wait that ends without one fails.
+    host_tcb(waiter[k])->wupcause = E_SYS;
+  }
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
+  for (UINT k = 0; k < WAITERS; ++k) {
+    char where[24];
+    snprintf(where, sizeof(where), "waiter %u", k);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter[k]).tskstat,
+                                  where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_DLT, host_tcb(waiter[k])->wupcause, where);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, got[k], where);
+  }
+  host_check_kernel_state();
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -2084,4 +2216,7 @@ void run_variable_memory_pool_tests(void) {
       test_tk_rel_mpl_requests_a_switch_only_when_a_served_task_outranks_the_caller);
   RUN_TEST(
       test_tk_rel_mpl_gives_a_block_to_a_suspended_waiter_and_keeps_it_suspended);
+  RUN_TEST(
+      test_tk_get_mpl_first_waiter_that_leaves_lets_the_next_waiters_take_the_free_memory);
+  RUN_TEST(test_tk_del_mpl_ends_the_wait_of_a_task_that_a_free_area_could_hold);
 }

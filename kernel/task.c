@@ -13,6 +13,7 @@
 #include "object_id.h"
 #include "panic.h"
 #include "semaphore.h"
+#include "variable_memory_pool.h"
 
 /* Array of Task Control Blocks (TCBs) for managing tasks */
 TCB tkmc_tcbs[CFN_MAX_TSKID];
@@ -48,6 +49,11 @@ __attribute__((weak)) void tkmc_sem_serve_waiters(SEMCB *semcb) { (void)semcb; }
 
 __attribute__((weak)) BOOL tkmc_mbf_send_waiting_messages(MBFCB *mbfcb) {
   (void)mbfcb;
+  return FALSE;
+}
+
+__attribute__((weak)) BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb) {
+  (void)mplcb;
   return FALSE;
 }
 
@@ -391,6 +397,15 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
       first_of = mbfcb;
     }
   }
+  // The same for the variable-size memory pool of which the task is the first
+  // waiter.
+  MPLCB *first_of_pool = NULL;
+  if (tskwait == TTW_MPL && unserved) {
+    MPLCB *mplcb = tcb->winfo.variable_memory_pool.mplcb;
+    if (mplcb->wait_queue.next == &tcb->winfo.wait_queue) {
+      first_of_pool = mplcb;
+    }
+  }
   if (!tkmc_list_empty(&tcb->head)) {
     tkmc_list_del(&tcb->head);
   }
@@ -438,6 +453,18 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   // docs/developer/notes/timer-delay-budget.md).
   if (first_of != NULL) {
     (void)tkmc_mbf_send_waiting_messages(first_of);
+  }
+
+  // The first waiter of a variable-size memory pool that leaves without a
+  // block held back the waiters behind it: the first waiter has the first claim
+  // on memory. The next one has its turn now. Not after E_OK: the call that
+  // served the task serves the rest. Not after E_DLT: the pool is being deleted
+  // with every waiter, and none may get a block. Not for a waiter behind the
+  // first: the first stays, and its request still does not fit, so the call
+  // would only cost time in the timer interrupt (see
+  // docs/developer/notes/timer-delay-budget.md).
+  if (first_of_pool != NULL) {
+    (void)tkmc_mpl_serve_waiters(first_of_pool);
   }
 
   // A mutex waiter that leaves without the mutex no longer lifts the holder.

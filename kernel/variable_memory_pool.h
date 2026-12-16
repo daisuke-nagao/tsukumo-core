@@ -52,6 +52,15 @@ extern tkmc_list_head tkmc_free_mplcb;
 
 extern void tkmc_init_mplcb(void);
 
+// Gives free areas to the waiting tasks, the first waiter first, for as long as
+// the request of the first waiter fits, and ends the wait of each of those
+// tasks. A waiter behind one whose request does not fit stays, though its own
+// request would fit: the first waiter has the first claim on memory. Returns
+// whether it served a task. Called after a release frees memory, and when the
+// first waiter leaves without a block (tkmc_complete_wait()). Interrupts must
+// be disabled. The caller schedules.
+extern BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

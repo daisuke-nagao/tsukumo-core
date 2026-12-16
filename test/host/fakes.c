@@ -356,6 +356,15 @@ static void check_wait_queue(const tkmc_list_head *queue, UW kind,
       TEST_ASSERT_EQUAL_PTR_MESSAGE(mtxcb, tcb->winfo.mutex.mtxcb,
                                     "a mutex waiter points at another mutex");
     }
+    // The kernel finds the pool of a first waiter that leaves through this
+    // pointer, to serve the waiters behind it.
+    if (kind == TTW_MPL) {
+      const MPLCB *mplcb =
+          tkmc_list_entry((tkmc_list_head *)queue, MPLCB, wait_queue);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(
+          mplcb, tcb->winfo.variable_memory_pool.mplcb,
+          "a waiter of a variable-size pool points at another pool");
+    }
     // The kernel finds the buffer of a sender that leaves the head of the
     // queue through this pointer, to send the messages behind it.
     if (kind == TTW_SMBF) {
