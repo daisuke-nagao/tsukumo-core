@@ -42,11 +42,15 @@ static void check_filled(const UB *start, UINT bytes, UB value,
   }
 }
 
+static ID make_pool(UINT blfsz) {
+  return tk_cre_mpf(&(T_CMPF){.mpfatr = TA_TFIFO | TA_USERBUF,
+                              .mpfcnt = BLOCKS,
+                              .blfsz = (SZ)blfsz,
+                              .bufptr = s_buffer});
+}
+
 static ID create_pool(UINT blfsz) {
-  const ID mpfid = tk_cre_mpf(&(T_CMPF){.mpfatr = TA_TFIFO | TA_USERBUF,
-                                        .mpfcnt = BLOCKS,
-                                        .blfsz = (SZ)blfsz,
-                                        .bufptr = s_buffer});
+  const ID mpfid = make_pool(blfsz);
   TEST_ASSERT_GREATER_THAN(0, mpfid);
   return mpfid;
 }
@@ -273,12 +277,71 @@ static void tk_get_mpf_returns_e_dlt_after_tk_del_mpf_and_leaves_pointer(void) {
   TEST_ASSERT_EQUAL(E_NOEXS, tk_ref_mpf(s_mpfid, &pool));
 }
 
+// A wait call is refused with interrupts disabled, even when a block is free.
+// The refusal takes no block, writes nothing, and leaves interrupts disabled.
+// The asserts come after EI(): a failed assert would leave them disabled.
+static void
+tk_get_mpf_with_interrupts_disabled_returns_e_ctx_and_takes_no_block(void) {
+  const ID mpfid = create_pool(LARGE_BLOCK_BYTES);
+  s_block = &s_no_block;
+
+  UINT intsts;
+  DI(intsts);
+  const ER taken = tk_get_mpf(mpfid, &s_block, TMO_FEVR);
+  const BOOL off_after_get = !test_irq_enabled();
+  EI(intsts);
+
+  TEST_ASSERT_EQUAL(E_CTX, taken);
+  TEST_ASSERT_TRUE(off_after_get);
+  TEST_ASSERT_EQUAL_PTR(&s_no_block, s_block);
+  check_free_blocks(mpfid, BLOCKS, "the refused call took no block");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpf(mpfid));
+}
+
+// Only tk_get_mpf() may wait. A task with interrupts disabled may create a
+// pool, refer to it, give a block back to it, and delete it, and each call
+// leaves interrupts disabled. The block is taken between the two windows, as
+// tk_get_mpf() is refused with interrupts disabled.
+static void
+memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
+  UINT intsts;
+  DI(intsts);
+  const ID mpfid = make_pool(LARGE_BLOCK_BYTES);
+  const BOOL off_after_create = !test_irq_enabled();
+  T_RMPF fresh = {.wtsk = -1, .frbcnt = -1};
+  const ER referred = mpfid > 0 ? tk_ref_mpf(mpfid, &fresh) : E_SYS;
+  const BOOL off_after_refer = !test_irq_enabled();
+  EI(intsts);
+  TEST_ASSERT_GREATER_THAN(0, mpfid);
+  TEST_ASSERT_TRUE(off_after_create);
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_TRUE(off_after_refer);
+  TEST_ASSERT_EQUAL(0, fresh.wtsk);
+  TEST_ASSERT_EQUAL(BLOCKS, fresh.frbcnt);
+
+  void *block = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(mpfid, &block, TMO_POL));
+
+  DI(intsts);
+  const ER released = tk_rel_mpf(mpfid, block);
+  const BOOL off_after_release = !test_irq_enabled();
+  const ER deleted = tk_del_mpf(mpfid);
+  const BOOL off_after_delete = !test_irq_enabled();
+  EI(intsts);
+  TEST_ASSERT_EQUAL(E_OK, released);
+  TEST_ASSERT_TRUE(off_after_release);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+  TEST_ASSERT_TRUE(off_after_delete);
+}
+
 static const test_case_t s_cases[] = {
     CASE(memory_pool_hands_out_each_block_once_inside_buffer_and_takes_it_back),
     CASE(tk_get_mpf_returns_e_ok_and_released_block_to_waiting_task),
     CASE(tk_get_mpf_times_out_not_before_limit_and_leaves_pointer),
     CASE(tk_get_mpf_returns_e_rlwai_after_tk_rel_wai_and_leaves_pointer),
     CASE(tk_get_mpf_returns_e_dlt_after_tk_del_mpf_and_leaves_pointer),
+    CASE(tk_get_mpf_with_interrupts_disabled_returns_e_ctx_and_takes_no_block),
+    CASE(memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled),
 };
 
 TEST_SUITE_MAIN("fixed-memory-pool", s_cases, 5000)
