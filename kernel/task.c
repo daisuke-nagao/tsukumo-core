@@ -359,6 +359,8 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
     }
   } else if (tcb->tskwait == TTW_SMBF) {
     (void)tkmc_mbf_send_waiting_messages(tcb->winfo.message_buffer.mbfcb);
+  } else if (tcb->tskwait == TTW_MPL) {
+    (void)tkmc_mpl_serve_waiters(tcb->winfo.variable_memory_pool.mplcb);
   }
 }
 

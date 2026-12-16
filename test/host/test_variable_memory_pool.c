@@ -2167,6 +2167,100 @@ test_tk_del_mpl_ends_the_wait_of_a_task_that_a_free_area_could_hold(void) {
   host_check_kernel_state();
 }
 
+// ---------------------------------------------------------------------------
+// A waiter that changes its priority.
+
+// A queue in the order of priority puts a task that changes its priority in
+// its new place, and the first waiter has the first claim on memory, so the
+// change can give the free memory to a waiter: when the new first waiter's
+// request fits, it takes the memory. A queue in the order of arrival does not
+// follow the priority, so nobody gets anything there. Two tasks wait, Y first,
+// for 200 bytes, which no free area holds, and X, for 40 bytes, which the free
+// area of 128 bytes holds. The pool is the second one, so that a kernel that
+// looks at the first pool fails. The caller changes the priority of X or Y.
+static void
+test_tk_chg_pri_of_a_waiter_gives_the_new_first_waiter_its_turn(void) {
+  enum {
+    HELD = 120,
+    FREE_AT = HELD + UNIT,              // Where the free area starts
+    FREE = POOL_BYTES - FREE_AT - UNIT, // The block it offers
+    X = 0,
+    Y = 1,
+    WAITERS = 2,
+    X_AREA = 48,             // The area for 40 bytes
+    X_BLOCK = FREE_AT + UNIT // Where its block starts
+  };
+  static const SZ requests[WAITERS] = {[X] = 40, [Y] = 200};
+  static const UINT arrival[WAITERS] = {Y, X};
+  static const PRI priorities[WAITERS] = {[X] = HOST_LOW_PRIORITY,
+                                          [Y] = HOST_HIGH_PRIORITY};
+  static const struct {
+    const char *name;
+    ATR mplatr;
+    int changed;  // X or Y
+    PRI priority; // The priority it gets
+    BOOL served;  // Whether X gets its block
+  } rows[] = {
+      {"TA_TPRI, the first waiter drops below the one behind it", TA_TPRI, Y,
+       HOST_LOW_PRIORITY + 1, TRUE},
+      {"TA_TPRI, the waiter behind the first one rises above it", TA_TPRI, X,
+       HOST_HIGH_PRIORITY - 1, TRUE},
+      {"TA_TPRI, the first waiter rises", TA_TPRI, Y, HOST_HIGH_PRIORITY - 1,
+       FALSE},
+      {"TA_TPRI, the waiter behind the first one drops", TA_TPRI, X,
+       HOST_LOW_PRIORITY + 1, FALSE},
+      {"TA_TFIFO, the waiter behind the first one rises above it", TA_TFIFO, X,
+       HOST_HIGH_PRIORITY - 1, FALSE},
+  };
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID holder = host_make_task(HOST_LOW_PRIORITY + 2);
+    host_set_current(holder);
+    create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[1]);
+    const ID mplid =
+        create_pool_with_a_block_out(s_pools[0], rows[i].mplatr, HELD);
+    TEST_ASSERT_EQUAL_MESSAGE(2, mplid, where);
+    ID waiter[WAITERS];
+    void *got[WAITERS];
+    for (UINT a = 0; a < WAITERS; ++a) {
+      const UINT k = arrival[a];
+      got[k] = &s_unwritten;
+      waiter[k] = start_waiting_for_a_block(mplid, priorities[k], requests[k],
+                                            &got[k], TMO_FEVR);
+    }
+    host_set_current(holder);
+    for (UINT k = 0; k < WAITERS; ++k) {
+      // A cause no wait ends with, so that a wait that ends without one fails.
+      host_tcb(waiter[k])->wupcause = E_SYS;
+    }
+    check_state(mplid, &s_extended_info, waiter[Y], FREE, FREE, where);
+
+    TEST_ASSERT_EQUAL_MESSAGE(
+        E_OK, tk_chg_pri(waiter[rows[i].changed], rows[i].priority), where);
+    if (rows[i].served) {
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0] + X_BLOCK, got[X], where);
+      TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_RDY, host_refer(waiter[X]).tskstat,
+                                    where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, host_tcb(waiter[X])->wupcause, where);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(waiter[X]), next, where);
+      check_state(mplid, &s_extended_info, waiter[Y], FREE - X_AREA,
+                  FREE - X_AREA, where);
+    } else {
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, got[X], where);
+      TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAI, host_refer(waiter[X]).tskstat,
+                                    where);
+      TEST_ASSERT_EQUAL_MESSAGE(E_SYS, host_tcb(waiter[X])->wupcause, where);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(host_tcb(holder), next, where);
+      check_state(mplid, &s_extended_info, waiter[Y], FREE, FREE, where);
+    }
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, got[Y], where);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAI, host_refer(waiter[Y]).tskstat,
+                                  where);
+    host_check_kernel_state();
+  }
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -2219,4 +2313,5 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(
       test_tk_get_mpl_first_waiter_that_leaves_lets_the_next_waiters_take_the_free_memory);
   RUN_TEST(test_tk_del_mpl_ends_the_wait_of_a_task_that_a_free_area_could_hold);
+  RUN_TEST(test_tk_chg_pri_of_a_waiter_gives_the_new_first_waiter_its_turn);
 }

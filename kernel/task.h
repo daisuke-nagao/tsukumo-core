@@ -195,9 +195,9 @@ extern void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb,
  *
  * A wait queue that has a new first task may serve it (a semaphore waiter under
  * TA_FIRST whose request now fits, a message buffer sender whose message now
- * fits), which can end the wait of tasks. The caller owns the rest: the base
- * priority, and the scheduling (tkmc_dispatch_if_needed()). Interrupts must be
- * disabled.
+ * fits, a variable-size memory pool waiter whose request now fits), which can
+ * end the wait of tasks. The caller owns the rest: the base priority, and the
+ * scheduling (tkmc_dispatch_if_needed()). Interrupts must be disabled.
  *
  * @param tcb A task that exists.
  * @param tskpri The new current priority, 1 to CFN_MAX_PRI.
