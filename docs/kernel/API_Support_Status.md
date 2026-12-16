@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-75 provided APIs against the official
+81 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 59 | 113 |
+| μT-Kernel/OS | 65 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 75 | 236 |
+| Total | 81 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -71,12 +71,12 @@ when reserved-attribute checking is enabled.
 * [x] `tk_del_mtx` - Delete mutex
 * [x] `tk_del_sem` - Delete semaphore
 * [x] `tk_del_tsk` - Delete task
-* [ ] `tk_dis_dsp` - Disable dispatch
+* [x] `tk_dis_dsp` - Disable dispatch
 * [ ] `tk_dis_tex` - Disable task exception
 * [ ] `tk_dis_wai` - Disable task wait state
 * [x] `tk_dly_tsk` - Delay task
 * [ ] `tk_dly_tsk_u` - Delay task (microsecond unit)
-* [ ] `tk_ena_dsp` - Enable dispatch
+* [x] `tk_ena_dsp` - Enable dispatch
 * [ ] `tk_ena_tex` - Enable task exception
 * [ ] `tk_ena_wai` - Enable task wait state
 * [ ] `tk_end_tex` - End task exception handler
@@ -92,7 +92,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_get_otm` - Refer system operating time
 * [ ] `tk_get_otm_u` - Refer system operating time (microsecond unit)
 * [ ] `tk_get_reg` - Get task register
-* [ ] `tk_get_tid` - Refer task ID of running task
+* [x] `tk_get_tid` - Refer task ID of running task
 * [x] `tk_get_tim` - Refer system time (TRON expression)
 * [ ] `tk_get_tim_u` - Refer system time (TRON expression, microsecond unit)
 * [x] `tk_get_utc` - Refer system time
@@ -116,15 +116,15 @@ when reserved-attribute checking is enabled.
 * [x] `tk_ref_mtx` - Refer mutex state
 * [x] `tk_ref_sem` - Refer semaphore state
 * [ ] `tk_ref_ssy` - Refer subsystem definition information
-* [ ] `tk_ref_sys` - Refer system state
+* [x] `tk_ref_sys` - Refer system state
 * [ ] `tk_ref_tex` - Refer task exception state
 * [x] `tk_ref_tsk` - Refer task state
-* [ ] `tk_ref_ver` - Refer version
+* [x] `tk_ref_ver` - Refer version
 * [ ] `tk_rel_mpf` - Return fixed-size memory block
 * [ ] `tk_rel_mpl` - Return variable-size memory block
 * [x] `tk_rel_wai` - Release other task from wait state
 * [x] `tk_ret_int` - Return from interrupt handler
-* [ ] `tk_rot_rdq` - Rotate task priority
+* [x] `tk_rot_rdq` - Rotate task priority
 * [x] `tk_rsm_tsk` - Resume task in forced wait state
 * [ ] `tk_set_cpr` - Set coprocessor register
 * [x] `tk_set_flg` - Set event flag
