@@ -130,6 +130,7 @@ static ER call_smbf(void) {
 static ER call_rmbf(void) {
   return tk_rcv_mbf(s_mbfid, s_mbf_received, WAIT_LIMIT_MS);
 }
+static ER call_tev(void) { return tk_wai_tev(0x1, WAIT_LIMIT_MS); }
 
 // The objects are made so that a call waits at once. Each one starts with its
 // output set to a value that no wait gives.
@@ -187,7 +188,8 @@ enum {
   ROW_MBX,
   ROW_MTX,
   ROW_SMBF,
-  ROW_RMBF
+  ROW_RMBF,
+  ROW_TEV
 };
 
 // Not const: test_spawn() takes a row as its argument, as a void *.
@@ -204,6 +206,7 @@ static wait_row_t s_rows[] = {
                   NULL},
     [ROW_RMBF] = {"tk_rcv_mbf", TTW_RMBF, call_rmbf, make_mbf, destroy_mbf,
                   NULL},
+    [ROW_TEV] = {"tk_wai_tev", TTW_EV1, call_tev, NULL, NULL, NULL},
 };
 
 // A child only records: an assert in it could leave the case with a task that
