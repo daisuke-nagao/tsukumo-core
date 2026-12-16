@@ -293,10 +293,10 @@ static void get_block_into_waiter(void *arg) {
 // The first waiter has the first claim on memory, so the second child waits
 // behind the first although the free area holds its block. When the time limit
 // of the first child runs out, in the timer interrupt, the pool gives the free
-// area to the second child at once: it gets E_OK and the block, and runs on
-// with interrupts enabled. The case does not touch the pool until then, so
-// nothing else could have served the second child. The limit is long enough
-// that a stalled host cannot run it out before the second child waits.
+// area to the second child: it gets E_OK and the block, and runs on with
+// interrupts enabled. The case does not touch the pool until then, so nothing
+// else could have served the second child. The limit is long so that a stalled
+// host is unlikely to run it out before the second child waits.
 enum { FIRST_LIMIT_MS = 200, TOO_BIG_BYTES = 120 };
 _Static_assert(
     TOO_BIG_BYTES > HELD_BYTES && TOO_BIG_BYTES <= POOL_BYTES - UNIT,
