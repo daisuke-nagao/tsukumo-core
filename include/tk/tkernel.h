@@ -408,6 +408,26 @@ extern ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout);
 extern INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout);
 extern ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf);
 
+typedef struct T_CMPF {
+  void *exinf;  // Extended information
+  ATR mpfatr;   // Memory pool attributes
+  SZ mpfcnt;    // Number of blocks in the pool
+  SZ blfsz;     // Size of a block in bytes
+  void *bufptr; // User buffer pointer: the pool
+} T_CMPF;
+
+typedef struct T_RMPF {
+  void *exinf; // Extended information
+  ID wtsk;     // First task waiting for a block, or 0
+  SZ frbcnt;   // Number of free blocks
+} T_RMPF;
+
+extern ID tk_cre_mpf(CONST T_CMPF *pk_cmpf);
+extern ER tk_del_mpf(ID mpfid);
+extern ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout);
+extern ER tk_rel_mpf(ID mpfid, void *blf);
+extern ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */
