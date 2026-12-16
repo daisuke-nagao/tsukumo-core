@@ -957,6 +957,30 @@ test_tk_dis_wai_does_not_end_wait_for_other_factor_or_exempt_object(void) {
   }
 }
 
+// A task that waits and is suspended, and waits for a factor that is not
+// disabled, goes on waiting and stays suspended. The call returns the factor.
+static void
+test_tk_dis_wai_returns_factor_of_suspended_task_that_keeps_waiting(void) {
+  for (UINT a = 0; a < HOST_COUNT(APIS); ++a) {
+    fresh(0);
+    other_task_waits(&APIS[a], HOST_WAIT_MS);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_sus_tsk(s_other), APIS[a].name);
+    host_tcb(s_other)->wupcause = E_SYS;
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        APIS[a].factor, tk_dis_wai(s_other, all_factors() & ~APIS[a].factor),
+        APIS[a].name);
+
+    const T_RTSK state = host_refer(s_other);
+    TEST_ASSERT_EQUAL_HEX_MESSAGE(TTS_WAS, state.tskstat, APIS[a].name);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(APIS[a].factor, state.tskwait,
+                                    APIS[a].name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_SYS, host_tcb(s_other)->wupcause,
+                                  APIS[a].name);
+    host_check_kernel_state();
+  }
+}
+
 // A task that waits and is suspended is suspended after the release, and ready
 // once it is resumed.
 static void test_tk_dis_wai_leaves_released_task_suspended_if_it_was(void) {
@@ -1171,6 +1195,7 @@ void run_wait_disable_tests(void) {
   RUN_TEST(
       test_tk_dis_wai_ends_wait_of_task_waiting_for_disabled_factor_with_e_diswai);
   RUN_TEST(test_tk_dis_wai_does_not_end_wait_for_other_factor_or_exempt_object);
+  RUN_TEST(test_tk_dis_wai_returns_factor_of_suspended_task_that_keeps_waiting);
   RUN_TEST(test_tk_dis_wai_leaves_released_task_suspended_if_it_was);
   RUN_TEST(
       test_tk_dis_wai_requests_switch_to_released_task_that_outranks_caller);
