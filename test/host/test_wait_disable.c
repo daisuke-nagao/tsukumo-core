@@ -372,14 +372,19 @@ static void test_tk_cre_tsk_gives_new_task_empty_wait_mask(void) {
 
 enum { UNUSED_ID = 2 }; // No object of any kind has this ID in the fixture.
 
+static const UINT FLAG_SENTINEL = 0xdeadbeefU;
+
 static ID s_self;
 static ID s_other;
 static ID s_semid;
+static ID s_flgid;
+static UINT s_flgptn;
 
 // Two tasks of one priority, the first one running: a call that wrongly yields
 // would change a snapshot. Every call has what it needs to succeed at once: a
-// wake-up request is queued for the running task and the semaphore has its one
-// unit. The objects are made with objatr besides their own attributes.
+// wake-up request is queued for the running task, the semaphore has its one
+// unit and bit 0 of the flag is set. The objects are made with objatr besides
+// their own attributes.
 static void fresh(ATR objatr) {
   host_reset();
   s_self = host_make_task(HOST_HIGH_PRIORITY);
@@ -389,6 +394,10 @@ static void fresh(ATR objatr) {
   s_semid = tk_cre_sem(
       &(T_CSEM){.sematr = TA_TFIFO | objatr, .isemcnt = 1, .maxsem = 1});
   TEST_ASSERT_GREATER_THAN(0, s_semid);
+  s_flgptn = FLAG_SENTINEL; // The kernel never writes it, so a write shows.
+  s_flgid = tk_cre_flg(
+      &(T_CFLG){.flgatr = TA_TFIFO | TA_WMUL | objatr, .iflgptn = 0x1});
+  TEST_ASSERT_GREATER_THAN(0, s_flgid);
 }
 
 typedef struct {
@@ -399,8 +408,7 @@ typedef struct {
   ER (*call)(BOOL missing, TMO tmo);
   BOOL has_object; // The call names an object, which TA_NODISWAI exempts.
   BOOL checks_tmo; // E_PAR for a time limit below TMO_FEVR.
-  // A call with an argument error that the kernel finds only with the object,
-  // or NULL.
+  // A call with an argument error other than the time limit, or NULL.
   ER (*call_bad_argument)(TMO tmo);
 } wait_api_t;
 
@@ -417,11 +425,19 @@ static ER call_sem(BOOL missing, TMO tmo) {
 }
 // More units than the maximum of the semaphore, which is 1.
 static ER call_sem_too_many(TMO tmo) { return tk_wai_sem(s_semid, 2, tmo); }
+static ER call_flg(BOOL missing, TMO tmo) {
+  return tk_wai_flg(missing ? UNUSED_ID : s_flgid, 0x1, TWF_ORW, &s_flgptn,
+                    tmo);
+}
+static ER call_flg_without_pattern(TMO tmo) {
+  return tk_wai_flg(s_flgid, 0, TWF_ORW, &s_flgptn, tmo);
+}
 
 static const wait_api_t APIS[] = {
     {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL},
     {"tk_dly_tsk", TTW_DLY, call_dly, FALSE, FALSE, NULL},
     {"tk_wai_sem", TTW_SEM, call_sem, TRUE, TRUE, call_sem_too_many},
+    {"tk_wai_flg", TTW_FLG, call_flg, TRUE, TRUE, call_flg_without_pattern},
 };
 
 // The time limits to try: a poll, which never waits, and one that may.
@@ -445,6 +461,7 @@ test_wait_calls_return_e_diswai_for_disabled_factor_even_if_they_could_succeed(
                                     label);
 
       host_assert_unchanged(&before, label);
+      TEST_ASSERT_EQUAL_HEX32_MESSAGE(FLAG_SENTINEL, s_flgptn, label);
       host_check_kernel_state();
     }
   }
@@ -546,8 +563,38 @@ test_wait_calls_check_context_arguments_and_object_before_wait_mask(void) {
   }
 }
 
+// A flag that allows one waiter (TA_WSGL) refuses a second task with E_OBJ. The
+// wait mask comes before that check: with TTW_FLG disabled, the second task
+// is told E_DISWAI.
+static void
+test_tk_wai_flg_returns_e_diswai_before_e_obj_of_flag_with_a_waiter(void) {
+  fresh(0);
+  const ID flgid =
+      tk_cre_flg(&(T_CFLG){.flgatr = TA_TFIFO | TA_WSGL, .iflgptn = 0});
+  TEST_ASSERT_GREATER_THAN(0, flgid);
+  UINT waiter_ptn = FLAG_SENTINEL;
+  host_set_current(s_other);
+  HOST_EXPECT_WAIT(tk_wai_flg(flgid, 0x2, TWF_ORW, &waiter_ptn, TMO_FEVR));
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  UINT ptn = FLAG_SENTINEL;
+  TEST_ASSERT_EQUAL_INT(E_OBJ, tk_wai_flg(flgid, 0x1, TWF_ORW, &ptn, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(0, tk_dis_wai(TSK_SELF, TTW_FLG));
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+
+  TEST_ASSERT_EQUAL_INT(E_DISWAI,
+                        tk_wai_flg(flgid, 0x1, TWF_ORW, &ptn, TMO_POL));
+
+  host_assert_unchanged(&before, "a second waiter, TTW_FLG disabled");
+  TEST_ASSERT_EQUAL_HEX32(FLAG_SENTINEL, ptn);
+  host_check_kernel_state();
+}
+
 static ID create_semaphore(ATR attributes) {
   return tk_cre_sem(&(T_CSEM){.sematr = attributes, .isemcnt = 0, .maxsem = 1});
+}
+static ID create_flag(ATR attributes) {
+  return tk_cre_flg(&(T_CFLG){.flgatr = attributes, .iflgptn = 0});
 }
 
 static const struct {
@@ -555,6 +602,7 @@ static const struct {
   ID (*create)(ATR attributes);
 } CREATORS[] = {
     {"tk_cre_sem", create_semaphore},
+    {"tk_cre_flg", create_flag},
 };
 
 // TA_NODISWAI is one of the attributes of an object, with the others.
@@ -598,5 +646,6 @@ void run_wait_disable_tests(void) {
   RUN_TEST(test_wait_calls_ignore_wait_mask_of_other_tasks);
   RUN_TEST(test_wait_calls_on_object_made_with_ta_nodiswai_ignore_wait_mask);
   RUN_TEST(test_wait_calls_check_context_arguments_and_object_before_wait_mask);
+  RUN_TEST(test_tk_wai_flg_returns_e_diswai_before_e_obj_of_flag_with_a_waiter);
   RUN_TEST(test_object_creation_accepts_ta_nodiswai_with_other_attributes);
 }
