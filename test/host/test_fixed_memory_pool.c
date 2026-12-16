@@ -1218,6 +1218,41 @@ test_tk_rel_mpf_wakes_first_waiter_with_e_ok_and_requests_switch_only_if_it_outr
   }
 }
 
+// A task that waits for a block and is also suspended is still the first
+// waiter: the block goes to it, and it stays suspended until it is resumed. The
+// waiter behind it keeps waiting.
+static void
+test_tk_rel_mpf_gives_block_to_suspended_first_waiter_and_keeps_it_suspended(
+    void) {
+  const ID caller = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(caller);
+  const ID mpfid = create_empty_pool(s_pools[0], TA_TFIFO);
+  void *got_first = &s_unwritten;
+  void *got_second = &s_unwritten;
+  const ID first = start_waiting_for_a_block(mpfid, HOST_HIGH_PRIORITY,
+                                             &got_first, TMO_FEVR);
+  const ID second = start_waiting_for_a_block(mpfid, HOST_HIGH_PRIORITY,
+                                              &got_second, TMO_FEVR);
+  host_set_current(caller);
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(first));
+  TEST_ASSERT_EQUAL_HEX(TTS_WAS, host_refer(first).tskstat);
+  // A cause no wait ends with, so that a wait that ends without one fails.
+  host_tcb(first)->wupcause = E_SYS;
+  const UINT requests = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpf(mpfid, s_pools[0]));
+  TEST_ASSERT_EQUAL_PTR(s_pools[0], got_first);
+  TEST_ASSERT_EQUAL_PTR(&s_unwritten, got_second);
+  TEST_ASSERT_EQUAL_HEX(TTS_SUS, host_refer(first).tskstat);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(first)->wupcause);
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, host_refer(second).tskstat);
+  // Neither waiter is ready, though both outrank the caller.
+  TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(caller), next);
+  check_state(mpfid, &s_extended_info, second, 0, "the pool");
+  host_check_kernel_state();
+}
+
 // A release that is refused serves nobody: the waiter keeps waiting, with its
 // pointer unwritten, and nothing else changes.
 static void test_tk_rel_mpf_refusal_leaves_the_waiter_waiting(void) {
@@ -1310,6 +1345,8 @@ void run_fixed_memory_pool_tests(void) {
   RUN_TEST(test_tk_rel_mpf_gives_each_block_to_the_first_waiter);
   RUN_TEST(
       test_tk_rel_mpf_wakes_first_waiter_with_e_ok_and_requests_switch_only_if_it_outranks_caller);
+  RUN_TEST(
+      test_tk_rel_mpf_gives_block_to_suspended_first_waiter_and_keeps_it_suspended);
   RUN_TEST(test_tk_rel_mpf_refusal_leaves_the_waiter_waiting);
   RUN_TEST(test_tk_cre_mpf_after_tk_del_mpf_starts_with_every_block_free);
 }
