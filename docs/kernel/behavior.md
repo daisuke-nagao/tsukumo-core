@@ -554,6 +554,10 @@ Each call checks its errors in this order, and a refusal changes nothing:
 | `tk_ras_tex` | `E_ID`; `E_PAR` for a code outside 0 to 31; `E_CTX`; `E_NOEXS`; `E_OBJ` for a dormant task; `E_NOEXS` for a task without a handler |
 | `tk_end_tex` | `E_CTX` |
 
+`tk_ena_tex` and `tk_dis_tex` never return `E_PAR`, which the specification
+lists for an invalid `texptn`: every `texptn` is a set of codes, and a pattern
+of 0 changes nothing.
+
 `TSK_SELF` names the calling task in the five calls that take a task ID, and is
 `E_ID` from an ISR or before the first task (see
 [TSK_SELF](API_Support_Status.md#tsk_self)). The specification marks the
@@ -579,6 +583,13 @@ the flag pattern, message or block): the kernel keeps that result while the
 handler runs, so a wait inside the handler does not change it. When the handler
 returns, the task goes on at the point where it was interrupted, with the
 registers it had.
+
+The specification starts a handler only while the task runs in the task
+portion, and counts a system call in progress as a transient state outside it,
+so a handler would wait until the call has returned. The kernel does not wait:
+it starts the handler whenever it resumes the task, also inside a system call,
+as in the tail of a wait call above or after an interrupt that preempted the
+task in a call. The frames of the handler go below those of the call.
 
 A handler has not ended until `tk_end_tex` ends it. Returning from the handler,
 or leaving it with `longjmp`, takes the task back without ending it. While a
