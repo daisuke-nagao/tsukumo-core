@@ -105,6 +105,8 @@ if(CMAKE_CROSSCOMPILING)
     kernel/subsystem.c
     kernel/micro_wait.c
     kernel/cache.c
+    kernel/power.c
+    kernel/low_pow.c
     kernel/intctl.c
     kernel/panic.c)
 

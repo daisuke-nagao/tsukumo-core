@@ -274,7 +274,8 @@ extern void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end);
 // holder (tkmc_mtx_wait_left()). The first three may end the wait of more
 // tasks. Interrupts must be disabled.
 extern void tkmc_complete_wait(TCB *tcb, ER cause);
-// Called only by idle, with interrupts disabled until after the possible WFI.
+// Called only by idle, with interrupts disabled until after the possible
+// low_pow(). It is FALSE while tk_set_pow(TPW_DISLOWPOW) is in force.
 extern BOOL tkmc_idle_can_halt(void);
 extern void tkmc_yield(void);
 
