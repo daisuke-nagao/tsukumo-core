@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-133 provided APIs against the official
+135 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 24 | 75 |
-| Total | 133 | 236 |
+| μT-Kernel/SM | 26 | 75 |
+| Total | 135 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -263,8 +263,8 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_cls_dev` - Close device
 * [ ] `tk_def_dev` - Register device
 * [ ] `tk_evt_dev` - Send driver request event to device
-* [ ] `tk_get_cfn` - Get numeric array from system configuration information
-* [ ] `tk_get_cfs` - Get string from system configuration information
+* [x] `tk_get_cfn` - Get numeric array from system configuration information
+* [x] `tk_get_cfs` - Get string from system configuration information
 * [ ] `tk_get_dev` - Get device name
 * [ ] `tk_lst_dev` - Get list of registered devices
 * [ ] `tk_opn_dev` - Open device
