@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 145 APIs that tsukumo-core implements with the official
+This review compares the 149 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 145 entries checked in [API support status](API_Support_Status.md)
+- The 149 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 145 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 149 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender, the task
   exception calls have one for where a handler starts, and the subsystem calls
   have one for the functions that the kernel never calls. The microsecond wait
@@ -320,6 +320,19 @@ The calls are library functions with no service profile entry.
 The choices of these calls are listed under
 [defined choices](#defined-choices).
 
+### System memory allocation
+
+The reference is the
+[μT-Kernel/SM functions chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_sm_functions.html).
+The service profile item is `TK_SUPPORT_MEMLIB`.
+
+| Entry | Assessment | Source and checked evidence |
+| --- | --- | --- |
+| `Kmalloc`, `Kcalloc`, `Krealloc`, `Kfree` | Checked / Defined choice | `kernel/kmalloc.c`, `include/tk/tkernel.h`, `test/host/test_kmalloc.c`, `kmalloc`. One variable-size memory pool over a static area of `TKM_KMALLOC_SIZE` bytes. NULL for a size of 0 and for a block that cannot be made; `Krealloc` frees the old block when it cannot make the new one, and for a size of 0. |
+
+The choices of these calls are listed under
+[defined choices](#defined-choices).
+
 ### Interrupts and I/O
 
 The references are the
@@ -488,6 +501,7 @@ the review found the kernel's choice permitted.
 | `tk_set_pow`, `low_pow`, `off_pow` | The kernel has no dispatcher that runs when no task is ready, so the idle task calls `low_pow` where the specification has the dispatcher call it. The specification marks the task-independent portion as unavailable for `tk_set_pow` but lists no error code, so the kernel returns `E_CTX` there and before the first task starts, after the `E_PAR` check. The specification asks for at least 255 pending `TPW_DISLOWPOW` requests; the kernel counts up to 65535 and returns `E_QOVR` after that. `TPW_DOSUSPEND` does not stop the system time: the ticks that fall due while `off_pow` runs are counted when the timer interrupt is taken again, in a loop with interrupts disabled whose length grows with the time suspended. The default `low_pow` and `off_pow` execute `wfi`. | [Power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html), [system management chapter](https://tron-forum.github.io/mtk3_spec_jp/system_management_functions.html) |
 | `tk_get_cfn`, `tk_get_cfs` | The kernel defines the names that apply to it. `TSysStkSz`, `TSVCLimit` and the device names are not defined: a task brings its own stack (`TA_USERBUF` is required), there are no protection levels and there is no device management. The specification leaves a call with the other kind of data undefined; the kernel returns `E_NOEXS`, as for a name that is not defined. A negative `max` or a NULL array stores nothing, as a `max` of 0 does, and the count or the length is still returned. The specification marks the task-independent portion as unavailable without an error code; the data is constant, so both calls work there and in every other context. `TTimPeriod` has one value, the tick in milliseconds (10), with no microsecond part. | [System configuration information management functions](https://tron-forum.github.io/mtk3_spec_jp/system_configuration_information_management_functions.html) |
 | `CreateLock`, `DeleteLock`, `Lock`, `Unlock` | A lock takes a semaphore of the system, as the specification describes, so `CreateLock` returns `E_LIMIT` when the semaphore table is full (`CFN_MAX_SEMID`) and `E_NOMEM` never. `Lock`, `Unlock` and `DeleteLock` check nothing, as the specification says. `Lock` has no error return, so a wait that fails (`tk_rel_wai` on the waiting task, `DeleteLock`, or a task that cannot wait because dispatch or interrupts are disabled) ends without the lock, and its count stays in the control block. The semaphore has `TA_NODISWAI`: with the ban of `tk_dis_wai` the wait would end at once and `Lock` would return into the critical section of the holder. A `Lock` that does not wait works in every context. See [kernel behavior](behavior.md#fast-locks). | [Utility function chapter](https://tron-forum.github.io/mtk3_spec_jp/utility_functions.html) lists `E_OK`, `E_NOMEM` and `E_LIMIT` for `CreateLock`, gives the other three no error code, and marks the task-independent portion × for all four without an error code. |
+| `Kmalloc`, `Kcalloc`, `Krealloc`, `Kfree` | The system memory is one area of `TKM_KMALLOC_SIZE` bytes in the data of the kernel, managed by a variable-size memory pool that the first call creates, so the library takes one of the `CFN_MAX_MPLID` pools and returns NULL when none is left. The specification says the kernel's own memory, such as task stacks, message buffers and memory pools, also comes from the system memory; here the application supplies those (`TK_SUPPORT_AUTOBUF` false), so the area serves the application only. The specification allocates at the protection level `TSVCLimit`; the kernel has no memory protection. A block has a header of 8 bytes and the largest block is `TKM_KMALLOC_SIZE - 16`; a size that fits what a block was allocated with makes `Krealloc` return the block, so a shrink gives nothing back. The specification leaves the task-independent portion and the states with dispatch or interrupts disabled undefined: the allocation calls return NULL there and `Kfree` in the task-independent portion frees nothing. A pointer is not checked. See [kernel behavior](behavior.md#system-memory-allocation). | [μT-Kernel/SM functions chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_sm_functions.html) says that a size that cannot be allocated or is 0 returns NULL, that `Krealloc` frees the old block on failure, that the size actually allocated may be bigger, and that these calls are undefined in the task-independent portion and with dispatch or interrupts disabled. |
 | `CreateMLock`, `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u`, `MUnlock` | A multi-lock takes an event flag of the system, so `CreateMLock` returns `E_LIMIT` when the event flag table is full (`CFN_MAX_FLGID`). The calls return `E_PAR` for a NULL lock, a lock that is not created or is deleted and a number outside 0 to 31; `MUnlock` too, though the specification lists only `E_OK` for it, because with a NULL lock it would write through NULL, with a number outside the range it would shift by an undefined amount, and with a lock that is not created or is deleted it would set an event flag that does not exist or belongs to another object. `MLockTmo` and `MLockTmo_u` return `E_PAR` for a time limit below `TMO_FEVR`. The event flag has `TA_NODISWAI`, so `tk_dis_wai` neither refuses nor ends a wait. A task that a delete released leaves the control block alone, so the block can be created again. A call that takes a number that `MUnlock` freed works in the task-independent portion too; a wait there, also for a number that `MUnlock` kept for a waiter, returns the `E_CTX` of the wait. See [kernel behavior](behavior.md#fast-locks). | [Utility function chapter](https://tron-forum.github.io/mtk3_spec_jp/utility_functions.html) lists `E_PAR` for `DeleteMLock` and the lock calls and only `E_OK` for `MUnlock`, says the head of the queue acquires the lock at `MUnlock`, and marks the task-independent portion ×. |
 | `WaitUsec`, `WaitNsec` | The specification gives only an approximate accuracy, so the kernel promises that a wait ends no sooner than the time asked and goes on for at most a few timer counts (100 ns each) more when nothing interrupts it. An interrupt that runs during the wait makes it longer. Under QEMU the cost of a read of the timer adds to this. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `in_d`, `out_d` | A 64-bit access is split into two 32-bit volatile accesses, lower half first. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |

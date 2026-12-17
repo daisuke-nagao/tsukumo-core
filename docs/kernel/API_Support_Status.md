@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-145 provided APIs against the official
+149 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 36 | 75 |
-| Total | 145 | 236 |
+| μT-Kernel/SM | 40 | 75 |
+| Total | 149 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -237,10 +237,10 @@ when reserved-attribute checking is enabled.
 * [x] `in_h` - Read I/O port (half word)
 * [x] `in_w` - Read I/O port (word)
 * [x] `isDI` - Get external interrupt disable state
-* [ ] `Kcalloc` - Allocate and clear memory
-* [ ] `Kfree` - Free memory
-* [ ] `Kmalloc` - Allocate memory
-* [ ] `Krealloc` - Reallocate memory
+* [x] `Kcalloc` - Allocate and clear memory
+* [x] `Kfree` - Free memory
+* [x] `Kmalloc` - Allocate memory
+* [x] `Krealloc` - Reallocate memory
 * [x] `Lock` - Lock fast lock
 * [x] `low_pow` - Transition system to low power mode
 * [x] `MLock` - Lock fast multi-lock
