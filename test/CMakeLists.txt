@@ -508,6 +508,7 @@ add_test_suite(power SOURCES suites/power.c)
 add_test_suite(sysconf SOURCES suites/sysconf.c)
 add_test_suite(fastlock SOURCES suites/fastlock.c)
 add_test_suite(kmalloc SOURCES suites/kmalloc.c)
+add_test_suite(device SOURCES suites/device.c)
 add_test_suite(int-level SOURCES suites/int_level.c)
 add_completion_trace(qemu-int-level-trace int-level)
 add_test_suite(event-flag SOURCES suites/event_flag.c)
@@ -850,6 +851,9 @@ if(QEMU_EXECUTABLE)
   # kernel/kmalloc.c
   list(APPEND unused_module_symbols Kmalloc Kcalloc Krealloc Kfree)
 
+  # kernel/device.c
+  list(APPEND unused_module_symbols tk_def_dev tk_ref_idv)
+
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
       tk_cre_mpf
@@ -956,6 +960,7 @@ if(QEMU_EXECUTABLE)
       "sysconf|tk_get_cfn;tk_get_cfs"
       "fastlock|CreateLock;DeleteLock;Lock;Unlock;CreateMLock;DeleteMLock;MLock;MLockTmo;MLockTmo_u;MUnlock"
       "kmalloc|Kmalloc;Kcalloc;Krealloc;Kfree"
+      "device|tk_def_dev;tk_ref_idv"
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"

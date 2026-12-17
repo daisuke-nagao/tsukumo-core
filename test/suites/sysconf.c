@@ -34,6 +34,7 @@ static void the_numbers_are_the_limits_the_kernel_was_built_with(void) {
   TEST_ASSERT_EQUAL_INT(CFN_MAX_ALMID, number("TMaxAlmId"));
   TEST_ASSERT_EQUAL_INT(CFN_MAX_SSYID, number("TMaxSsyId"));
   TEST_ASSERT_EQUAL_INT(CFN_MAX_SSYPRI, number("TMaxSsyPri"));
+  TEST_ASSERT_EQUAL_INT(CFN_MAX_REGDEV, number("TMaxRegDev"));
 }
 
 // tk_dly_tsk(1) started in the middle of a tick ends at the second tick edge
