@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 128 APIs that tsukumo-core implements with the official
+This review compares the 131 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 128 entries checked in [API support status](API_Support_Status.md)
+- The 131 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 128 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 131 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender, the task
   exception calls have one for where a handler starts, and the subsystem calls
   have one for the functions that the kernel never calls. The microsecond wait
@@ -271,8 +271,9 @@ cyclic and alarm handlers are listed under [defined choices](#defined-choices).
 
 The reference is the
 [system state management chapter](https://tron-forum.github.io/mtk3_spec_jp/system_management_functions.html),
-which also defines `tk_set_pow`. The kernel does not implement `tk_set_pow`
-(see [API support status](API_Support_Status.md)).
+which also defines `tk_set_pow`. The
+[power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html)
+defines `low_pow` and `off_pow`, which the table lists with it.
 
 | Entry | Assessment | Source and checked evidence |
 | --- | --- | --- |
@@ -282,6 +283,8 @@ which also defines `tk_set_pow`. The kernel does not implement `tk_set_pow`
 | `tk_rot_rdq` | Checked / Defined choice | `kernel/system.c`, `test/host/test_system_state.c`, `system-state`. The first task of the queue goes to the end once per call, and the call asks for a switch only when the best task is not the running one; a queue of none or one task is left as it is and is no error; `TPRI_RUN`, 1 and `CFN_MAX_PRI` are accepted, and −1, `CFN_MAX_PRI + 1`, `INT_MIN` and `INT_MAX` are `E_PAR`; `TPRI_RUN` rotates the queue of the current priority of the running task, not its base priority; a handler may call it. The meaning of `TPRI_RUN` in a handler and before the first task is a [defined choice](#defined-choices). |
 | `tk_dis_dsp` | Checked / Defined choice | `kernel/system.c`, `test/host/test_system_state.c`, `test/host/test_wait_context.c`, `test/host/test_task.c`, `test/host/test_task_suspend.c`, `system-state`. A task that outranks the caller does not run until `tk_ena_dsp`, whether `tk_sta_tsk` or `tk_chg_pri` (PC), or the end of a delay or an alarm handler (QEMU) made it ready; nor does the peer that `tk_rot_rdq` puts first, nor the task that a call made with interrupts disabled asked for just before `tk_dis_dsp` (QEMU); every wait call returns `E_CTX`; `tk_ext_tsk` and `tk_exd_tsk` stop the system; `tk_sus_tsk` of the running task from a handler returns `E_CTX`; the calls do not nest; an ISR gets `E_CTX` and nothing changes. Calls before the first task and the wait calls with `TMO_POL` are [defined choices](#defined-choices). |
 | `tk_ena_dsp` | Checked / Defined choice | As `tk_dis_dsp`. One call ends the state however many `tk_dis_dsp` came before, and asks for the switch to the task that should run; a call with dispatch enabled changes nothing and asks for no switch; an ISR gets `E_CTX` and nothing changes. |
+| `tk_set_pow` | Checked / Defined choice | `kernel/power.c`, `kernel/low_pow.c`, `include/sys/power.h`, `test/host/test_power.c`, `power`. `TPW_DISLOWPOW` and `TPW_ENALOWPOW` count the requests and the idle task stops the CPU only while none is pending; `TPW_DOSUSPEND` masks the timer interrupt, calls `off_pow` with interrupts disabled and gives both back. A `powmode` outside 1 to 3 is `E_PAR` in every context, before the context is checked; `TPW_ENALOWPOW` with none pending is `E_OBJ`, and the 65536th pending `TPW_DISLOWPOW` is `E_QOVR`. |
+| `low_pow`, `off_pow` | Checked / Defined choice | `kernel/low_pow.c`, `kernel/asm/rv32/idl_tsk.S`, `include/sys/power.h`, `test/host/test_power.c`, `power`. The idle task calls `low_pow` with interrupts disabled where it halted before; `off_pow` is called by `tk_set_pow(TPW_DOSUSPEND)`. Both are weak and execute `wfi`, so a board defines its own. The `power` suite defines them to see the calls and the state they run in. |
 
 The `E_CTX` and the choices of these calls are listed under
 [defined choices](#defined-choices).
@@ -413,6 +416,11 @@ function is called, by `tk_evt_ssy`. See
 [kernel behavior](behavior.md#subsystems) and
 [the subsystem management chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html).
 
+`TK_SUPPORT_LOWPOWER` is TRUE, which the specification also ties to
+`tk_sus_dev`. The kernel provides no device management yet, so `tk_sus_dev` is
+missing. See [kernel behavior](behavior.md#power-saving) and
+[the power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html).
+
 The microsecond wait calls cut a time limit to `INT_MAX` ms (about 24.9 days;
 `UINT_MAX` ms, about 49.7 days, for `tk_dly_tsk_u`), because they call the
 millisecond forms. The specification allows a limit up to 2^63 − 1 µs for
@@ -436,6 +444,7 @@ the review found the kernel's choice permitted.
 | `tk_ext_tsk`, `tk_exd_tsk` | A call from an invalid context does not return. | [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) |
 | `tk_def_int`, `EnableInt`, `DisableInt` | [Interrupts](interrupts.md) describes how these calls behave where the specification leaves the behavior open, for example for a bad interrupt number or level. | [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html) |
 | `SetCacheMode`, `ControlCache` | The specification gives no values for `CM_OFF`, `CM_WB`, `CM_WT`, `CM_CONT`, `CC_FLUSH` and `CC_INVALIDATE`; `include/sys/cache.h` defines them. It leaves open whether an unavailable mode is `E_NOSPT` or `E_PAR`: the kernel returns `E_NOSPT` for a valid mode that the target cannot set and for a bit it does not know, and `E_PAR` for both cache modes at once and for a `ControlCache` mode of 0. The specification marks the task-independent portion as unavailable but lists no error code for it, and the calls touch no state, so they work there too. | [Memory cache chapter](https://tron-forum.github.io/mtk3_spec_jp/memory_cache_control_functions.html) |
+| `tk_set_pow`, `low_pow`, `off_pow` | The kernel has no dispatcher that runs when no task is ready, so the idle task calls `low_pow` where the specification has the dispatcher call it. The specification marks the task-independent portion as unavailable for `tk_set_pow` but lists no error code, so the kernel returns `E_CTX` there and before the first task starts, after the `E_PAR` check. The specification asks for at least 255 pending `TPW_DISLOWPOW` requests; the kernel counts up to 65535 and returns `E_QOVR` after that. `TPW_DOSUSPEND` does not stop the system time: the ticks that fall due while `off_pow` runs are counted when the timer interrupt is taken again. The default `low_pow` and `off_pow` execute `wfi`. | [Power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html), [system management chapter](https://tron-forum.github.io/mtk3_spec_jp/system_management_functions.html) |
 | `WaitUsec`, `WaitNsec` | The specification gives only an approximate accuracy, so the kernel promises that a wait ends no sooner than the time asked and goes on for at most a few timer counts (100 ns each) more when nothing interrupts it. An interrupt that runs during the wait makes it longer. Under QEMU the cost of a read of the timer adds to this. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `in_d`, `out_d` | A 64-bit access is split into two 32-bit volatile accesses, lower half first. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm` | A call from an ISR, or before the first task starts, returns `E_CTX` after the argument checks and changes nothing. `tk_set_utc` and `tk_set_tim` return `E_PAR` for a negative time, `tk_set_tim` also for a time past 2^63 − 1 − 473385600000 ms, and the clock stops at 2^63 − 1 ms; `tk_get_tim` is negative before 1985. The reference implementation also refuses a negative time in `tk_set_tim`, but adds the origin without checking the end of the range (see [kernel behavior](behavior.md#system-time-utc)). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); see [The system time calls](#the-system-time-calls) below. |

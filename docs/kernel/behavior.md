@@ -1473,6 +1473,35 @@ Tests: `test/host/test_cache.c` checks the sizes, the end of the address space,
 every mode row and the contexts; the `cache` QEMU suite checks the calls on a RAM
 area and in an alarm handler.
 
+## Power saving
+
+The kernel has no dispatcher that runs when no task is ready, because the idle
+task takes its place. The idle task calls `low_pow()` where it halted with a
+bare `wfi` before, still with interrupts disabled, and does so only while no
+`tk_set_pow(TPW_DISLOWPOW)` is pending. Otherwise it spins and yields as it did
+before. `low_pow()` and `off_pow()` are weak functions that execute `wfi`, so a
+board with a real low-power or suspend mode defines its own.
+
+- `tk_set_pow(TPW_DISLOWPOW)` and `tk_set_pow(TPW_ENALOWPOW)` count the
+  requests. The idle task halts only at a count of 0. `TPW_ENALOWPOW` with none
+  pending is `E_OBJ`, and a `TPW_DISLOWPOW` at 65535 pending requests is
+  `E_QOVR`. The specification asks for at least 255.
+- `tk_set_pow(TPW_DOSUSPEND)` masks the machine timer interrupt, calls
+  `off_pow()` with interrupts disabled and gives the timer interrupt and the
+  interrupt state back, so only another interrupt ends the suspend. It leaves
+  the count as it was. The system time does not stop: the ticks that fell due
+  are counted when the timer interrupt is taken again.
+- A `powmode` outside 1 to 3 is `E_PAR` in every context. A call from an ISR or
+  before the first task starts is `E_CTX`, because the specification marks the
+  task-independent portion as unavailable without an error code.
+- `TK_SUPPORT_LOWPOWER` is TRUE, but `tk_sus_dev`, which the specification ties
+  to it, is not provided.
+- The kernel links `tk_set_pow` only when a program calls it.
+
+Tests: `test/host/test_power.c` checks the errors, the count and the suspend
+sequence; the `power` QEMU suite checks the idle task and the suspend on the
+target.
+
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and
