@@ -87,6 +87,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/context.c
     kernel/task.c
     kernel/task_event.c
+    kernel/task_exception.c
     kernel/system.c
     kernel/ini_tsk.c
     kernel/memcpy.c

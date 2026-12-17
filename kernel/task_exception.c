@@ -1,0 +1,182 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <tk/tkernel.h>
+
+#include "context.h"
+#include "task.h"
+
+// The task exceptions of a task are the codes 0 to 31, and the code n is bit n
+// of every pattern: texptn of tk_ena_tex() and tk_dis_tex(), and texmask of
+// tk_ref_tex() and tk_ref_tsk().
+
+/**
+ * @brief Define the task exception handler of a task, replace it, or remove it.
+ *
+ * Every code is disabled afterwards, whatever it was before: the codes that
+ * were enabled are lost with the old handler. A task that becomes dormant
+ * loses its handler too, but a dormant task may be given one, which
+ * tk_sta_tsk() leaves.
+ *
+ * The specification refuses a task made with TA_RNG0 (E_OBJ). The kernel runs
+ * the four protection levels alike, so the rule only tells which tasks may have
+ * a handler: those made with TA_RNG1 to TA_RNG3. It refuses the removal of a
+ * handler in the same way.
+ *
+ * The specification's context table marks the task-independent portion ×. An
+ * ISR gets E_CTX after the arguments are checked, as for tk_chg_pri().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param pk_dtex The handler: texatr (TA_HLNG or TA_ASM, which are called the
+ *        same way) and texhdr, not NULL. NULL removes the handler. Each field
+ *        is read once.
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_RSATR for another attribute, then E_PAR for
+ *         a NULL handler in the packet; E_CTX in an ISR; E_NOEXS; E_OBJ for a
+ *         task made with TA_RNG0. They are checked in this order. A refusal
+ *         changes nothing.
+ */
+ER tk_def_tex(ID tskid, CONST T_DTEX *pk_dtex) {
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  FP texhdr = NULL;
+  if (pk_dtex != NULL) {
+    static const ATR VALID_TEXATR = TA_HLNG;
+    const ATR texatr = pk_dtex->texatr;
+    texhdr = pk_dtex->texhdr;
+    if ((texatr & ~VALID_TEXATR) != 0) {
+      return E_RSATR;
+    }
+    if (texhdr == NULL) {
+      return E_PAR;
+    }
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  ER ercd = E_OK;
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if ((tcb->tskatr & TA_RNG3) == TA_RNG0) {
+    ercd = E_OBJ;
+  } else {
+    tcb->texhdr = texhdr;
+    tcb->texmask = 0;
+  }
+  EI(intsts);
+  return ercd;
+}
+
+// tk_ena_tex() and tk_dis_tex(): they differ in what they do to texmask.
+static ER change_enabled_codes(ID tskid, UINT texptn, BOOL enable) {
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  ER ercd = E_OK;
+  if (tcb->tskstat == TTS_NOEXS || tcb->texhdr == NULL) {
+    ercd = E_NOEXS;
+  } else if (enable) {
+    tcb->texmask |= texptn;
+  } else {
+    tcb->texmask &= ~texptn;
+  }
+  EI(intsts);
+  return ercd;
+}
+
+/**
+ * @brief Enable task exceptions: add the codes of texptn to those that are
+ * enabled.
+ *
+ * A pattern of 0 changes nothing. Every pattern is valid, as a code is a bit.
+ * A dormant task can have codes enabled.
+ *
+ * The specification's context table marks the task-independent portion ×. An
+ * ISR gets E_CTX after the ID is checked, as for tk_chg_pri().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param texptn The codes: an OR of one bit for each, bit n for code n.
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_CTX in an ISR; E_NOEXS for a task that does
+ *         not exist and for one without a handler. They are checked in this
+ *         order. A refusal changes nothing.
+ */
+ER tk_ena_tex(ID tskid, UINT texptn) {
+  return change_enabled_codes(tskid, texptn, TRUE);
+}
+
+/**
+ * @brief Disable task exceptions: take the codes of texptn away from those that
+ * are enabled.
+ *
+ * The checks and the context are those of tk_ena_tex().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param texptn The codes: an OR of one bit for each, bit n for code n.
+ * @return As tk_ena_tex().
+ */
+ER tk_dis_tex(ID tskid, UINT texptn) {
+  return change_enabled_codes(tskid, texptn, FALSE);
+}
+
+/**
+ * @brief Refer to the task exceptions of a task.
+ *
+ * Writes into pk_rtex the state the packet T_RTEX describes: texmask is the
+ * codes that are enabled, and pendtex the codes that are raised and whose
+ * handler has not started, which is 0 as no call raises a code yet. A task
+ * without a handler has no code of either kind. A dormant task may have some
+ * enabled.
+ *
+ * The specification's context table marks the task-independent portion ×. An
+ * ISR gets E_CTX after the arguments are checked, as for tk_chg_pri().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param pk_rtex Where to write the state.
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_PAR for a NULL pk_rtex; E_CTX in an ISR;
+ *         E_NOEXS for a task that does not exist. They are checked in this
+ *         order. A refusal writes nothing into pk_rtex.
+ */
+ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex) {
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (pk_rtex == NULL) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  const TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  ER ercd = E_OK;
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else {
+    pk_rtex->pendtex = 0;
+    pk_rtex->texmask = tcb->texmask;
+  }
+  EI(intsts);
+  return ercd;
+}

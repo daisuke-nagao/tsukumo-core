@@ -161,7 +161,7 @@ extern ER tk_ena_wai(ID tskid);
 extern ER tk_sig_tev(ID tskid, INT tskevt);
 extern INT tk_wai_tev(UINT waiptn, TMO tmout);
 
-// What tk_ref_tsk returns. The kernel has no task exception, so texmask is 0.
+// What tk_ref_tsk returns.
 typedef struct T_RTSK {
   void *exinf;   /* Extended information */
   PRI tskpri;    /* Current priority */
@@ -187,7 +187,10 @@ extern ID tk_get_tid(void);
 // Task exceptions. The handler texhdr(texcd) that tk_def_tex defines for a task
 // runs in that task when the code texcd is enabled (tk_ena_tex) and raised
 // (tk_ras_tex). Code n, 0 to 31, is the bit 1 << n of texptn, pendtex and
-// texmask; code 0 is the most urgent.
+// texmask; code 0 is the most urgent. tk_def_tex refuses a task made with
+// TA_RNG0 (E_OBJ), as the specification says. The kernel runs TA_RNG1 to
+// TA_RNG3 as it runs TA_RNG0, so a task that has a handler is made with one of
+// them.
 typedef struct T_DTEX {
   ATR texatr; /* Task exception handler attribute */
   FP texhdr;  /* Task exception handler address */

@@ -92,11 +92,21 @@ static void reset_tcb(TCB *tcb) {
   tcb->suscnt = 0;
   tcb->waitmask = 0;
   tcb->tskevent = 0;
+  tcb->tskatr = 0;
+  tcb->texhdr = NULL;
+  tcb->texmask = 0;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
   tkmc_init_list_head(&tcb->winfo.wait_queue);
   tkmc_init_list_head(&tcb->held_mtx);
+}
+
+// What a task gives up when it becomes dormant: the handler of its task
+// exceptions, and the codes it enabled.
+static void clear_task_exception(TCB *tcb) {
+  tcb->texhdr = NULL;
+  tcb->texmask = 0;
 }
 
 // Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk(),
@@ -281,6 +291,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     stack_end -= sizeof(StashedRegisters); // Reserve the initial context
 
     new_tcb->tskstat = TTS_DMT;      // Set initial task state
+    new_tcb->tskatr = tskatr;        // Kept for tk_def_tex()
     new_tcb->sp = stack_end;         // Set stack pointer
     new_tcb->initial_sp = stack_end; // Store initial stack pointer
     new_tcb->task = task;            // Assign task function
@@ -655,6 +666,7 @@ void tk_ext_tsk(void) {
   // wait factors that tk_dis_wai() disabled.
   tmp->tskpri = tmp->bpri = tmp->itskpri;
   tmp->waitmask = 0;
+  clear_task_exception(tmp);
 
   next = tkmc_get_highest_priority_task();
   tkmc_force_dispatch();
@@ -751,6 +763,7 @@ ER tk_ter_tsk(ID tskid) {
     tcb->tskpri = tcb->bpri = tcb->itskpri;
     tcb->waitmask = 0;
     tcb->suscnt = 0;
+    clear_task_exception(tcb);
     // The task may have been the one chosen for a switch that is pending.
     tkmc_dispatch_if_needed();
   }
@@ -1070,8 +1083,9 @@ ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
  * Writes into pk_rtsk the state the packet T_RTSK describes. suscnt is the
  * number of forced-wait requests, 0 unless the task is suspended. waitmask is
  * what tk_dis_wai() disabled. tskevent is the task events that occurred
- * (tk_sig_tev()), 0 for a dormant task. The kernel has no task exception, so
- * texmask is 0. tskwait and wid are 0 unless the task waits
+ * (tk_sig_tev()), 0 for a dormant task. texmask is the task exceptions that are
+ * enabled (tk_ena_tex()), also for a dormant task, which can have some. tskwait
+ * and wid are 0 unless the task waits
  * (TTS_WAI, or TTS_WAS for one that is also suspended), and wupcnt is 0 for a
  * dormant task. A task that waits for an object made with TA_NODISWAI has
  * TTS_NODISWAI added to its tskstat; no other state has it.
@@ -1120,7 +1134,7 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;
   pk_rtsk->suscnt = (INT)tcb->suscnt;
   pk_rtsk->waitmask = tcb->waitmask;
-  pk_rtsk->texmask = 0;
+  pk_rtsk->texmask = tcb->texmask;
   pk_rtsk->tskevent = tskstat == TTS_DMT ? 0 : tcb->tskevent;
   EI(intsts);
   return E_OK;

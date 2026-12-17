@@ -112,6 +112,12 @@ typedef struct TCB {
   UINT tskevent; // The task events that occurred, bit n - 1 for event n. A
                  // dormant task has none, whatever this holds: tk_sta_tsk()
                  // clears it, and tk_ref_tsk() reports 0 until then.
+  ATR tskatr;    // The attribute tk_cre_tsk() was given.
+  FP texhdr;     // The task exception handler (tk_def_tex()), or NULL. A task
+                 // that becomes dormant loses it, and a dormant task may be
+                 // given one: tk_sta_tsk() leaves it.
+  UINT texmask;  // The task exceptions that are enabled, bit n for code n. 0
+                 // while texhdr is NULL.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
