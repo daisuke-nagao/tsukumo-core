@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `WaitUsec` and `WaitNsec` and declare `TK_SUPPORT_MICROWAIT` true. They spin on the machine timer in the running state
+  and work in a task, a quasi-task part and a task-independent portion. The time is rounded up to whole timer counts
+  (100 ns) and one count more is waited, so a wait never ends before the time asked; the accuracy is otherwise not
+  promised. The kernel links the module only when the application calls one of them. See
+  [micro wait](docs/kernel/behavior.md#micro-wait)
 - Add the 20 microsecond forms of the OS calls and declare `TK_SUPPORT_USEC` true: `tk_slp_tsk_u`, `tk_dly_tsk_u`,
   `tk_wai_sem_u`, `tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`, `tk_rcv_mbf_u`, `tk_loc_mtx_u`,
   `tk_get_mpf_u`, `tk_get_mpl_u`, `tk_set_utc_u`, `tk_get_utc_u`, `tk_set_tim_u`, `tk_get_tim_u`, `tk_get_otm_u`,

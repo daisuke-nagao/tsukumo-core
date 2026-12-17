@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-124 provided APIs against the official
+126 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 108 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 16 | 75 |
-| Total | 124 | 236 |
+| μT-Kernel/SM | 18 | 75 |
+| Total | 126 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -284,8 +284,8 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_wri_dev_du` - Start writing device (64-bit microsecond unit)
 * [ ] `Unlock` - Unlock fast lock
 * [ ] `waitfn` - Wait for completion function
-* [ ] `WaitNsec` - Micro wait (nanoseconds)
-* [ ] `WaitUsec` - Micro wait (microseconds)
+* [x] `WaitNsec` - Micro wait (nanoseconds)
+* [x] `WaitUsec` - Micro wait (microseconds)
 
 ## Message buffer creation and deletion
 

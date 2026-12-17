@@ -1422,6 +1422,30 @@ Tests: `test/host/test_usec_wait.c`, `test/host/test_usec_clock.c` and
 part, the offset, the ranges and the schedule of the handlers; the `usec` QEMU
 suite checks the calls against the real timer.
 
+## Micro wait
+
+`WaitUsec(usec)` and `WaitNsec(nsec)` spin on the 64-bit machine timer (10 MHz,
+one count is 100 ns) and return when it has passed the time. The caller stays
+in the running state: the calls take no lock, change no state and never
+dispatch, so a task, a handler of the task-independent portion and a quasi-task
+part may call them, with interrupts on or off. An interrupt that runs during
+the wait makes it longer by the time of the handler.
+
+- The time is rounded up to whole counts, and the loop waits for one count
+  more, because the first read of the timer lies somewhere inside a count. A
+  wait therefore never ends before the time asked. Under QEMU a read of the
+  timer takes longer than a count, so the wait can be longer still.
+- A time of 0 returns at once and does not read the timer.
+- The count is computed in 64 bits, so `UINT_MAX` does not overflow it, and the
+  timer is compared by a 64-bit difference, so a wait that starts just below a
+  wrap of the low word works.
+- The specification calls the accuracy approximate and defines no error code.
+
+Tests: `test/host/test_micro_wait.c` drives a fake timer that moves a fixed
+step per read and checks the least and the greatest time, the largest times,
+the wrap and the contexts; the `micro-wait` QEMU suite checks the calls against
+the real timer and in an alarm handler.
+
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and

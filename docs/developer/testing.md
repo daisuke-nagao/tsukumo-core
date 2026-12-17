@@ -269,7 +269,7 @@ switch `__launch_task()` is replaced by a stand-in that fails the test.
 
 | Source | In the PC tests |
 | --- | --- |
-| `kernel/context.c`, `task.c`, `task_event.c`, `task_exception.c`, `subsystem.c`, `system.c`, `timer.c`, `semaphore.c`, `event_flag.c`, `mailbox.c`, `message_buffer.c`, `mutex.c`, `fixed_memory_pool.c`, `variable_memory_pool.c`, `cyclic.c`, `alarm.c`, `intctl.c` | Compiled |
+| `kernel/context.c`, `task.c`, `task_event.c`, `task_exception.c`, `subsystem.c`, `micro_wait.c`, `system.c`, `timer.c`, `semaphore.c`, `event_flag.c`, `mailbox.c`, `message_buffer.c`, `mutex.c`, `fixed_memory_pool.c`, `variable_memory_pool.c`, `cyclic.c`, `alarm.c`, `intctl.c` | Compiled |
 | `kernel/memset.c` | Compiled through `test/host/memset_under_test.c`, which disables its weak `memset` alias so that it does not clash with the C library |
 | `kernel/memcpy.c` | Not compiled: its weak `memcpy` alias would clash with the C library. The `memcpy` QEMU suite tests it. |
 | `kernel/start.c` (boot, linker symbols, the first task launch), `kernel/ini_tsk.c`, `kernel/panic.c` and the assembly files | Not compiled. The QEMU tests cover them. |

@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 124 APIs that tsukumo-core implements with the official
+This review compares the 126 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 124 entries checked in [API support status](API_Support_Status.md)
+- The 126 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 124 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 126 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender, the task
   exception calls have one for where a handler starts, and the subsystem calls
   have one for the functions that the kernel never calls. The microsecond wait
@@ -321,6 +321,7 @@ and the [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_m
 | `DI` | Checked | `include/sys/interrupt.h`, `wait-context`, `interrupt-state` (`di_fills_variable_named_status`), an RV32 probe. Saves and clears MIE in one instruction and assigns the caller's variable. |
 | `EI` | Checked (Difference corrected 2026-11-09) | `include/sys/interrupt.h`, `interrupt-state` (`test/suites/interrupt_state.c`), `test/host/test_interrupt_state.c`. Restores the saved MIE state whatever MIE is when `EI` runs ([history](spec-conformance-history.md#ei-did-not-restore-a-saved-disabled-state)). |
 | `isDI` | Checked | `include/sys/interrupt.h`, `wait-context`, an RV32 probe. Tests the MIE bit of the saved value. |
+| `WaitUsec`, `WaitNsec` | Checked / Defined choice | `kernel/micro_wait.c`, `test/host/test_micro_wait.c`, `micro-wait`. A busy loop on the machine timer in the running state, with no state change, so it works in a task, a quasi-task part and a task-independent portion, with interrupts on or off. The time is rounded up to whole timer counts (100 ns) and the loop waits one count more, so the wait ends no sooner than the time asked; a wait of 0 returns at once; `UINT_MAX` does not overflow the count; and a wait that crosses the wrap of the low word of the timer works. `TK_SUPPORT_MICROWAIT` announces them. |
 | `in_b` | Checked | `include/sys/ioport.h`, generated RV32 assembly. Volatile byte load. |
 | `in_h` | Checked | `include/sys/ioport.h`, generated RV32 assembly. Volatile halfword load. |
 | `in_w` | Checked | `include/sys/ioport.h`, generated RV32 assembly. Volatile word load. |
@@ -431,6 +432,7 @@ the review found the kernel's choice permitted.
 | Protection levels (`tk_cre_tsk`) | The kernel maps the protection-level attributes `TA_RNG0` to `TA_RNG3` to its single privileged execution environment. All four passed the creation probe on the PC. The other context restrictions on creation and definition calls were assessed against the common context rules. | [Task-management rules](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html), [common call rules](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html) |
 | `tk_ext_tsk`, `tk_exd_tsk` | A call from an invalid context does not return. | [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) |
 | `tk_def_int`, `EnableInt`, `DisableInt` | [Interrupts](interrupts.md) describes how these calls behave where the specification leaves the behavior open, for example for a bad interrupt number or level. | [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html) |
+| `WaitUsec`, `WaitNsec` | The specification gives only an approximate accuracy, so the kernel promises that a wait ends no sooner than the time asked and goes on for at most a few timer counts (100 ns each) more when nothing interrupts it. An interrupt that runs during the wait makes it longer. Under QEMU the cost of a read of the timer adds to this. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `in_d`, `out_d` | A 64-bit access is split into two 32-bit volatile accesses, lower half first. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm` | A call from an ISR, or before the first task starts, returns `E_CTX` after the argument checks and changes nothing. `tk_set_utc` and `tk_set_tim` return `E_PAR` for a negative time, `tk_set_tim` also for a time past 2^63 − 1 − 473385600000 ms, and the clock stops at 2^63 − 1 ms; `tk_get_tim` is negative before 1985. The reference implementation also refuses a negative time in `tk_set_tim`, but adds the origin without checking the end of the range (see [kernel behavior](behavior.md#system-time-utc)). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); see [The system time calls](#the-system-time-calls) below. |
 | `tk_ref_cyc` | `lfttim` is counted to the due time from the next tick edge, because the handler is called at a tick, and is 0 once that edge is at or after it. See [kernel behavior](behavior.md#cyclic-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` subtracts the same tick and returns 0 the same way, and also counts a stopped handler to its first time after the current time. |
