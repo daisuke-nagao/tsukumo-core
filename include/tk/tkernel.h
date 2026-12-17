@@ -19,6 +19,7 @@
 #include <sys/cache.h>
 #include <sys/interrupt.h>
 #include <sys/ioport.h>
+#include <sys/power.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -273,6 +274,13 @@ extern ER tk_ref_sys(T_RSYS *pk_rsys);
 #define TPRI_RUN 0 /* tk_rot_rdq: the priority of the running task */
 
 extern ER tk_rot_rdq(PRI tskpri);
+
+/* powmode of tk_set_pow */
+#define TPW_DOSUSPEND 1 /* Move to the suspend state */
+#define TPW_DISLOWPOW 2 /* Forbid the switch to the low power mode */
+#define TPW_ENALOWPOW 3 /* Allow the switch to the low power mode (default) */
+
+extern ER tk_set_pow(UINT powmode);
 
 extern ER tk_dis_dsp(void);
 extern ER tk_ena_dsp(void);

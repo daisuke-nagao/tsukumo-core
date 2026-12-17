@@ -20,6 +20,15 @@ _Static_assert(TK_SUPPORT_TASKEXCEPTION == TRUE,
 _Static_assert(TK_SUPPORT_SUBSYSTEM == TRUE, "subsystem profile changed");
 _Static_assert(TK_SUPPORT_SSYEVENT == TRUE, "subsystem event profile changed");
 _Static_assert(TK_SUPPORT_MICROWAIT == TRUE, "micro wait profile changed");
+_Static_assert(TK_SUPPORT_LOWPOWER == TRUE, "power profile changed");
+_Static_assert(TPW_DOSUSPEND == 1 && TPW_DISLOWPOW == 2 && TPW_ENALOWPOW == 3,
+               "powmode values changed");
+_Static_assert(_Generic(&tk_set_pow, ER (*)(UINT): 1, default: 0),
+               "tk_set_pow() signature changed");
+_Static_assert(_Generic(&low_pow, void (*)(void): 1, default: 0),
+               "low_pow() signature changed");
+_Static_assert(_Generic(&off_pow, void (*)(void): 1, default: 0),
+               "off_pow() signature changed");
 _Static_assert(TK_SUPPORT_CACHECTRL == TRUE, "cache control profile changed");
 _Static_assert(TK_SUPPORT_SETCACHEMODE == TRUE, "cache mode profile changed");
 _Static_assert(TK_SUPPORT_WBCACHE == FALSE && TK_SUPPORT_WTCACHE == FALSE,

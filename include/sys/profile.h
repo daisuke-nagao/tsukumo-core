@@ -14,7 +14,7 @@
 #define TK_SUPPORT_MICROWAIT TRUE /* Support of micro wait */
 
 /* Power Management Functions */
-#define TK_SUPPORT_LOWPOWER FALSE /* Support of power management functions */
+#define TK_SUPPORT_LOWPOWER TRUE /* Support of power management functions */
 
 /* Static/dynamic Memory Management Functions */
 #define TK_SUPPORT_USERBUF                                                     \
