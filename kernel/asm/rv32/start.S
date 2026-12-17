@@ -14,8 +14,9 @@
  * mie it masked there while it runs. A task is switched out as this frame and
  * resumed from it, so every trap entry that can switch must build and unwind
  * the same one.
- * It is the layout of StashedRegisters in kernel/task.c, which also builds the
- * first frame of a task; __launch_task, below, resumes one without a trap.
+ * It is the layout of StashedRegisters in kernel/task.h, which kernel/task.c
+ * also uses to build the first frame of a task; __launch_task, below, resumes
+ * one without a trap.
  *
  * SAVE_FRAME changes sp and t0 only: t0 is saved first, then carries mepc.
  * ENTER_ISR, below, changes s0 and sp after it.

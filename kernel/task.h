@@ -164,6 +164,39 @@ extern void tkmc_init_tcb(void);
 // E_ID; whether the task exists is for the caller to look at.
 extern ER tkmc_check_tskid_or_self(ID tskid);
 
+/// @brief Represents the full set of general-purpose registers to be saved
+/// during a trap.
+///
+/// This structure corresponds to the 32 general-purpose registers in RISC-V,
+/// including `mepc` (Machine Exception Program Counter), and is used to save
+/// the context when entering a trap handler.
+///
+/// The padding ensures the structure is exactly 32 words (128 bytes),
+/// matching the register save area expectations in the trap handling mechanism.
+/// The outermost external trap borrows the first padding word (word 29) to keep
+/// the `mie` bits it masked, until it leaves.
+typedef union StashedRegisters {
+  struct {
+    UINT ra;                             ///< Return address (x1)
+    UINT t0, t1, t2;                     ///< Temporary registers (x5-x7)
+    UINT s0, s1;                         ///< Saved registers (x8-x9)
+    UINT a0, a1, a2, a3, a4, a5, a6, a7; ///< Argument registers (x10-x17)
+    UINT s2, s3, s4, s5, s6, s7, s8, s9, s10,
+        s11;             ///< Saved registers (x18-x27)
+    UINT t3, t4, t5, t6; ///< Temporary registers (x28-x31)
+    UINT mepc;           ///< Machine Exception Program Counter
+
+    UINT padding[3];
+  } __attribute__((
+      packed)) registers; ///< Padding to ensure the structure is 32 words
+  UINT array[32];
+} StashedRegisters;
+
+// Ensure that the structure occupies exactly 32 words (128 bytes),
+// matching the size of a full register context save
+_Static_assert(sizeof(StashedRegisters) == sizeof(UINT[32]),
+               "StashedRegisters must be exactly 32 UINTs in size (128 bytes)");
+
 // Resumes the task whose saved frame *sp points to, with interrupts on, and
 // saves nothing of the running context. Interrupts must be disabled.
 extern __attribute__((__noreturn__)) void __launch_task(void **sp);

@@ -131,39 +131,6 @@ ER tkmc_check_tskid_or_self(ID tskid) {
   return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
 }
 
-/// @brief Represents the full set of general-purpose registers to be saved
-/// during a trap.
-///
-/// This structure corresponds to the 32 general-purpose registers in RISC-V,
-/// including `mepc` (Machine Exception Program Counter), and is used to save
-/// the context when entering a trap handler.
-///
-/// The padding ensures the structure is exactly 32 words (128 bytes),
-/// matching the register save area expectations in the trap handling mechanism.
-/// The outermost external trap borrows the first padding word (word 29) to keep
-/// the `mie` bits it masked, until it leaves.
-typedef union StashedRegisters {
-  struct {
-    UINT ra;                             ///< Return address (x1)
-    UINT t0, t1, t2;                     ///< Temporary registers (x5-x7)
-    UINT s0, s1;                         ///< Saved registers (x8-x9)
-    UINT a0, a1, a2, a3, a4, a5, a6, a7; ///< Argument registers (x10-x17)
-    UINT s2, s3, s4, s5, s6, s7, s8, s9, s10,
-        s11;             ///< Saved registers (x18-x27)
-    UINT t3, t4, t5, t6; ///< Temporary registers (x28-x31)
-    UINT mepc;           ///< Machine Exception Program Counter
-
-    UINT padding[3];
-  } __attribute__((
-      packed)) registers; ///< Padding to ensure the structure is 32 words
-  UINT array[32];
-} StashedRegisters;
-
-// Ensure that the structure occupies exactly 32 words (128 bytes),
-// matching the size of a full register context save
-_Static_assert(sizeof(StashedRegisters) == sizeof(UINT[32]),
-               "StashedRegisters must be exactly 32 UINTs in size (128 bytes)");
-
 // The RISC-V ABI keeps sp 16 byte aligned. tk_cre_tsk() refuses a stack whose
 // end is not, and does not round the end down instead: the stack the caller
 // gets would be smaller than the size it asked for, with no word of it.
