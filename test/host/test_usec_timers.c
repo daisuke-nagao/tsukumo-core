@@ -135,22 +135,23 @@ typedef struct {
   RELTIM_U cyctim_u;
   RELTIM_U cycphs_u;
   BOOL in_isr;
-  BOOL table_full;
+  BOOL null_handler;
   ER expected;
 } create_refusal_t;
 
 static const create_refusal_t s_refusals[] = {
-    {"NULL packet", TRUE, TA_HLNG, 5000, 0, TRUE, TRUE, E_PAR},
-    {"TA_DSNAME", FALSE, TA_HLNG | TA_DSNAME, 0, 0, TRUE, TRUE, E_RSATR},
-    {"a cycle of 0", FALSE, TA_HLNG, 0, 0, TRUE, TRUE, E_PAR},
-    {"a cycle below 1000 us", FALSE, TA_HLNG, MIN_CYCLE_US - 1, 0, TRUE, TRUE,
+    {"NULL packet", TRUE, TA_HLNG, 5000, 0, TRUE, FALSE, E_PAR},
+    {"TA_DSNAME", FALSE, TA_HLNG | TA_DSNAME, 0, 0, TRUE, FALSE, E_RSATR},
+    {"a cycle of 0", FALSE, TA_HLNG, 0, 0, TRUE, FALSE, E_PAR},
+    {"a cycle below 1000 us", FALSE, TA_HLNG, MIN_CYCLE_US - 1, 0, TRUE, FALSE,
      E_PAR},
     {"a cycle above INT64_MAX", FALSE, TA_HLNG, (RELTIM_U)INT64_MAX + 1, 0,
-     TRUE, TRUE, E_PAR},
+     TRUE, FALSE, E_PAR},
     {"a phase above INT64_MAX", FALSE, TA_HLNG, 5000, (RELTIM_U)INT64_MAX + 1,
-     TRUE, TRUE, E_PAR},
-    {"ISR", FALSE, TA_HLNG, 5000, 0, TRUE, TRUE, E_CTX},
-    {"full table", FALSE, TA_HLNG, 5000, 0, FALSE, TRUE, E_LIMIT},
+     TRUE, FALSE, E_PAR},
+    {"NULL handler", FALSE, TA_HLNG, 5000, 0, TRUE, TRUE, E_PAR},
+    {"ISR", FALSE, TA_HLNG, 5000, 0, TRUE, FALSE, E_CTX},
+    {"full table", FALSE, TA_HLNG, 5000, 0, FALSE, FALSE, E_LIMIT},
 };
 
 static void test_tk_cre_cyc_u_refuses_in_the_order_of_tk_cre_cyc(void) {
@@ -165,7 +166,10 @@ static void test_tk_cre_cyc_u_refuses_in_the_order_of_tk_cre_cyc(void) {
     if (row->in_isr) {
       context = host_enter(TRUE, FALSE);
     }
-    const T_CCYC_U pk = packet(row->cycatr, row->cyctim_u, row->cycphs_u);
+    T_CCYC_U pk = packet(row->cycatr, row->cyctim_u, row->cycphs_u);
+    if (row->null_handler) {
+      pk.cychdr = NULL;
+    }
     host_snapshot_t before;
     host_take_snapshot(&before);
     TEST_ASSERT_EQUAL_MESSAGE(row->expected,
@@ -380,6 +384,27 @@ static void test_tk_ref_alm_u_refuses_in_the_order_of_tk_ref_alm(void) {
   TEST_ASSERT_EQUAL_UINT64(2, ref.lfttim_u);
 }
 
+// The specification allows these three in the task-independent portion.
+static void test_tk_sta_alm_u_and_the_ref_calls_work_in_an_isr(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  reset_calls();
+  const ID almid = create_alarm();
+  const ID cycid = create(TA_HLNG | TA_PHS, 4000, 2500);
+  const host_context_t context = host_enter(TRUE, FALSE);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm_u(almid, 2500));
+  T_RALM_U alm = {.lfttim_u = 0x5555, .almstat = 0x77};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_alm_u(almid, &alm));
+  T_RCYC_U cyc = {.lfttim_u = 0x5555, .cycstat = 0x77};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc_u(cycid, &cyc));
+  host_leave(context);
+  TEST_ASSERT_EQUAL_UINT64(2500, alm.lfttim_u);
+  TEST_ASSERT_EQUAL_UINT(TALM_STA, alm.almstat);
+  TEST_ASSERT_EQUAL_UINT64(2500, cyc.lfttim_u);
+  TEST_ASSERT_EQUAL_UINT(TCYC_STP, cyc.cycstat);
+  tick(2);
+  TEST_ASSERT_EQUAL_UINT(1, s_call_count); // The alarm, due at 12500.
+}
+
 void run_usec_timers_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_cyclic_handler_is_called_at_ticks_after_its_due_times);
@@ -398,4 +423,5 @@ void run_usec_timers_tests(void) {
   RUN_TEST(test_tk_ref_alm_u_reads_time_left_in_microseconds);
   RUN_TEST(test_tk_ref_alm_reads_time_left_of_a_us_alarm_in_ms_rounded_up);
   RUN_TEST(test_tk_ref_alm_u_refuses_in_the_order_of_tk_ref_alm);
+  RUN_TEST(test_tk_sta_alm_u_and_the_ref_calls_work_in_an_isr);
 }

@@ -63,6 +63,8 @@ extern UD tkmc_divide(UD dividend, UW divisor, UW *remainder);
 
 /**
  * @brief A time in us in ms, rounded up, or max_ms if that is more.
+ *
+ * @param max_ms At most UD_MAX / 1000, so that max_ms * 1000 does not wrap.
  */
 extern UD tkmc_us_to_ms(UD us, UD max_ms);
 

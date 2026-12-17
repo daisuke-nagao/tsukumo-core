@@ -643,7 +643,8 @@ static UD ticks_and_phase(UW *counts) {
 /*
  * Read the UTC clock if utc is TRUE, or the operating time otherwise, less
  * epoch_ms, in us, for tk_get_utc_u(), tk_get_tim_u() and tk_get_otm_u(). The
- * clock stops at INT64_MAX us, where the ms clock goes on.
+ * UTC clock and the operating time stop at INT64_MAX us, where the ms clock
+ * goes on, and the TRON time stops with the UTC clock.
  */
 static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms) {
   if (tim_u == NULL) {
@@ -667,13 +668,15 @@ static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms) {
   }
   EI(intsts);
 
-  const D ms = (D)clock_ms(elapsed, base, epoch_ms);
-  if (ms > US_CLOCK_MAX_MS ||
-      (ms == US_CLOCK_MAX_MS && base_us > US_CLOCK_MAX_REM)) {
-    *tim_u = __INT64_MAX__;
-  } else {
-    *tim_u = ms * 1000 + base_us;
+  // The clock stops on the UTC scale, before the epoch is taken off, as the ms
+  // clock does, so that the TRON time stops together with the UTC time.
+  const D ms = (D)clock_ms(elapsed, base, 0);
+  SYSTIM_U us = __INT64_MAX__;
+  if (ms < US_CLOCK_MAX_MS ||
+      (ms == US_CLOCK_MAX_MS && base_us <= US_CLOCK_MAX_REM)) {
+    us = ms * 1000 + base_us;
   }
+  *tim_u = us - (SYSTIM_U)(epoch_ms * 1000);
   if (ofs != NULL) {
     *ofs = (UW)tkmc_divide((UD)counts * 1000000000u, TKM_BOARD_MTIME_FREQUENCY,
                            NULL);

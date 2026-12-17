@@ -157,6 +157,17 @@ static void test_clock_stops_at_int64_max_microseconds(void) {
   EXPECT_OTM(4 * (SYSTIM_U)TICK_US, 0);
 }
 
+// The TRON clock is the UTC clock less 1985, so it stops with it.
+static void test_tim_clock_stops_where_the_utc_clock_stops(void) {
+  run_a_task();
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_set_utc_u(INT64_MAX - 5000));
+  tick(1);
+  EXPECT_UTC(INT64_MAX, 0);
+  EXPECT_TIM(INT64_MAX - TRON_EPOCH_US, 0);
+  tick(2);
+  EXPECT_TIM(INT64_MAX - TRON_EPOCH_US, 0);
+}
+
 // The us clock stops at the last us it can read, also when the ms part of the
 // time is the last whole ms and the us below it are more than the clock has.
 static void test_clock_stops_at_int64_max_with_us_below_the_last_ms(void) {
@@ -165,6 +176,18 @@ static void test_clock_stops_at_int64_max_with_us_below_the_last_ms(void) {
   EXPECT_UTC(INT64_C(9223372036854765900), 0);
   tick(1);
   EXPECT_UTC(INT64_MAX, 0);
+}
+
+// A set counts from the moment of the call: the tick whose interrupt has not
+// run yet is not added to the time set, when the interrupt runs.
+static void test_set_with_a_tick_pending_is_not_moved_by_that_tick(void) {
+  run_a_task();
+  host_mtime = HOST_TICK + 5;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_set_utc_u(1500));
+  EXPECT_UTC(1500, 5 * NS_PER_COUNT);
+  tkmc_timer_handler();
+  EXPECT_UTC(1500, 5 * NS_PER_COUNT);
+  EXPECT_OTM(TICK_US, 5 * NS_PER_COUNT);
 }
 
 static void test_get_otm_u_ignores_set_utc_u(void) {
@@ -231,6 +254,15 @@ static void test_ofs_is_ns_since_the_last_tick_edge(void) {
   }
 }
 
+// The machine time moves on while the kernel reads it, and can pass the next
+// edge: the time and the offset still belong together.
+static void test_edge_passed_while_reading_the_machine_time_is_counted(void) {
+  run_a_task();
+  host_mtime = HOST_TICK - 1;
+  host_mtime_advance_after_low_read = 10;
+  EXPECT_OTM(TICK_US, 9 * NS_PER_COUNT);
+}
+
 static void test_ofs_restarts_after_the_timer_interrupt(void) {
   run_a_task();
   host_mtime = HOST_TICK + 250;
@@ -279,6 +311,13 @@ static void test_us_calls_refuse_isr_and_no_task_with_e_ctx(void) {
     TEST_ASSERT_EQUAL_INT(E_CTX, tk_get_utc_u(&now, &ofs));
     TEST_ASSERT_EQUAL_INT(E_CTX, tk_get_tim_u(&now, &ofs));
     TEST_ASSERT_EQUAL_INT(E_CTX, tk_get_otm_u(&now, &ofs));
+    // An argument that is wrong is refused before the context is looked at.
+    TEST_ASSERT_EQUAL_INT(E_PAR, tk_get_utc_u(NULL, &ofs));
+    TEST_ASSERT_EQUAL_INT(E_PAR, tk_get_tim_u(NULL, &ofs));
+    TEST_ASSERT_EQUAL_INT(E_PAR, tk_get_otm_u(NULL, &ofs));
+    TEST_ASSERT_EQUAL_INT(E_PAR, tk_set_utc_u(-1));
+    TEST_ASSERT_EQUAL_INT(E_PAR, tk_set_tim_u(-1));
+    TEST_ASSERT_EQUAL_INT(E_PAR, tk_set_tim_u(INT64_MAX));
     host_leave(entered);
     TEST_ASSERT_EQUAL_HEX64(s_sentinel, now);
     TEST_ASSERT_EQUAL_HEX32(OFS_SENTINEL, ofs);
@@ -312,11 +351,14 @@ void run_usec_clock_tests(void) {
   RUN_TEST(test_tk_set_utc_u_refuses_negative_time_and_keeps_clock);
   RUN_TEST(test_clock_stops_at_int64_max_microseconds);
   RUN_TEST(test_clock_stops_at_int64_max_with_us_below_the_last_ms);
+  RUN_TEST(test_tim_clock_stops_where_the_utc_clock_stops);
+  RUN_TEST(test_set_with_a_tick_pending_is_not_moved_by_that_tick);
   RUN_TEST(test_get_otm_u_ignores_set_utc_u);
   RUN_TEST(test_tk_set_tim_u_sets_the_clock_counted_from_1985);
   RUN_TEST(test_tk_set_tim_u_takes_times_up_to_the_end_of_the_clock);
   RUN_TEST(test_tk_set_tim_u_refuses_what_the_clock_cannot_hold);
   RUN_TEST(test_ofs_is_ns_since_the_last_tick_edge);
+  RUN_TEST(test_edge_passed_while_reading_the_machine_time_is_counted);
   RUN_TEST(test_ofs_restarts_after_the_timer_interrupt);
   RUN_TEST(test_get_calls_take_a_null_ofs);
   RUN_TEST(test_get_calls_refuse_null_tim_u_and_write_nothing);
