@@ -204,6 +204,12 @@ extern __attribute__((__noreturn__)) void __launch_task(void **sp);
 // context, which is thrown away: the start of the first task, and a task that
 // ends. The caller chooses next. Interrupts must be disabled.
 extern __attribute__((__noreturn__)) void tkmc_force_dispatch(void);
+// Asked of the task that is about to run, with interrupts disabled, by
+// schedule() as a trap returns and by tkmc_force_dispatch(). sp is the saved
+// frame the task resumes from. Returns sp, or the frame of code that has to run
+// in the task first and then resumes from sp. The default in task.c returns sp;
+// the task exception module replaces it when the application uses that module.
+extern void *tkmc_resume_frame(TCB *tcb, void *sp);
 extern TCB *tkmc_get_highest_priority_task(void);
 
 /**

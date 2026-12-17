@@ -32,15 +32,17 @@ TCB *next = NULL;
 
 /*
  * Defaults of the calls that the task code makes into the semaphore, message
- * buffer, variable-size memory pool and mutex modules. The modules are linked
- * only when the application calls one of their APIs (see tkmc_init_flgcb() in
- * start.c), and these weak definitions let task.c refer to them without
- * linking them: when a module is linked, its strong definition replaces the
- * default here.
+ * buffer, variable-size memory pool and mutex modules, and that the dispatcher
+ * makes into the task exception module. The modules are linked only when the
+ * application calls one of their APIs (see tkmc_init_flgcb() in start.c), and
+ * these weak definitions let task.c refer to them without linking them: when a
+ * module is linked, its strong definition replaces the default here.
  *
  * Without a module, no task waits for its objects and no task holds a mutex,
  * so the calls that follow a wait or a release have nothing to do, and the
- * mutex calls that tk_chg_pri() makes answer for a task with no mutex.
+ * mutex calls that tk_chg_pri() makes answer for a task with no mutex. Without
+ * the task exception module, no task has a handler to start, so a task
+ * resumes from its own frame.
  *
  * Do not make these definitions strong, or move them out of this file: a
  * default in another object file is itself taken out of the library, in an
@@ -73,6 +75,11 @@ __attribute__((weak)) BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
 }
 
 __attribute__((weak)) void tkmc_mtx_unlock_all(TCB *tcb) { (void)tcb; }
+
+__attribute__((weak)) void *tkmc_resume_frame(TCB *tcb, void *sp) {
+  (void)tcb;
+  return sp;
+}
 
 // Clears everything but tskid, which a TCB keeps for its whole life.
 static void reset_tcb(TCB *tcb) {
@@ -593,7 +600,8 @@ void tkmc_yield(void) {
 void tkmc_force_dispatch(void) {
   next->tskstat = TTS_RUN;
   current = next;
-  __launch_task(&current->sp);
+  void *sp = tkmc_resume_frame(current, current->sp);
+  __launch_task(&sp);
 }
 
 /*
