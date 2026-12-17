@@ -6,8 +6,9 @@
 
 // Task exception handlers on the target: the codes as bits of a 32-bit UINT,
 // the codes raised for a task that sleeps, the handler that starts in a task
-// that raises a code on itself and in one that wakes up, the codes that
-// tk_end_tex() takes in or leaves pending, a handler that returns without it,
+// that raises a code on itself and in one that wakes up (released by a call, or
+// at the end of its timeout), the codes that tk_end_tex() takes in or leaves
+// pending, a handler that returns without it,
 // the pattern that a flag wait returns after a handler that waits for another
 // flag, the registers of a task that a higher one preempts while a code is
 // raised for it, code 0 that starts over another handler, what a task that ends
@@ -356,6 +357,54 @@ task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns(
   TEST_ASSERT_EQUAL_INT(2, s_handler_code);
   TEST_ASSERT_EQUAL_UINT(1, s_runs_when_wait_returned);
   TEST_ASSERT_EQUAL(E_RLWAI, s_slept);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
+enum { SLEEP_MS = DELAY_MS * 5 };
+
+// Sleeps with a timeout and with a handler that only records its call, and
+// records what the sleep returned.
+static void sleep_with_timeout_and_recording_handler(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  s_defined = tk_def_tex(TSK_SELF, &s_recording);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_2);
+  s_slept = tk_slp_tsk(SLEEP_MS);
+  s_runs_when_wait_returned = s_handler_runs;
+  ++s_runs;
+}
+
+// The timer ends the wait of a task that has a code raised, in a timer trap,
+// and the exit of that trap resumes the task in its handler. The wait call
+// returns E_TMOUT after the handler, as it would have without it.
+static void
+task_with_code_raised_while_it_sleeps_runs_handler_when_timer_ends_the_wait(
+    void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_slept = E_SYS;
+  s_handler_runs = 0;
+  s_handler_code = -1;
+  s_runs_when_wait_returned = 0xdeadbeef;
+  const ID id =
+      create_dormant_task(sleep_with_timeout_and_recording_handler, TA_RNG1);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+
+  const ER raised = tk_ras_tex(id, 2);
+  const UINT runs_after_raise = s_handler_runs;
+  const BOOL done = TEST_WAIT_UNTIL(s_runs == 1, SLEEP_MS * 20);
+
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL(E_OK, raised);
+  TEST_ASSERT_EQUAL_UINT(0, runs_after_raise);
+  TEST_ASSERT_TRUE_MESSAGE(done, "the task did not end");
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL_UINT(1, s_handler_runs);
+  TEST_ASSERT_EQUAL_INT(2, s_handler_code);
+  TEST_ASSERT_EQUAL_UINT(1, s_runs_when_wait_returned);
+  TEST_ASSERT_EQUAL(E_TMOUT, s_slept);
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
@@ -986,6 +1035,8 @@ static const test_case_t s_cases[] = {
     CASE(tk_ras_tex_on_calling_task_runs_handler_before_it_returns),
     CASE(
         task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns),
+    CASE(
+        task_with_code_raised_while_it_sleeps_runs_handler_when_timer_ends_the_wait),
     CASE(
         tk_end_tex_false_takes_in_pending_codes_lowest_first_and_ends_handler_when_none_is_left),
     CASE(code_0_starts_over_handler_and_its_handler_ends_the_task),
