@@ -15,9 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tk_ras_tex` returns when a task raises a code on itself, and when the task runs again otherwise. A handler has not
   ended until `tk_end_tex` ends it, and the handler of code 0 starts over another handler and ends only with
   `tk_ext_tsk` or `tk_exd_tsk`. `tk_def_tex` returns `E_OBJ` for a task made with `TA_RNG0`, `tk_ras_tex` returns
-  `E_CTX` with interrupts or dispatch disabled, and an interrupt handler gets `E_CTX` from all six calls. `tk_ref_tsk`
-  now reports the enabled exceptions in `texmask`. A task with a handler needs more stack, and the kernel links the
-  module only when the application calls one of the six calls (see
+  `E_CTX` with interrupts or dispatch disabled, and an interrupt handler gets `E_CTX` from all six calls once the ID
+  and the arguments pass their checks. `tk_ref_tsk` now reports the enabled exceptions in `texmask`. A task with a
+  handler needs more stack, and the kernel links the module only when the application calls one of the six calls (see
   [task exceptions](docs/kernel/behavior.md#task-exceptions) and
   [task stacks](docs/kernel/behavior.md#task-stacks))
 - Add `tk_get_mpl` and `tk_rel_mpl`: a task takes a block from a variable-size memory pool (with polling, a time limit
