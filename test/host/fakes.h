@@ -37,6 +37,7 @@
 #include "mutex.h"
 #include "panic.h"
 #include "semaphore.h"
+#include "subsystem.h"
 #include "task.h"
 #include "variable_memory_pool.h"
 
@@ -95,12 +96,12 @@ extern ALMCB tkmc_almcbs[CFN_MAX_ALMID];
 
 // Everything the kernel keeps, as bytes: every task, ready queue, the timer
 // queue, every semaphore, event flag, mailbox, message buffer, mutex,
-// fixed-size and variable-size memory pool, cyclic handler and alarm handler,
-// the current and next task, whether dispatch is disabled, and the number of
-// context switch requests (writes to the software interrupt register; its
-// level is no use, setup may have left it set). The buffers of the pools are
-// not part of it. host_check_kernel_queues() is not enough to show that a call
-// changed nothing: it accepts a task that is waiting without being on any
+// fixed-size and variable-size memory pool, cyclic handler, alarm handler and
+// subsystem, the current and next task, whether dispatch is disabled, and the
+// number of context switch requests (writes to the software interrupt register;
+// its level is no use, setup may have left it set). The buffers of the pools
+// are not part of it. host_check_kernel_queues() is not enough to show that a
+// call changed nothing: it accepts a task that is waiting without being on any
 // queue.
 typedef struct {
   unsigned char tcbs[sizeof(tkmc_tcbs)];
@@ -119,6 +120,7 @@ typedef struct {
   unsigned char free_mpl[sizeof(tkmc_free_mplcb)];
   unsigned char cycs[sizeof(tkmc_cyccbs)];
   unsigned char alms[sizeof(tkmc_almcbs)];
+  unsigned char ssys[sizeof(tkmc_ssycbs)];
   TCB *current;
   TCB *next;
   BOOL dispatch_disabled;

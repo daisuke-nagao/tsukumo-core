@@ -1,0 +1,65 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <tk/tkernel.h>
+
+#include "context.h"
+#include "subsystem.h"
+#include "task.h"
+
+SSYCB tkmc_ssycbs[CFN_MAX_SSYID];
+
+/**
+ * @brief Define a subsystem.
+ *
+ * Keeps the priority and the three function addresses of pk_dssy for ssid. The
+ * kernel has no extended SVC entry, so it never calls svchdr or breakfn; it
+ * keeps them, and none of the three addresses is checked, so a subsystem may
+ * have no handler at all. A task or a task with interrupts disabled may call
+ * it.
+ *
+ * @param ssid The subsystem ID, 1 to CFN_MAX_SSYID.
+ * @param pk_dssy The definition. ssyatr must be 0; ssypri is 1 to
+ *        CFN_MAX_SSYPRI.
+ * @return E_OK; E_ID for an ID out of range; E_RSATR for a nonzero ssyatr;
+ *         E_PAR for a priority out of range; E_CTX for an ISR and for the code
+ *         before the first task; E_OBJ if ssid is defined. The checks run in
+ *         this order. A refusal changes nothing. E_NOMEM is never returned:
+ *         the table is static.
+ */
+ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy) {
+  if (ssid < 1 || ssid > CFN_MAX_SSYID) {
+    return E_ID;
+  }
+  if (pk_dssy == NULL) {
+    return E_PAR;
+  }
+  if (pk_dssy->ssyatr != 0) {
+    return E_RSATR;
+  }
+  if (pk_dssy->ssypri < 1 || pk_dssy->ssypri > CFN_MAX_SSYPRI) {
+    return E_PAR;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  ER ercd = E_OK;
+  if (tkmc_in_isr() || current == NULL) {
+    ercd = E_CTX;
+  } else {
+    SSYCB *ssycb = &tkmc_ssycbs[ssid - 1];
+    if (ssycb->ssypri != 0) {
+      ercd = E_OBJ;
+    } else {
+      ssycb->ssypri = pk_dssy->ssypri;
+      ssycb->svchdr = pk_dssy->svchdr;
+      ssycb->breakfn = pk_dssy->breakfn;
+      ssycb->eventfn = pk_dssy->eventfn;
+    }
+  }
+  EI(intsts);
+  return ercd;
+}
