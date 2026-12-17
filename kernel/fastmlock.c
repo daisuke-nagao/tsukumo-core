@@ -80,7 +80,7 @@ static ER lock_number(FastMLock *lock, INT no, BOOL micro, TMO tmout,
                  : tk_wai_flg(id, ptn, TWF_ORW | TWF_BITCLR, &flgptn, tmout);
   }
   // The lock was deleted before the wait began: its event flag is gone.
-  if (ercd == E_NOEXS || ercd == E_ID) {
+  if (ercd == E_NOEXS) {
     ercd = E_DLT;
   }
   leave_waiter(lock, id);
