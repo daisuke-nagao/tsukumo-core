@@ -118,6 +118,8 @@ typedef struct TCB {
                  // given one: tk_sta_tsk() leaves it.
   UINT texmask;  // The task exceptions that are enabled, bit n for code n. 0
                  // while texhdr is NULL.
+  UINT pendtex;  // The task exceptions that are raised and whose handler has
+                 // not started, bit n for code n. Always within texmask.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;

@@ -10,16 +10,17 @@
 #include "task.h"
 
 // The task exceptions of a task are the codes 0 to 31, and the code n is bit n
-// of every pattern: texptn of tk_ena_tex() and tk_dis_tex(), and texmask of
-// tk_ref_tex() and tk_ref_tsk().
+// of every pattern: texptn of tk_ena_tex() and tk_dis_tex(), texmask of
+// tk_ref_tex() and tk_ref_tsk(), and pendtex of tk_ref_tex(). tk_ras_tex()
+// takes the number n.
 
 /**
  * @brief Define the task exception handler of a task, replace it, or remove it.
  *
  * Every code is disabled afterwards, whatever it was before: the codes that
- * were enabled are lost with the old handler. A task that becomes dormant
- * loses its handler too, but a dormant task may be given one, which
- * tk_sta_tsk() leaves.
+ * were enabled are lost with the old handler, and so are the codes that were
+ * raised and are not yet handled. A task that becomes dormant loses its
+ * handler too, but a dormant task may be given one, which tk_sta_tsk() leaves.
  *
  * The specification refuses a task made with TA_RNG0 (E_OBJ). The kernel runs
  * the four protection levels alike, so the rule only tells which tasks may have
@@ -71,6 +72,7 @@ ER tk_def_tex(ID tskid, CONST T_DTEX *pk_dtex) {
   } else {
     tcb->texhdr = texhdr;
     tcb->texmask = 0;
+    tcb->pendtex = 0;
   }
   EI(intsts);
   return ercd;
@@ -96,6 +98,7 @@ static ER change_enabled_codes(ID tskid, UINT texptn, BOOL enable) {
     tcb->texmask |= texptn;
   } else {
     tcb->texmask &= ~texptn;
+    tcb->pendtex &= ~texptn;
   }
   EI(intsts);
   return ercd;
@@ -126,6 +129,9 @@ ER tk_ena_tex(ID tskid, UINT texptn) {
  * @brief Disable task exceptions: take the codes of texptn away from those that
  * are enabled.
  *
+ * A code of texptn that was raised and whose handler has not started is dropped
+ * too: enabling it again does not bring it back.
+ *
  * The checks and the context are those of tk_ena_tex().
  *
  * @param tskid The task, or TSK_SELF from a task.
@@ -141,9 +147,8 @@ ER tk_dis_tex(ID tskid, UINT texptn) {
  *
  * Writes into pk_rtex the state the packet T_RTEX describes: texmask is the
  * codes that are enabled, and pendtex the codes that are raised and whose
- * handler has not started, which is 0 as no call raises a code yet. A task
- * without a handler has no code of either kind. A dormant task may have some
- * enabled.
+ * handler has not started. A task without a handler has no code of either kind.
+ * A dormant task may have some enabled, and has none raised.
  *
  * The specification's context table marks the task-independent portion ×. An
  * ISR gets E_CTX after the arguments are checked, as for tk_chg_pri().
@@ -174,8 +179,61 @@ ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex) {
   if (tcb->tskstat == TTS_NOEXS) {
     ercd = E_NOEXS;
   } else {
-    pk_rtex->pendtex = 0;
+    pk_rtex->pendtex = tcb->pendtex;
     pk_rtex->texmask = tcb->texmask;
+  }
+  EI(intsts);
+  return ercd;
+}
+
+/**
+ * @brief Raise a task exception.
+ *
+ * A code that the task has enabled becomes pending: pendtex of tk_ref_tex()
+ * shows it until the handler starts for it. A second raise of a pending code is
+ * the same request. A code that the task has not enabled is ignored: nothing is
+ * kept, and the call returns E_OK. The raise does not end the wait of a task
+ * that waits.
+ *
+ * The specification refuses the call from the task-independent portion and in
+ * the dispatch-disabled state. This kernel counts a task with interrupts
+ * disabled as the second, and refuses a call before the first task, as it does
+ * the wait calls.
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param texcd The code: 0 to 31.
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_PAR for a code outside 0 to 31; E_CTX in an
+ *         ISR, with interrupts or dispatch disabled, and before the first task;
+ *         E_NOEXS for a task that does not exist; E_OBJ for a dormant task;
+ *         E_NOEXS for a task without a handler. They are checked in this order.
+ *         A refusal changes nothing.
+ */
+ER tk_ras_tex(ID tskid, INT texcd) {
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (texcd < 0 || texcd >= (INT)(8 * sizeof(UINT))) {
+    return E_PAR;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  if (!tkmc_can_block(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  ER ercd = E_OK;
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if (tcb->tskstat == TTS_DMT) {
+    ercd = E_OBJ;
+  } else if (tcb->texhdr == NULL) {
+    ercd = E_NOEXS;
+  } else {
+    tcb->pendtex |= tcb->texmask & (1U << texcd);
   }
   EI(intsts);
   return ercd;

@@ -49,16 +49,23 @@ static const struct {
 };
 
 // The four contexts of a call: a task, a task inside DI(), an ISR, and an ISR
-// that has turned interrupts on again.
+// that has turned interrupts on again. A call that cares whether dispatch is
+// disabled runs in the four again with tk_dis_dsp() called first: the contexts
+// 4 to 7.
 static BOOL context_interrupts_off(UINT context) { return (context & 1) != 0; }
 static BOOL context_in_isr(UINT context) { return (context & 2) != 0; }
+static BOOL context_dispatch_disabled(UINT context) {
+  return (context & 4) != 0;
+}
 enum { CONTEXT_COUNT = 4 };
 
 static void context_label(char *label, UINT size, UINT context,
                           const char *what) {
-  snprintf(label, size, "%s, interrupts %s, %s",
+  snprintf(label, size, "%s, interrupts %s%s, %s",
            context_in_isr(context) ? "an ISR" : "a task",
-           context_interrupts_off(context) ? "off" : "on", what);
+           context_interrupts_off(context) ? "off" : "on",
+           context_dispatch_disabled(context) ? ", dispatch disabled" : "",
+           what);
 }
 
 // Evaluates call in a context, stores the result in ercd, and fails the running
@@ -167,9 +174,9 @@ static void test_tk_ena_tex_adds_codes_and_tk_dis_tex_removes_them(void) {
 }
 
 // The call that defines a handler, replaces it or removes it leaves every code
-// disabled.
+// disabled and drops the codes that were raised for the old handler.
 static void
-test_tk_def_tex_disables_every_code_when_it_defines_replaces_or_removes_handler(
+test_tk_def_tex_disables_every_code_and_drops_raised_ones_when_it_defines_replaces_or_removes_handler(
     void) {
   const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
   static const struct {
@@ -185,13 +192,18 @@ test_tk_def_tex_disables_every_code_when_it_defines_replaces_or_removes_handler(
     const char *name = REDEFINITIONS[i].name;
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_def_tex(tskid, &HLNG_HANDLER), name);
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ena_tex(tskid, 0x80000011), name);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0x80000011,
-                                     refer_exceptions(tskid).texmask, name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ras_tex(tskid, 4), name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ras_tex(tskid, 31), name);
+    const T_RTEX before = refer_exceptions(tskid);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0x80000011, before.texmask, name);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0x80000010, before.pendtex, name);
 
     TEST_ASSERT_EQUAL_INT_MESSAGE(
         E_OK, tk_def_tex(tskid, REDEFINITIONS[i].packet), name);
 
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, refer_exceptions(tskid).texmask, name);
+    const T_RTEX after = refer_exceptions(tskid);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, after.texmask, name);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, after.pendtex, name);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, host_refer(tskid).texmask, name);
   }
   host_check_kernel_state();
@@ -441,13 +453,15 @@ static void test_task_exception_calls_refuse_tsk_self_before_first_task(void) {
   TEST_ASSERT_EQUAL_INT(E_ID, tk_ena_tex(TSK_SELF, 1));
   TEST_ASSERT_EQUAL_INT(E_ID, tk_dis_tex(TSK_SELF, 1));
   TEST_ASSERT_EQUAL_INT(E_ID, tk_ref_tex(TSK_SELF, &rtex));
+  TEST_ASSERT_EQUAL_INT(E_ID, tk_ras_tex(TSK_SELF, 1));
 
   host_assert_unchanged(&before, "no task runs yet");
 }
 
-// A task that ends loses its handler and its enabled codes. A task that waits
-// is no exception.
-static void test_tk_ter_tsk_removes_handler_and_enabled_codes_of_task(void) {
+// A task that ends loses its handler, its enabled codes and the codes raised
+// for it. A task that waits is no exception.
+static void
+test_tk_ter_tsk_removes_handler_enabled_codes_and_raised_codes_of_task(void) {
   static const struct {
     const char *name;
     host_target_t target;
@@ -461,10 +475,14 @@ static void test_tk_ter_tsk_removes_handler_and_enabled_codes_of_task(void) {
     const char *name = TARGETS[i].name;
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_def_tex(tskid, &HLNG_HANDLER), name);
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ena_tex(tskid, 0x21), name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ras_tex(tskid, 5), name);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0x20, refer_exceptions(tskid).pendtex,
+                                     name);
 
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ter_tsk(tskid), name);
 
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, refer_exceptions(tskid).texmask, name);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, refer_exceptions(tskid).pendtex, name);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, host_refer(tskid).texmask, name);
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_NOEXS, tk_ena_tex(tskid, 1), name);
     host_check_kernel_state();
@@ -488,25 +506,32 @@ static ID create_dormant_or_error(void) {
                               .bufptr = stack});
 }
 
-// A dormant task that is deleted may have had a handler and enabled codes. Its
-// table entry still holds them, and every call refuses the entry as a task that
-// does not exist. The task that tk_cre_tsk() makes in the entry starts with
-// neither.
+// A task that is deleted may have had a handler, enabled codes and raised
+// codes. Its table entry still holds them, and every call refuses the entry as
+// a task that does not exist. The task that tk_cre_tsk() makes in the entry
+// starts with none of them.
 static void
-test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_and_codes(
+test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_enabled_codes_and_raised_codes(
     void) {
   TEST_ASSERT_EQUAL_UINT(
       CFN_MAX_TSKID,
       host_count_creatable_objects(create_dormant_or_error, CFN_MAX_TSKID));
   const ID doomed = CFN_MAX_TSKID / 2;
+  // tk_ras_tex() needs a caller: the first task runs.
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_sta_tsk(1, 0));
+  host_set_current(1);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(doomed, &HLNG_HANDLER));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(doomed, 0x5));
+  // tk_exd_tsk() deletes a task that may hold raised codes; no call that a PC
+  // test makes leaves a dormant task with any.
+  host_tcb(doomed)->pendtex = 0x5;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_tsk(doomed));
 
   T_RTEX rtex = {0xdeadbeef, 0xdeadbeef};
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_def_tex(doomed, &HLNG_HANDLER));
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_ena_tex(doomed, 0x1));
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_dis_tex(doomed, 0x1));
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_ras_tex(doomed, 0));
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_ref_tex(doomed, &rtex));
   TEST_ASSERT_EQUAL_UINT32(0xdeadbeef, rtex.pendtex);
   TEST_ASSERT_EQUAL_UINT32(0xdeadbeef, rtex.texmask);
@@ -557,13 +582,234 @@ static void test_tk_ref_tex_reports_nothing_for_task_without_handler(void) {
   host_check_kernel_state();
 }
 
+// tk_ras_tex() keeps a code that the task has enabled, until its handler
+// starts. A second raise of the code is the same request. A code that is not
+// enabled is ignored: nothing is kept, and the call is no error. The raise
+// leaves a task that waits waiting, and touches no other task.
+static void test_tk_ras_tex_pends_enabled_code_and_ignores_disabled_code(void) {
+  static const UINT ENABLED = 0x80000005; // Codes 0, 2 and 31.
+  static const struct {
+    INT texcd;
+    UINT pendtex; // What tk_ref_tex() shows after the raise.
+  } RAISES[] = {
+      {2, 0x00000004}, {2, 0x00000004}, {31, 0x80000004},
+      {0, 0x80000005}, {1, 0x80000005}, {30, 0x80000005},
+  };
+  static const struct {
+    const char *name;
+    host_target_t target;
+  } TARGETS[] = {
+      {"the running task", HOST_TARGET_RUNNING},
+      {"a ready task", HOST_TARGET_READY},
+      {"a task that sleeps", HOST_TARGET_WAITING},
+  };
+  for (UINT i = 0; i < HOST_COUNT(TARGETS); ++i) {
+    const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+    const ID tskid = host_target_id(&scene, TARGETS[i].target, 0);
+    const char *name = TARGETS[i].name;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_def_tex(tskid, &HLNG_HANDLER), name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ena_tex(tskid, ENABLED), name);
+    // A task that a raise on tskid must not reach.
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        E_OK, tk_def_tex(scene.dormant, &HLNG_HANDLER), name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ena_tex(scene.dormant, 0xffffffff),
+                                  name);
+    const T_RTSK before = host_refer(tskid);
+
+    for (UINT r = 0; r < HOST_COUNT(RAISES); ++r) {
+      char label[64];
+      snprintf(label, sizeof(label), "%s, raise %u: code %d", name, r + 1,
+               (int)RAISES[r].texcd);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ras_tex(tskid, RAISES[r].texcd),
+                                    label);
+      const T_RTEX rtex = refer_exceptions(tskid);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(RAISES[r].pendtex, rtex.pendtex, label);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(ENABLED, rtex.texmask, label);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(
+          0, refer_exceptions(scene.dormant).pendtex, label);
+    }
+
+    const T_RTSK after = host_refer(tskid);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(before.tskstat, after.tskstat, name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(before.tskwait, after.tskwait, name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(before.wid, after.wid, name);
+    host_check_kernel_state();
+  }
+}
+
+// A code that tk_dis_tex() disables is dropped from the raised codes, and
+// tk_ena_tex() does not bring it back.
+static void test_tk_dis_tex_drops_raised_codes_it_disables_for_good(void) {
+  static const struct {
+    BOOL enable;
+    UINT texptn;
+    UINT texmask; // What tk_ref_tex() shows after the call.
+    UINT pendtex;
+  } STEPS[] = {
+      {FALSE, 0x00000005, 0x80000002, 0x80000002},
+      {TRUE, 0x00000005, 0x80000007, 0x80000002},
+      {FALSE, 0x00000000, 0x80000007, 0x80000002},
+      {FALSE, 0xffffffff, 0x00000000, 0x00000000},
+  };
+  const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+  const ID tskid = scene.ready;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(tskid, &HLNG_HANDLER));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(tskid, 0x80000007));
+  static const INT CODES[] = {0, 1, 2, 31};
+  for (UINT c = 0; c < HOST_COUNT(CODES); ++c) {
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(tskid, CODES[c]));
+  }
+  TEST_ASSERT_EQUAL_UINT32(0x80000007, refer_exceptions(tskid).pendtex);
+
+  for (UINT s = 0; s < HOST_COUNT(STEPS); ++s) {
+    char label[64];
+    snprintf(label, sizeof(label), "%s 0x%08x",
+             STEPS[s].enable ? "tk_ena_tex" : "tk_dis_tex", STEPS[s].texptn);
+    const ER ercd = STEPS[s].enable ? tk_ena_tex(tskid, STEPS[s].texptn)
+                                    : tk_dis_tex(tskid, STEPS[s].texptn);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, ercd, label);
+    const T_RTEX rtex = refer_exceptions(tskid);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(STEPS[s].texmask, rtex.texmask, label);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(STEPS[s].pendtex, rtex.pendtex, label);
+  }
+  host_check_kernel_state();
+}
+
+// What tk_ras_tex() returns, by the order of the checks: E_ID, then E_PAR for a
+// code outside 0 to 31, then E_CTX, then E_NOEXS for a task that does not
+// exist, then E_OBJ for a dormant task, then E_NOEXS for a task without a
+// handler. A refusal changes nothing. The call needs the context of a wait
+// call: a task with interrupts enabled and dispatch enabled. An ISR has no task
+// of its own, so TSK_SELF is E_ID there.
+static void
+test_tk_ras_tex_checks_id_code_context_and_task_in_order_in_every_context(
+    void) {
+  static const struct {
+    const char *name;
+    host_target_t target;
+    ID literal;
+    INT texcd;
+    BOOL has_handler; // With every code enabled.
+    ER in_task;       // A task with interrupts and dispatch enabled.
+    ER blocked;       // A task with interrupts off or dispatch disabled.
+    ER in_isr;
+  } CALLS[] = {
+      {"an ID out of range", HOST_TARGET_LITERAL, -1, 1, FALSE, E_ID, E_ID,
+       E_ID},
+      {"an ID above the range", HOST_TARGET_LITERAL, CFN_MAX_TSKID + 1, 1,
+       FALSE, E_ID, E_ID, E_ID},
+      {"an ID out of range and a bad code", HOST_TARGET_LITERAL, -1, 32, FALSE,
+       E_ID, E_ID, E_ID},
+      {"a code below 0", HOST_TARGET_READY, 0, -1, TRUE, E_PAR, E_PAR, E_PAR},
+      {"a code above 31", HOST_TARGET_READY, 0, 32, TRUE, E_PAR, E_PAR, E_PAR},
+      {"the greatest code", HOST_TARGET_READY, 0, 0x7fffffff, TRUE, E_PAR,
+       E_PAR, E_PAR},
+      {"the least code", HOST_TARGET_READY, 0, (INT)0x80000000, TRUE, E_PAR,
+       E_PAR, E_PAR},
+      {"a bad code and a missing task", HOST_TARGET_MISSING, 0, 32, FALSE,
+       E_PAR, E_PAR, E_PAR},
+      {"a bad code and TSK_SELF", HOST_TARGET_LITERAL, TSK_SELF, 32, TRUE,
+       E_PAR, E_PAR, E_ID},
+      {"a missing task", HOST_TARGET_MISSING, 0, 1, FALSE, E_NOEXS, E_CTX,
+       E_CTX},
+      {"a ready task without a handler", HOST_TARGET_READY, 0, 1, FALSE,
+       E_NOEXS, E_CTX, E_CTX},
+      {"a dormant task without a handler", HOST_TARGET_DORMANT, 0, 1, FALSE,
+       E_OBJ, E_CTX, E_CTX},
+      {"a dormant task with a handler", HOST_TARGET_DORMANT, 0, 1, TRUE, E_OBJ,
+       E_CTX, E_CTX},
+      {"a ready task", HOST_TARGET_READY, 0, 1, TRUE, E_OK, E_CTX, E_CTX},
+      {"a task that sleeps", HOST_TARGET_WAITING, 0, 2, TRUE, E_OK, E_CTX,
+       E_CTX},
+      {"the running task", HOST_TARGET_RUNNING, 0, 3, TRUE, E_OK, E_CTX, E_CTX},
+      {"code 0", HOST_TARGET_READY, 0, 0, TRUE, E_OK, E_CTX, E_CTX},
+      {"code 31", HOST_TARGET_READY, 0, 31, TRUE, E_OK, E_CTX, E_CTX},
+      {"TSK_SELF", HOST_TARGET_LITERAL, TSK_SELF, 4, TRUE, E_OK, E_CTX, E_ID},
+      {"TSK_SELF without a handler", HOST_TARGET_LITERAL, TSK_SELF, 4, FALSE,
+       E_NOEXS, E_CTX, E_ID},
+  };
+  for (UINT context = 0; context < 2 * CONTEXT_COUNT; ++context) {
+    for (UINT i = 0; i < HOST_COUNT(CALLS); ++i) {
+      const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+      const ID tskid =
+          host_target_id(&scene, CALLS[i].target, CALLS[i].literal);
+      const ID defined = tskid == TSK_SELF ? scene.running : tskid;
+      if (CALLS[i].has_handler) {
+        TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(defined, &HLNG_HANDLER));
+        TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(defined, 0xffffffff));
+      }
+      if (context_dispatch_disabled(context)) {
+        TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+      }
+      char label[128];
+      context_label(label, sizeof(label), context, CALLS[i].name);
+      ER expected = CALLS[i].in_task;
+      if (context_in_isr(context)) {
+        expected = CALLS[i].in_isr;
+      } else if (context_interrupts_off(context) ||
+                 context_dispatch_disabled(context)) {
+        expected = CALLS[i].blocked;
+      }
+      host_snapshot_t before;
+      host_take_snapshot(&before);
+
+      ER ercd;
+      CALL_IN_CONTEXT(ercd, context_interrupts_off(context),
+                      context_in_isr(context),
+                      tk_ras_tex(tskid, CALLS[i].texcd));
+
+      TEST_ASSERT_EQUAL_INT_MESSAGE(expected, ercd, label);
+      if (expected == E_OK) {
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(
+            1U << CALLS[i].texcd, refer_exceptions(defined).pendtex, label);
+      } else {
+        host_assert_unchanged(&before, label);
+      }
+    }
+  }
+}
+
+// Before the first task there is no caller that can wait for the raise to take
+// effect, so a call that names a task is E_CTX once its ID and code are right,
+// even for a task that has a handler.
+static void test_tk_ras_tex_refuses_every_call_before_first_task(void) {
+  static const struct {
+    const char *name;
+    host_target_t target;
+    ID literal;
+    INT texcd;
+    ER expected;
+  } CALLS[] = {
+      {"an ID out of range", HOST_TARGET_LITERAL, -1, 1, E_ID},
+      {"TSK_SELF", HOST_TARGET_LITERAL, TSK_SELF, 1, E_ID},
+      {"a code above 31", HOST_TARGET_READY, 0, 32, E_PAR},
+      {"a ready task with a handler", HOST_TARGET_READY, 0, 1, E_CTX},
+      {"a missing task", HOST_TARGET_MISSING, 0, 1, E_CTX},
+  };
+  host_reset();
+  host_use_ring(TA_RNG1);
+  const host_scene_t scene = host_build_scene(HOST_CALLER_NONE);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(scene.ready, &HLNG_HANDLER));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(scene.ready, 0xffffffff));
+  for (UINT i = 0; i < HOST_COUNT(CALLS); ++i) {
+    const ID tskid = host_target_id(&scene, CALLS[i].target, CALLS[i].literal);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        CALLS[i].expected, tk_ras_tex(tskid, CALLS[i].texcd), CALLS[i].name);
+
+    host_assert_unchanged(&before, CALLS[i].name);
+  }
+}
+
 void run_task_exception_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(
       test_tk_ena_tex_and_tk_dis_tex_refuse_task_without_handler_until_one_is_defined);
   RUN_TEST(test_tk_ena_tex_adds_codes_and_tk_dis_tex_removes_them);
   RUN_TEST(
-      test_tk_def_tex_disables_every_code_when_it_defines_replaces_or_removes_handler);
+      test_tk_def_tex_disables_every_code_and_drops_raised_ones_when_it_defines_replaces_or_removes_handler);
   RUN_TEST(
       test_tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_the_others);
   RUN_TEST(
@@ -573,10 +819,16 @@ void run_task_exception_tests(void) {
   RUN_TEST(
       test_tk_ref_tex_checks_id_packet_context_and_task_in_order_in_every_context);
   RUN_TEST(test_task_exception_calls_refuse_tsk_self_before_first_task);
-  RUN_TEST(test_tk_ter_tsk_removes_handler_and_enabled_codes_of_task);
   RUN_TEST(
-      test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_and_codes);
+      test_tk_ter_tsk_removes_handler_enabled_codes_and_raised_codes_of_task);
+  RUN_TEST(
+      test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_enabled_codes_and_raised_codes);
   RUN_TEST(
       test_tk_def_tex_and_tk_ena_tex_apply_to_dormant_task_and_survive_tk_sta_tsk);
   RUN_TEST(test_tk_ref_tex_reports_nothing_for_task_without_handler);
+  RUN_TEST(test_tk_ras_tex_pends_enabled_code_and_ignores_disabled_code);
+  RUN_TEST(test_tk_dis_tex_drops_raised_codes_it_disables_for_good);
+  RUN_TEST(
+      test_tk_ras_tex_checks_id_code_context_and_task_in_order_in_every_context);
+  RUN_TEST(test_tk_ras_tex_refuses_every_call_before_first_task);
 }

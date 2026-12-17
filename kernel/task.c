@@ -95,6 +95,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->tskatr = 0;
   tcb->texhdr = NULL;
   tcb->texmask = 0;
+  tcb->pendtex = 0;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
@@ -103,10 +104,11 @@ static void reset_tcb(TCB *tcb) {
 }
 
 // What a task gives up when it becomes dormant: the handler of its task
-// exceptions, and the codes it enabled.
+// exceptions, the codes it enabled, and the codes raised for the handler.
 static void clear_task_exception(TCB *tcb) {
   tcb->texhdr = NULL;
   tcb->texmask = 0;
+  tcb->pendtex = 0;
 }
 
 // Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk(),
