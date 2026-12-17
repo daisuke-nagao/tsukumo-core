@@ -190,7 +190,11 @@ extern ID tk_get_tid(void);
 // texmask; code 0 is the most urgent. tk_def_tex refuses a task made with
 // TA_RNG0 (E_OBJ), as the specification says. The kernel runs TA_RNG1 to
 // TA_RNG3 as it runs TA_RNG0, so a task that has a handler is made with one of
-// them.
+// them. A handler has not ended until tk_end_tex ends it. tk_end_tex returns
+// the pending code with the highest priority, or 0 if none is pending; with
+// enatex FALSE and a code pending it takes that code in instead of ending the
+// handler. A task that has a handler needs more stack than one without; see
+// docs/kernel/behavior.md.
 typedef struct T_DTEX {
   ATR texatr; /* Task exception handler attribute */
   FP texhdr;  /* Task exception handler address */
