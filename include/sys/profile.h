@@ -26,7 +26,7 @@
 
 /* Task Exception Handling Functions */
 #define TK_SUPPORT_TASKEXCEPTION                                               \
-  FALSE /* Support of task exception handling functions */
+  TRUE /* Support of task exception handling functions */
 
 /* Subsystem Management Functions */
 #define TK_SUPPORT_SUBSYSTEM                                                   \
