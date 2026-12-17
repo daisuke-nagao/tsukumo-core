@@ -1113,6 +1113,153 @@ test_tk_ter_tsk_ends_handler_that_has_not_ended_with_the_task(void) {
   }
 }
 
+// tk_end_tex() acts on the handler that runs in the calling task. It refuses
+// (E_CTX) in an ISR, in a task where no handler has started or the last one has
+// ended, and in the handler of code 0, which only tk_ext_tsk() and tk_exd_tsk()
+// end. A refusal changes nothing: the codes that are pending stay pending.
+static void
+test_tk_end_tex_refuses_isr_task_without_running_handler_and_handler_of_code_0_in_every_context(
+    void) {
+  static const struct {
+    const char *name;
+    INT texrun;  // The code of the handler that has not ended, or -1.
+    UINT raised; // The codes pending, bit n for code n.
+    BOOL refused_in_task;
+  } CALLS[] = {
+      {"no handler has started", -1, 0, TRUE},
+      {"no handler has started, code 3 pending", -1, 1U << 3, TRUE},
+      {"the handler of code 0", 0, 0, TRUE},
+      {"the handler of code 0, code 3 pending", 0, 1U << 3, TRUE},
+      {"the handler of code 3", 3, 0, FALSE},
+      {"the handler of code 3, code 5 pending", 3, 1U << 5, FALSE},
+  };
+  for (UINT context = 0; context < 2 * CONTEXT_COUNT; ++context) {
+    for (UINT i = 0; i < HOST_COUNT(CALLS); ++i) {
+      for (BOOL enatex = FALSE; enatex <= TRUE; ++enatex) {
+        const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+        const ID tskid = scene.running;
+        give_handler(tskid);
+        for (INT code = 0; code < 32; ++code) {
+          if ((CALLS[i].raised & (1U << code)) != 0) {
+            TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(tskid, code));
+          }
+        }
+        host_tcb(tskid)->texrun = CALLS[i].texrun;
+        if (context_dispatch_disabled(context)) {
+          TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+        }
+        char label[128];
+        context_label(label, sizeof(label), context, CALLS[i].name);
+        const BOOL refused =
+            context_in_isr(context) || CALLS[i].refused_in_task;
+        host_snapshot_t before;
+        host_take_snapshot(&before);
+
+        ER ercd;
+        CALL_IN_CONTEXT(ercd, context_interrupts_off(context),
+                        context_in_isr(context), tk_end_tex(enatex));
+
+        if (refused) {
+          TEST_ASSERT_EQUAL_INT_MESSAGE(E_CTX, ercd, label);
+          host_assert_unchanged(&before, label);
+        } else {
+          TEST_ASSERT_TRUE_MESSAGE(ercd >= 0, label);
+        }
+      }
+    }
+  }
+}
+
+// Before the first task there is no handler that runs, so the call is refused
+// and nothing is read from the task that does not exist.
+static void test_tk_end_tex_refuses_every_call_before_first_task(void) {
+  host_reset();
+  host_use_ring(TA_RNG1);
+  (void)host_build_scene(HOST_CALLER_NONE);
+  for (BOOL enatex = FALSE; enatex <= TRUE; ++enatex) {
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_CTX, tk_end_tex(enatex),
+                                  enatex ? "TRUE" : "FALSE");
+
+    host_assert_unchanged(&before, enatex ? "TRUE" : "FALSE");
+  }
+}
+
+// What tk_end_tex() returns and does in the handler of a code other than 0. It
+// returns the pending code with the highest priority, the lowest code, or 0 if
+// none is pending. With enatex FALSE a pending code is taken in: its request is
+// gone, and the handler that runs is the one of that code. With nothing pending
+// the handler has ended. With enatex TRUE the handler has ended and the pending
+// codes stay, so the call asks for the dispatch trap that starts a handler for
+// them. The call works in a task with interrupts off and with dispatch
+// disabled, and leaves both as they were.
+static void
+test_tk_end_tex_returns_lowest_pending_code_and_ends_handler_or_takes_pending_code(
+    void) {
+  static const struct {
+    const char *name;
+    BOOL enatex;
+    UINT raised;  // The codes pending, bit n for code n.
+    INT returned; // The lowest of them, or 0.
+    UINT pendtex; // What tk_ref_tex() shows afterwards.
+    INT texrun; // The code of the handler that has not ended afterwards, or -1.
+    UINT requests; // The dispatch requests the call makes.
+  } ROWS[] = {
+      {"FALSE, nothing pending", FALSE, 0, 0, 0, -1, 0},
+      {"FALSE, code 5 pending", FALSE, 1U << 5, 5, 0, 5, 0},
+      {"FALSE, codes 31, 7 and 5 pending", FALSE,
+       (1U << 31) | (1U << 7) | (1U << 5), 5, (1U << 31) | (1U << 7), 5, 0},
+      {"FALSE, code 0 pending", FALSE, 1U, 0, 0, 0, 0},
+      {"FALSE, codes 5 and 0 pending", FALSE, (1U << 5) | 1U, 0, 1U << 5, 0, 0},
+      {"TRUE, nothing pending", TRUE, 0, 0, 0, -1, 0},
+      {"TRUE, code 5 pending", TRUE, 1U << 5, 5, 1U << 5, -1, 1},
+      {"TRUE, codes 31, 7 and 5 pending", TRUE,
+       (1U << 31) | (1U << 7) | (1U << 5), 5,
+       (1U << 31) | (1U << 7) | (1U << 5), -1, 1},
+      {"TRUE, code 0 pending", TRUE, 1U, 0, 1U, -1, 1},
+  };
+  for (UINT context = 0; context < 2 * CONTEXT_COUNT; ++context) {
+    if (context_in_isr(context)) {
+      continue;
+    }
+    for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+      const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+      const ID tskid = scene.running;
+      give_handler(tskid);
+      for (INT code = 0; code < 32; ++code) {
+        if ((ROWS[i].raised & (1U << code)) != 0) {
+          TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(tskid, code));
+        }
+      }
+      host_tcb(tskid)->texrun = 3;
+      if (context_dispatch_disabled(context)) {
+        TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+      }
+      char label[128];
+      context_label(label, sizeof(label), context, ROWS[i].name);
+      host_snapshot_t before;
+      host_take_snapshot(&before);
+
+      ER ercd;
+      CALL_IN_CONTEXT(ercd, context_interrupts_off(context), FALSE,
+                      tk_end_tex(ROWS[i].enatex));
+
+      host_snapshot_t after;
+      host_take_snapshot(&after);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[i].returned, ercd, label);
+      TEST_ASSERT_EQUAL_HEX32_MESSAGE(ROWS[i].pendtex,
+                                      refer_exceptions(tskid).pendtex, label);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[i].texrun, host_tcb(tskid)->texrun,
+                                    label);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(
+          ROWS[i].requests, after.switch_requests - before.switch_requests,
+          label);
+    }
+  }
+}
+
 void run_task_exception_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(
@@ -1152,4 +1299,9 @@ void run_task_exception_tests(void) {
   RUN_TEST(
       test_tk_ras_tex_on_calling_task_asks_for_handler_to_start_when_it_can);
   RUN_TEST(test_tk_ter_tsk_ends_handler_that_has_not_ended_with_the_task);
+  RUN_TEST(
+      test_tk_end_tex_refuses_isr_task_without_running_handler_and_handler_of_code_0_in_every_context);
+  RUN_TEST(test_tk_end_tex_refuses_every_call_before_first_task);
+  RUN_TEST(
+      test_tk_end_tex_returns_lowest_pending_code_and_ends_handler_or_takes_pending_code);
 }

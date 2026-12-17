@@ -20,7 +20,7 @@
 // A raised code waits in pendtex until the dispatcher is about to run the task:
 // tkmc_resume_frame() then starts the handler, in the task. A handler that has
 // started and not ended (TCB.texrun) holds the codes back, as startable_codes()
-// tells.
+// tells, until tk_end_tex() ends it.
 
 /**
  * @brief Define the task exception handler of a task, replace it, or remove it.
@@ -202,6 +202,15 @@ static UINT startable_codes(const TCB *tcb) {
   return tcb->texrun < 0 ? tcb->pendtex : tcb->pendtex & 1U;
 }
 
+// The code with the highest priority in a pattern that is not empty.
+static INT lowest_code(UINT codes) {
+  INT texcd = 0;
+  while ((codes & (1U << texcd)) == 0) {
+    ++texcd;
+  }
+  return texcd;
+}
+
 /**
  * @brief Raise a task exception.
  *
@@ -269,6 +278,57 @@ ER tk_ras_tex(ID tskid, INT texcd) {
   return ercd;
 }
 
+/**
+ * @brief End the task exception handler that runs in the calling task, or take
+ * in the next raised code.
+ *
+ * Returns the pending code with the highest priority, which is the lowest
+ * number, or 0 if none is pending. With enatex FALSE and a code pending, the
+ * handler does not end: the request of that code is gone, and the caller goes
+ * on as the handler of that code. In every other case the handler has ended.
+ * With enatex TRUE the pending codes stay, and the handler of the lowest starts
+ * before the call returns, or when the caller enables interrupts if it has
+ * disabled them.
+ *
+ * The kernel knows that a handler runs from TCB.texrun, the code of the handler
+ * that has started and not ended. A handler that returns without this call
+ * leaves it set, so a later call from the task ends that handler. The call
+ * works with interrupts or dispatch disabled, and leaves both as they were.
+ *
+ * The specification's context table marks the task-independent portion ×, and
+ * it refuses the call from anything but a handler, and from the handler of code
+ * 0, which ends only with tk_ext_tsk() or tk_exd_tsk(). Their detection is left
+ * to the implementation.
+ *
+ * @param enatex TRUE to end the handler even if a code is pending, FALSE to
+ *        take a pending code in instead.
+ * @return The code, 0 to 31, or 0; E_CTX in an ISR, before the first task, and
+ *         when no handler has started or the last one has ended, and in the
+ *         handler of code 0. A refusal changes nothing.
+ */
+INT tk_end_tex(BOOL enatex) {
+  UINT intsts = 0;
+  DI(intsts);
+  if (tkmc_in_isr() || current == NULL || current->texrun <= 0) {
+    EI(intsts);
+    return E_CTX;
+  }
+  const UINT pending = current->pendtex;
+  const INT texcd = pending != 0 ? lowest_code(pending) : 0;
+  if (!enatex && pending != 0) {
+    current->pendtex = pending & ~(1U << texcd);
+    current->texrun = texcd;
+  } else {
+    current->texrun = -1;
+    if (pending != 0) {
+      // The trap that EI() takes serves this request, as in tk_ras_tex().
+      dispatch();
+    }
+  }
+  EI(intsts);
+  return texcd;
+}
+
 /*
  * Starts the handler of the lowest startable code in the task that is about to
  * run, and returns the frame that runs it; sp if no code may start. sp is the
@@ -286,10 +346,7 @@ void *tkmc_resume_frame(TCB *tcb, void *sp) {
   if (startable == 0) {
     return sp;
   }
-  INT texcd = 0;
-  while ((startable & (1U << texcd)) == 0) {
-    ++texcd;
-  }
+  const INT texcd = lowest_code(startable);
   tcb->pendtex &= ~(1U << texcd);
   tcb->texrun = texcd;
 
