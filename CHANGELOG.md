@@ -259,8 +259,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `tk_ref_cyc` and `tk_ref_alm` round the time left up to a whole millisecond, and cut it at `UINT_MAX`. `tk_ref_cyc`
-  used to keep only the low 32 bits
 - The kernel links the event flag, mailbox, semaphore, message buffer, mutex, cyclic handler and interrupt management
   modules (`event_flag.c`, `mailbox.c`, `semaphore.c`, `message_buffer.c`, `mutex.c`, `cyclic.c` and `intctl.c`) only
   when the application calls one of their APIs. `tkmc_start()` initializes a module only if it is linked, and the task

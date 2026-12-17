@@ -1383,7 +1383,9 @@ results.
 microseconds, with the ticks counted as the millisecond calls count them (a
 pending tick once). `ofs`, if not NULL, gets the nanoseconds from the last tick
 edge, pending ticks included, to the call, counted by the machine timer; it is
-less than one tick (10,000,000 ns).
+less than one tick (10,000,000 ns). A set does not restart it: right after a
+set in the middle of a tick, `ofs` is the time since that tick edge, not since
+the set.
 
 - The clock reads whole milliseconds that grow 10 ms per tick, plus a part
   below one millisecond (0 to 999 µs). Only `tk_set_utc_u` and `tk_set_tim_u`
@@ -1393,8 +1395,9 @@ less than one tick (10,000,000 ns).
 - `tk_set_utc_u` takes 0 to 2^63 − 1 µs, and `tk_set_tim_u` takes that range
   less the 1985 offset in microseconds. A negative time and one past the range
   are `E_PAR`.
-- The clock in microseconds stops at 2^63 − 1 µs (about 292,471 years); the
-  millisecond clock goes on to 2^63 − 1 ms.
+- The UTC clock and the operating time in microseconds stop at 2^63 − 1 µs
+  (about 292,471 years); the millisecond clock goes on to 2^63 − 1 ms. The TRON
+  time stops with the UTC clock, at 2^63 − 1 µs less the 1985 offset.
 - The checks and their order are those of the millisecond calls: the get calls
   return `E_PAR` for a NULL pointer and the set calls for a time out of range,
   then all return `E_CTX` from an ISR or with no current task.
@@ -1410,7 +1413,7 @@ microseconds, and the millisecond calls multiply their times by 1000.
   range of the counter never comes due.
 - `tk_ref_cyc_u` and `tk_ref_alm_u` report the time left in microseconds, and
   `tk_ref_cyc` and `tk_ref_alm` round the same time up to a whole millisecond,
-  cut at `UINT_MAX`. `tk_ref_cyc` used to truncate it.
+  cut at `UINT_MAX`.
 - Handlers are still called at a tick edge, so a time that is not a multiple of
   10 ms is met at the next tick edge after it.
 
@@ -1422,8 +1425,8 @@ suite checks the calls against the real timer.
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and
-`tk_del_cyc` deletes one. The kernel counts their times in milliseconds of
-operating time (see `tk_get_otm`) and calls them from the timer interrupt, at
+`tk_del_cyc` deletes one. The kernel counts their times in microseconds of
+operating time (see `tk_get_otm_u`) and calls them from the timer interrupt, at
 the 10 ms tick resolution:
 
 - A creation can come at any time before the next tick edge, so the first call
@@ -1499,7 +1502,7 @@ and `tk_ref_cyc` from a task and from a handler.
 `tk_cre_alm` creates one of `CFN_MAX_ALMID` (8) alarm handlers, stopped, and
 `tk_del_alm` deletes one. `tk_sta_alm` starts a handler, and the kernel calls it
 once from the timer interrupt. As for the cyclic handlers, the kernel counts
-the time in milliseconds of operating time (see `tk_get_otm`), at the 10 ms
+the time in microseconds of operating time (see `tk_get_otm_u`), at the 10 ms
 tick resolution:
 
 - A start can come at any time before the next tick edge, so the call is due
