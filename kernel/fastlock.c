@@ -14,7 +14,10 @@
 // that waits or is about to, so it signals the semaphore. A Lock() that finds
 // the lock free never enters the kernel. A Lock() whose wait fails (the task
 // was released from the wait, or the lock deleted) leaves its count behind, as
-// the specification does not give Lock() a way to report that.
+// the specification does not give Lock() a way to report that. The semaphore
+// has TA_NODISWAI, so a task that banned waits with tk_dis_wai() still waits
+// for the lock: the refusal could not be reported either, and Lock() would
+// return at once into the critical section of the holder.
 
 static INT increment(FastLock *lock) {
   UINT intsts;
@@ -41,8 +44,8 @@ static INT decrement(FastLock *lock) {
  * @return E_OK; E_LIMIT when no semaphore is left.
  */
 ER CreateLock(FastLock *lock, CONST UB *name) {
-  const ID semid =
-      tk_cre_sem(&(T_CSEM){.sematr = TA_TPRI, .isemcnt = 0, .maxsem = 1});
+  const ID semid = tk_cre_sem(
+      &(T_CSEM){.sematr = TA_TPRI | TA_NODISWAI, .isemcnt = 0, .maxsem = 1});
   if (semid < E_OK) {
     return semid;
   }

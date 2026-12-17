@@ -10,7 +10,15 @@
 // The fast multi-lock: one lock for each bit of UINT, held in flg, and an event
 // flag that a task waits on while its bit is held. wai counts the tasks in
 // MLock*(), so that MUnlock() sets the event flag only if one may be waiting.
-// A woken task tries the bit again, because another task can take it first.
+// When one may, MUnlock() keeps the bit held and sets the same bit of the event
+// flag: the bit of the event flag is a token that the first task to wait for
+// that number takes (TWF_BITCLR), and that task holds the number without
+// trying again. The specification has the head of the queue acquire the lock;
+// clearing the bit instead, as the reference implementation does, lets a task
+// that runs first take the number again, so a waiter can starve and a time
+// limit never ends. A token that no task waits for (the waiters wait for other
+// numbers, or timed out) stays and is taken by the next task that finds the
+// number held.
 
 enum { LOCK_NUMBERS = sizeof(UINT) * 8 };
 
@@ -42,24 +50,25 @@ static ER lock_number(FastMLock *lock, INT no, BOOL micro, TMO tmout,
   if (!usable(lock, no) || (micro ? tmout_u < TMO_FEVR : tmout < TMO_FEVR)) {
     return E_PAR;
   }
-  const UINT ptn = (UINT)1 << no;
-  ER ercd;
   add_waiter(lock, 1);
-  for (;;) {
-    if (!test_and_set(lock, no)) {
-      ercd = E_OK;
-      break;
-    }
+  ER ercd = E_OK;
+  if (test_and_set(lock, no)) {
+    const UINT ptn = (UINT)1 << no;
     UINT flgptn;
     ercd =
         micro ? tk_wai_flg_u(lock->id, ptn, TWF_ORW | TWF_BITCLR, &flgptn,
                              tmout_u)
               : tk_wai_flg(lock->id, ptn, TWF_ORW | TWF_BITCLR, &flgptn, tmout);
-    if (ercd < E_OK) {
-      break;
-    }
   }
-  add_waiter(lock, -1);
+  // A lock deleted while this task waits, or before it began to wait (the
+  // event flag is gone), may be created again in the same control block, which
+  // this task must not touch.
+  if (ercd == E_ID) {
+    ercd = E_DLT;
+  }
+  if (ercd != E_DLT) {
+    add_waiter(lock, -1);
+  }
   return ercd;
 }
 
@@ -72,7 +81,8 @@ static ER lock_number(FastMLock *lock, INT no, BOOL micro, TMO tmout,
  * @return E_OK; E_LIMIT when no event flag is left.
  */
 ER CreateMLock(FastMLock *lock, CONST UB *name) {
-  const ID flgid = tk_cre_flg(&(T_CFLG){.flgatr = TA_TPRI | TA_WMUL});
+  const ID flgid =
+      tk_cre_flg(&(T_CFLG){.flgatr = TA_TPRI | TA_WMUL | TA_NODISWAI});
   if (flgid < E_OK) {
     return flgid;
   }
@@ -105,7 +115,7 @@ ER DeleteMLock(FastMLock *lock) {
 /**
  * @brief Take lock number no of a fast multi-lock, waiting while another task
  * holds that number, in the order of task priority. The other numbers do not
- * matter.
+ * matter. tk_dis_wai() neither refuses nor ends the wait.
  *
  * @param no 0 to the bit width of UINT minus 1.
  * @return E_OK; E_PAR for a NULL lock, one that is not created or is deleted, a
@@ -118,9 +128,7 @@ ER MLock(FastMLock *lock, INT no) {
 }
 
 /**
- * @brief MLock() that gives up after tmout ms, with E_TMOUT. A wait that ends
- * with the number taken by another task first starts again with the whole
- * tmout.
+ * @brief MLock() that gives up after tmout ms, with E_TMOUT.
  *
  * @param tmout TMO_POL, TMO_FEVR or a number of ms; E_PAR for a smaller value.
  */
@@ -135,7 +143,7 @@ ER MLockTmo_u(FastMLock *lock, INT no, TMO_U tmout_u) {
 
 /**
  * @brief Give lock number no back; the first task that waits for that number
- * takes it. Any task may give it back.
+ * holds it from now on, though it has not run yet. Any task may give it back.
  *
  * @return E_OK; E_PAR for a NULL lock, one that is not created or is deleted, a
  *   number out of range.
@@ -147,7 +155,10 @@ ER MUnlock(FastMLock *lock, INT no) {
   const UINT mask = (UINT)1 << no;
   UINT intsts;
   DI(intsts);
-  lock->flg &= ~mask;
+  const BOOL contended = lock->wai != 0;
+  if (!contended) {
+    lock->flg &= ~mask;
+  }
   EI(intsts);
-  return lock->wai == 0 ? E_OK : tk_set_flg(lock->id, mask);
+  return contended ? tk_set_flg(lock->id, mask) : E_OK;
 }
