@@ -145,6 +145,12 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   }
   EI(intsts);
 
+  // The event goes out after the critical section because tk_evt_ssy() refuses
+  // a caller with it open, and no lock spans the change and the event: a lock
+  // would deadlock a subsystem whose event function calls tk_def_dev(). A task
+  // that preempts the caller here can therefore change the table and send its
+  // own event first, so the events can arrive in a different order than the
+  // changes.
   if (ddev != NULL && idev != NULL) {
     idev->evtmbfid = 0;
   }
