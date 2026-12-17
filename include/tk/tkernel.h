@@ -184,6 +184,27 @@ extern ER tk_chg_pri(ID tskid, PRI tskpri);
 
 extern ID tk_get_tid(void);
 
+// Task exceptions. The handler texhdr(texcd) that tk_def_tex defines for a task
+// runs in that task when the code texcd is enabled (tk_ena_tex) and raised
+// (tk_ras_tex). Code n, 0 to 31, is the bit 1 << n of texptn, pendtex and
+// texmask; code 0 is the most urgent.
+typedef struct T_DTEX {
+  ATR texatr; /* Task exception handler attribute */
+  FP texhdr;  /* Task exception handler address */
+} T_DTEX;
+
+typedef struct T_RTEX {
+  UINT pendtex; /* Task exceptions that are raised and not yet handled */
+  UINT texmask; /* Task exceptions that are enabled */
+} T_RTEX;
+
+extern ER tk_def_tex(ID tskid, CONST T_DTEX *pk_dtex);
+extern ER tk_ena_tex(ID tskid, UINT texptn);
+extern ER tk_dis_tex(ID tskid, UINT texptn);
+extern ER tk_ras_tex(ID tskid, INT texcd);
+extern INT tk_end_tex(BOOL enatex);
+extern ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex);
+
 // What tk_ref_ver returns. The kernel has no maker code, product ID, product
 // version or product number to report, so those fields are 0. spver holds
 // TK_SPECVER_MAGIC in bits 15 to 12 and TK_SPECVER in bits 11 to 0.
