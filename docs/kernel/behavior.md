@@ -1462,7 +1462,8 @@ specification marks as unavailable without giving an error code.
   against a memory map.
 - `SetCacheMode`: `CM_OFF`, with `CM_CONT` if wanted, succeeds. `CM_WB` and
   `CM_WT` are `E_NOSPT`, and so is a bit of an implementation-specific mode. The
-  value that has both `CM_WB` and `CM_WT` names no mode and is `E_PAR`.
+  value that has both `CM_WB` and `CM_WT` names no mode and is `E_PAR`, unless
+  it also has an unknown bit, which is checked first.
 - `ControlCache`: `CC_FLUSH`, `CC_INVALIDATE` or both succeed and change
   nothing. A mode of 0 is `E_PAR`, and any other bit is `E_NOSPT`.
 - The specification gives no values for the mode names. `include/sys/cache.h`

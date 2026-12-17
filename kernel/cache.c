@@ -12,7 +12,8 @@
  * in any context.
  */
 
-// Whether the area of len bytes at addr lies inside the address space.
+// Whether the area of len bytes at addr lies inside the 32-bit address space
+// of the target. The check takes the low 32 bits of addr.
 static BOOL area_is_valid(const void *addr, SZ len) {
   return len > 0 && (UW)len - 1 <= __UINT32_MAX__ - (UW)(__UINTPTR_TYPE__)addr;
 }
@@ -25,8 +26,8 @@ static BOOL area_is_valid(const void *addr, SZ len) {
  * @param mode CM_OFF, with CM_CONT if wanted.
  * @return The size of the area that was set, which is len, or an error code:
  *   E_PAR for a len below 1, an area that passes the end of the address space,
- *   or a mode that is not CM_OFF, CM_WB or CM_WT; E_NOSPT for CM_WB, CM_WT and
- *   any other mode bit.
+ *   or CM_WB and CM_WT together; E_NOSPT for CM_WB or CM_WT alone and for any
+ *   other mode bit. The area is checked first and an unknown bit second.
  */
 SZ SetCacheMode(void *addr, SZ len, UINT mode) {
   if (!area_is_valid(addr, len)) {

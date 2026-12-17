@@ -81,6 +81,11 @@ static void test_set_cache_mode_refuses_modes_that_the_target_cannot_set(void) {
       {0x8000, E_NOSPT},
       {CM_OFF | 0x8000, E_NOSPT},
       {CM_WB | 0x8000, E_NOSPT},
+      // An unknown bit is looked at before the two cache modes together.
+      {CM_WB | CM_WT | 0x8000, E_NOSPT},
+      // Bits next to the known ones are unknown too.
+      {0x4, E_NOSPT},
+      {0x20, E_NOSPT},
   };
   for (UINT i = 0; i < sizeof rows / sizeof rows[0]; ++i) {
     TEST_ASSERT_EQUAL_MESSAGE(rows[i].result,
@@ -95,6 +100,9 @@ static void test_control_cache_refuses_a_mode_without_a_known_control(void) {
   TEST_ASSERT_EQUAL(E_NOSPT, ControlCache(at(0x80000000u), 64, 0x8000));
   TEST_ASSERT_EQUAL(E_NOSPT,
                     ControlCache(at(0x80000000u), 64, CC_FLUSH | 0x8000));
+  // Bits next to the known ones, and a bit of SetCacheMode, are unknown too.
+  TEST_ASSERT_EQUAL(E_NOSPT, ControlCache(at(0x80000000u), 64, 0x4));
+  TEST_ASSERT_EQUAL(E_NOSPT, ControlCache(at(0x80000000u), 64, CM_CONT));
 }
 
 typedef enum {
