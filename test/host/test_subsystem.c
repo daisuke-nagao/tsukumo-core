@@ -195,6 +195,79 @@ static void test_tk_def_ssy_refuses_before_the_first_task(void) {
 // that is no priority, so that a call that does not write is seen.
 enum { UNWRITTEN = -12345 };
 
+// A NULL packet removes the definition. The subsystem can be defined again,
+// with other values, and the others are not touched.
+static void
+test_tk_def_ssy_with_null_packet_removes_only_that_definition(void) {
+  start_a_task();
+  const T_DSSY first = full_packet(3);
+  const T_DSSY neighbour = full_packet(4);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, &first));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(11, &neighbour));
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, NULL));
+
+  T_RSSY referred = {.ssypri = UNWRITTEN};
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_ref_ssy(10, &referred));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_ssy(11, &referred));
+  TEST_ASSERT_EQUAL_INT(4, referred.ssypri);
+  TEST_ASSERT_TRUE(tkmc_ssycbs[11 - 1].eventfn == neighbour.eventfn);
+  host_check_kernel_state(); // The removed entry holds nothing.
+
+  const T_DSSY second = {.ssyatr = 0, .ssypri = 9, .eventfn = NULL};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, &second));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_ssy(10, &referred));
+  TEST_ASSERT_EQUAL_INT(9, referred.ssypri);
+  TEST_ASSERT_NULL(tkmc_ssycbs[10 - 1].eventfn);
+}
+
+// The ID, then the context, then whether the subsystem is defined. A refusal
+// changes nothing.
+static void
+test_tk_def_ssy_with_null_packet_checks_id_context_and_existence_in_order(
+    void) {
+  enum { TASK = 0, TASK_DI = 1, ISR = 2 };
+  static const struct {
+    const char *name;
+    ID ssid;
+    UINT context;
+    ER expected;
+  } ROWS[] = {
+      {"ID 0", 0, TASK, E_ID},
+      {"ID above the maximum", CFN_MAX_SSYID + 1, TASK, E_ID},
+      {"the ID before the context", 0, ISR, E_ID},
+      {"an ISR", 10, ISR, E_CTX},
+      {"the context before the existence", 11, ISR, E_CTX},
+      {"a subsystem that is not defined", 11, TASK, E_NOEXS},
+      {"a subsystem that is not defined, in DI", 11, TASK_DI, E_NOEXS},
+  };
+  start_a_task();
+  const T_DSSY packet = full_packet(3);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, &packet));
+  for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        ROWS[i].expected,
+        define_in_context(ROWS[i].ssid, NULL, ROWS[i].context), ROWS[i].name);
+
+    host_assert_unchanged(&before, ROWS[i].name);
+  }
+}
+
+static void
+test_tk_def_ssy_with_null_packet_removes_in_a_task_with_interrupts_off(void) {
+  start_a_task();
+  const T_DSSY packet = full_packet(3);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, &packet));
+
+  TEST_ASSERT_EQUAL_INT(E_OK, define_in_context(10, NULL, 1));
+
+  T_RSSY referred = {.ssypri = UNWRITTEN};
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_ref_ssy(10, &referred));
+}
+
 static ER refer_in_context(ID ssid, T_RSSY *packet, UINT context) {
   const host_context_t entered =
       host_enter(context_in_isr(context), context_interrupts_off(context));
@@ -319,6 +392,11 @@ void run_subsystem_tests(void) {
       test_tk_def_ssy_checks_id_attribute_priority_context_and_existence_in_order);
   RUN_TEST(test_tk_def_ssy_defines_in_a_task_with_interrupts_off);
   RUN_TEST(test_tk_def_ssy_refuses_before_the_first_task);
+  RUN_TEST(test_tk_def_ssy_with_null_packet_removes_only_that_definition);
+  RUN_TEST(
+      test_tk_def_ssy_with_null_packet_checks_id_context_and_existence_in_order);
+  RUN_TEST(
+      test_tk_def_ssy_with_null_packet_removes_in_a_task_with_interrupts_off);
   RUN_TEST(test_tk_ref_ssy_returns_priority_of_each_defined_subsystem);
   RUN_TEST(
       test_tk_ref_ssy_works_in_a_task_with_or_without_interrupts_off_not_in_an_isr);

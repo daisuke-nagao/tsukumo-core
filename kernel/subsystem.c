@@ -13,35 +13,35 @@
 SSYCB tkmc_ssycbs[CFN_MAX_SSYID];
 
 /**
- * @brief Define a subsystem.
+ * @brief Define a subsystem, or remove its definition.
  *
  * Keeps the priority and the three function addresses of pk_dssy for ssid. The
  * kernel has no extended SVC entry, so it never calls svchdr or breakfn; it
  * keeps them, and none of the three addresses is checked, so a subsystem may
- * have no handler at all. A task or a task with interrupts disabled may call
- * it.
+ * have no handler at all. A NULL pk_dssy removes the definition, and the ID
+ * can be defined again. A task or a task with interrupts disabled may call it.
  *
  * @param ssid The subsystem ID, 1 to CFN_MAX_SSYID.
- * @param pk_dssy The definition. ssyatr must be 0; ssypri is 1 to
+ * @param pk_dssy The definition, or NULL. ssyatr must be 0; ssypri is 1 to
  *        CFN_MAX_SSYPRI.
  * @return E_OK; E_ID for an ID out of range; E_RSATR for a nonzero ssyatr;
  *         E_PAR for a priority out of range; E_CTX for an ISR and for the code
- *         before the first task; E_OBJ if ssid is defined. The checks run in
- *         this order. A refusal changes nothing. E_NOMEM is never returned:
- *         the table is static.
+ *         before the first task; E_OBJ if ssid is defined; E_NOEXS if pk_dssy
+ *         is NULL and ssid is not defined. The checks run in this order (a
+ *         NULL pk_dssy has no packet to check). A refusal changes nothing.
+ *         E_NOMEM is never returned: the table is static.
  */
 ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy) {
   if (ssid < 1 || ssid > CFN_MAX_SSYID) {
     return E_ID;
   }
-  if (pk_dssy == NULL) {
-    return E_PAR;
-  }
-  if (pk_dssy->ssyatr != 0) {
-    return E_RSATR;
-  }
-  if (pk_dssy->ssypri < 1 || pk_dssy->ssypri > CFN_MAX_SSYPRI) {
-    return E_PAR;
+  if (pk_dssy != NULL) {
+    if (pk_dssy->ssyatr != 0) {
+      return E_RSATR;
+    }
+    if (pk_dssy->ssypri < 1 || pk_dssy->ssypri > CFN_MAX_SSYPRI) {
+      return E_PAR;
+    }
   }
 
   UINT intsts = 0;
@@ -51,7 +51,16 @@ ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy) {
     ercd = E_CTX;
   } else {
     SSYCB *ssycb = &tkmc_ssycbs[ssid - 1];
-    if (ssycb->ssypri != 0) {
+    if (pk_dssy == NULL) {
+      if (ssycb->ssypri == 0) {
+        ercd = E_NOEXS;
+      } else {
+        ssycb->ssypri = 0;
+        ssycb->svchdr = NULL;
+        ssycb->breakfn = NULL;
+        ssycb->eventfn = NULL;
+      }
+    } else if (ssycb->ssypri != 0) {
       ercd = E_OBJ;
     } else {
       ssycb->ssypri = pk_dssy->ssypri;
