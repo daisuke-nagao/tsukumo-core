@@ -29,7 +29,9 @@ The specification cited here is the official Japanese
   disable MIE before it exits (see [assembly entry conventions](assembly-entry.md)).
 - `CheckInt()` reports a source's PLIC pending bit without claiming it.
 - `ClearInt()` discards one pending controller request for a selected source.
-- `SetIntMode()` is unavailable.
+- `SetCtrlIntLevel(level)` and `GetCtrlIntLevel()` set and read the PLIC
+  threshold as a mask level (see [The mask level](#the-mask-level)).
+- `SetCpuIntLevel()`, `GetCpuIntLevel()` and `SetIntMode()` are unavailable.
 
 ## Disabling and restoring interrupts with DI and EI
 
@@ -258,6 +260,30 @@ when its enable bit was set until the PLIC looks for a source again. Writing
 the PLIC threshold makes it look, so `EnableInt` also writes the threshold,
 with the value it already has.
 
+## The mask level
+
+`SetCtrlIntLevel(level)` lets through the sources whose PLIC priority is at
+least `level` and holds back the others. `INTLEVEL_EI` (1) lets every source
+through. `INTLEVEL_DI`, the highest priority of the board plus 1, lets none
+through. A level outside that range is cut to the nearest of the two.
+`GetCtrlIntLevel()` returns the level now in force. A held back source stays
+pending and is served when the level is lowered.
+
+- The level is the PLIC threshold plus 1: the PLIC lets through a priority
+  above the threshold, and the call lets through a priority at the level or
+  above. `EnableInt(intno, level)` takes a priority on the same scale.
+- The calls change no flag of the CPU, so `DI()` and `EI()` and the level are
+  independent. They work in every context and return no error.
+- While a handler runs, the threshold is the priority of its source, so
+  `GetCtrlIntLevel()` in a handler returns that priority plus 1. The kernel
+  puts back the threshold that it found when the handler returns. A level that
+  a handler sets therefore lasts until the handler returns.
+
+Tests: `test/host/test_intctl.c` checks every level against the threshold, the
+levels out of range, which sources get through at each level, the interrupt
+flag and the level of a handler. The `int-level` QEMU suite checks it on the
+PLIC of the machine.
+
 ## Calls from a handler
 
 An interrupt handler runs in what the specification calls the
@@ -461,8 +487,11 @@ priorities.
 
 The kernel provides `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` and
 `EndOfInt` under `TK_SUPPORT_INTCTRL`. `TK_HAS_ENAINTLEVEL` selects the
-priority argument to `EnableInt`. `SetIntMode` is unavailable and
-`TK_SUPPORT_INTMODE` is false.
+priority argument to `EnableInt`. `TK_SUPPORT_CTRLINTLEVEL` selects
+`SetCtrlIntLevel` and `GetCtrlIntLevel`. The CPU of the target has no interrupt
+mask level, so `SetCpuIntLevel` and `GetCpuIntLevel` are unavailable and
+`TK_SUPPORT_CPUINTLEVEL` is false. The PLIC has no interrupt mode to set, so
+`SetIntMode` is unavailable and `TK_SUPPORT_INTMODE` is false.
 
 ## How the interrupt behavior is tested
 
