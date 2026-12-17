@@ -37,10 +37,28 @@ static BOOL test_and_set(FastMLock *lock, INT no) {
   return was_set;
 }
 
-static void add_waiter(FastMLock *lock, INT delta) {
+// Counts the caller as a waiter and returns the ID of the event flag it will
+// wait on, or 0 if the lock was deleted since the caller checked it.
+static ID enter_waiter(FastMLock *lock) {
   UINT intsts;
   DI(intsts);
-  lock->wai += delta;
+  const ID id = lock->id;
+  if (id > 0) {
+    lock->wai++;
+  }
+  EI(intsts);
+  return id;
+}
+
+// Takes the caller off the waiter count, unless the lock it counted itself in
+// was deleted: the control block may belong to a lock created again, which a
+// task that was released or timed out before the delete must not touch.
+static void leave_waiter(FastMLock *lock, ID id) {
+  UINT intsts;
+  DI(intsts);
+  if (lock->id == id) {
+    lock->wai--;
+  }
   EI(intsts);
 }
 
@@ -50,25 +68,22 @@ static ER lock_number(FastMLock *lock, INT no, BOOL micro, TMO tmout,
   if (!usable(lock, no) || (micro ? tmout_u < TMO_FEVR : tmout < TMO_FEVR)) {
     return E_PAR;
   }
-  add_waiter(lock, 1);
+  const ID id = enter_waiter(lock);
+  if (id <= 0) {
+    return E_PAR;
+  }
   ER ercd = E_OK;
   if (test_and_set(lock, no)) {
     const UINT ptn = (UINT)1 << no;
     UINT flgptn;
-    ercd =
-        micro ? tk_wai_flg_u(lock->id, ptn, TWF_ORW | TWF_BITCLR, &flgptn,
-                             tmout_u)
-              : tk_wai_flg(lock->id, ptn, TWF_ORW | TWF_BITCLR, &flgptn, tmout);
+    ercd = micro ? tk_wai_flg_u(id, ptn, TWF_ORW | TWF_BITCLR, &flgptn, tmout_u)
+                 : tk_wai_flg(id, ptn, TWF_ORW | TWF_BITCLR, &flgptn, tmout);
   }
-  // A lock deleted while this task waits, or before it began to wait (the
-  // event flag is gone), may be created again in the same control block, which
-  // this task must not touch.
-  if (ercd == E_ID) {
+  // The lock was deleted before the wait began: its event flag is gone.
+  if (ercd == E_NOEXS || ercd == E_ID) {
     ercd = E_DLT;
   }
-  if (ercd != E_DLT) {
-    add_waiter(lock, -1);
-  }
+  leave_waiter(lock, id);
   return ercd;
 }
 

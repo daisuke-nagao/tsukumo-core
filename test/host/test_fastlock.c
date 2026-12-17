@@ -151,6 +151,34 @@ static void test_delete_lock_ends_the_wait_of_a_task_with_e_dlt(void) {
   host_check_kernel_state();
 }
 
+// Lock() has no error code for a wait that cannot happen: it returns, and the
+// holder keeps the lock. A lock that is free needs no wait at all.
+static void
+test_a_lock_that_cannot_wait_returns_and_a_free_one_works_in_a_handler(void) {
+  const ID holder = host_make_task(HOST_HIGH_PRIORITY);
+  const ID other = host_make_task(HOST_LOW_PRIORITY);
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&s_lock, NAME));
+  host_set_current(holder);
+  Lock(&s_lock);
+
+  host_set_current(other);
+  tk_dis_dsp();
+  BOOL waited;
+  HOST_TRY_WAIT(waited, Lock(&s_lock));
+  TEST_ASSERT_FALSE(waited);
+  tk_ena_dsp();
+  TEST_ASSERT_EQUAL_UINT(TTS_RUN, host_tcb(other)->tskstat);
+  host_check_kernel_state();
+
+  static FastLock free_lock;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&free_lock, NAME));
+  host_context_t entered = host_enter(TRUE, FALSE);
+  HOST_TRY_WAIT(waited, Lock(&free_lock));
+  TEST_ASSERT_FALSE(waited);
+  Unlock(&free_lock);
+  host_leave(entered);
+}
+
 // A task that has banned waits for semaphores still waits for a fast lock,
 // which has no error to report the ban with.
 static void test_a_task_with_waits_disabled_still_waits_for_a_lock(void) {
@@ -171,6 +199,14 @@ static void test_a_task_with_waits_disabled_still_waits_for_a_lock(void) {
   TEST_ASSERT_GREATER_OR_EQUAL(0, tk_dis_wai(TSK_SELF, TTW_SEM | TTW_FLG));
   HOST_EXPECT_WAIT(MLock(&s_mlock, 2));
   TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(third)->tskstat);
+
+  // A ban that comes while a task waits does not end the wait either.
+  const ID late = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(late);
+  HOST_EXPECT_WAIT(MLock(&s_mlock, 2));
+  host_set_current(holder);
+  TEST_ASSERT_GREATER_OR_EQUAL(0, tk_dis_wai(late, TTW_SEM | TTW_FLG));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(late)->tskstat);
   host_check_kernel_state();
 }
 
@@ -426,6 +462,18 @@ static void test_delete_multi_lock_ends_the_wait_of_a_task_with_e_dlt(void) {
   host_check_kernel_state();
 }
 
+// A task that reaches the wait after the lock was deleted (a copy of the
+// control block stands for it) finds the event flag gone and gets the E_DLT of
+// a task that the delete released.
+static void test_a_wait_for_an_event_flag_that_is_gone_ends_with_e_dlt(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&s_mlock, NAME));
+  TEST_ASSERT_EQUAL(E_OK, MLock(&s_mlock, 6));
+  FastMLock stale = s_mlock;
+  TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&s_mlock));
+  TEST_ASSERT_EQUAL(E_DLT, MLockTmo(&stale, 6, TMO_POL));
+}
+
 // A multi-lock costs an event flag of the system.
 static void
 test_a_multi_lock_takes_an_event_flag_and_delete_gives_it_back(void) {
@@ -461,6 +509,8 @@ void run_fastlock_tests(void) {
   RUN_TEST(test_a_fast_lock_takes_a_semaphore_and_delete_gives_it_back);
   RUN_TEST(test_a_fast_lock_does_not_disturb_a_semaphore_of_the_program);
   RUN_TEST(test_delete_lock_ends_the_wait_of_a_task_with_e_dlt);
+  RUN_TEST(
+      test_a_lock_that_cannot_wait_returns_and_a_free_one_works_in_a_handler);
   RUN_TEST(test_a_task_with_waits_disabled_still_waits_for_a_lock);
   RUN_TEST(test_a_deleted_fast_lock_can_be_created_again);
   RUN_TEST(test_every_lock_number_of_a_multi_lock_is_independent);
@@ -475,6 +525,7 @@ void run_fastlock_tests(void) {
   RUN_TEST(test_unlock_of_another_number_leaves_the_waiter_waiting);
   RUN_TEST(test_a_timed_multi_lock_wait_has_a_time_limit);
   RUN_TEST(test_delete_multi_lock_ends_the_wait_of_a_task_with_e_dlt);
+  RUN_TEST(test_a_wait_for_an_event_flag_that_is_gone_ends_with_e_dlt);
   RUN_TEST(test_a_multi_lock_takes_an_event_flag_and_delete_gives_it_back);
   RUN_TEST(test_a_lock_given_back_with_no_waiter_can_be_taken_at_once);
 }

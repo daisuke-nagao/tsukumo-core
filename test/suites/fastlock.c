@@ -318,6 +318,12 @@ static void waiter_of_a_deleted_lock(void *arg) {
   test_checkpoint();
 }
 
+static void timed_waiter_of_a_deleted_lock(void *arg) {
+  (void)arg;
+  g_deleted_wait_result = MLockTmo(&g_recreated_mlock, 1, LONG_TIMEOUT_MS);
+  test_checkpoint();
+}
+
 static void waiter_of_the_new_lock(void *arg) {
   (void)arg;
   TEST_ASSERT_EQUAL(E_OK, MLockTmo(&g_recreated_mlock, 1, LONG_TIMEOUT_MS));
@@ -325,25 +331,41 @@ static void waiter_of_the_new_lock(void *arg) {
   test_checkpoint();
 }
 
-// A task that DeleteMLock() released runs after the lock is created again in
-// the same control block, and must leave the new lock alone.
-static void a_waiter_released_by_a_delete_leaves_a_new_lock_alone(void) {
+// A task whose wait has ended, by a delete or by a release, runs after the lock
+// is created again in the same control block, and must leave the new lock
+// alone. The case runs before the child, which has the lower priority.
+static void recreate_while_a_released_waiter_has_not_run(void (*waiter)(void *),
+                                                         BOOL release_first,
+                                                         ER expected) {
   g_deleted_wait_result = E_SYS;
   TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_recreated_mlock, NULL));
   TEST_ASSERT_EQUAL(E_OK, MLock(&g_recreated_mlock, 1));
-  test_spawn(waiter_of_a_deleted_lock, LATE_PRIORITY, NULL);
+  const ID child = test_spawn(waiter, LATE_PRIORITY, NULL);
   tk_dly_tsk(PAUSE_MS); // The child runs and waits for number 1.
+  if (release_first) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(child));
+  }
   TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_recreated_mlock));
   TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_recreated_mlock, NULL));
   TEST_ASSERT_EQUAL(E_OK, MLock(&g_recreated_mlock, 1));
-  tk_dly_tsk(PAUSE_MS); // The released child runs.
-  TEST_ASSERT_EQUAL(E_DLT, g_deleted_wait_result);
+  tk_dly_tsk(PAUSE_MS); // The child runs.
+  TEST_ASSERT_EQUAL(expected, g_deleted_wait_result);
 
   test_spawn(waiter_of_the_new_lock, LATE_PRIORITY, NULL);
   tk_dly_tsk(PAUSE_MS); // The child runs and waits for number 1.
   TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_recreated_mlock, 1));
   test_join_expect(2);
   TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_recreated_mlock));
+}
+
+static void a_waiter_released_by_a_delete_leaves_a_new_lock_alone(void) {
+  recreate_while_a_released_waiter_has_not_run(waiter_of_a_deleted_lock, FALSE,
+                                               E_DLT);
+}
+
+static void a_released_waiter_leaves_a_lock_created_again_alone(void) {
+  recreate_while_a_released_waiter_has_not_run(timed_waiter_of_a_deleted_lock,
+                                               TRUE, E_RLWAI);
 }
 
 // Only a lower bound is checked: a stalled host makes a wait longer, never
@@ -365,6 +387,13 @@ static void a_timed_wait_returns_e_tmout_not_before_the_limit(void) {
 
   // The waits that gave up left the number with its holder.
   TEST_ASSERT_EQUAL(E_TMOUT, MLockTmo(&lock, 3, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&lock, 3));
+  // They also left no waiter behind: a number given back is free, which a task
+  // that cannot wait (dispatch disabled) can show, as it can take only that.
+  TEST_ASSERT_EQUAL(E_OK, tk_dis_dsp());
+  const ER taken = MLock(&lock, 3);
+  TEST_ASSERT_EQUAL(E_OK, tk_ena_dsp());
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, taken, "a waiter was left counted");
   TEST_ASSERT_EQUAL(E_OK, MUnlock(&lock, 3));
   TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&lock));
 }
@@ -417,6 +446,7 @@ static const test_case_t s_cases[] = {
     CASE(munlock_gives_the_number_to_the_waiter_which_then_holds_it),
     CASE(munlock_hands_the_number_to_a_waiter_that_has_not_run_yet),
     CASE(a_waiter_released_by_a_delete_leaves_a_new_lock_alone),
+    CASE(a_released_waiter_leaves_a_lock_created_again_alone),
     CASE(a_timed_wait_returns_e_tmout_not_before_the_limit),
     CASE(delete_multi_lock_ends_a_wait_with_e_dlt),
     CASE(tk_rel_wai_ends_a_multi_lock_wait_with_e_rlwai),
