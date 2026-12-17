@@ -79,7 +79,9 @@
 #define TK_ALLOW_MISALIGN FALSE /* Memory misalign access is permitted */
 #define TK_BIGENDIAN FALSE      /* Is big endian (Must be defined) */
 #define TK_TRAP_SVC FALSE /* Use CPU Trap instruction for system call entry */
-#define TK_HAS_SYSSTACK FALSE    /* Task has a separate system stack */
+#define TK_HAS_SYSSTACK FALSE /* Task has a separate system stack */
+/* The only hardware timer of the target is the machine timer, which the system
+ * tick uses, so no timer is left for the physical timer functions. */
 #define TK_SUPPORT_PTIMER FALSE  /* Support of physical timer function */
 #define TK_SUPPORT_UTC TRUE      /* Support of UNIX time */
 #define TK_SUPPORT_TRONTIME TRUE /* Support of TRON time */
