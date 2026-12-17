@@ -63,3 +63,38 @@ ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy) {
   EI(intsts);
   return ercd;
 }
+
+/**
+ * @brief Refer to the definition of a subsystem.
+ *
+ * Writes the priority that tk_def_ssy() gave ssid into pk_rssy. A task or a
+ * task with interrupts disabled may call it.
+ *
+ * @param ssid The subsystem ID, 1 to CFN_MAX_SSYID.
+ * @param pk_rssy Where to write the priority.
+ * @return E_OK; E_ID for an ID out of range; E_PAR for a NULL pk_rssy; E_CTX
+ *         for an ISR and for the code before the first task; E_NOEXS if ssid
+ *         is not defined. The checks run in this order. A refusal writes
+ *         nothing.
+ */
+ER tk_ref_ssy(ID ssid, T_RSSY *pk_rssy) {
+  if (ssid < 1 || ssid > CFN_MAX_SSYID) {
+    return E_ID;
+  }
+  if (pk_rssy == NULL) {
+    return E_PAR;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  ER ercd = E_OK;
+  if (tkmc_in_isr() || current == NULL) {
+    ercd = E_CTX;
+  } else if (tkmc_ssycbs[ssid - 1].ssypri == 0) {
+    ercd = E_NOEXS;
+  } else {
+    pk_rssy->ssypri = tkmc_ssycbs[ssid - 1].ssypri;
+  }
+  EI(intsts);
+  return ercd;
+}

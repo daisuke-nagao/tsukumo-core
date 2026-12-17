@@ -191,6 +191,125 @@ static void test_tk_def_ssy_refuses_before_the_first_task(void) {
   host_assert_unchanged(&before, "before the first task");
 }
 
+// What the caller's packet holds before tk_ref_ssy() writes into it: a value
+// that is no priority, so that a call that does not write is seen.
+enum { UNWRITTEN = -12345 };
+
+static ER refer_in_context(ID ssid, T_RSSY *packet, UINT context) {
+  const host_context_t entered =
+      host_enter(context_in_isr(context), context_interrupts_off(context));
+  const ER ercd = tk_ref_ssy(ssid, packet);
+  const BOOL enabled = host_interrupts_enabled();
+  const BOOL still_in_isr = tkmc_in_isr();
+  host_leave(entered);
+  TEST_ASSERT_EQUAL(!context_interrupts_off(context), enabled);
+  TEST_ASSERT_EQUAL(context_in_isr(context), still_in_isr);
+  return ercd;
+}
+
+static void test_tk_ref_ssy_returns_priority_of_each_defined_subsystem(void) {
+  start_a_task();
+  for (ID ssid = 1; ssid <= CFN_MAX_SSYID; ++ssid) {
+    const T_DSSY packet = full_packet(1 + (ssid * 5) % CFN_MAX_SSYPRI);
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(ssid, &packet));
+  }
+
+  for (ID ssid = 1; ssid <= CFN_MAX_SSYID; ++ssid) {
+    T_RSSY referred = {.ssypri = UNWRITTEN};
+    char label[32];
+    snprintf(label, sizeof(label), "subsystem %d", (int)ssid);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ref_ssy(ssid, &referred), label);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1 + (ssid * 5) % CFN_MAX_SSYPRI,
+                                  referred.ssypri, label);
+  }
+  host_check_kernel_state();
+}
+
+// A task, with or without interrupts off, may refer; an ISR may not.
+static void
+test_tk_ref_ssy_works_in_a_task_with_or_without_interrupts_off_not_in_an_isr(
+    void) {
+  enum { TASK = 0, TASK_DI = 1, ISR = 2, ISR_EI = 3 };
+  start_a_task();
+  const T_DSSY packet = full_packet(7);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, &packet));
+  static const struct {
+    const char *name;
+    UINT context;
+    ER expected;
+  } ROWS[] = {{"a task", TASK, E_OK},
+              {"a task with interrupts off", TASK_DI, E_OK},
+              {"an ISR", ISR, E_CTX},
+              {"an ISR with interrupts on", ISR_EI, E_CTX}};
+  for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+    T_RSSY referred = {.ssypri = UNWRITTEN};
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        ROWS[i].expected, refer_in_context(10, &referred, ROWS[i].context),
+        ROWS[i].name);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[i].expected == E_OK ? 7 : UNWRITTEN,
+                                  referred.ssypri, ROWS[i].name);
+    host_assert_unchanged(&before, ROWS[i].name);
+  }
+}
+
+// The ID, then the packet, then the context, then whether the subsystem is
+// defined. A refusal writes nothing and changes nothing.
+static void
+test_tk_ref_ssy_checks_id_packet_context_and_existence_in_order(void) {
+  enum { TASK = 0, ISR = 2 };
+  static const struct {
+    const char *name;
+    ID ssid;
+    BOOL null_packet;
+    UINT context;
+    ER expected;
+  } ROWS[] = {
+      {"ID 0", 0, FALSE, TASK, E_ID},
+      {"ID below 0", -1, FALSE, TASK, E_ID},
+      {"ID above the maximum", CFN_MAX_SSYID + 1, FALSE, TASK, E_ID},
+      {"the ID before the packet", 0, TRUE, TASK, E_ID},
+      {"the ID before the context", 0, FALSE, ISR, E_ID},
+      {"a NULL packet", 10, TRUE, TASK, E_PAR},
+      {"a NULL packet before the context", 10, TRUE, ISR, E_PAR},
+      {"a NULL packet before the existence", 11, TRUE, TASK, E_PAR},
+      {"an ISR", 10, FALSE, ISR, E_CTX},
+      {"the context before the existence", 11, FALSE, ISR, E_CTX},
+      {"a subsystem that is not defined", 11, FALSE, TASK, E_NOEXS},
+  };
+  start_a_task();
+  const T_DSSY packet = full_packet(7);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, &packet));
+  for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+    T_RSSY referred = {.ssypri = UNWRITTEN};
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        ROWS[i].expected,
+        refer_in_context(ROWS[i].ssid, ROWS[i].null_packet ? NULL : &referred,
+                         ROWS[i].context),
+        ROWS[i].name);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(UNWRITTEN, referred.ssypri, ROWS[i].name);
+    host_assert_unchanged(&before, ROWS[i].name);
+  }
+}
+
+// Before the first task there is no task part to call from.
+static void test_tk_ref_ssy_refuses_before_the_first_task(void) {
+  T_RSSY referred = {.ssypri = UNWRITTEN};
+
+  TEST_ASSERT_EQUAL_INT(E_CTX, tk_ref_ssy(10, &referred));
+
+  TEST_ASSERT_EQUAL_INT(UNWRITTEN, referred.ssypri);
+}
+
 void run_subsystem_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_def_ssy_keeps_priority_and_handlers_of_that_subsystem_only);
@@ -200,4 +319,9 @@ void run_subsystem_tests(void) {
       test_tk_def_ssy_checks_id_attribute_priority_context_and_existence_in_order);
   RUN_TEST(test_tk_def_ssy_defines_in_a_task_with_interrupts_off);
   RUN_TEST(test_tk_def_ssy_refuses_before_the_first_task);
+  RUN_TEST(test_tk_ref_ssy_returns_priority_of_each_defined_subsystem);
+  RUN_TEST(
+      test_tk_ref_ssy_works_in_a_task_with_or_without_interrupts_off_not_in_an_isr);
+  RUN_TEST(test_tk_ref_ssy_checks_id_packet_context_and_existence_in_order);
+  RUN_TEST(test_tk_ref_ssy_refuses_before_the_first_task);
 }
