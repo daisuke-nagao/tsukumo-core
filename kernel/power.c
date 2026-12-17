@@ -16,7 +16,8 @@
  * TPW_DISLOWPOW and TPW_ENALOWPOW count the requests: the idle task stops the
  * CPU with low_pow() only while every TPW_DISLOWPOW has a TPW_ENALOWPOW.
  * TPW_DOSUSPEND runs off_pow() with interrupts and the timer interrupt off, so
- * that only another interrupt can end it, and returns after it.
+ * that only another interrupt can end it (a pending dispatch request is one),
+ * and returns after it.
  *
  * @param powmode TPW_DOSUSPEND, TPW_DISLOWPOW or TPW_ENALOWPOW.
  * @return E_OK; E_PAR for another powmode; E_CTX from an ISR and before the

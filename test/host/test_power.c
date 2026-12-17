@@ -35,10 +35,11 @@ static void test_a_powmode_that_is_not_defined_is_e_par_in_every_context(void) {
     host_context_t entered = host_enter(TRUE, FALSE);
     TEST_ASSERT_EQUAL(E_PAR, tk_set_pow(modes[i]));
     host_leave(entered);
+    // A refused call changes nothing and calls nothing.
+    TEST_ASSERT_EQUAL_UINT(0, host_off_pow_calls);
+    TEST_ASSERT_EQUAL_UINT(0, tkmc_lowpow_disables);
     host_reset();
   }
-  TEST_ASSERT_EQUAL_UINT(0, host_off_pow_calls);
-  TEST_ASSERT_EQUAL_UINT(0, tkmc_lowpow_disables);
 }
 
 static void test_a_call_from_an_isr_or_before_the_first_task_is_e_ctx(void) {
@@ -49,10 +50,10 @@ static void test_a_call_from_an_isr_or_before_the_first_task_is_e_ctx(void) {
     host_context_t entered = host_enter(TRUE, FALSE);
     TEST_ASSERT_EQUAL(E_CTX, tk_set_pow(modes[i]));
     host_leave(entered);
+    TEST_ASSERT_EQUAL_UINT(0, host_off_pow_calls);
+    TEST_ASSERT_EQUAL_UINT(0, tkmc_lowpow_disables);
     host_reset();
   }
-  TEST_ASSERT_EQUAL_UINT(0, host_off_pow_calls);
-  TEST_ASSERT_EQUAL_UINT(0, tkmc_lowpow_disables);
 }
 
 static void test_the_idle_task_halts_by_default(void) {
@@ -92,6 +93,9 @@ static void test_allowing_with_no_forbidding_request_is_e_obj(void) {
 }
 
 // The specification asks for a count of 255 at least.
+_Static_assert(TKMC_LOWPOW_DISABLES_MAX >= 255,
+               "the specification asks for 255 pending requests at least");
+
 static void test_the_count_of_forbidding_requests_reaches_its_limit(void) {
   run_idle_task_only();
   for (UINT i = 0; i < TKMC_LOWPOW_DISABLES_MAX; ++i) {

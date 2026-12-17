@@ -88,6 +88,18 @@ static void suspend_runs_off_pow_with_interrupts_and_timer_off(void) {
   sleep_ms(2);
 }
 
+static void suspend_keeps_a_masked_timer_interrupt_masked(void) {
+  // Ticks that fall due meanwhile are counted when the interrupt is enabled
+  // again, so the case needs none.
+  __asm__ volatile("csrc mie, %0" ::"r"((UW)MIE_MTIE) : "memory");
+  const ER ercd = tk_set_pow(TPW_DOSUSPEND);
+  const UW mie_after = test_read_mie();
+  __asm__ volatile("csrs mie, %0" ::"r"((UW)MIE_MTIE) : "memory");
+  TEST_ASSERT_EQUAL(E_OK, ercd);
+  TEST_ASSERT_EQUAL_HEX32_MESSAGE(0, mie_after & MIE_MTIE,
+                                  "the suspend enabled the timer interrupt");
+}
+
 static volatile ER s_handler_result;
 static volatile UINT s_handler_calls;
 
@@ -115,6 +127,7 @@ static const test_case_t s_cases[] = {
     CASE(idle_calls_low_pow_with_interrupts_off_while_tasks_wait),
     CASE(idle_does_not_call_low_pow_while_it_is_forbidden),
     CASE(suspend_runs_off_pow_with_interrupts_and_timer_off),
+    CASE(suspend_keeps_a_masked_timer_interrupt_masked),
     CASE(tk_set_pow_from_a_handler_is_e_ctx_and_changes_nothing),
 };
 

@@ -1488,9 +1488,20 @@ board with a real low-power or suspend mode defines its own.
   `E_QOVR`. The specification asks for at least 255.
 - `tk_set_pow(TPW_DOSUSPEND)` masks the machine timer interrupt, calls
   `off_pow()` with interrupts disabled and gives the timer interrupt and the
-  interrupt state back, so only another interrupt ends the suspend. It leaves
-  the count as it was. The system time does not stop: the ticks that fell due
-  are counted when the timer interrupt is taken again.
+  interrupt state back, so only another interrupt ends the suspend. A dispatch
+  request that is pending ends it at once, which happens when a caller with
+  interrupts disabled has just made a task ready. It leaves the count as it
+  was. The system time does not stop: the ticks that fell due are counted when
+  the timer interrupt is taken again, in a loop with interrupts disabled whose
+  length grows with the time suspended.
+- The default `off_pow()` waits for any interrupt that is enabled. A program
+  without such a source, for example one that links no interrupt management and
+  enables no PLIC source, does not return from `tk_set_pow(TPW_DOSUSPEND)`.
+- A board's `low_pow()` and `off_pow()` must be in an object file that is linked
+  directly, or in a library linked with `--whole-archive`. The linker keeps the
+  weak definitions of the kernel library when the board's strong definitions
+  are only in a later library. `low_pow()` runs on the 512 byte stack of the
+  idle task.
 - A `powmode` outside 1 to 3 is `E_PAR` in every context. A call from an ISR or
   before the first task starts is `E_CTX`, because the specification marks the
   task-independent portion as unavailable without an error code.
