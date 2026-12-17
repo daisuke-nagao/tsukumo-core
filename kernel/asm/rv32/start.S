@@ -100,7 +100,8 @@
  * put the task's frame on its own stack, so a task is still switched out as
  * that frame; only what the C code pushes goes elsewhere. The task stacks then
  * need room for the 128 byte frame and nothing more, however deep a handler
- * calls.
+ * calls. (A task with a task exception handler also needs the room to start
+ * it: see tkmc_resume_frame() in kernel/task_exception.c.)
  *
  * ENTER_ISR counts the trap in tkmc_isr_depth (set before C runs, so the
  * handler and schedule() see tkmc_in_isr()), keeps the task's frame in s0 and

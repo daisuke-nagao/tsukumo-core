@@ -120,6 +120,9 @@ typedef struct TCB {
                  // while texhdr is NULL.
   UINT pendtex;  // The task exceptions that are raised and whose handler has
                  // not started, bit n for code n. Always within texmask.
+  INT texrun;    // The code of the handler that has started and not ended, or
+                 // -1 for none. A handler that returned without tk_end_tex()
+                 // has not ended. A task that becomes dormant loses it.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;

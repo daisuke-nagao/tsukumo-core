@@ -5,15 +5,18 @@
  */
 
 // Task exceptions: the handler of a task and the codes enabled for it
-// (tk_def_tex(), tk_ena_tex(), tk_dis_tex(), tk_ref_tex()).
+// (tk_def_tex(), tk_ena_tex(), tk_dis_tex(), tk_ref_tex()), and the codes
+// raised for it (tk_ras_tex()) until its handler starts.
 
 #include <stdio.h>
+#include <string.h>
 
 #include <tk/tkernel.h>
 #include <unity.h>
 
 #include "context.h"
 #include "fakes.h"
+#include "task_exception.h"
 
 static void handler(INT texcd) { (void)texcd; }
 
@@ -87,6 +90,40 @@ static T_RTEX refer_exceptions(ID tskid) {
   T_RTEX rtex = {0xdeadbeef, 0xdeadbeef};
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_tex(tskid, &rtex));
   return rtex;
+}
+
+// Gives the task a handler, with every code enabled.
+static void give_handler(ID tskid) {
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(tskid, &HLNG_HANDLER));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(tskid, 0xffffffff));
+}
+
+// The dispatcher starts a handler by asking tkmc_resume_frame() for the frame
+// that the task resumes from. The PC cannot run a task on that frame, so the
+// tests call it on a stack of their own and read what it builds. The PC has 64
+// bit pointers: the words of a frame hold the low 32 bits of the addresses that
+// the target keeps in them.
+enum { STACK_BYTES = 1024, BELOW_FILL = 0x5a, FRAME_FILL = 0xa5 };
+static _Alignas(16) unsigned char s_stack[STACK_BYTES];
+
+// Fills the stack with a pattern, so that a write outside what the kernel
+// builds shows, and returns the frame that the task resumes from, at the top
+// of the stack, in another pattern.
+static unsigned char *prepare_stack(void) {
+  memset(s_stack, BELOW_FILL, sizeof(s_stack));
+  unsigned char *frame = s_stack + sizeof(s_stack) - sizeof(StashedRegisters);
+  memset(frame, FRAME_FILL, sizeof(StashedRegisters));
+  return frame;
+}
+
+// Whether a code raised for the task starts its handler when the task is next
+// resumed. It does not while a handler that has not ended is in the way, so
+// this tells whether the task has one. The task must not be the caller.
+static BOOL raised_code_starts_handler(ID tskid) {
+  give_handler(tskid);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(tskid, 3));
+  unsigned char *interrupted = prepare_stack();
+  return tkmc_resume_frame(host_tcb(tskid), interrupted) != interrupted;
 }
 
 // A task has no handler until tk_def_tex() defines one, and tk_ena_tex() and
@@ -506,12 +543,12 @@ static ID create_dormant_or_error(void) {
                               .bufptr = stack});
 }
 
-// A task that is deleted may have had a handler, enabled codes and raised
-// codes. Its table entry still holds them, and every call refuses the entry as
-// a task that does not exist. The task that tk_cre_tsk() makes in the entry
-// starts with none of them.
+// A task that is deleted may have had a handler, enabled codes, raised codes
+// and a handler that had not ended. Its table entry still holds them, and every
+// call refuses the entry as a task that does not exist. The task that
+// tk_cre_tsk() makes in the entry starts with none of them.
 static void
-test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_enabled_codes_and_raised_codes(
+test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_codes_and_handler_that_has_not_ended(
     void) {
   TEST_ASSERT_EQUAL_UINT(
       CFN_MAX_TSKID,
@@ -522,9 +559,11 @@ test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_enabled_codes_a
   host_set_current(1);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(doomed, &HLNG_HANDLER));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(doomed, 0x5));
-  // tk_exd_tsk() deletes a task that may hold raised codes; no call that a PC
-  // test makes leaves a dormant task with any.
+  // tk_exd_tsk() deletes a task that may hold raised codes and a handler that
+  // has not ended; no call that a PC test makes leaves a dormant task with
+  // either.
   host_tcb(doomed)->pendtex = 0x5;
+  host_tcb(doomed)->texrun = 5;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_tsk(doomed));
 
   T_RTEX rtex = {0xdeadbeef, 0xdeadbeef};
@@ -543,6 +582,9 @@ test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_enabled_codes_a
   TEST_ASSERT_EQUAL_UINT32(0, host_refer(doomed).texmask);
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_ena_tex(doomed, 0x1));
   host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_sta_tsk(doomed, 0));
+  TEST_ASSERT_TRUE(raised_code_starts_handler(doomed));
 }
 
 // A task that is dormant can have a handler and enabled codes, and tk_sta_tsk()
@@ -803,6 +845,211 @@ static void test_tk_ras_tex_refuses_every_call_before_first_task(void) {
   }
 }
 
+// A handler starts in a task for a code that was raised for it, the lowest code
+// first. It does not start while a handler that has not ended goes on, even one
+// that returned: only code 0 starts over it. (Code 0 is never raised for the
+// handler of code 0; tk_ras_tex() ignores that.)
+static void
+test_tkmc_resume_frame_starts_handler_of_lowest_raised_code_that_running_handler_lets_in(
+    void) {
+  static const struct {
+    const char *name;
+    BOOL has_handler;
+    UINT raised; // The codes raised, bit n for code n.
+    INT texrun;  // The code of the handler that has not ended, or -1.
+    INT started; // The code whose handler starts, or -1 for none.
+  } ROWS[] = {
+      {"a task without a handler", FALSE, 0, -1, -1},
+      {"no code raised", TRUE, 0, -1, -1},
+      {"code 2 raised", TRUE, 1U << 2, -1, 2},
+      {"code 31 raised", TRUE, 1U << 31, -1, 31},
+      {"codes 31, 12 and 7 raised", TRUE, (1U << 31) | (1U << 12) | (1U << 7),
+       -1, 7},
+      {"codes 2 and 0 raised", TRUE, (1U << 2) | 1U, -1, 0},
+      {"code 2 raised, the handler of code 3 has not ended", TRUE, 1U << 2, 3,
+       -1},
+      {"code 5 raised, the handler of code 3 has not ended", TRUE, 1U << 5, 3,
+       -1},
+      {"code 3 raised, the handler of code 3 has not ended", TRUE, 1U << 3, 3,
+       -1},
+      {"code 31 raised, the handler of code 30 has not ended", TRUE, 1U << 31,
+       30, -1},
+      {"code 0 raised, the handler of code 3 has not ended", TRUE, 1U, 3, 0},
+      {"codes 5 and 0 raised, the handler of code 3 has not ended", TRUE,
+       (1U << 5) | 1U, 3, 0},
+      {"code 2 raised, the handler of code 0 has not ended", TRUE, 1U << 2, 0,
+       -1},
+      {"codes 2 and 31 raised, the handler of code 0 has not ended", TRUE,
+       (1U << 2) | (1U << 31), 0, -1},
+  };
+  for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+    const char *name = ROWS[i].name;
+    const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+    const ID tskid = scene.ready;
+    if (ROWS[i].has_handler) {
+      give_handler(tskid);
+    }
+    for (INT code = 0; code < 32; ++code) {
+      if ((ROWS[i].raised & (1U << code)) != 0) {
+        TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ras_tex(tskid, code), name);
+      }
+    }
+    TCB *tcb = host_tcb(tskid);
+    tcb->texrun = ROWS[i].texrun;
+    unsigned char *interrupted = prepare_stack();
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const StashedRegisters *resumed = tkmc_resume_frame(tcb, interrupted);
+
+    if (ROWS[i].started < 0) {
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(interrupted, resumed, name);
+      host_assert_unchanged(&before, name);
+    } else {
+      TEST_ASSERT_TRUE_MESSAGE((const void *)resumed != (void *)interrupted,
+                               name);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(ROWS[i].started, resumed->registers.a0,
+                                       name);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[i].started, tcb->texrun, name);
+      TEST_ASSERT_EQUAL_HEX32_MESSAGE(ROWS[i].raised & ~(1U << ROWS[i].started),
+                                      tcb->pendtex, name);
+    }
+  }
+}
+
+// The handler starts below the frame that the task resumes from. From the top
+// down: that frame, which stays as it is; a record of the wake-up cause and
+// the wait information of the task, which the handler may overwrite and has to
+// give back; and the frame that the trap exit pops to enter tkmc_tex_run(),
+// with the code, the handler and the record in a0 to a2. Nothing below them is
+// written.
+static void
+test_tkmc_resume_frame_builds_record_and_entry_frame_below_interrupted_frame(
+    void) {
+  const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+  const ID tskid = scene.ready;
+  give_handler(tskid);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(tskid, 3));
+  TCB *tcb = host_tcb(tskid);
+  tcb->wupcause = E_RLWAI;
+  tcb->winfo.by_priority = TRUE;
+  tcb->winfo.event_flag.waiptn = 0x11;
+  tcb->winfo.event_flag.wfmode = 0x22;
+  tcb->winfo.event_flag.flgptn = 0x33;
+  unsigned char *interrupted = prepare_stack();
+
+  StashedRegisters *frame = tkmc_resume_frame(tcb, interrupted);
+
+  TexSavedWait *saved = (TexSavedWait *)(interrupted - sizeof(TexSavedWait));
+  TEST_ASSERT_EQUAL_PTR((unsigned char *)saved - sizeof(StashedRegisters),
+                        frame);
+  TEST_ASSERT_EQUAL_HEX32((UINT)tkmc_tex_run, frame->registers.mepc);
+  TEST_ASSERT_EQUAL_UINT32(3, frame->registers.a0);
+  TEST_ASSERT_EQUAL_HEX32((UINT)handler, frame->registers.a1);
+  TEST_ASSERT_EQUAL_HEX32((UINT)saved, frame->registers.a2);
+  StashedRegisters rest = *frame;
+  rest.registers.mepc = 0;
+  rest.registers.a0 = 0;
+  rest.registers.a1 = 0;
+  rest.registers.a2 = 0;
+  for (UINT i = 0; i < HOST_COUNT(rest.array); ++i) {
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(0, rest.array[i], "a word of the frame");
+  }
+  TEST_ASSERT_EQUAL_INT(E_RLWAI, saved->wupcause);
+  TEST_ASSERT_EQUAL_MEMORY(&tcb->winfo, &saved->winfo, sizeof(WaitInfo));
+  TEST_ASSERT_EACH_EQUAL_HEX8(FRAME_FILL, interrupted,
+                              sizeof(StashedRegisters));
+  TEST_ASSERT_EACH_EQUAL_HEX8(BELOW_FILL, s_stack,
+                              (unsigned char *)frame - s_stack);
+}
+
+// When the handler returns, the task gets back the wake-up cause and the wait
+// information that the handler may have overwritten with waits of its own, and
+// resumes from the frame it was interrupted at.
+static void
+test_tkmc_tex_restore_gives_back_wait_result_and_returns_to_interrupted_frame(
+    void) {
+  const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+  const ID tskid = scene.running;
+  give_handler(tskid);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(tskid, 3));
+  TCB *tcb = host_tcb(tskid);
+  tcb->wupcause = E_TMOUT;
+  tcb->winfo.event_flag.flgptn = 0x33;
+  const WaitInfo winfo = tcb->winfo;
+  unsigned char *interrupted = prepare_stack();
+  tkmc_resume_frame(tcb, interrupted);
+  TexSavedWait *saved = (TexSavedWait *)(interrupted - sizeof(TexSavedWait));
+  // What the waits of a handler leave behind.
+  tcb->wupcause = E_OK;
+  memset(&tcb->winfo, 0xcc, sizeof(tcb->winfo));
+  tcb->sp = NULL;
+
+  tkmc_tex_restore(saved);
+
+  TEST_ASSERT_EQUAL_INT(E_TMOUT, tcb->wupcause);
+  TEST_ASSERT_EQUAL_MEMORY(&winfo, &tcb->winfo, sizeof(WaitInfo));
+  TEST_ASSERT_EQUAL_PTR(interrupted, tcb->sp);
+}
+
+// Code 0 is ignored while the handler of code 0 has not ended: the task ends in
+// that handler, and nothing is to start over it. Every other raise is kept,
+// whatever handler has not ended, until it starts or the codes are disabled.
+static void
+test_tk_ras_tex_ignores_code_0_while_handler_of_code_0_has_not_ended(void) {
+  static const struct {
+    const char *name;
+    INT texrun; // The code of the handler that has not ended, or -1.
+    INT texcd;
+    UINT pendtex; // What tk_ref_tex() shows afterwards.
+  } ROWS[] = {
+      {"code 0, no handler has started", -1, 0, 1U},
+      {"code 2, no handler has started", -1, 2, 1U << 2},
+      {"code 0, the handler of code 1 has not ended", 1, 0, 1U},
+      {"code 2, the handler of code 1 has not ended", 1, 2, 1U << 2},
+      {"code 0, the handler of code 0 has not ended", 0, 0, 0},
+      {"code 2, the handler of code 0 has not ended", 0, 2, 1U << 2},
+      {"code 31, the handler of code 0 has not ended", 0, 31, 1U << 31},
+  };
+  for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+    const char *name = ROWS[i].name;
+    const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+    const ID tskid = scene.ready;
+    give_handler(tskid);
+    host_tcb(tskid)->texrun = ROWS[i].texrun;
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ras_tex(tskid, ROWS[i].texcd), name);
+
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(ROWS[i].pendtex,
+                                    refer_exceptions(tskid).pendtex, name);
+  }
+}
+
+// A handler that has started and has not ended belongs to the run of the task
+// that started it: tk_ter_tsk() ends it with the task, and the task that starts
+// again has its codes handled.
+static void
+test_tk_ter_tsk_ends_handler_that_has_not_ended_with_the_task(void) {
+  static const struct {
+    const char *name;
+    host_target_t target;
+  } TARGETS[] = {
+      {"a ready task", HOST_TARGET_READY},
+      {"a task that sleeps", HOST_TARGET_WAITING},
+  };
+  for (UINT i = 0; i < HOST_COUNT(TARGETS); ++i) {
+    const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+    const ID tskid = host_target_id(&scene, TARGETS[i].target, 0);
+    const char *name = TARGETS[i].name;
+    give_handler(tskid);
+    host_tcb(tskid)->texrun = 5;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ter_tsk(tskid), name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_sta_tsk(tskid, 0), name);
+
+    TEST_ASSERT_TRUE_MESSAGE(raised_code_starts_handler(tskid), name);
+  }
+}
+
 void run_task_exception_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(
@@ -822,7 +1069,7 @@ void run_task_exception_tests(void) {
   RUN_TEST(
       test_tk_ter_tsk_removes_handler_enabled_codes_and_raised_codes_of_task);
   RUN_TEST(
-      test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_enabled_codes_and_raised_codes);
+      test_tk_cre_tsk_reuses_entry_of_deleted_task_without_its_handler_codes_and_handler_that_has_not_ended);
   RUN_TEST(
       test_tk_def_tex_and_tk_ena_tex_apply_to_dormant_task_and_survive_tk_sta_tsk);
   RUN_TEST(test_tk_ref_tex_reports_nothing_for_task_without_handler);
@@ -831,4 +1078,13 @@ void run_task_exception_tests(void) {
   RUN_TEST(
       test_tk_ras_tex_checks_id_code_context_and_task_in_order_in_every_context);
   RUN_TEST(test_tk_ras_tex_refuses_every_call_before_first_task);
+  RUN_TEST(
+      test_tkmc_resume_frame_starts_handler_of_lowest_raised_code_that_running_handler_lets_in);
+  RUN_TEST(
+      test_tkmc_resume_frame_builds_record_and_entry_frame_below_interrupted_frame);
+  RUN_TEST(
+      test_tkmc_tex_restore_gives_back_wait_result_and_returns_to_interrupted_frame);
+  RUN_TEST(
+      test_tk_ras_tex_ignores_code_0_while_handler_of_code_0_has_not_ended);
+  RUN_TEST(test_tk_ter_tsk_ends_handler_that_has_not_ended_with_the_task);
 }

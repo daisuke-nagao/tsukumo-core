@@ -103,6 +103,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->texhdr = NULL;
   tcb->texmask = 0;
   tcb->pendtex = 0;
+  tcb->texrun = -1;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
@@ -111,11 +112,13 @@ static void reset_tcb(TCB *tcb) {
 }
 
 // What a task gives up when it becomes dormant: the handler of its task
-// exceptions, the codes it enabled, and the codes raised for the handler.
+// exceptions, the codes it enabled, the codes raised for the handler, and the
+// handler that had started and not ended.
 static void clear_task_exception(TCB *tcb) {
   tcb->texhdr = NULL;
   tcb->texmask = 0;
   tcb->pendtex = 0;
+  tcb->texrun = -1;
 }
 
 // Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk(),
@@ -200,7 +203,10 @@ void tkmc_init_tcb(void) {
  * below it is up to the caller, who must also leave room for the kernel: an
  * interrupt saves a frame of sizeof(StashedRegisters) bytes on the stack of
  * the task it interrupts and runs its handler on the interrupt stack, so every
- * stack needs that frame below the task's deepest point and nothing more.
+ * stack needs that frame below the task's deepest point and nothing more. A
+ * task with a task exception handler also needs the room that
+ * tkmc_resume_frame() takes below that frame to start the handler (see
+ * kernel/task_exception.c).
  */
 ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
   if (pk_ctsk == NULL) {

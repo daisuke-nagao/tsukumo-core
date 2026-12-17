@@ -7,12 +7,19 @@
 #include <tk/tkernel.h>
 
 #include "context.h"
+#include "memset.h"
 #include "task.h"
+#include "task_exception.h"
 
 // The task exceptions of a task are the codes 0 to 31, and the code n is bit n
 // of every pattern: texptn of tk_ena_tex() and tk_dis_tex(), texmask of
 // tk_ref_tex() and tk_ref_tsk(), and pendtex of tk_ref_tex(). tk_ras_tex()
 // takes the number n.
+//
+// A raised code waits in pendtex until the dispatcher is about to run the task:
+// tkmc_resume_frame() then starts the handler, in the task. A handler that has
+// started and not ended (TCB.texrun) holds the codes back, as startable_codes()
+// tells.
 
 /**
  * @brief Define the task exception handler of a task, replace it, or remove it.
@@ -186,14 +193,26 @@ ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex) {
   return ercd;
 }
 
+// The codes whose handler may start in the task now. When no handler has
+// started, or the last one has ended, every raised code may. Otherwise only
+// code 0 may, over the handler of another code. It never waits while the
+// handler of code 0 runs: tk_ras_tex() ignores that raise.
+static UINT startable_codes(const TCB *tcb) {
+  return tcb->texrun < 0 ? tcb->pendtex : tcb->pendtex & 1U;
+}
+
 /**
  * @brief Raise a task exception.
  *
  * A code that the task has enabled becomes pending: pendtex of tk_ref_tex()
  * shows it until the handler starts for it. A second raise of a pending code is
  * the same request. A code that the task has not enabled is ignored: nothing is
- * kept, and the call returns E_OK. The raise does not end the wait of a task
- * that waits.
+ * kept, and the call returns E_OK. So is code 0 while the handler of code 0 has
+ * started and not ended, because the task ends in that handler. The raise does
+ * not end the wait of a task that waits.
+ *
+ * The handler starts when the task runs, unless a handler that has started and
+ * not ended holds the code back: it lets in code 0 only.
  *
  * The specification refuses the call from the task-independent portion and in
  * the dispatch-disabled state. This kernel counts a task with interrupts
@@ -233,8 +252,61 @@ ER tk_ras_tex(ID tskid, INT texcd) {
   } else if (tcb->texhdr == NULL) {
     ercd = E_NOEXS;
   } else {
-    tcb->pendtex |= tcb->texmask & (1U << texcd);
+    if (texcd != 0 || tcb->texrun != 0) {
+      tcb->pendtex |= tcb->texmask & (1U << texcd);
+    }
   }
   EI(intsts);
   return ercd;
+}
+
+/*
+ * Starts the handler of the lowest startable code in the task that is about to
+ * run, and returns the frame that runs it; sp if no code may start. sp is the
+ * frame the task stopped at, and stays as it is. Below it go a record of what
+ * the handler may overwrite (TexSavedWait), and the frame that the trap exit
+ * pops to enter tkmc_tex_run(). The task needs that much stack besides the
+ * frame of tkmc_tex_run() and what its handler uses.
+ *
+ * Everything else is as the task left it: the handler is a call that the task
+ * makes between two of its instructions, and when it returns the task goes on
+ * from sp.
+ */
+void *tkmc_resume_frame(TCB *tcb, void *sp) {
+  const UINT startable = startable_codes(tcb);
+  if (startable == 0) {
+    return sp;
+  }
+  INT texcd = 0;
+  while ((startable & (1U << texcd)) == 0) {
+    ++texcd;
+  }
+  tcb->pendtex &= ~(1U << texcd);
+  tcb->texrun = texcd;
+
+  TexSavedWait *saved = (TexSavedWait *)sp - 1;
+  saved->wupcause = tcb->wupcause;
+  saved->winfo = tcb->winfo;
+  StashedRegisters *entry = (StashedRegisters *)saved - 1;
+  tkmc_memset(entry, 0, sizeof(*entry));
+  entry->registers.mepc = (UINT)tkmc_tex_run;
+  entry->registers.a0 = (UINT)texcd;
+  entry->registers.a1 = (UINT)tcb->texhdr;
+  entry->registers.a2 = (UINT)saved;
+  return entry;
+}
+
+void tkmc_tex_restore(TexSavedWait *saved) {
+  current->wupcause = saved->wupcause;
+  current->winfo = saved->winfo;
+  current->sp = saved + 1;
+}
+
+void tkmc_tex_run(INT texcd, FP texhdr, TexSavedWait *saved) {
+  ((void (*)(INT))texhdr)(texcd);
+  UINT intsts = 0;
+  DI(intsts);
+  (void)intsts;
+  tkmc_tex_restore(saved);
+  __launch_task(&current->sp);
 }

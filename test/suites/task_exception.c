@@ -5,13 +5,14 @@
  */
 
 // Task exception handlers on the target: the codes as bits of a 32-bit UINT,
-// the codes raised for a task that sleeps, what a task that ends by
-// tk_ext_tsk() keeps of its handler, the refusal of a task made with TA_RNG0,
-// and the calls from an alarm handler, which the real timer trap runs in the
-// task-independent portion. The PC cannot check the end of a task: its fake
-// schedule() never runs a task on. The order of the checks, the states and the
-// table entries are checked on the PC (test/host/test_task_exception.c). Every
-// case ends the tasks it made.
+// the codes raised for a task that sleeps, the handler that starts in a task
+// that wakes up, what a task that ends by tk_ext_tsk() keeps of its handler,
+// the refusal of a task made with TA_RNG0, and the calls from an alarm handler,
+// which the real timer trap runs in the task-independent portion. The PC cannot
+// check the start of a handler or the end of a task: its fake schedule() never
+// runs a task on. The order of the checks, the states and the table entries are
+// checked on the PC (test/host/test_task_exception.c). Every case ends the
+// tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -55,6 +56,30 @@ static void sleep_forever(INT stacd, void *exinf) {
   (void)exinf;
   (void)tk_slp_tsk(TMO_FEVR);
 }
+
+// The handlers of the cases that start one record what they were called with.
+static volatile UINT s_handler_runs;
+static volatile INT s_handler_code;
+
+static void record_code(INT texcd) {
+  s_handler_code = texcd;
+  ++s_handler_runs;
+}
+
+static CONST T_DTEX s_recording = {.texatr = TA_HLNG,
+                                   .texhdr = (FP)record_code};
+
+enum { DELAY_MS = 20 };
+
+// A handler that makes a wait of its own, which ends as a wait does when
+// nothing went wrong.
+static void record_code_and_delay(INT texcd) {
+  record_code(texcd);
+  (void)tk_dly_tsk(DELAY_MS);
+}
+
+static CONST T_DTEX s_delaying = {.texatr = TA_HLNG,
+                                  .texhdr = (FP)record_code_and_delay};
 
 // tk_ena_tex() adds codes and tk_dis_tex() takes them away, as bits of a UINT
 // that has 32 of them: code 31 is the top bit. tk_ref_tex() and tk_ref_tsk()
@@ -205,6 +230,56 @@ tk_ras_tex_keeps_enabled_codes_of_task_that_sleeps_and_ignores_the_others(
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+static volatile ER s_slept;
+static volatile UINT s_runs_when_wait_returned;
+
+// Sleeps with a handler that waits for itself, and records what the sleep
+// returned.
+static void sleep_with_delaying_handler(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  s_defined = tk_def_tex(TSK_SELF, &s_delaying);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_2);
+  s_slept = tk_slp_tsk(TMO_FEVR);
+  s_runs_when_wait_returned = s_handler_runs;
+  ++s_runs;
+}
+
+// A code raised for a task that sleeps starts its handler when the task runs
+// again, ahead of the rest of the wait call. The call still returns why the
+// wait ended, though the handler made a wait of its own, which ended with E_OK.
+static void
+task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns(
+    void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_slept = E_SYS;
+  s_handler_runs = 0;
+  s_handler_code = -1;
+  s_runs_when_wait_returned = 0xdeadbeef;
+  const ID id = create_dormant_task(sleep_with_delaying_handler, TA_RNG1);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+
+  const ER raised = tk_ras_tex(id, 2);
+  const UINT runs_after_raise = s_handler_runs;
+  const ER released = tk_rel_wai(id);
+  const BOOL done = TEST_WAIT_UNTIL(s_runs == 1, DELAY_MS * 20);
+
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL(E_OK, raised);
+  TEST_ASSERT_EQUAL_UINT(0, runs_after_raise);
+  TEST_ASSERT_EQUAL(E_OK, released);
+  TEST_ASSERT_TRUE_MESSAGE(done, "the task did not end");
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL_UINT(1, s_handler_runs);
+  TEST_ASSERT_EQUAL_INT(2, s_handler_code);
+  TEST_ASSERT_EQUAL_UINT(1, s_runs_when_wait_returned);
+  TEST_ASSERT_EQUAL(E_RLWAI, s_slept);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
 // tk_def_tex() refuses a task made with TA_RNG0, and a task made with any
 // other level may have a handler.
 static void
@@ -296,6 +371,8 @@ static const test_case_t s_cases[] = {
     CASE(tk_ena_tex_and_tk_dis_tex_change_texmask_of_tk_ref_tex_and_tk_ref_tsk),
     CASE(
         tk_ras_tex_keeps_enabled_codes_of_task_that_sleeps_and_ignores_the_others),
+    CASE(
+        task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
     CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
     CASE(
