@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Subsystem event processing on the target: tk_evt_ssy() calls the event
+// Subsystem calls on the target: tk_ref_ssy() reports the priority of a
+// defined subsystem; tk_evt_ssy() calls the event
 // function in the calling task, as its quasi-task part (TSS_QTSK in
 // tk_ref_sys); with ssid 0 it calls every defined subsystem in the order of the
 // priorities; and a task exception raised for a task in an event function
@@ -90,11 +91,18 @@ tk_evt_ssy_runs_event_function_in_calling_task_as_quasi_task_part(void) {
   s_sysstat_in_function = 0xdeadbeef;
   define_subsystem(SSY_B, 3, (FP)record_where_it_runs);
 
+  T_RSSY referred = {.ssypri = -1};
+  const ER ref_defined = tk_ref_ssy(SSY_B, &referred);
+  const PRI priority = referred.ssypri;
+  const ER ref_undefined = tk_ref_ssy(SSY_C, &referred);
   const ER returned = tk_evt_ssy(SSY_B, 7, -42);
 
   const UINT after = sysstat_now();
   const ID self = tk_get_tid();
   remove_all_subsystems();
+  TEST_ASSERT_EQUAL(E_OK, ref_defined);
+  TEST_ASSERT_EQUAL(3, priority);
+  TEST_ASSERT_EQUAL(E_NOEXS, ref_undefined);
   TEST_ASSERT_EQUAL(E_LIMIT, returned);
   TEST_ASSERT_EQUAL(self, s_tskid_in_function);
   TEST_ASSERT_EQUAL_UINT(TSS_QTSK, s_sysstat_in_function);
@@ -267,6 +275,9 @@ exception_raised_for_task_that_sleeps_in_event_function_waits_for_it(void) {
   // The task has defined its handler and sleeps in the function.
   const BOOL asleep = TEST_WAIT_UNTIL(test_task_state(id) == TTS_WAI, 1000);
   TEST_ASSERT_TRUE(asleep);
+  // The quasi-task part is the state of the task in the function, not of the
+  // system.
+  const UINT sysstat_of_case = sysstat_now();
 
   const ER raised = tk_ras_tex(id, 2);
   const UINT log_after_raise = s_log_count;
@@ -275,6 +286,7 @@ exception_raised_for_task_that_sleeps_in_event_function_waits_for_it(void) {
 
   const ER deleted = tk_del_tsk(id);
   remove_all_subsystems();
+  TEST_ASSERT_EQUAL_UINT(TSS_TSK, sysstat_of_case);
   TEST_ASSERT_EQUAL(E_OK, raised);
   TEST_ASSERT_EQUAL_UINT(1, log_after_raise);
   TEST_ASSERT_EQUAL(E_OK, woken);
