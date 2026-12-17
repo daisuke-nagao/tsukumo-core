@@ -278,6 +278,15 @@ pending and is served when the level is lowered.
   `GetCtrlIntLevel()` in a handler returns that priority plus 1. The kernel
   puts back the threshold that it found when the handler returns. A level that
   a handler sets therefore lasts until the handler returns.
+- A handler can raise the level but not lower it below the priority of its own
+  source: the call raises a lower level to that priority plus 1. Only a source
+  of a higher priority nests in a handler, which keeps the nesting within the
+  number of priorities that the interrupt stack is sized for (see
+  [Nested interrupts](#nested-interrupts)). The kernel also never lowers the
+  threshold on entry: when a claim returns a source below a level that was
+  raised after the trap began, the handler runs with the level in force.
+- The level is global. A task that sets it and then waits leaves it set for
+  every other task until some task sets it again.
 
 Tests: `test/host/test_intctl.c` checks every level against the threshold, the
 levels out of range, which sources get through at each level, the interrupt

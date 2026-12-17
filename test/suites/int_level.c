@@ -10,8 +10,9 @@
 // least the level; the cases show that it is held back below the level, that it
 // is served once the level is lowered, and what a handler sees and leaves.
 //
-// Every case ends with clean_up() before its asserts: a failed assert ends the
-// case task and would leave the level or the source for the next case.
+// Each case ends with clean_up() before its asserts where it can: a failed
+// assert ends the case task and would leave the level or the source for the
+// next case, which sets both again.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -27,6 +28,7 @@ enum {
 
 static volatile UINT s_hits;
 static volatile INT s_level_in_handler;
+static volatile INT s_level_after_lowering;
 
 static void uart_handler(UINT intno) {
   (void)intno;
@@ -35,8 +37,11 @@ static void uart_handler(UINT intno) {
   s_hits += 1;
 }
 
+// Tries to lower the level below its own priority, then to raise it to DI.
 static void level_setting_handler(UINT intno) {
   uart_handler(intno);
+  SetCtrlIntLevel(INTLEVEL_EI);
+  s_level_after_lowering = GetCtrlIntLevel();
   SetCtrlIntLevel(INTLEVEL_DI);
 }
 
@@ -50,6 +55,7 @@ static void clean_up(void) {
 static void arm(FP handler, INT priority) {
   s_hits = 0;
   s_level_in_handler = 0;
+  s_level_after_lowering = 0;
   T_DINT dint = {.intatr = TA_HLNG, .inthdr = handler};
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(UART_IRQ, &dint));
   EnableInt(UART_IRQ, priority);
@@ -127,6 +133,8 @@ static void a_handler_sees_its_priority_and_leaves_the_level_it_found(void) {
   TEST_ASSERT_TRUE_MESSAGE(served, "the handler did not run");
   TEST_ASSERT_EQUAL_INT_MESSAGE(UART_LEVEL + 1, s_level_in_handler,
                                 "the level in the handler");
+  TEST_ASSERT_EQUAL_INT_MESSAGE(UART_LEVEL + 1, s_level_after_lowering,
+                                "a handler lowered the level below its own");
   TEST_ASSERT_EQUAL_INT_MESSAGE(UART_LEVEL - 1, level_after,
                                 "the handler's level outlived it");
 }

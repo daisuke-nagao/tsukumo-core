@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `SetCtrlIntLevel` and `GetCtrlIntLevel`, and declare `TK_SUPPORT_CTRLINTLEVEL` true. The level is the lowest PLIC
   priority that gets through, from `INTLEVEL_EI` to `INTLEVEL_DI`, and is kept in the PLIC threshold. A handler runs
-  with the threshold at its source's priority, so a level that a handler sets ends when it returns. The CPU has no
+  with the threshold at its source's priority, so a level that a handler sets ends when it returns, and it cannot go
+  below that priority. The CPU has no
   mask level and the PLIC no interrupt mode, so `SetCpuIntLevel`, `GetCpuIntLevel` and `SetIntMode` stay unavailable.
   See [the mask level](docs/kernel/interrupts.md#the-mask-level)
 - Add `tk_set_pow`, `low_pow` and `off_pow`, and declare `TK_SUPPORT_LOWPOWER` true. The idle task calls `low_pow` instead
