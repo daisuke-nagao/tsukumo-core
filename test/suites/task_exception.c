@@ -1,0 +1,232 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// Task exception handlers on the target: the codes as bits of a 32-bit UINT,
+// what a task that ends by tk_ext_tsk() keeps of its handler, the refusal of a
+// task made with TA_RNG0, and the calls from an alarm handler, which the real
+// timer trap runs in the task-independent portion. The PC cannot check the
+// end of a task: its fake schedule() never runs a task on. The order of the
+// checks, the states and the table entries are checked on the PC
+// (test/host/test_task_exception.c). Every case ends the tasks it made.
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "runner.h"
+
+enum { CHILD_PRIORITY = 2 };
+_Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
+               "the child must run before its parent resumes");
+
+// The codes 0 and 31 are the ends of the pattern.
+enum { CODE_0 = 0x00000001, CODE_2 = 0x00000004, CODE_31 = 0x80000000 };
+
+static void handler(INT texcd) { (void)texcd; }
+
+static CONST T_DTEX s_dtex = {.texatr = TA_HLNG, .texhdr = (FP)handler};
+
+static _Alignas(16) UW s_stack[256];
+
+// A task of the case, dormant. All of them share one stack, and no two run at
+// once.
+static ID create_dormant_task(void (*entry)(INT, void *), ATR ring) {
+  const ID id = tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                                     .tskatr = TA_HLNG | TA_USERBUF | ring,
+                                     .task = (FP)entry,
+                                     .itskpri = CHILD_PRIORITY,
+                                     .stksz = sizeof(s_stack),
+                                     .bufptr = s_stack});
+  TEST_ASSERT_GREATER_THAN(0, id);
+  return id;
+}
+
+static void never_run(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+}
+
+// tk_ena_tex() adds codes and tk_dis_tex() takes them away, as bits of a UINT
+// that has 32 of them: code 31 is the top bit. tk_ref_tex() and tk_ref_tsk()
+// show the result, and a call that removes the handler disables every code.
+static void
+tk_ena_tex_and_tk_dis_tex_change_texmask_of_tk_ref_tex_and_tk_ref_tsk(void) {
+  const ID id = create_dormant_task(never_run, TA_RNG1);
+  T_RTEX all_on = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  T_RTEX low_off = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  T_RTSK top_off;
+  T_RTEX removed_off = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+
+  const ER defined = tk_def_tex(id, &s_dtex);
+  const ER enabled = tk_ena_tex(id, CODE_0 | CODE_2 | CODE_31);
+  const ER referred_on = tk_ref_tex(id, &all_on);
+  const ER disabled_low = tk_dis_tex(id, CODE_2);
+  const ER referred_low = tk_ref_tex(id, &low_off);
+  const ER disabled_top = tk_dis_tex(id, CODE_31);
+  const ER referred_task = tk_ref_tsk(id, &top_off);
+  const ER removed = tk_def_tex(id, NULL);
+  const ER referred_removed = tk_ref_tex(id, &removed_off);
+  const ER deleted = tk_del_tsk(id);
+
+  TEST_ASSERT_EQUAL(E_OK, defined);
+  TEST_ASSERT_EQUAL(E_OK, enabled);
+  TEST_ASSERT_EQUAL(E_OK, referred_on);
+  TEST_ASSERT_EQUAL_HEX32(0, all_on.pendtex);
+  TEST_ASSERT_EQUAL_HEX32(CODE_0 | CODE_2 | CODE_31, all_on.texmask);
+  TEST_ASSERT_EQUAL(E_OK, disabled_low);
+  TEST_ASSERT_EQUAL(E_OK, referred_low);
+  TEST_ASSERT_EQUAL_HEX32(CODE_0 | CODE_31, low_off.texmask);
+  TEST_ASSERT_EQUAL(E_OK, disabled_top);
+  TEST_ASSERT_EQUAL(E_OK, referred_task);
+  TEST_ASSERT_EQUAL_HEX32(CODE_0, top_off.texmask);
+  TEST_ASSERT_EQUAL(E_OK, removed);
+  TEST_ASSERT_EQUAL(E_OK, referred_removed);
+  TEST_ASSERT_EQUAL_HEX32(0, removed_off.texmask);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
+static volatile UINT s_runs;
+static volatile ER s_defined;
+static volatile ER s_enabled;
+static volatile UINT s_mask_while_running;
+
+// Defines a handler, enables two codes, records what tk_ref_tex() shows, and
+// ends through the ra that tk_sta_tsk() set, which is tk_ext_tsk().
+static void define_enable_and_end(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  T_RTEX rtex = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  s_defined = tk_def_tex(TSK_SELF, &s_dtex);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_0 | CODE_31);
+  s_mask_while_running =
+      tk_ref_tex(TSK_SELF, &rtex) == E_OK ? rtex.texmask : 0xdeadbeef;
+  ++s_runs;
+}
+
+// The task outranks the case, so it has ended when tk_sta_tsk() returns.
+static void tk_ext_tsk_removes_handler_and_enabled_codes_of_task(void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_mask_while_running = 0xdeadbeef;
+  const ID id = create_dormant_task(define_enable_and_end, TA_RNG1);
+
+  const ER started = tk_sta_tsk(id, 0);
+
+  T_RTEX rtex = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  const ER referred = tk_ref_tex(id, &rtex);
+  T_RTSK rtsk;
+  const ER referred_task = tk_ref_tsk(id, &rtsk);
+  const ER enabled_again = tk_ena_tex(id, CODE_0);
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL(E_OK, started);
+  TEST_ASSERT_EQUAL_UINT(1, s_runs);
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL_HEX32(CODE_0 | CODE_31, s_mask_while_running);
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_EQUAL_HEX32(0, rtex.pendtex);
+  TEST_ASSERT_EQUAL_HEX32(0, rtex.texmask);
+  TEST_ASSERT_EQUAL(E_OK, referred_task);
+  TEST_ASSERT_EQUAL_HEX(TTS_DMT, rtsk.tskstat);
+  TEST_ASSERT_EQUAL_HEX32(0, rtsk.texmask);
+  TEST_ASSERT_EQUAL(E_NOEXS, enabled_again);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
+// tk_def_tex() refuses a task made with TA_RNG0, and a task made with any
+// other level may have a handler.
+static void
+tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3(void) {
+  const ID rng0 = create_dormant_task(never_run, TA_RNG0);
+  const ID rng3 = create_dormant_task(never_run, TA_RNG3);
+
+  const ER defined_rng0 = tk_def_tex(rng0, &s_dtex);
+  const ER removed_rng0 = tk_def_tex(rng0, NULL);
+  const ER enabled_rng0 = tk_ena_tex(rng0, CODE_0);
+  const ER defined_rng3 = tk_def_tex(rng3, &s_dtex);
+  const ER enabled_rng3 = tk_ena_tex(rng3, CODE_0);
+
+  const ER deleted_rng0 = tk_del_tsk(rng0);
+  const ER deleted_rng3 = tk_del_tsk(rng3);
+  TEST_ASSERT_EQUAL(E_OBJ, defined_rng0);
+  TEST_ASSERT_EQUAL(E_OBJ, removed_rng0);
+  TEST_ASSERT_EQUAL(E_NOEXS, enabled_rng0);
+  TEST_ASSERT_EQUAL(E_OK, defined_rng3);
+  TEST_ASSERT_EQUAL(E_OK, enabled_rng3);
+  TEST_ASSERT_EQUAL(E_OK, deleted_rng0);
+  TEST_ASSERT_EQUAL(E_OK, deleted_rng3);
+}
+
+// An alarm handler calls each of the four calls for a task that has a handler,
+// and for TSK_SELF, which is no task in a handler.
+enum { ALARM_MS = 50, CALL_COUNT = 4 };
+static const char *const CALL_NAMES[CALL_COUNT] = {"tk_def_tex", "tk_ena_tex",
+                                                   "tk_dis_tex", "tk_ref_tex"};
+
+static ID s_target;
+static volatile BOOL s_handler_done;
+static volatile ER s_for_target[CALL_COUNT];
+static volatile ER s_for_self[CALL_COUNT];
+
+static void call_all(ID tskid, volatile ER *results) {
+  T_RTEX rtex;
+  results[0] = tk_def_tex(tskid, &s_dtex);
+  results[1] = tk_ena_tex(tskid, CODE_2);
+  results[2] = tk_dis_tex(tskid, CODE_0);
+  results[3] = tk_ref_tex(tskid, &rtex);
+}
+
+static void call_all_in_handler(void *exinf) {
+  (void)exinf;
+  call_all(s_target, s_for_target);
+  call_all(TSK_SELF, s_for_self);
+  s_handler_done = TRUE;
+}
+
+// The calls are refused, and the codes of the task stay as they were.
+static void
+task_exception_calls_in_alarm_handler_return_e_ctx_and_refuse_tsk_self(void) {
+  for (UINT i = 0; i < CALL_COUNT; ++i) {
+    s_for_target[i] = E_SYS;
+    s_for_self[i] = E_SYS;
+  }
+  s_handler_done = FALSE;
+  s_target = create_dormant_task(never_run, TA_RNG1);
+  TEST_ASSERT_EQUAL(E_OK, tk_def_tex(s_target, &s_dtex));
+  TEST_ASSERT_EQUAL(E_OK, tk_ena_tex(s_target, CODE_0));
+  CONST T_CALM pk = {
+      .exinf = NULL, .almatr = TA_HLNG, .almhdr = (FP)call_all_in_handler};
+  const ID almid = tk_cre_alm(&pk);
+  TEST_ASSERT_GREATER_THAN(0, almid);
+
+  const ER started = tk_sta_alm(almid, ALARM_MS);
+  const BOOL done = TEST_WAIT_UNTIL(s_handler_done, ALARM_MS * 20);
+
+  T_RTEX rtex = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  const ER referred = tk_ref_tex(s_target, &rtex);
+  const ER deleted_alarm = tk_del_alm(almid);
+  const ER deleted_task = tk_del_tsk(s_target);
+  TEST_ASSERT_EQUAL(E_OK, started);
+  TEST_ASSERT_TRUE_MESSAGE(done, "the alarm handler did not run");
+  for (UINT i = 0; i < CALL_COUNT; ++i) {
+    TEST_ASSERT_EQUAL_MESSAGE(E_CTX, s_for_target[i], CALL_NAMES[i]);
+    TEST_ASSERT_EQUAL_MESSAGE(E_ID, s_for_self[i], CALL_NAMES[i]);
+  }
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_EQUAL_HEX32(CODE_0, rtex.texmask);
+  TEST_ASSERT_EQUAL(E_OK, deleted_alarm);
+  TEST_ASSERT_EQUAL(E_OK, deleted_task);
+}
+
+static const test_case_t s_cases[] = {
+    CASE(tk_ena_tex_and_tk_dis_tex_change_texmask_of_tk_ref_tex_and_tk_ref_tsk),
+    CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
+    CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
+    CASE(
+        task_exception_calls_in_alarm_handler_return_e_ctx_and_refuse_tsk_self),
+};
+
+TEST_SUITE_MAIN("task-exception", s_cases, 5000)

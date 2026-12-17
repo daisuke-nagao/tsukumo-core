@@ -490,6 +490,7 @@ add_test_suite(task-create SOURCES suites/task_create.c)
 add_test_suite(task-terminate SOURCES suites/task_terminate.c)
 add_test_suite(task-suspend SOURCES suites/task_suspend.c)
 add_test_suite(task-event SOURCES suites/task_event.c)
+add_test_suite(task-exception SOURCES suites/task_exception.c)
 add_test_suite(timer-wrap SOURCES suites/timer_wrap.c)
 # tk_set_utc()/tk_get_utc()/tk_set_tim()/tk_get_tim()/tk_get_otm(); the wrap of
 # tkmc_timer_handler() runs the calls in a real interrupt handler.
