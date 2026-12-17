@@ -19,6 +19,11 @@ _Static_assert(TK_SUPPORT_TASKEXCEPTION == TRUE,
                "task exception profile changed");
 _Static_assert(TK_SUPPORT_SUBSYSTEM == TRUE, "subsystem profile changed");
 _Static_assert(TK_SUPPORT_SSYEVENT == TRUE, "subsystem event profile changed");
+_Static_assert(TK_SUPPORT_MICROWAIT == TRUE, "micro wait profile changed");
+_Static_assert(_Generic(&WaitUsec, void (*)(UW): 1, default: 0),
+               "WaitUsec() signature changed");
+_Static_assert(_Generic(&WaitNsec, void (*)(UW): 1, default: 0),
+               "WaitNsec() signature changed");
 _Static_assert(TSK_SELF == 0,
                "TSK_SELF must be a constant expression with the value 0");
 _Static_assert(TA_SSTKSZ == 0x00000002UL, "TA_SSTKSZ value changed");

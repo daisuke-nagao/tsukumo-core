@@ -32,6 +32,12 @@ static inline UD in_d(INT port) {
   return low | (high << 32);
 }
 
+// Busy waits that leave the caller running. They end no sooner than the time
+// asked for, with the resolution of the machine timer, and are longer when an
+// interrupt runs meanwhile.
+extern void WaitUsec(UW usec);
+extern void WaitNsec(UW nsec);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

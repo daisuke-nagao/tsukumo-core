@@ -8,10 +8,10 @@
 #define UUID_01946E67_323D_7643_BC6D_0CBFBCC20897
 
 /* Device Driver Functions */
-#define TK_SUPPORT_TASKEVENT TRUE  /* Support of task event */
-#define TK_SUPPORT_DISWAI TRUE     /* Support of disabling wait */
-#define TK_SUPPORT_IOPORT TRUE     /* Support of I/O port access */
-#define TK_SUPPORT_MICROWAIT FALSE /* Support of micro wait */
+#define TK_SUPPORT_TASKEVENT TRUE /* Support of task event */
+#define TK_SUPPORT_DISWAI TRUE    /* Support of disabling wait */
+#define TK_SUPPORT_IOPORT TRUE    /* Support of I/O port access */
+#define TK_SUPPORT_MICROWAIT TRUE /* Support of micro wait */
 
 /* Power Management Functions */
 #define TK_SUPPORT_LOWPOWER FALSE /* Support of power management functions */
