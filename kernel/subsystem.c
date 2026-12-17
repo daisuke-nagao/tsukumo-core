@@ -75,6 +75,56 @@ ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy) {
 
 typedef ER (*EVENT_FN)(INT evttyp, INT info);
 
+// The place of a subsystem in the order its event function is called: by
+// priority, the highest first when high_first, and by ID among equals (the
+// specification leaves that order open). The keys of the subsystems differ, and
+// all are above 0.
+static UINT call_order_key(ID ssid, PRI ssypri, BOOL high_first) {
+  const UINT rank = high_first ? ssypri : CFN_MAX_SSYPRI + 1 - ssypri;
+  return rank * (CFN_MAX_SSYID + 1) + ssid;
+}
+
+// Calls the event function of every defined subsystem, in the order of
+// call_order_key(), and returns the first error. An error does not stop the
+// calls. The table is read again before each call, with interrupts off, as a
+// function may define or remove subsystems: one removed before its turn is not
+// called.
+static ER call_all_event_functions(INT evttyp, INT info) {
+  const BOOL high_first = (evttyp & 1) != 0;
+  UINT done = 0; // The key of the subsystem called last.
+  ER result = E_OK;
+  for (;;) {
+    UINT intsts = 0;
+    DI(intsts);
+    ID next = 0;
+    UINT next_key = 0;
+    EVENT_FN eventfn = NULL;
+    for (ID ssid = 1; ssid <= CFN_MAX_SSYID; ++ssid) {
+      const SSYCB *ssycb = &tkmc_ssycbs[ssid - 1];
+      if (ssycb->ssypri == 0) {
+        continue;
+      }
+      const UINT key = call_order_key(ssid, ssycb->ssypri, high_first);
+      if (key > done && (next == 0 || key < next_key)) {
+        next = ssid;
+        next_key = key;
+        eventfn = (EVENT_FN)ssycb->eventfn;
+      }
+    }
+    EI(intsts);
+    if (next == 0) {
+      return result;
+    }
+    done = next_key;
+    if (eventfn != NULL) {
+      const ER ercd = eventfn(evttyp, info);
+      if (result == E_OK) {
+        result = ercd;
+      }
+    }
+  }
+}
+
 /**
  * @brief Call the event function of a subsystem.
  *
@@ -105,7 +155,7 @@ ER tk_evt_ssy(ID ssid, INT evttyp, INT info) {
   }
   if (ssid == 0) {
     EI(intsts);
-    return E_SYS; // Every subsystem: not written yet.
+    return call_all_event_functions(evttyp, info);
   }
   const SSYCB *ssycb = &tkmc_ssycbs[ssid - 1];
   if (ssycb->ssypri == 0) {

@@ -584,6 +584,150 @@ static void test_tk_evt_ssy_checks_id_context_and_existence_in_order(void) {
   }
 }
 
+// Four subsystems, with the priorities in an order that differs from the order
+// of their IDs, all with an event function. Subsystem 10 + tag.
+static const PRI PRIORITIES[TAG_COUNT] = {7, 2, 11, 5};
+
+static void define_all_event_subsystems(void) {
+  for (INT tag = 0; tag < TAG_COUNT; ++tag) {
+    define_event_subsystem(tag, PRIORITIES[tag]);
+  }
+}
+
+// An odd event type calls the subsystem with the highest priority first, an
+// even one the lowest first. Priority 1 is the highest.
+static void
+test_tk_evt_ssy_with_id_0_calls_every_function_in_priority_order(void) {
+  static const INT HIGH_FIRST[TAG_COUNT] = {TAG_B, TAG_D, TAG_A, TAG_C};
+  static const INT LOW_FIRST[TAG_COUNT] = {TAG_C, TAG_A, TAG_D, TAG_B};
+  static const INT EVENTS[] = {1, 3, 5, 99, -1, -99, 2, 4, 6, 0, 100, -2};
+  for (UINT i = 0; i < HOST_COUNT(EVENTS); ++i) {
+    start_recording();
+    define_all_event_subsystems();
+    const INT *expected = (EVENTS[i] & 1) != 0 ? HIGH_FIRST : LOW_FIRST;
+    char label[32];
+    snprintf(label, sizeof(label), "event type %d", (int)EVENTS[i]);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_evt_ssy(0, EVENTS[i], 1234), label);
+
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TAG_COUNT, s_call_count, label);
+    for (UINT call = 0; call < TAG_COUNT; ++call) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(expected[call], s_calls[call].tag, label);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(EVENTS[i], s_calls[call].evttyp, label);
+      TEST_ASSERT_EQUAL_INT_MESSAGE(1234, s_calls[call].info, label);
+    }
+    host_check_kernel_state();
+  }
+}
+
+// Only the subsystems that are defined and have a function are called, and
+// none at all is no error.
+static void test_tk_evt_ssy_with_id_0_skips_subsystems_without_function(void) {
+  start_recording();
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(0, 1, 0));
+  TEST_ASSERT_EQUAL_UINT(0, s_call_count);
+
+  define_event_subsystem(TAG_A, 3);
+  T_DSSY without = full_packet(1);
+  without.eventfn = NULL;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(CFN_MAX_SSYID, &without));
+  define_event_subsystem(TAG_C, 9);
+  define_event_subsystem(TAG_D, 4);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(subsystem_of(TAG_D), NULL));
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(0, 1, 0));
+
+  TEST_ASSERT_EQUAL_UINT(2, s_call_count);
+  TEST_ASSERT_EQUAL_INT(TAG_A, s_calls[0].tag);
+  TEST_ASSERT_EQUAL_INT(TAG_C, s_calls[1].tag);
+}
+
+// An error from one function does not stop the others. The result is the error
+// of a function that returned one: the specification does not say which.
+static void
+test_tk_evt_ssy_with_id_0_calls_all_functions_and_returns_an_error(void) {
+  start_recording();
+  define_all_event_subsystems();
+  s_returns[TAG_D] = E_LIMIT;
+
+  TEST_ASSERT_EQUAL_INT(E_LIMIT, tk_evt_ssy(0, 1, 0));
+  TEST_ASSERT_EQUAL_UINT(TAG_COUNT, s_call_count);
+
+  start_recording();
+  define_all_event_subsystems();
+  s_returns[TAG_B] = E_NOMEM; // The first to be called for an odd type.
+  s_returns[TAG_C] = E_SYS;   // The last.
+
+  const ER ercd = tk_evt_ssy(0, 1, 0);
+
+  TEST_ASSERT_TRUE(ercd == E_NOMEM || ercd == E_SYS);
+  TEST_ASSERT_EQUAL_UINT(TAG_COUNT, s_call_count);
+}
+
+// A function that removes a subsystem that has not been called yet keeps it
+// from being called: the call reads the table again for each subsystem.
+static void remove_subsystem_c(void) {
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(subsystem_of(TAG_C), NULL));
+}
+
+static void
+test_tk_evt_ssy_with_id_0_does_not_call_subsystem_removed_by_earlier_function(
+    void) {
+  start_recording();
+  define_all_event_subsystems();
+  s_action[TAG_B] = remove_subsystem_c; // B is the first for an odd type.
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(0, 1, 0));
+
+  TEST_ASSERT_EQUAL_UINT(3, s_call_count);
+  TEST_ASSERT_EQUAL_INT(TAG_B, s_calls[0].tag);
+  TEST_ASSERT_EQUAL_INT(TAG_D, s_calls[1].tag);
+  TEST_ASSERT_EQUAL_INT(TAG_A, s_calls[2].tag);
+  host_check_kernel_state();
+}
+
+// The context rules of one subsystem hold for all of them.
+static void
+test_tk_evt_ssy_with_id_0_refuses_the_same_contexts_as_one_id(void) {
+  enum { TASK = 0, TASK_DI = 1, ISR = 2, ISR_EI = 3 };
+  static const struct {
+    const char *name;
+    UINT context;
+    BOOL dispatch_off;
+    BOOL no_task;
+    ER expected;
+  } ROWS[] = {
+      {"a task", TASK, FALSE, FALSE, E_OK},
+      {"a task with interrupts off", TASK_DI, FALSE, FALSE, E_OK},
+      {"an ISR", ISR, FALSE, FALSE, E_CTX},
+      {"an ISR with interrupts on", ISR_EI, FALSE, FALSE, E_CTX},
+      {"dispatch disabled", TASK, TRUE, FALSE, E_CTX},
+      {"before the first task", TASK, FALSE, TRUE, E_CTX},
+  };
+  for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+    start_recording();
+    define_all_event_subsystems();
+    if (ROWS[i].dispatch_off) {
+      TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+    }
+    if (ROWS[i].no_task) {
+      current = NULL;
+    }
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[i].expected,
+                                  event_in_context(0, 1, 0, ROWS[i].context),
+                                  ROWS[i].name);
+
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(ROWS[i].expected == E_OK ? TAG_COUNT : 0,
+                                   s_call_count, ROWS[i].name);
+    for (UINT call = 0; call < s_call_count; ++call) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[i].context == TASK,
+                                    s_calls[call].interrupts_enabled,
+                                    ROWS[i].name);
+    }
+  }
+}
+
 void run_subsystem_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_def_ssy_keeps_priority_and_handlers_of_that_subsystem_only);
@@ -609,4 +753,10 @@ void run_subsystem_tests(void) {
   RUN_TEST(test_tk_evt_ssy_succeeds_without_event_function);
   RUN_TEST(test_tk_evt_ssy_lets_event_function_remove_its_own_subsystem);
   RUN_TEST(test_tk_evt_ssy_checks_id_context_and_existence_in_order);
+  RUN_TEST(test_tk_evt_ssy_with_id_0_calls_every_function_in_priority_order);
+  RUN_TEST(test_tk_evt_ssy_with_id_0_skips_subsystems_without_function);
+  RUN_TEST(test_tk_evt_ssy_with_id_0_calls_all_functions_and_returns_an_error);
+  RUN_TEST(
+      test_tk_evt_ssy_with_id_0_does_not_call_subsystem_removed_by_earlier_function);
+  RUN_TEST(test_tk_evt_ssy_with_id_0_refuses_the_same_contexts_as_one_id);
 }
