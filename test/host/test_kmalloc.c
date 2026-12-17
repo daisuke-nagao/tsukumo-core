@@ -199,9 +199,41 @@ static void test_a_handler_gets_no_block_and_frees_none(void) {
   TEST_ASSERT_NULL(Krealloc(NULL, 8));
   Kfree(small);
   host_leave(entered);
+  TEST_ASSERT_NULL_MESSAGE(Kmalloc(LARGEST), "a Kfree in a handler freed it");
   Kfree(small);
   void *whole = Kmalloc(LARGEST);
   TEST_ASSERT_NOT_NULL_MESSAGE(whole, "the block was lost or freed twice");
+}
+
+// The calls never wait, so a ban of memory-pool waits (tk_dis_wai) must not
+// make them fail, and a Krealloc that failed would free the caller's data.
+static void test_a_task_that_banned_memory_pool_waits_still_gets_memory(void) {
+  start();
+  TEST_ASSERT_GREATER_OR_EQUAL(0, tk_dis_wai(TSK_SELF, TTW_MPL));
+  UB *block = Kmalloc(16);
+  TEST_ASSERT_NOT_NULL(block);
+  fill(block, 0x4D, 16);
+  UB *grown = Krealloc(block, 64);
+  TEST_ASSERT_NOT_NULL(grown);
+  expect_filled(grown, 0x4D, 16, "the contents were not kept");
+  TEST_ASSERT_NOT_NULL(Kcalloc(4, 4));
+}
+
+// Also as the very first call, which creates the pool with interrupts off.
+static void test_a_task_with_interrupts_disabled_gets_no_block(void) {
+  start();
+  host_context_t entered = host_enter(FALSE, TRUE);
+  TEST_ASSERT_NULL(Kmalloc(8));
+  TEST_ASSERT_FALSE_MESSAGE(host_interrupts_enabled(),
+                            "the call enabled interrupts");
+  host_leave(entered);
+  void *block = Kmalloc(8);
+  TEST_ASSERT_NOT_NULL(block);
+  entered = host_enter(FALSE, TRUE);
+  TEST_ASSERT_NULL(Kmalloc(8));
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  host_leave(entered);
+  TEST_ASSERT_NOT_NULL_MESSAGE(Kmalloc(8), "the refused calls took memory");
 }
 
 static void test_a_task_with_dispatch_disabled_gets_no_block(void) {
@@ -403,6 +435,8 @@ void run_kmalloc_tests(void) {
   RUN_TEST(test_krealloc_to_zero_frees_the_block_and_returns_null);
   RUN_TEST(test_krealloc_that_cannot_make_the_block_frees_the_old_one);
   RUN_TEST(test_a_handler_gets_no_block_and_frees_none);
+  RUN_TEST(test_a_task_that_banned_memory_pool_waits_still_gets_memory);
+  RUN_TEST(test_a_task_with_interrupts_disabled_gets_no_block);
   RUN_TEST(test_a_task_with_dispatch_disabled_gets_no_block);
   RUN_TEST(test_kfree_of_null_does_nothing);
   RUN_TEST(test_the_first_call_takes_one_variable_size_memory_pool);

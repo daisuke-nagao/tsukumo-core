@@ -1630,11 +1630,16 @@ kernel objects do not take their memory from this area.
   in the area at once.
 - The specification allows the calls in tasks and quasi-tasks only and leaves
   the task-independent portion and the states with dispatch or interrupts
-  disabled undefined. The allocation calls return NULL there, because the pool
-  call that takes a block returns `E_CTX`. `Kfree()` in the task-independent
-  portion frees nothing, as it has no error to report. The library does not
-  check a pointer: a pointer that `Kmalloc()`, `Kcalloc()` or `Krealloc()` did
-  not return is undefined.
+  disabled undefined. `Kmalloc()`, `Kcalloc()` and a `Krealloc()` that needs a
+  new block return NULL there, because the pool call that takes a block returns
+  `E_CTX`; such a `Krealloc()` frees the old block when dispatch or interrupts
+  are disabled, as it does for any failure. A call that is refused there can
+  still have created the pool. `Kfree()` in the task-independent portion frees
+  nothing, as it has no error to report. The pool has `TA_NODISWAI`: a task that
+  banned memory pool waits with `tk_dis_wai()` still gets its blocks, since the
+  calls never wait. The library does not check a pointer: a pointer that
+  `Kmalloc()`, `Kcalloc()` or `Krealloc()` did not return is undefined, and so
+  is a pool that the application did not create and deletes.
 
 Tests: `test/host/test_kmalloc.c` checks the sizes and addresses of the blocks,
 every NULL result, the contents that `Krealloc()` keeps, the pool that the

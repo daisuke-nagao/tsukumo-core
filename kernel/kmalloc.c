@@ -42,13 +42,16 @@ ID tkmc_kmalloc_pool;
 
 // Creates the pool at the first call. It is created with interrupts disabled:
 // two tasks that both created it would both write the header of the pool into
-// the same area.
+// the same area. TA_NODISWAI: tk_get_mpl() refuses even a poll to a task that
+// banned memory pool waits with tk_dis_wai(), and these calls never wait, so a
+// Kmalloc() or a growing Krealloc() would fail with memory free.
 static ID pool(void) {
   UINT intsts;
   DI(intsts);
   if (tkmc_kmalloc_pool <= 0) {
-    const ID id = tk_cre_mpl(&(T_CMPL){
-        .mplatr = TA_USERBUF, .mplsz = TKM_KMALLOC_SIZE, .bufptr = s_memory});
+    const ID id = tk_cre_mpl(&(T_CMPL){.mplatr = TA_USERBUF | TA_NODISWAI,
+                                       .mplsz = TKM_KMALLOC_SIZE,
+                                       .bufptr = s_memory});
     if (id > 0) {
       tkmc_kmalloc_pool = id;
     }
@@ -60,8 +63,10 @@ static ID pool(void) {
 
 // Not tkmc_memcpy() and tkmc_memset(): the PC unit tests build the kernel
 // without memcpy.c and memset.c, whose aliases would clash with the C
-// library's.
-static void copy_bytes(UB *dst, CONST UB *src, size_t n) {
+// library's. Not named copy_bytes: message_buffer.c has a static of that name,
+// and the symbol lists of test/CMakeLists.txt treat a private name as unique to
+// one module.
+static void copy_block(UB *dst, CONST UB *src, size_t n) {
   for (size_t i = 0; i < n; ++i) {
     dst[i] = src[i];
   }
@@ -150,7 +155,7 @@ void *Krealloc(void *ptr, size_t size) {
     Kfree(ptr);
     return NULL;
   }
-  copy_bytes(memory, ptr, capacity);
+  copy_block(memory, ptr, capacity);
   Kfree(ptr);
   return memory;
 }

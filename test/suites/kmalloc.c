@@ -57,7 +57,9 @@ static void first_caller(void *arg) {
   test_checkpoint();
 }
 
-// Must be the first case: it needs a library that no call has used yet.
+// Must be the first case: it needs a library that no call has used yet. The
+// calls run one after the other (the first child never blocks), so this checks
+// the number of pools, not the exclusion of two first calls.
 static void the_first_calls_of_two_tasks_take_one_memory_pool(void) {
   static _Alignas(8) UB areas[CFN_MAX_MPLID][32];
   test_spawn(first_caller, FIRST_PRIORITY, NULL);
