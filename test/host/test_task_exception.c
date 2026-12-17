@@ -290,7 +290,8 @@ test_tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_the_others(void) {
 // What tk_def_tex() returns, by the order of the checks: E_ID, then E_RSATR,
 // then E_PAR, then E_CTX, then E_NOEXS. A refusal changes nothing. An ISR has
 // no task of its own, so TSK_SELF is E_ID there. The arguments are checked
-// before the context, as for the other calls that an ISR may not make.
+// before the context, as for the other calls that an ISR may not make. A task
+// with dispatch disabled gets the same results as one with it enabled.
 static void
 test_tk_def_tex_checks_id_attribute_handler_context_and_task_in_order_in_every_context(
     void) {
@@ -331,11 +332,14 @@ test_tk_def_tex_checks_id_attribute_handler_context_and_task_in_order_in_every_c
        E_NOEXS, E_CTX},
       {"TSK_SELF", HOST_TARGET_LITERAL, TSK_SELF, &HLNG_HANDLER, E_OK, E_ID},
   };
-  for (UINT context = 0; context < CONTEXT_COUNT; ++context) {
+  for (UINT context = 0; context < 2 * CONTEXT_COUNT; ++context) {
     for (UINT i = 0; i < HOST_COUNT(CALLS); ++i) {
       const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
       const ID tskid =
           host_target_id(&scene, CALLS[i].target, CALLS[i].literal);
+      if (context_dispatch_disabled(context)) {
+        TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+      }
       char label[96];
       context_label(label, sizeof(label), context, CALLS[i].name);
       const ER expected =
@@ -358,7 +362,8 @@ test_tk_def_tex_checks_id_attribute_handler_context_and_task_in_order_in_every_c
 
 // What tk_ena_tex() and tk_dis_tex() return, by the order of the checks: E_ID,
 // then E_CTX, then E_NOEXS. They have no argument to check but the ID: every
-// pattern is a set of codes. A refusal changes nothing.
+// pattern is a set of codes. A refusal changes nothing. A task with dispatch
+// disabled gets the same results as one with it enabled.
 static void
 test_tk_ena_tex_and_tk_dis_tex_check_id_context_and_handler_in_order_in_every_context(
     void) {
@@ -384,7 +389,7 @@ test_tk_ena_tex_and_tk_dis_tex_check_id_context_and_handler_in_order_in_every_co
        E_NOEXS, E_ID},
   };
   for (UINT enable = 0; enable < 2; ++enable) {
-    for (UINT context = 0; context < CONTEXT_COUNT; ++context) {
+    for (UINT context = 0; context < 2 * CONTEXT_COUNT; ++context) {
       for (UINT i = 0; i < HOST_COUNT(CALLS); ++i) {
         const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
         const ID tskid =
@@ -392,6 +397,9 @@ test_tk_ena_tex_and_tk_dis_tex_check_id_context_and_handler_in_order_in_every_co
         if (CALLS[i].has_handler) {
           const ID defined = tskid == TSK_SELF ? scene.running : tskid;
           TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(defined, &HLNG_HANDLER));
+        }
+        if (context_dispatch_disabled(context)) {
+          TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
         }
         char what[64];
         snprintf(what, sizeof(what), "%s, %s",
@@ -422,7 +430,8 @@ test_tk_ena_tex_and_tk_dis_tex_check_id_context_and_handler_in_order_in_every_co
 }
 
 // What tk_ref_tex() returns, by the order of the checks: E_ID, then E_PAR for
-// a NULL packet, then E_CTX, then E_NOEXS. A refusal writes nothing.
+// a NULL packet, then E_CTX, then E_NOEXS. A refusal writes nothing. A task
+// with dispatch disabled gets the same results as one with it enabled.
 static void
 test_tk_ref_tex_checks_id_packet_context_and_task_in_order_in_every_context(
     void) {
@@ -447,11 +456,14 @@ test_tk_ref_tex_checks_id_packet_context_and_task_in_order_in_every_context(
       {"a dormant task", HOST_TARGET_DORMANT, 0, FALSE, E_OK, E_CTX},
       {"TSK_SELF", HOST_TARGET_LITERAL, TSK_SELF, FALSE, E_OK, E_ID},
   };
-  for (UINT context = 0; context < CONTEXT_COUNT; ++context) {
+  for (UINT context = 0; context < 2 * CONTEXT_COUNT; ++context) {
     for (UINT i = 0; i < HOST_COUNT(CALLS); ++i) {
       const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
       const ID tskid =
           host_target_id(&scene, CALLS[i].target, CALLS[i].literal);
+      if (context_dispatch_disabled(context)) {
+        TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+      }
       char label[96];
       context_label(label, sizeof(label), context, CALLS[i].name);
       const ER expected =
