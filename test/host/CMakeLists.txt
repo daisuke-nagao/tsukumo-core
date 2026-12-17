@@ -50,6 +50,7 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/fastlock.c
   ${PROJECT_SOURCE_DIR}/kernel/fastmlock.c
   ${PROJECT_SOURCE_DIR}/kernel/kmalloc.c
+  ${PROJECT_SOURCE_DIR}/kernel/device.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
 target_include_directories(
   kernel-host
@@ -94,6 +95,7 @@ add_executable(
   test_sysconf.c
   test_fastlock.c
   test_kmalloc.c
+  test_device.c
   test_mutex.c
   test_memset.c
   test_object_id.c
@@ -156,7 +158,8 @@ target_compile_definitions(
           CFN_MAX_CYCID=18
           CFN_MAX_ALMID=19
           CFN_MAX_SSYID=22
-          CFN_MAX_SSYPRI=23)
+          CFN_MAX_SSYPRI=23
+          CFN_MAX_REGDEV=24)
 target_compile_features(sysconf-limits-test PRIVATE c_std_11)
 target_compile_options(
   sysconf-limits-test PRIVATE ${HOST_SANITIZE} -g -Wno-pointer-to-int-cast

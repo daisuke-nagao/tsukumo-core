@@ -29,6 +29,7 @@
 #include "alarm.h"
 #include "asm/rv32/address.h"
 #include "cyclic.h"
+#include "device.h"
 #include "event_flag.h"
 #include "fixed_memory_pool.h"
 #include "list.h"
@@ -134,6 +135,7 @@ typedef struct {
   unsigned char cycs[sizeof(tkmc_cyccbs)];
   unsigned char alms[sizeof(tkmc_almcbs)];
   unsigned char ssys[sizeof(tkmc_ssycbs)];
+  unsigned char devs[sizeof(tkmc_devcbs)];
   TCB *current;
   TCB *next;
   BOOL dispatch_disabled;
