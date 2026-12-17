@@ -34,7 +34,7 @@ enum {
   WAIT_US = 25000,
   DELAY_US = 15000,
   FAR_LIMIT_MS = 2000,
-  FAR_ALARM_US = 500000,
+  FAR_ALARM_US = 10000000,
 };
 
 static void check_took(UD least_us, UW since, const char *what) {
@@ -165,13 +165,14 @@ static void alarm_handler_started_with_a_time_in_us_is_called_after_it(void) {
   check_record();
   TEST_ASSERT_EQUAL_UINT(1, s_calls);
 
-  // The time left is read from an alarm far enough off that a stalled host
-  // cannot let it pass first.
+  // The time left is read from an alarm so far off that only a very long stall
+  // of the host clock lets it pass first.
   TEST_ASSERT_EQUAL(E_OK, tk_sta_alm_u(almid, FAR_ALARM_US));
   T_RALM_U ref = {.lfttim_u = 0x5555, .almstat = 0x77};
   TEST_ASSERT_EQUAL(E_OK, tk_ref_alm_u(almid, &ref));
   TEST_ASSERT_EQUAL_UINT(TALM_STA, ref.almstat);
-  TEST_ASSERT_TRUE_MESSAGE(ref.lfttim_u > 0 && ref.lfttim_u <= FAR_ALARM_US,
+  TEST_ASSERT_TRUE_MESSAGE(ref.lfttim_u > FAR_ALARM_US / 2 &&
+                               ref.lfttim_u <= FAR_ALARM_US,
                            "the time left is out of the range of the start");
   TEST_ASSERT_EQUAL(E_OK, tk_stp_alm(almid));
   TEST_ASSERT_EQUAL(E_OK, tk_del_alm(almid));
@@ -195,8 +196,8 @@ static void cyclic_handler_created_with_times_in_us_is_called_each_cycle(void) {
   check_record();
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(cycid));
 
-  // The time left is read from a handler that is stopped, with a phase far
-  // enough off that a stalled host cannot let it pass first.
+  // The time left is read from a handler that is stopped, with a phase so far
+  // off that only a very long stall of the host clock lets it pass first.
   const ID idle = tk_cre_cyc_u(&(T_CCYC_U){.cycatr = TA_HLNG | TA_PHS,
                                            .cychdr = (FP)record,
                                            .cyctim_u = CYCLE_US,
@@ -205,7 +206,8 @@ static void cyclic_handler_created_with_times_in_us_is_called_each_cycle(void) {
   T_RCYC_U ref = {.lfttim_u = 0x5555, .cycstat = 0x77};
   TEST_ASSERT_EQUAL(E_OK, tk_ref_cyc_u(idle, &ref));
   TEST_ASSERT_EQUAL_UINT(TCYC_STP, ref.cycstat);
-  TEST_ASSERT_TRUE_MESSAGE(ref.lfttim_u > 0 && ref.lfttim_u <= FAR_ALARM_US,
+  TEST_ASSERT_TRUE_MESSAGE(ref.lfttim_u > FAR_ALARM_US / 2 &&
+                               ref.lfttim_u <= FAR_ALARM_US,
                            "the time left is out of the range of the phase");
   TEST_ASSERT_EQUAL(E_OK, tk_del_cyc(idle));
 }

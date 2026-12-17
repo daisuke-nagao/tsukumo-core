@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tk_cre_cyc_u`, `tk_ref_cyc_u`, `tk_sta_alm_u` and `tk_ref_alm_u`, with `T_CCYC_U`, `T_RCYC_U` and `T_RALM_U`. The tick
   stays 10 ms, so a wait limit is rounded up to whole milliseconds and cut at `INT_MAX` ms (`UINT_MAX` ms for
   `tk_dly_tsk_u`), the clock calls return the time as of the last tick and the nanoseconds since it in `ofs`, and
-  handlers are still called at a tick edge. `tk_cre_cyc_u` takes a cycle of at least 1000 µs. The clock in microseconds
-  stops at 2^63 − 1 µs. See [microsecond calls](docs/kernel/behavior.md#microsecond-calls)
+  handlers are still called at a tick edge. `tk_cre_cyc_u` takes a cycle of at least 1000 µs. The UTC clock and the operating
+  time in microseconds stop at 2^63 − 1 µs, and the TRON time stops with the UTC clock. See [microsecond calls](docs/kernel/behavior.md#microsecond-calls)
 - Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SUBSYSTEM` and
   `TK_SUPPORT_SSYEVENT` true. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
   from 1 to `CFN_MAX_SSYPRI` (16), and removes it when the packet is NULL. `tk_evt_ssy` calls the event function of a
@@ -213,8 +213,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   size of the message the next receive takes (from the ring, or from the first
   sender when the ring is empty), and the free bytes of the ring
   (see [message buffer state](docs/kernel/API_Support_Status.md#message-buffer-state)).
-  All five message buffer APIs are now provided; their microsecond forms are
-  not.
+  All five message buffer APIs are now provided.
 
 - Add the public `TA_SSTKSZ` and `TA_USERSTACK` task attribute macros with the specification's values
 - Add the public `TSK_SELF` constant (value 0); an API accepts it only where

@@ -517,7 +517,8 @@ The kernel tick stays 10 ms, so no call has a finer resolution than a tick:
   microseconds as of the last tick, and write the nanoseconds since that tick
   to `ofs`, which may be NULL. `tk_set_utc_u` and `tk_set_tim_u` keep the part
   of the time below one millisecond, which only the microsecond calls read.
-  The clock stops at 2^63 − 1 µs; the millisecond clock goes on.
+  The UTC clock and the operating time stop at 2^63 − 1 µs and the TRON time
+  stops with the UTC clock; the millisecond clock goes on.
 * `tk_cre_cyc_u` takes a `cyctim_u` of 1000 µs to 2^63 − 1 µs and a `cycphs_u`
   of 0 to 2^63 − 1 µs, and `tk_ref_cyc_u` and `tk_ref_alm_u` report the time
   left in microseconds. Handlers are still called at a tick.
