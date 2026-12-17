@@ -24,8 +24,9 @@ enum {
   COUNTS_PER_US = TEST_MTIME_PER_MS / 1000,
   WAIT_US = 200,
   WAIT_NS = 200000,
-  // A tick is 10 ms; a wait of 1 ms or less that took this long took ms.
-  TOO_LONG_US = 5000,
+  // A wait of 200 us counted in ms lasts 200 ms. The bound is far enough from
+  // both that a stall of the host clock does not reach it.
+  TOO_LONG_US = 50000,
 };
 
 static UD elapsed_counts(UW since) { return (UW)(test_mtime() - since); }
@@ -52,20 +53,31 @@ static void waits_last_no_less_than_the_time_asked(void) {
   start = test_mtime();
   WaitUsec(0);
   WaitNsec(0);
-  TEST_ASSERT_TRUE_MESSAGE(elapsed_counts(start) < COUNTS_PER_US * 1000u,
+  TEST_ASSERT_TRUE_MESSAGE(elapsed_counts(start) <
+                               (UD)TOO_LONG_US * COUNTS_PER_US,
                            "a wait of 0 did not return at once");
 }
 
+static volatile BOOL s_peer_ran;
+
+static void peer(void *arg) {
+  (void)arg;
+  s_peer_ran = TRUE;
+  test_checkpoint();
+}
+
+// A task of the same priority is ready while the case waits, and runs only if
+// the wait gives up the processor.
 static void waits_keep_the_task_running_and_the_interrupt_state(void) {
-  T_RTSK before;
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(TSK_SELF, &before));
+  s_peer_ran = FALSE;
+  test_spawn(peer, TEST_CASE_PRIORITY, NULL);
   const BOOL irq_before = test_irq_enabled();
   WaitUsec(WAIT_US);
-  T_RTSK after;
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(TSK_SELF, &after));
-  TEST_ASSERT_EQUAL_UINT(TTS_RUN, after.tskstat);
-  TEST_ASSERT_EQUAL_UINT(before.tskpri, after.tskpri);
+  WaitNsec(WAIT_NS);
+  TEST_ASSERT_FALSE_MESSAGE(s_peer_ran, "a wait gave up the processor");
   TEST_ASSERT_EQUAL(irq_before, test_irq_enabled());
+  test_join_expect(1);
+  TEST_ASSERT_TRUE(s_peer_ran);
 }
 
 static volatile UINT s_calls;

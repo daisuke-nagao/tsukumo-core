@@ -40,6 +40,7 @@ static UD moved_during(void (*wait)(UW), UW time, UD start, UD step) {
 // The wait has not ended too soon if even that is as long as asked, and is not
 // much too long if that is less than one count over.
 static void expect_waited(UD asked_ns, UD moved, UD step, const char *what) {
+  TEST_ASSERT_TRUE_MESSAGE(moved > step, what); // The timer was not read twice.
   const UD ran_at_least_ns = (moved - step - 1) * NS_PER_COUNT;
   TEST_ASSERT_TRUE_MESSAGE(ran_at_least_ns >= asked_ns,
                            what); // The wait ended too soon.
@@ -77,15 +78,17 @@ static void test_wait_of_zero_returns_without_reading_the_timer(void) {
 // The wait is counted in 64 bits: the largest time asked in us, 4.3e4 s, is
 // 4.3e10 counts.
 static void test_largest_times_do_not_overflow_the_count(void) {
-  enum { STEP = 1 << 24 };
+  enum { STEP = 1 << 24, STEP_NSEC = 1 << 10 };
   host_set_current(host_make_task(HOST_HIGH_PRIORITY));
   const UD moved_usec = moved_during(WaitUsec, UINT_MAX, 0, STEP);
   TEST_ASSERT_TRUE(moved_usec >= (UD)UINT_MAX * COUNTS_PER_US);
   TEST_ASSERT_TRUE(moved_usec < (UD)UINT_MAX * COUNTS_PER_US + 3 * STEP);
-  const UD moved_nsec = moved_during(WaitNsec, UINT_MAX, 0, STEP);
+  // The wait of UINT_MAX ns is 4.3e7 counts, so a small step keeps the upper
+  // bound tight.
+  const UD moved_nsec = moved_during(WaitNsec, UINT_MAX, 0, STEP_NSEC);
   TEST_ASSERT_TRUE(moved_nsec * NS_PER_COUNT >= (UD)UINT_MAX);
   TEST_ASSERT_TRUE(moved_nsec * NS_PER_COUNT <
-                   (UD)UINT_MAX + 3 * (UD)STEP * NS_PER_COUNT);
+                   (UD)UINT_MAX + 3 * (UD)STEP_NSEC * NS_PER_COUNT);
 }
 
 // The timer is 64 bits wide: a wait that starts just below a 32-bit boundary
@@ -96,7 +99,7 @@ static void test_wait_crosses_the_low_word_of_the_timer(void) {
                 "across 2^32");
   expect_waited(
       10000, moved_during(WaitUsec, 10, (UD)UINT32_MAX << 32 | 0xfffffff0u, 1),
-      1, "across 2^64 - 2^32");
+      1, "across 2^64");
 }
 
 typedef enum {

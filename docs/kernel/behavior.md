@@ -1425,7 +1425,7 @@ suite checks the calls against the real timer.
 ## Micro wait
 
 `WaitUsec(usec)` and `WaitNsec(nsec)` spin on the 64-bit machine timer (10 MHz,
-one count is 100 ns) and return when it has passed the time. The caller stays
+one count is 100 ns on the default board) and return when it has passed the time. The caller stays
 in the running state: the calls take no lock, change no state and never
 dispatch, so a task, a handler of the task-independent portion and a quasi-task
 part may call them, with interrupts on or off. An interrupt that runs during

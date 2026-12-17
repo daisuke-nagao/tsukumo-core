@@ -9,6 +9,9 @@
 #include "asm/rv32/address.h"
 #include "timer.h"
 
+_Static_assert(TKM_BOARD_MTIME_FREQUENCY <= 0xffffffffu,
+               "the count of a wait must fit 64 bits");
+
 /*
  * Spin until the machine timer has passed `counts` counts. The timer is read
  * at an unknown point inside a count, so waiting for one count more than asked
@@ -34,7 +37,8 @@ static void wait_counts(UD counts) {
  * @param usec The time to wait, in microseconds.
  */
 void WaitUsec(UW usec) {
-  // The sum cannot overflow UD: usec and the frequency are below 2^32.
+  // The sum cannot overflow UD: usec and the frequency are below 2^32 (see the
+  // assertion above).
   const UD ticks = (UD)usec * TKM_BOARD_MTIME_FREQUENCY + (1000000u - 1);
   wait_counts(tkmc_divide(ticks, 1000000u, NULL));
 }
