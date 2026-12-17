@@ -30,9 +30,8 @@
 
 /* Subsystem Management Functions */
 #define TK_SUPPORT_SUBSYSTEM                                                   \
-  FALSE /* Support of subsystem management functions */
-#define TK_SUPPORT_SSYEVENT                                                    \
-  FALSE /* Support of event processing of subsystems */
+  TRUE                           /* Support of subsystem management functions */
+#define TK_SUPPORT_SSYEVENT TRUE /* Support of subsystem event processing */
 
 /*System Configuration Information Acquisition Functions */
 #define TK_SUPPORT_SYSCONF                                                     \

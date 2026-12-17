@@ -17,6 +17,8 @@ _Static_assert(TK_SUPPORT_DISWAI == TRUE, "wait disabling profile changed");
 _Static_assert(TK_SUPPORT_TASKEVENT == TRUE, "task event profile changed");
 _Static_assert(TK_SUPPORT_TASKEXCEPTION == TRUE,
                "task exception profile changed");
+_Static_assert(TK_SUPPORT_SUBSYSTEM == TRUE, "subsystem profile changed");
+_Static_assert(TK_SUPPORT_SSYEVENT == TRUE, "subsystem event profile changed");
 _Static_assert(TSK_SELF == 0,
                "TSK_SELF must be a constant expression with the value 0");
 _Static_assert(TA_SSTKSZ == 0x00000002UL, "TA_SSTKSZ value changed");
