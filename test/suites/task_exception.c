@@ -8,7 +8,8 @@
 // the codes raised for a task that sleeps, the handler that starts in a task
 // that raises a code on itself and in one that wakes up, the codes that
 // tk_end_tex() takes in or leaves pending, a handler that returns without it,
-// code 0 that starts over another handler, what a task that ends by
+// the pattern that a flag wait returns after a handler that waits for another
+// flag, code 0 that starts over another handler, what a task that ends by
 // tk_ext_tsk() keeps of its handler, the refusal of a task made with TA_RNG0,
 // and the calls from an alarm handler, which the real timer trap runs in the
 // task-independent portion. The PC cannot check the start of a handler or the
@@ -693,6 +694,99 @@ handler_that_returns_without_tk_end_tex_still_holds_back_codes_raised_after_it(
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+static ID s_first_flag;
+static ID s_second_flag;
+static volatile ER s_waited;
+static volatile UINT s_pattern;
+static volatile ER s_handler_waited;
+static volatile UINT s_handler_pattern;
+
+// Waits for the second flag, and records what that wait returned.
+static void wait_for_second_flag(INT texcd) {
+  UINT ptn = 0xdeadbeef;
+  record_code(texcd);
+  s_handler_waited = tk_wai_flg(s_second_flag, 0x02, TWF_ANDW, &ptn, TMO_FEVR);
+  s_handler_pattern = ptn;
+}
+
+static CONST T_DTEX s_waiting_for_second_flag = {
+    .texatr = TA_HLNG, .texhdr = (FP)wait_for_second_flag};
+
+// Waits for the first flag, with a handler that waits for the second one, and
+// records what its own wait returned.
+static void
+wait_for_first_flag_with_handler_that_waits_for_second(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  UINT ptn = 0xdeadbeef;
+  s_defined = tk_def_tex(TSK_SELF, &s_waiting_for_second_flag);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_2);
+  s_waited = tk_wai_flg(s_first_flag, 0x01, TWF_ANDW, &ptn, TMO_FEVR);
+  s_pattern = ptn;
+  ++s_runs;
+}
+
+// The pattern that ends a wait for an event flag is part of what the wait call
+// returns. The handler that starts when that wait has ended waits for a second
+// flag and gets another pattern, and the first call still returns the pattern
+// of its own flag once the handler has returned.
+static void
+tk_wai_flg_returns_pattern_of_its_flag_after_handler_waited_for_another_flag(
+    void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_waited = E_SYS;
+  s_pattern = 0xdeadbeef;
+  s_handler_waited = E_SYS;
+  s_handler_pattern = 0xdeadbeef;
+  s_handler_runs = 0;
+  s_handler_code = -1;
+  s_first_flag =
+      tk_cre_flg(&(T_CFLG){.flgatr = TA_TFIFO | TA_WSGL, .iflgptn = 0});
+  s_second_flag =
+      tk_cre_flg(&(T_CFLG){.flgatr = TA_TFIFO | TA_WSGL, .iflgptn = 0});
+  TEST_ASSERT_GREATER_THAN(0, s_first_flag);
+  TEST_ASSERT_GREATER_THAN(0, s_second_flag);
+  const ID id = create_dormant_task(
+      wait_for_first_flag_with_handler_that_waits_for_second, TA_RNG1);
+  // The task outranks the case, so it waits when tk_sta_tsk() returns.
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+
+  const ER raised = tk_ras_tex(id, 2);
+  // The task runs ahead of the case: the handler starts and waits.
+  const ER set_first = tk_set_flg(s_first_flag, 0x11);
+  const UINT runs_while_it_waits = s_handler_runs;
+  T_RTSK waiting;
+  const ER referred = tk_ref_tsk(id, &waiting);
+  // The task outranks the case, so it has ended when tk_set_flg() returns.
+  const ER set_second = tk_set_flg(s_second_flag, 0x22);
+
+  const ER deleted = tk_del_tsk(id);
+  const ER deleted_first = tk_del_flg(s_first_flag);
+  const ER deleted_second = tk_del_flg(s_second_flag);
+  TEST_ASSERT_EQUAL(E_OK, raised);
+  TEST_ASSERT_EQUAL(E_OK, set_first);
+  TEST_ASSERT_EQUAL_UINT(1, runs_while_it_waits);
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, waiting.tskstat);
+  TEST_ASSERT_EQUAL_HEX(TTW_FLG, waiting.tskwait);
+  TEST_ASSERT_EQUAL_INT(s_second_flag, waiting.wid);
+  TEST_ASSERT_EQUAL(E_OK, set_second);
+  TEST_ASSERT_EQUAL_UINT(1, s_runs);
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL_UINT(1, s_handler_runs);
+  TEST_ASSERT_EQUAL_INT(2, s_handler_code);
+  TEST_ASSERT_EQUAL(E_OK, s_handler_waited);
+  TEST_ASSERT_EQUAL_HEX32(0x22, s_handler_pattern);
+  TEST_ASSERT_EQUAL(E_OK, s_waited);
+  TEST_ASSERT_EQUAL_HEX32(0x11, s_pattern);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+  TEST_ASSERT_EQUAL(E_OK, deleted_first);
+  TEST_ASSERT_EQUAL(E_OK, deleted_second);
+}
+
 // tk_def_tex() refuses a task made with TA_RNG0, and a task made with any
 // other level may have a handler.
 static void
@@ -794,6 +888,8 @@ static const test_case_t s_cases[] = {
         tk_end_tex_true_with_dispatch_disabled_starts_pending_handler_before_it_returns),
     CASE(
         handler_that_returns_without_tk_end_tex_still_holds_back_codes_raised_after_it),
+    CASE(
+        tk_wai_flg_returns_pattern_of_its_flag_after_handler_waited_for_another_flag),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
     CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
     CASE(
