@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-95 provided APIs against the official
+101 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 79 | 113 |
+| μT-Kernel/OS | 85 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 95 | 236 |
+| Total | 101 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -60,7 +60,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_cre_tsk` - Create task
 * [x] `tk_def_int` - Define interrupt handler
 * [ ] `tk_def_ssy` - Define subsystem
-* [ ] `tk_def_tex` - Define task exception handler
+* [x] `tk_def_tex` - Define task exception handler
 * [x] `tk_del_alm` - Delete alarm handler
 * [x] `tk_del_cyc` - Delete cyclic handler
 * [x] `tk_del_flg` - Delete event flag
@@ -72,14 +72,14 @@ when reserved-attribute checking is enabled.
 * [x] `tk_del_sem` - Delete semaphore
 * [x] `tk_del_tsk` - Delete task
 * [x] `tk_dis_dsp` - Disable dispatch
-* [ ] `tk_dis_tex` - Disable task exception
+* [x] `tk_dis_tex` - Disable task exception
 * [x] `tk_dis_wai` - Disable task wait state
 * [x] `tk_dly_tsk` - Delay task
 * [ ] `tk_dly_tsk_u` - Delay task (microsecond unit)
 * [x] `tk_ena_dsp` - Enable dispatch
-* [ ] `tk_ena_tex` - Enable task exception
+* [x] `tk_ena_tex` - Enable task exception
 * [x] `tk_ena_wai` - Enable task wait state
-* [ ] `tk_end_tex` - End task exception handler
+* [x] `tk_end_tex` - End task exception handler
 * [ ] `tk_evt_ssy` - Call event processing function
 * [x] `tk_exd_tsk` - Exit and delete self-task
 * [x] `tk_ext_tsk` - Exit self-task
@@ -99,7 +99,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_get_utc_u` - Refer system time (microsecond unit)
 * [x] `tk_loc_mtx` - Lock mutex
 * [ ] `tk_loc_mtx_u` - Lock mutex (microsecond unit)
-* [ ] `tk_ras_tex` - Raise task exception
+* [x] `tk_ras_tex` - Raise task exception
 * [x] `tk_rcv_mbf` - Receive from message buffer
 * [ ] `tk_rcv_mbf_u` - Receive from message buffer (microsecond unit)
 * [x] `tk_rcv_mbx` - Receive from mailbox
@@ -117,7 +117,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_ref_sem` - Refer semaphore state
 * [ ] `tk_ref_ssy` - Refer subsystem definition information
 * [x] `tk_ref_sys` - Refer system state
-* [ ] `tk_ref_tex` - Refer task exception state
+* [x] `tk_ref_tex` - Refer task exception state
 * [x] `tk_ref_tsk` - Refer task state
 * [x] `tk_ref_ver` - Refer version
 * [x] `tk_rel_mpf` - Return fixed-size memory block
@@ -466,18 +466,32 @@ The kernel provides the task event APIs `tk_sig_tev` and `tk_wai_tev`, and
 occurred in `tskevent`. The microsecond form `tk_wai_tev_u` is not provided.
 The rules are in [task events](behavior.md#task-events).
 
+## Task exceptions
+
+The kernel provides the six task exception APIs `tk_def_tex`, `tk_ena_tex`,
+`tk_dis_tex`, `tk_ras_tex`, `tk_end_tex` and `tk_ref_tex`, and
+`TK_SUPPORT_TASKEXCEPTION` is true. `tk_ref_tsk` reports the enabled exceptions
+in `texmask`. A task made with `TA_RNG0` cannot have a handler (`E_OBJ`), and a
+task with a handler needs more stack than one without. The debugger support API
+`td_ref_tex` is not provided. The rules are in
+[task exceptions](behavior.md#task-exceptions) and
+[task stacks](behavior.md#task-stacks).
+
 ## TSK_SELF
 
 `<tk/tkernel.h>` defines `TSK_SELF` as 0. Only APIs that explicitly support
 the alias can use it to identify the calling task. Only `tk_ref_tsk`,
-`tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai` and `tk_sig_tev` among
-the APIs provided by tsukumo-core accept the alias.
+`tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai`, `tk_sig_tev` and the
+five task exception calls with a task ID (`tk_def_tex`, `tk_ena_tex`,
+`tk_dis_tex`, `tk_ras_tex` and `tk_ref_tex`) among the APIs provided by
+tsukumo-core accept the alias.
 Semaphore, event flag, mailbox, message buffer, mutex and memory pool IDs of 0
 return `E_ID`.
 
 | API | Provided | `TSK_SELF` (0) |
 | --- | --- | --- |
 | `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai`, `tk_sig_tev` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. `tk_can_wup`, `tk_dis_wai` and `tk_ena_wai` return `E_ID` and `E_CTX` the same way, and `tk_dis_wai` returns `E_PAR` for a `waitmask` with a bit that is no wait factor before it returns `E_CTX`. `tk_sig_tev` takes a real ID from an ISR as it does from a task, and returns `E_PAR` for an event number outside 1 to 8 after the ID check. |
+| `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` | yes | Accepted from a task: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`, and a real ID returns `E_CTX` after the checks of `texatr`, the packet and the code that come first in each call. `tk_ras_tex` also returns `E_CTX` for a task with interrupts or dispatch disabled, as for a real ID. |
 | `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 
 When a running task calls `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`,
