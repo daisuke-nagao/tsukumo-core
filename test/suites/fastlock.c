@@ -1,0 +1,340 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// The fast lock and the fast multi-lock between real tasks: the exclusion, the
+// order of the waiters, a lock that goes straight to the task that waits for
+// it, the end of a wait by a delete, a release and a time limit, and a waiter
+// that finds its number taken again. The PC tests (test_fastlock.c) check the
+// calls that do not wait and the refusals.
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "runner.h"
+
+enum {
+  ROUNDS = 4,
+  HOLD_MS = 20,
+  PAUSE_MS = 10,
+  TIMEOUT_MS = 50,
+  FIRST_PRIORITY = 2,
+  SECOND_PRIORITY = 3,
+  LATE_PRIORITY = 5
+};
+_Static_assert(SECOND_PRIORITY < TEST_CASE_PRIORITY,
+               "a child must preempt the case, to start contending at once");
+_Static_assert(LATE_PRIORITY > TEST_CASE_PRIORITY,
+               "a late child must not run until the case blocks");
+
+// ---- The fast lock ----------------------------------------------------------
+
+typedef struct {
+  FastLock lock;
+  volatile INT inside; // Tasks in the critical section.
+} lock_contest_t;
+
+static lock_contest_t g_contest;
+
+static void contender(void *arg) {
+  lock_contest_t *contest = arg;
+  for (INT round = 0; round < ROUNDS; ++round) {
+    Lock(&contest->lock);
+    contest->inside++;
+    TEST_ASSERT_EQUAL(1, contest->inside);
+    tk_dly_tsk(HOLD_MS);
+    contest->inside--;
+    Unlock(&contest->lock);
+    tk_dly_tsk(PAUSE_MS);
+  }
+  test_checkpoint();
+}
+
+static void
+a_fast_lock_keeps_two_tasks_out_of_the_critical_section_together(void) {
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_contest.lock, NULL));
+  g_contest.inside = 0;
+  test_spawn(contender, FIRST_PRIORITY, &g_contest);
+  test_spawn(contender, SECOND_PRIORITY, &g_contest);
+  test_join_expect(2);
+  DeleteLock(&g_contest.lock);
+}
+
+static FastLock g_order_lock;
+static volatile INT g_order[2];
+static volatile INT g_order_count;
+static INT g_order_ids[] = {1, 2};
+
+static void ordered_waiter(void *arg) {
+  const INT *id = arg;
+  Lock(&g_order_lock);
+  g_order[g_order_count++] = *id;
+  Unlock(&g_order_lock);
+  test_checkpoint();
+}
+
+// The task of the higher priority arrives second and is served first.
+static void unlock_serves_the_waiter_of_the_highest_priority_first(void) {
+  g_order_count = 0;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_order_lock, NULL));
+  Lock(&g_order_lock);
+  test_spawn(ordered_waiter, SECOND_PRIORITY, &g_order_ids[0]);
+  test_spawn(ordered_waiter, FIRST_PRIORITY, &g_order_ids[1]);
+  Unlock(&g_order_lock);
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL(2, g_order[0]);
+  TEST_ASSERT_EQUAL(1, g_order[1]);
+  DeleteLock(&g_order_lock);
+}
+
+static FastLock g_handover_lock;
+static volatile BOOL g_handover_done;
+
+static void late_critical_section(void *arg) {
+  (void)arg;
+  Lock(&g_handover_lock);
+  tk_dly_tsk(HOLD_MS);
+  g_handover_done = TRUE;
+  Unlock(&g_handover_lock);
+  test_checkpoint();
+}
+
+// The waiter has the lock from the Unlock() on, though it has not run yet: a
+// task that locks next waits for the waiter, however soon it comes.
+static void unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet(void) {
+  g_handover_done = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_handover_lock, NULL));
+  Lock(&g_handover_lock);
+  test_spawn(late_critical_section, LATE_PRIORITY, NULL);
+  tk_dly_tsk(PAUSE_MS); // The child runs and waits for the lock.
+  Unlock(&g_handover_lock);
+  Lock(&g_handover_lock);
+  TEST_ASSERT_TRUE_MESSAGE(g_handover_done,
+                           "the lock was taken ahead of the waiter");
+  Unlock(&g_handover_lock);
+  test_join_expect(1);
+  DeleteLock(&g_handover_lock);
+}
+
+static FastLock g_delete_lock;
+static volatile BOOL g_delete_released;
+
+static void blocked_locker(void *arg) {
+  (void)arg;
+  Lock(&g_delete_lock);
+  g_delete_released = TRUE;
+  test_checkpoint();
+}
+
+static void delete_lock_releases_the_tasks_that_wait(void) {
+  g_delete_released = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_delete_lock, NULL));
+  Lock(&g_delete_lock);
+  test_spawn(blocked_locker, FIRST_PRIORITY, NULL);
+  TEST_ASSERT_FALSE(g_delete_released);
+  DeleteLock(&g_delete_lock);
+  test_join_expect(1);
+  TEST_ASSERT_TRUE(g_delete_released);
+}
+
+static void unlocker(void *arg) {
+  Unlock(arg);
+  test_checkpoint();
+}
+
+static FastLock g_other_lock;
+
+static void any_task_may_unlock(void) {
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_other_lock, NULL));
+  Lock(&g_other_lock);
+  test_spawn(unlocker, FIRST_PRIORITY, &g_other_lock);
+  test_join_expect(1);
+  Lock(&g_other_lock); // Waits for ever if the lock was not given back.
+  Unlock(&g_other_lock);
+  DeleteLock(&g_other_lock);
+}
+
+// ---- The fast multi-lock ----------------------------------------------------
+
+typedef struct {
+  FastMLock lock;
+  INT no;
+  volatile INT inside;
+} mlock_contest_t;
+
+static mlock_contest_t g_mcontest;
+
+static void mcontender(void *arg) {
+  mlock_contest_t *contest = arg;
+  for (INT round = 0; round < ROUNDS; ++round) {
+    TEST_ASSERT_EQUAL(E_OK, MLock(&contest->lock, contest->no));
+    contest->inside++;
+    TEST_ASSERT_EQUAL(1, contest->inside);
+    tk_dly_tsk(HOLD_MS);
+    contest->inside--;
+    TEST_ASSERT_EQUAL(E_OK, MUnlock(&contest->lock, contest->no));
+    tk_dly_tsk(PAUSE_MS);
+  }
+  test_checkpoint();
+}
+
+static void a_number_of_a_multi_lock_keeps_two_tasks_out_together(void) {
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_mcontest.lock, NULL));
+  g_mcontest.no = 9;
+  g_mcontest.inside = 0;
+  test_spawn(mcontender, FIRST_PRIORITY, &g_mcontest);
+  test_spawn(mcontender, SECOND_PRIORITY, &g_mcontest);
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_mcontest.lock));
+}
+
+static FastMLock g_independent_lock;
+
+static void takes_another_number(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, MLockTmo(&g_independent_lock, 2, TMO_POL));
+  TEST_ASSERT_EQUAL(E_TMOUT, MLockTmo(&g_independent_lock, 1, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_independent_lock, 2));
+  test_checkpoint();
+}
+
+static void a_held_number_does_not_hold_up_another(void) {
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_independent_lock, NULL));
+  TEST_ASSERT_EQUAL(E_OK, MLock(&g_independent_lock, 1));
+  test_spawn(takes_another_number, FIRST_PRIORITY, NULL);
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_independent_lock, 1));
+  TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_independent_lock));
+}
+
+static FastMLock g_handover_mlock;
+static volatile BOOL g_holds;
+
+static void number_holder(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, MLock(&g_handover_mlock, 5));
+  g_holds = TRUE;
+  tk_slp_tsk(TMO_FEVR);
+  g_holds = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_handover_mlock, 5));
+  test_checkpoint();
+}
+
+// The waiter takes the number when it is given back, and holds it.
+static void munlock_gives_the_number_to_the_waiter_which_then_holds_it(void) {
+  g_holds = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_handover_mlock, NULL));
+  TEST_ASSERT_EQUAL(E_OK, MLock(&g_handover_mlock, 5));
+  const ID child = test_spawn(number_holder, FIRST_PRIORITY, NULL);
+  TEST_ASSERT_FALSE(g_holds);
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_handover_mlock, 5));
+  TEST_ASSERT_TRUE(g_holds);
+  TEST_ASSERT_EQUAL(E_TMOUT, MLockTmo(&g_handover_mlock, 5, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(child));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, MLockTmo(&g_handover_mlock, 5, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_handover_mlock));
+}
+
+static FastMLock g_retry_mlock;
+static volatile BOOL g_retry_got;
+
+static void late_waiter(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, MLock(&g_retry_mlock, 4));
+  g_retry_got = TRUE;
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_retry_mlock, 4));
+  test_checkpoint();
+}
+
+// The waiter is released when the number is given back, but the case, which
+// runs first, takes it again: the waiter finds it taken and waits again.
+static void a_waiter_that_finds_its_number_taken_again_waits_again(void) {
+  g_retry_got = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_retry_mlock, NULL));
+  TEST_ASSERT_EQUAL(E_OK, MLock(&g_retry_mlock, 4));
+  test_spawn(late_waiter, LATE_PRIORITY, NULL);
+  tk_dly_tsk(PAUSE_MS); // The child runs and waits for number 4.
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_retry_mlock, 4));
+  TEST_ASSERT_EQUAL(E_OK, MLock(&g_retry_mlock, 4));
+  tk_dly_tsk(PAUSE_MS); // The child runs, finds number 4 taken, and waits.
+  TEST_ASSERT_FALSE_MESSAGE(g_retry_got,
+                            "the waiter took a number that is held");
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_retry_mlock, 4));
+  test_join_expect(1);
+  TEST_ASSERT_TRUE(g_retry_got);
+  TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_retry_mlock));
+}
+
+// Only a lower bound is checked: a stalled host makes a wait longer, never
+// shorter.
+static void a_timed_wait_returns_e_tmout_not_before_the_limit(void) {
+  static FastMLock lock;
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&lock, NULL));
+  TEST_ASSERT_EQUAL(E_OK, MLock(&lock, 3));
+
+  UW start = test_mtime_mid_tick();
+  TEST_ASSERT_EQUAL(E_TMOUT, MLockTmo(&lock, 3, TIMEOUT_MS));
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(TIMEOUT_MS * TEST_MTIME_PER_MS,
+                                      (UW)(test_mtime() - start));
+
+  start = test_mtime_mid_tick();
+  TEST_ASSERT_EQUAL(E_TMOUT, MLockTmo_u(&lock, 3, (TMO_U)TIMEOUT_MS * 1000));
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(TIMEOUT_MS * TEST_MTIME_PER_MS,
+                                      (UW)(test_mtime() - start));
+
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&lock, 3));
+  TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&lock));
+}
+
+static FastMLock g_end_lock;
+static volatile ER g_wait_result;
+
+static void number_waiter(void *arg) {
+  (void)arg;
+  g_wait_result = MLock(&g_end_lock, 6);
+  test_checkpoint();
+}
+
+static void delete_multi_lock_ends_a_wait_with_e_dlt(void) {
+  g_wait_result = E_SYS;
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_end_lock, NULL));
+  TEST_ASSERT_EQUAL(E_OK, MLock(&g_end_lock, 6));
+  test_spawn(number_waiter, FIRST_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_SYS, g_wait_result);
+  TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_end_lock));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_DLT, g_wait_result);
+}
+
+static void tk_rel_wai_ends_a_multi_lock_wait_with_e_rlwai(void) {
+  g_wait_result = E_SYS;
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_end_lock, NULL));
+  TEST_ASSERT_EQUAL(E_OK, MLock(&g_end_lock, 6));
+  const ID child = test_spawn(number_waiter, FIRST_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_SYS, g_wait_result);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(child));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_RLWAI, g_wait_result);
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&g_end_lock, 6));
+  TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_end_lock));
+}
+
+static const test_case_t s_cases[] = {
+    CASE(a_fast_lock_keeps_two_tasks_out_of_the_critical_section_together),
+    CASE(unlock_serves_the_waiter_of_the_highest_priority_first),
+    CASE(unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet),
+    CASE(delete_lock_releases_the_tasks_that_wait),
+    CASE(any_task_may_unlock),
+    CASE(a_number_of_a_multi_lock_keeps_two_tasks_out_together),
+    CASE(a_held_number_does_not_hold_up_another),
+    CASE(munlock_gives_the_number_to_the_waiter_which_then_holds_it),
+    CASE(a_waiter_that_finds_its_number_taken_again_waits_again),
+    CASE(a_timed_wait_returns_e_tmout_not_before_the_limit),
+    CASE(delete_multi_lock_ends_a_wait_with_e_dlt),
+    CASE(tk_rel_wai_ends_a_multi_lock_wait_with_e_rlwai),
+};
+
+TEST_SUITE_MAIN("fastlock", s_cases, 5000)
