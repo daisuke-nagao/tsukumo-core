@@ -644,7 +644,8 @@ static void test_tk_evt_ssy_with_id_0_skips_subsystems_without_function(void) {
 }
 
 // An error from one function does not stop the others. The result is the error
-// of a function that returned one: the specification does not say which.
+// of the first function that returned one in the order of the calls: the
+// specification leaves open which error comes back.
 static void
 test_tk_evt_ssy_with_id_0_calls_all_functions_and_returns_an_error(void) {
   start_recording();
@@ -659,9 +660,7 @@ test_tk_evt_ssy_with_id_0_calls_all_functions_and_returns_an_error(void) {
   s_returns[TAG_B] = E_NOMEM; // The first to be called for an odd type.
   s_returns[TAG_C] = E_SYS;   // The last.
 
-  const ER ercd = tk_evt_ssy(0, 1, 0);
-
-  TEST_ASSERT_TRUE(ercd == E_NOMEM || ercd == E_SYS);
+  TEST_ASSERT_EQUAL_INT(E_NOMEM, tk_evt_ssy(0, 1, 0));
   TEST_ASSERT_EQUAL_UINT(TAG_COUNT, s_call_count);
 }
 
@@ -891,6 +890,11 @@ static void start_with_exception_handler(void) {
   host_reset();
   host_use_ring(TA_RNG1);
   start_a_task();
+  s_requests_before = 0xdeadbeef;
+  s_requests_after_raise = 0xdeadbeef;
+  s_requests_after_inner = 0xdeadbeef;
+  s_started_in_function = TRUE; // A function that did not run leaves it so.
+  s_pending_in_function = 0xdeadbeef;
   s_call_count = 0;
   for (INT tag = 0; tag < TAG_COUNT; ++tag) {
     s_returns[tag] = E_OK;
@@ -989,6 +993,58 @@ test_tk_evt_ssy_asks_for_no_dispatch_when_no_exception_is_pending(void) {
   TEST_ASSERT_EQUAL_UINT(before, host_write_count(HOST_MSIP));
 }
 
+// The specification marks only the task-independent portion (and, for
+// tk_evt_ssy(), dispatch disabled) as not allowed, so the other two calls work
+// with dispatch disabled.
+static void test_tk_def_ssy_and_tk_ref_ssy_work_with_dispatch_disabled(void) {
+  start_a_task();
+  const T_DSSY packet = full_packet(3);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, &packet));
+  T_RSSY referred = {.ssypri = UNWRITTEN};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_ssy(10, &referred));
+  TEST_ASSERT_EQUAL_INT(3, referred.ssypri);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, NULL));
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_ref_ssy(10, &referred));
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_dsp());
+}
+
+// Subsystems with the same priority are called smaller ID first in both
+// directions, however they were defined, and the first and the last ID, and the
+// highest and the lowest priority number, are called like any other.
+static void define_event_function_at(ID ssid, INT tag, PRI ssypri) {
+  T_DSSY packet = full_packet(ssypri);
+  packet.eventfn = EVENT_FUNCTIONS[tag];
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(ssid, &packet));
+}
+
+static void
+test_tk_evt_ssy_with_id_0_calls_equal_priorities_smaller_id_first_at_both_ends_of_the_ranges(
+    void) {
+  // A: ID 1, priority 1. B: ID max, priority max. C and D share priority 5,
+  // and C has the larger ID but is defined first.
+  static const INT HIGH_FIRST[TAG_COUNT] = {TAG_A, TAG_D, TAG_C, TAG_B};
+  static const INT LOW_FIRST[TAG_COUNT] = {TAG_B, TAG_D, TAG_C, TAG_A};
+  for (INT evttyp = 1; evttyp <= 2; ++evttyp) {
+    start_recording();
+    define_event_function_at(7, TAG_C, 5);
+    define_event_function_at(1, TAG_A, 1);
+    define_event_function_at(CFN_MAX_SSYID, TAG_B, CFN_MAX_SSYPRI);
+    define_event_function_at(4, TAG_D, 5);
+    const INT *expected = evttyp == 1 ? HIGH_FIRST : LOW_FIRST;
+
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(0, evttyp, 0));
+
+    TEST_ASSERT_EQUAL_UINT(TAG_COUNT, s_call_count);
+    for (UINT call = 0; call < TAG_COUNT; ++call) {
+      TEST_ASSERT_EQUAL_INT_MESSAGE(expected[call], s_calls[call].tag,
+                                    evttyp == 1 ? "odd" : "even");
+    }
+  }
+}
+
 void run_subsystem_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_def_ssy_keeps_priority_and_handlers_of_that_subsystem_only);
@@ -1026,6 +1082,9 @@ void run_subsystem_tests(void) {
   RUN_TEST(test_tk_evt_ssy_leaves_task_part_when_it_refuses);
   RUN_TEST(
       test_task_that_becomes_dormant_in_event_function_restarts_in_task_part);
+  RUN_TEST(test_tk_def_ssy_and_tk_ref_ssy_work_with_dispatch_disabled);
+  RUN_TEST(
+      test_tk_evt_ssy_with_id_0_calls_equal_priorities_smaller_id_first_at_both_ends_of_the_ranges);
   RUN_TEST(
       test_task_exception_raised_in_event_function_starts_after_it_returns);
   RUN_TEST(
