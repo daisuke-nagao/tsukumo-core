@@ -126,6 +126,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_rel_mpl` or `tk_ref_mpl` |
 | Task events (`task_event.c`) | `tk_sig_tev` or `tk_wai_tev` |
 | Task exceptions (`task_exception.c`) | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` or `tk_end_tex` |
+| Subsystems (`subsystem.c`) | `tk_def_ssy`, `tk_ref_ssy` or `tk_evt_ssy` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc` or `tk_ref_cyc` |
 | Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm` or `tk_ref_alm` |
 | Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` or `EndOfInt` |
@@ -133,7 +134,8 @@ kernel uses this to leave out the modules that the application does not use:
 The application needs no setting for this, and its CMake stays
 `add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` calls the
 initializer of each of these modules except task events and task exceptions,
-which keep their state in the task control blocks. `kernel/start.c` defines an
+which keep their state in the task control blocks, and subsystems, whose table
+is zero at start (a priority of 0 means undefined). `kernel/start.c` defines an
 empty weak version of each initializer, which does not make the linker take the
 module in; when the application uses the module, the module's own definition
 replaces the empty one. The task code calls into the semaphore, message buffer,

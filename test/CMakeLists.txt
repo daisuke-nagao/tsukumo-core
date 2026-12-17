@@ -492,6 +492,7 @@ add_test_suite(task-suspend SOURCES suites/task_suspend.c)
 add_test_suite(task-event SOURCES suites/task_event.c)
 add_test_suite(task-exception SOURCES suites/task_exception.c
                spin_with_registers.S)
+add_test_suite(subsystem SOURCES suites/subsystem.c)
 add_test_suite(timer-wrap SOURCES suites/timer_wrap.c)
 # tk_set_utc()/tk_get_utc()/tk_set_tim()/tk_get_tim()/tk_get_otm(); the wrap of
 # tkmc_timer_handler() runs the calls in a real interrupt handler.
@@ -799,6 +800,17 @@ if(QEMU_EXECUTABLE)
     tkmc_tex_restore
     tkmc_tex_run)
 
+  # kernel/subsystem.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_def_ssy
+    tk_evt_ssy
+    tk_ref_ssy
+    tkmc_ssycbs
+    call_order_key
+    call_all_event_functions)
+
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
       tk_cre_mpf
@@ -896,6 +908,7 @@ if(QEMU_EXECUTABLE)
       "alarm|tk_cre_alm;tkmc_almcbs"
       "task-event|tk_sig_tev;tk_wai_tev"
       "task-exception|tk_def_tex;tk_ras_tex;tkmc_tex_run"
+      "subsystem|tk_def_ssy;tk_evt_ssy;tk_ref_ssy;tkmc_ssycbs"
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"
