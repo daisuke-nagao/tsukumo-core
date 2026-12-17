@@ -409,6 +409,15 @@ _Static_assert(_Generic(&EndOfInt, void (*)(UINT): 1, default: 0),
                "EndOfInt must return void and take a UINT");
 _Static_assert(_Generic(&ClearInt, void (*)(UINT): 1, default: 0),
                "ClearInt must return void and take a UINT");
+_Static_assert(_Generic(&SetCtrlIntLevel, void (*)(INT): 1, default: 0),
+               "SetCtrlIntLevel must return void and take an INT");
+_Static_assert(_Generic(&GetCtrlIntLevel, INT (*)(void): 1, default: 0),
+               "GetCtrlIntLevel must return an INT and take nothing");
+_Static_assert(TK_SUPPORT_CTRLINTLEVEL == TRUE,
+               "controller mask level profile changed");
+_Static_assert(INTLEVEL_EI == 1 &&
+                   INTLEVEL_DI == TKM_BOARD_PLIC_MAX_PRIORITY + 1,
+               "the mask levels follow the PLIC priorities of the board");
 _Static_assert(TK_SUPPORT_INTCTRL == TRUE,
                "the interrupt controller profile must remain enabled");
 #else
