@@ -6,13 +6,14 @@
 
 // Task exception handlers on the target: the codes as bits of a 32-bit UINT,
 // the codes raised for a task that sleeps, the handler that starts in a task
-// that raises a code on itself and in one that wakes up, what a task that ends
-// by tk_ext_tsk() keeps of its handler, the refusal of a task made with
-// TA_RNG0, and the calls from an alarm handler, which the real timer trap runs
-// in the task-independent portion. The PC cannot check the start of a handler
-// or the end of a task: its fake schedule() never runs a task on. The order of
-// the checks, the states and the table entries are checked on the PC
-// (test/host/test_task_exception.c). Every case ends the tasks it made.
+// that raises a code on itself and in one that wakes up, the codes that
+// tk_end_tex() takes in, what a task that ends by tk_ext_tsk() keeps of its
+// handler, the refusal of a task made with TA_RNG0, and the calls from an alarm
+// handler, which the real timer trap runs in the task-independent portion. The
+// PC cannot check the start of a handler or the end of a task: its fake
+// schedule() never runs a task on. The order of the checks, the states and the
+// table entries are checked on the PC (test/host/test_task_exception.c). Every
+// case ends the tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -24,13 +25,23 @@ _Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
                "the child must run before its parent resumes");
 
 // The codes 0 and 31 are the ends of the pattern.
-enum { CODE_0 = 0x00000001, CODE_2 = 0x00000004, CODE_31 = 0x80000000 };
+enum {
+  CODE_0 = 0x00000001,
+  CODE_2 = 0x00000004,
+  CODE_3 = 0x00000008,
+  CODE_5 = 0x00000020,
+  CODE_7 = 0x00000080,
+  CODE_31 = 0x80000000
+};
 
 static void handler(INT texcd) { (void)texcd; }
 
 static CONST T_DTEX s_dtex = {.texatr = TA_HLNG, .texhdr = (FP)handler};
 
-static _Alignas(16) UW s_stack[256];
+// A handler that starts takes a record and a frame of its task's stack, besides
+// the frames of its own calls, and a handler that waits takes the frame of a
+// trap too.
+static _Alignas(16) UW s_stack[512];
 
 // A task of the case, dormant. All of them share one stack, and no two run at
 // once.
@@ -328,6 +339,116 @@ task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns(
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+// What the handlers that end themselves by tk_end_tex() record: the code of
+// each handler that started or was taken in, and what the call that ended it
+// returned.
+enum { LOG_SIZE = 8 };
+static volatile UINT s_log_count;
+static volatile INT s_codes[LOG_SIZE];
+static volatile INT s_ended[LOG_SIZE];
+
+// Handles the code, then takes in the next pending one with tk_end_tex(FALSE)
+// until none is left. The handler of code 7 waits first, so that the case can
+// raise the other codes while it runs.
+static void take_in_codes(INT texcd) {
+  while (s_log_count < LOG_SIZE) {
+    const UINT n = s_log_count;
+    s_codes[n] = texcd;
+    s_log_count = n + 1;
+    if (texcd == 7) {
+      (void)tk_dly_tsk(DELAY_MS);
+    }
+    texcd = tk_end_tex(FALSE);
+    s_ended[n] = texcd;
+    if (texcd <= 0) {
+      return;
+    }
+  }
+}
+
+static CONST T_DTEX s_taking_in = {.texatr = TA_HLNG,
+                                   .texhdr = (FP)take_in_codes};
+
+static volatile UINT s_log_when_slept;
+static volatile ER s_raised_again;
+static volatile UINT s_log_after_raised_again;
+
+// Sleeps with a handler that takes in codes, and then raises a code on itself,
+// which starts a handler at once only if the last one has ended.
+static void sleep_with_handler_that_takes_in_codes(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  s_defined = tk_def_tex(TSK_SELF, &s_taking_in);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_3 | CODE_5 | CODE_7);
+  s_slept = tk_slp_tsk(TMO_FEVR);
+  s_log_when_slept = s_log_count;
+  s_raised_again = tk_ras_tex(TSK_SELF, 5);
+  s_log_after_raised_again = s_log_count;
+  ++s_runs;
+}
+
+// Codes raised while a handler runs wait for it. tk_end_tex(FALSE) then takes
+// them in one at a time, the lowest first, each as the handler that goes on,
+// and returns 0 once none is left: the handler has ended, so that a code raised
+// afterwards starts a handler at once. The wait call that the handlers
+// interrupted returns after all of them.
+static void
+tk_end_tex_false_takes_in_pending_codes_lowest_first_and_ends_handler_when_none_is_left(
+    void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_slept = E_SYS;
+  s_log_count = 0;
+  for (UINT i = 0; i < LOG_SIZE; ++i) {
+    s_codes[i] = -1;
+    s_ended[i] = E_SYS;
+  }
+  s_log_when_slept = 0xdeadbeef;
+  s_raised_again = E_SYS;
+  s_log_after_raised_again = 0xdeadbeef;
+  const ID id =
+      create_dormant_task(sleep_with_handler_that_takes_in_codes, TA_RNG1);
+  // The task outranks the case, so it sleeps when tk_sta_tsk() returns.
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+
+  const ER raised_7 = tk_ras_tex(id, 7);
+  // The task runs ahead of the case: the handler of code 7 starts and waits.
+  const ER woken = tk_wup_tsk(id);
+  const UINT runs_while_it_waits = s_log_count;
+  const ER raised_3 = tk_ras_tex(id, 3);
+  const ER raised_5 = tk_ras_tex(id, 5);
+  T_RTEX held = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  const ER referred = tk_ref_tex(id, &held);
+  const BOOL done = TEST_WAIT_UNTIL(s_runs == 1, DELAY_MS * 20);
+
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL(E_OK, raised_7);
+  TEST_ASSERT_EQUAL(E_OK, woken);
+  TEST_ASSERT_EQUAL_UINT(1, runs_while_it_waits);
+  TEST_ASSERT_EQUAL(E_OK, raised_3);
+  TEST_ASSERT_EQUAL(E_OK, raised_5);
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_EQUAL_HEX32(CODE_3 | CODE_5, held.pendtex);
+  TEST_ASSERT_TRUE_MESSAGE(done, "the task did not end");
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL(E_OK, s_slept);
+  TEST_ASSERT_EQUAL_UINT(3, s_log_when_slept);
+  TEST_ASSERT_EQUAL(E_OK, s_raised_again);
+  TEST_ASSERT_EQUAL_UINT(4, s_log_after_raised_again);
+  TEST_ASSERT_EQUAL_UINT(4, s_log_count);
+  TEST_ASSERT_EQUAL_INT(7, s_codes[0]);
+  TEST_ASSERT_EQUAL_INT(3, s_codes[1]);
+  TEST_ASSERT_EQUAL_INT(5, s_codes[2]);
+  TEST_ASSERT_EQUAL_INT(5, s_codes[3]);
+  TEST_ASSERT_EQUAL_INT(3, s_ended[0]);
+  TEST_ASSERT_EQUAL_INT(5, s_ended[1]);
+  TEST_ASSERT_EQUAL_INT(0, s_ended[2]);
+  TEST_ASSERT_EQUAL_INT(0, s_ended[3]);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
 // tk_def_tex() refuses a task made with TA_RNG0, and a task made with any
 // other level may have a handler.
 static void
@@ -422,6 +543,8 @@ static const test_case_t s_cases[] = {
     CASE(tk_ras_tex_on_calling_task_runs_handler_before_it_returns),
     CASE(
         task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns),
+    CASE(
+        tk_end_tex_false_takes_in_pending_codes_lowest_first_and_ends_handler_when_none_is_left),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
     CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
     CASE(
