@@ -52,9 +52,9 @@ static const struct {
 };
 
 // The four contexts of a call: a task, a task inside DI(), an ISR, and an ISR
-// that has turned interrupts on again. A call that cares whether dispatch is
-// disabled runs in the four again with tk_dis_dsp() called first: the contexts
-// 4 to 7.
+// that has turned interrupts on again. A call whose result with dispatch
+// disabled is part of its contract runs in the four again with tk_dis_dsp()
+// called first: the contexts 4 to 7.
 static BOOL context_interrupts_off(UINT context) { return (context & 1) != 0; }
 static BOOL context_in_isr(UINT context) { return (context & 2) != 0; }
 static BOOL context_dispatch_disabled(UINT context) {
