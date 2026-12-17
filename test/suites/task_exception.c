@@ -7,13 +7,13 @@
 // Task exception handlers on the target: the codes as bits of a 32-bit UINT,
 // the codes raised for a task that sleeps, the handler that starts in a task
 // that raises a code on itself and in one that wakes up, the codes that
-// tk_end_tex() takes in, what a task that ends by tk_ext_tsk() keeps of its
-// handler, the refusal of a task made with TA_RNG0, and the calls from an alarm
-// handler, which the real timer trap runs in the task-independent portion. The
-// PC cannot check the start of a handler or the end of a task: its fake
-// schedule() never runs a task on. The order of the checks, the states and the
-// table entries are checked on the PC (test/host/test_task_exception.c). Every
-// case ends the tasks it made.
+// tk_end_tex() takes in, code 0 that starts over another handler, what a task
+// that ends by tk_ext_tsk() keeps of its handler, the refusal of a task made
+// with TA_RNG0, and the calls from an alarm handler, which the real timer trap
+// runs in the task-independent portion. The PC cannot check the start of a
+// handler or the end of a task: its fake schedule() never runs a task on. The
+// order of the checks, the states and the table entries are checked on the PC
+// (test/host/test_task_exception.c). Every case ends the tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -347,6 +347,15 @@ static volatile UINT s_log_count;
 static volatile INT s_codes[LOG_SIZE];
 static volatile INT s_ended[LOG_SIZE];
 
+// Puts values in the log that the handlers must overwrite.
+static void reset_log(void) {
+  s_log_count = 0;
+  for (UINT i = 0; i < LOG_SIZE; ++i) {
+    s_codes[i] = -1;
+    s_ended[i] = E_SYS;
+  }
+}
+
 // Handles the code, then takes in the next pending one with tk_end_tex(FALSE)
 // until none is left. The handler of code 7 waits first, so that the case can
 // raise the other codes while it runs.
@@ -399,11 +408,7 @@ tk_end_tex_false_takes_in_pending_codes_lowest_first_and_ends_handler_when_none_
   s_defined = E_SYS;
   s_enabled = E_SYS;
   s_slept = E_SYS;
-  s_log_count = 0;
-  for (UINT i = 0; i < LOG_SIZE; ++i) {
-    s_codes[i] = -1;
-    s_ended[i] = E_SYS;
-  }
+  reset_log();
   s_log_when_slept = 0xdeadbeef;
   s_raised_again = E_SYS;
   s_log_after_raised_again = 0xdeadbeef;
@@ -446,6 +451,79 @@ tk_end_tex_false_takes_in_pending_codes_lowest_first_and_ends_handler_when_none_
   TEST_ASSERT_EQUAL_INT(5, s_ended[1]);
   TEST_ASSERT_EQUAL_INT(0, s_ended[2]);
   TEST_ASSERT_EQUAL_INT(0, s_ended[3]);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
+static volatile ER s_raised_code_0;
+static volatile UINT s_reached;
+
+// The handler of code 2 raises code 0 on its own task. The handler of code 0
+// starts over it before that call returns, asks tk_end_tex() to end itself,
+// which it may not do, and ends the task. Neither handler returns.
+static void nest_handler_of_code_0(INT texcd) {
+  const UINT n = s_log_count;
+  s_codes[n] = texcd;
+  s_log_count = n + 1;
+  if (texcd == 2) {
+    s_raised_code_0 = tk_ras_tex(TSK_SELF, 0);
+    return;
+  }
+  s_ended[n] = tk_end_tex(FALSE);
+  tk_ext_tsk();
+}
+
+static CONST T_DTEX s_nesting = {.texatr = TA_HLNG,
+                                 .texhdr = (FP)nest_handler_of_code_0};
+
+// Raises code 2 on itself, which sets the handlers going. The task ends in the
+// handler of code 0, so it does not reach the end of its own code.
+static void raise_code_2_for_nested_handlers(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  s_defined = tk_def_tex(TSK_SELF, &s_nesting);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_0 | CODE_2);
+  (void)tk_ras_tex(TSK_SELF, 2);
+  ++s_reached;
+}
+
+// Code 0 starts over the handler of another code, though that handler has not
+// ended. In the handler of code 0 tk_end_tex() returns E_CTX, as that handler
+// ends only with the task. The handler of code 2 never gets back from raising
+// code 0. Both handlers go with the task, so that a task started again has
+// handlers again.
+static void code_0_starts_over_handler_and_its_handler_ends_the_task(void) {
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  reset_log();
+  s_raised_code_0 = E_SYS;
+  s_reached = 0;
+  const ID id = create_dormant_task(raise_code_2_for_nested_handlers, TA_RNG1);
+
+  // The task outranks the case, so it has ended when tk_sta_tsk() returns.
+  const ER started = tk_sta_tsk(id, 0);
+  T_RTSK ended;
+  const ER referred = tk_ref_tsk(id, &ended);
+  const UINT runs_in_first_run = s_log_count;
+  const ER started_again = tk_sta_tsk(id, 0);
+  const UINT runs_in_both_runs = s_log_count;
+
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL(E_OK, started);
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_EQUAL_HEX(TTS_DMT, ended.tskstat);
+  TEST_ASSERT_EQUAL_UINT(2, runs_in_first_run);
+  TEST_ASSERT_EQUAL(E_OK, started_again);
+  TEST_ASSERT_EQUAL_UINT(4, runs_in_both_runs);
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL_INT(2, s_codes[0]);
+  TEST_ASSERT_EQUAL_INT(0, s_codes[1]);
+  TEST_ASSERT_EQUAL_INT(2, s_codes[2]);
+  TEST_ASSERT_EQUAL_INT(0, s_codes[3]);
+  TEST_ASSERT_EQUAL(E_CTX, s_ended[1]);
+  TEST_ASSERT_EQUAL(E_CTX, s_ended[3]);
+  TEST_ASSERT_EQUAL(E_SYS, s_raised_code_0);
+  TEST_ASSERT_EQUAL_UINT(0, s_reached);
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
@@ -545,6 +623,7 @@ static const test_case_t s_cases[] = {
         task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns),
     CASE(
         tk_end_tex_false_takes_in_pending_codes_lowest_first_and_ends_handler_when_none_is_left),
+    CASE(code_0_starts_over_handler_and_its_handler_ends_the_task),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
     CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
     CASE(
