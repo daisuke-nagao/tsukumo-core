@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SUBSYSTEM` and
+  `TK_SUPPORT_SSYEVENT` true. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
+  from 1 to `CFN_MAX_SSYPRI` (16), and removes it when the packet is NULL. `tk_evt_ssy` calls the event function of a
+  subsystem in the calling task, and with ssid 0 calls every subsystem by priority, the highest first for an odd event
+  type and the lowest first for an even one. While a task is in an event function, `tk_ref_sys` reports `TSS_QTSK`, and
+  task exceptions raised for the task wait until the outermost `tk_evt_ssy` call returns. The kernel has no extended
+  SVC entry, so it keeps `svchdr` and `breakfn` and never calls them (see [subsystems](docs/kernel/behavior.md#subsystems))
 - Add `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ras_tex`, `tk_end_tex`, `tk_ref_tex`, `T_DTEX` and `T_RTEX`, and
   declare `TK_SUPPORT_TASKEXCEPTION` true. A task can have a handler `texhdr(texcd)` for task exceptions with the codes
   0 to 31, where 0 is the most urgent. The handler runs in the task when a code is enabled and raised: before

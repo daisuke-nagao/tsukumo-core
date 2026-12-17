@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-101 provided APIs against the official
+104 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 85 | 113 |
+| μT-Kernel/OS | 88 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 101 | 236 |
+| Total | 104 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -59,7 +59,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_cre_sem` - Create semaphore
 * [x] `tk_cre_tsk` - Create task
 * [x] `tk_def_int` - Define interrupt handler
-* [ ] `tk_def_ssy` - Define subsystem
+* [x] `tk_def_ssy` - Define subsystem
 * [x] `tk_def_tex` - Define task exception handler
 * [x] `tk_del_alm` - Delete alarm handler
 * [x] `tk_del_cyc` - Delete cyclic handler
@@ -80,7 +80,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_ena_tex` - Enable task exception
 * [x] `tk_ena_wai` - Enable task wait state
 * [x] `tk_end_tex` - End task exception handler
-* [ ] `tk_evt_ssy` - Call event processing function
+* [x] `tk_evt_ssy` - Call event processing function
 * [x] `tk_exd_tsk` - Exit and delete self-task
 * [x] `tk_ext_tsk` - Exit self-task
 * [x] `tk_frsm_tsk` - Force resume task in forced wait state
@@ -115,7 +115,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_ref_mpl` - Refer variable-size memory pool state
 * [x] `tk_ref_mtx` - Refer mutex state
 * [x] `tk_ref_sem` - Refer semaphore state
-* [ ] `tk_ref_ssy` - Refer subsystem definition information
+* [x] `tk_ref_ssy` - Refer subsystem definition information
 * [x] `tk_ref_sys` - Refer system state
 * [x] `tk_ref_tex` - Refer task exception state
 * [x] `tk_ref_tsk` - Refer task state
@@ -476,6 +476,16 @@ task with a handler needs more stack than one without. The debugger support API
 `td_ref_tex` is not provided. The rules are in
 [task exceptions](behavior.md#task-exceptions) and
 [task stacks](behavior.md#task-stacks).
+
+## Subsystems
+
+The kernel provides the three subsystem APIs `tk_def_ssy`, `tk_ref_ssy` and
+`tk_evt_ssy`, and `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are true.
+A subsystem ID is 1 to `CFN_MAX_SSYID` (16) and a subsystem priority is 1 to
+`CFN_MAX_SSYPRI` (16). The kernel has no extended SVC entry, so it keeps the
+`svchdr` and `breakfn` of a definition and never calls them. The debugger
+support APIs `td_lst_ssy` and `td_ref_ssy` are not provided. The rules are in
+[subsystems](behavior.md#subsystems).
 
 ## TSK_SELF
 

@@ -635,6 +635,61 @@ returns without `tk_end_tex`; the loss of the handler with `tk_ext_tsk`;
 The `minimal-app-symbols` tests check that an application that does not call
 these functions does not link the module.
 
+## Subsystems
+
+A subsystem is a set of functions that middleware registers under a subsystem
+ID. `tk_def_ssy` defines one, `tk_ref_ssy` reads its priority and `tk_evt_ssy`
+calls its event function. `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are
+true. The kernel keeps the definitions in a static table of `CFN_MAX_SSYID`
+(16) entries, so it needs no initialization and `tk_def_ssy` never returns
+`E_NOMEM`. A subsystem ID is 1 to `CFN_MAX_SSYID`; the specification reserves
+1 to 9 for μT-Kernel, which uses none, so they can be defined. A priority is 1
+to `CFN_MAX_SSYPRI` (16), and a smaller number is a higher priority.
+
+`tk_def_ssy` keeps the priority and the addresses `svchdr`, `breakfn` and
+`eventfn`, and checks none of the addresses, so a subsystem may have none.
+The kernel has no extended SVC entry, so it never calls `svchdr` or
+`breakfn`. A NULL packet removes the definition, and the ID can be defined
+again. The checks run in this order: the ID (`E_ID`); for a packet, `ssyatr`
+(`E_RSATR`, as 0 is the only value) and `ssypri` (`E_PAR`); the context (`E_CTX`
+for an interrupt handler and before the first task; interrupts disabled are
+allowed); and the state (`E_OBJ` for a defined ID, `E_NOEXS` when a NULL packet
+names an undefined one). `tk_ref_ssy` checks the ID, a NULL packet (`E_PAR`),
+the context and the state in that order, and writes nothing when it refuses.
+
+`tk_evt_ssy` calls the event function `ER eventfn(INT evttyp, INT info)` in the
+calling task, and returns what it returns. A subsystem without an event
+function is not an error. The function runs outside the kernel's critical
+section with interrupts as the caller had them, and may call the kernel,
+`tk_def_ssy` on its own subsystem included. `tk_evt_ssy` checks the ID
+(`E_ID`; 0 names every subsystem), then the context (`E_CTX` for an interrupt
+handler, before the first task and while dispatch is disabled; interrupts
+disabled are allowed), then that the subsystem is defined (`E_NOEXS`, for a
+nonzero ID). A refusal calls nothing.
+
+With ssid 0 the kernel calls the event function of every defined subsystem:
+from the highest priority down for an odd `evttyp`, from the lowest up for an
+even one. The specification leaves the order of equal priorities open; the
+kernel calls the smaller ID first. The kernel reads the table again before each
+call, so a subsystem that an earlier function removed is not called. An error
+from a function does not stop the calls, and `tk_evt_ssy` returns the first
+error in the order of the calls. With no subsystem defined it returns `E_OK`.
+
+While a task is in an event function it is in the quasi-task part: `tk_ref_sys`
+adds `TSS_QTSK` to `sysstat`, and the TCB field `qtskcnt` counts the calls of
+the task that have not returned, so a call from inside a function nests. A task
+exception raised for the task in that time, code 0 included, waits in
+`pendtex`. When the outermost call returns and a code is pending, the kernel
+asks for the dispatch trap, and the handler starts before `tk_evt_ssy` returns
+to its caller. A task that becomes dormant while in a function loses the count.
+
+The `subsystem` QEMU suite checks the caller and `TSS_QTSK`, the order for ssid
+0 and the handler of a code that the task raises on itself or that another task
+raises while it sleeps in the function; the PC tests check the order of the
+checks, the table and the dispatch request. The `minimal-app-symbols` tests
+check that an application that does not call these functions does not link the
+module.
+
 ## Referring to a task with tk_ref_tsk
 
 `tk_ref_tsk` fills a `T_RTSK` packet with the state of a task. It is not a wait
