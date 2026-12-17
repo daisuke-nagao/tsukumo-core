@@ -7,13 +7,14 @@
 // Task exception handlers on the target: the codes as bits of a 32-bit UINT,
 // the codes raised for a task that sleeps, the handler that starts in a task
 // that raises a code on itself and in one that wakes up, the codes that
-// tk_end_tex() takes in, code 0 that starts over another handler, what a task
-// that ends by tk_ext_tsk() keeps of its handler, the refusal of a task made
-// with TA_RNG0, and the calls from an alarm handler, which the real timer trap
-// runs in the task-independent portion. The PC cannot check the start of a
-// handler or the end of a task: its fake schedule() never runs a task on. The
-// order of the checks, the states and the table entries are checked on the PC
-// (test/host/test_task_exception.c). Every case ends the tasks it made.
+// tk_end_tex() takes in or leaves pending, code 0 that starts over another
+// handler, what a task that ends by tk_ext_tsk() keeps of its handler, the
+// refusal of a task made with TA_RNG0, and the calls from an alarm handler,
+// which the real timer trap runs in the task-independent portion. The PC cannot
+// check the start of a handler or the end of a task: its fake schedule() never
+// runs a task on. The order of the checks, the states and the table entries are
+// checked on the PC (test/host/test_task_exception.c). Every case ends the
+// tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -527,6 +528,96 @@ static void code_0_starts_over_handler_and_its_handler_ends_the_task(void) {
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+static volatile ER s_raised_code_3;
+static volatile ER s_dispatch_disabled;
+static volatile ER s_dispatch_enabled;
+static volatile UINT s_log_when_end_returned;
+static volatile ER s_referred_system;
+static volatile UINT s_state_in_handler_of_code_3;
+
+// The handler of code 7 raises code 3 on its own task, which waits for it, and
+// then ends itself by tk_end_tex(TRUE) with dispatch disabled. The handler of
+// code 3 starts before that call returns, and records the state of the system.
+static void end_handler_with_dispatch_disabled(INT texcd) {
+  const UINT n = s_log_count;
+  s_codes[n] = texcd;
+  s_log_count = n + 1;
+  if (texcd == 7) {
+    s_raised_code_3 = tk_ras_tex(TSK_SELF, 3);
+    s_dispatch_disabled = tk_dis_dsp();
+    s_ended[n] = tk_end_tex(TRUE);
+    s_log_when_end_returned = s_log_count;
+    s_dispatch_enabled = tk_ena_dsp();
+    return;
+  }
+  T_RSYS rsys = {.sysstat = 0xdeadbeef};
+  s_referred_system = tk_ref_sys(&rsys);
+  s_state_in_handler_of_code_3 = rsys.sysstat;
+  s_ended[n] = tk_end_tex(FALSE);
+}
+
+static CONST T_DTEX s_ending_with_dispatch_disabled = {
+    .texatr = TA_HLNG, .texhdr = (FP)end_handler_with_dispatch_disabled};
+
+static void sleep_with_handler_that_ends_with_dispatch_disabled(INT stacd,
+                                                                void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  s_defined = tk_def_tex(TSK_SELF, &s_ending_with_dispatch_disabled);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_3 | CODE_7);
+  s_slept = tk_slp_tsk(TMO_FEVR);
+  s_log_when_slept = s_log_count;
+  ++s_runs;
+}
+
+// A task with dispatch disabled still runs, so its handlers start. The pending
+// code that tk_end_tex(TRUE) leaves starts a handler before the call returns,
+// and that handler runs with dispatch still disabled.
+static void
+tk_end_tex_true_with_dispatch_disabled_starts_pending_handler_before_it_returns(
+    void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_slept = E_SYS;
+  reset_log();
+  s_log_when_slept = 0xdeadbeef;
+  s_raised_code_3 = E_SYS;
+  s_dispatch_disabled = E_SYS;
+  s_dispatch_enabled = E_SYS;
+  s_log_when_end_returned = 0xdeadbeef;
+  s_referred_system = E_SYS;
+  s_state_in_handler_of_code_3 = 0xdeadbeef;
+  const ID id = create_dormant_task(
+      sleep_with_handler_that_ends_with_dispatch_disabled, TA_RNG1);
+  // The task outranks the case, so it sleeps when tk_sta_tsk() returns.
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+
+  const ER raised = tk_ras_tex(id, 7);
+  // The task outranks the case, so it has ended when tk_wup_tsk() returns.
+  const ER woken = tk_wup_tsk(id);
+
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL(E_OK, raised);
+  TEST_ASSERT_EQUAL(E_OK, woken);
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL(E_OK, s_raised_code_3);
+  TEST_ASSERT_EQUAL(E_OK, s_dispatch_disabled);
+  TEST_ASSERT_EQUAL_UINT(2, s_log_count);
+  TEST_ASSERT_EQUAL_INT(7, s_codes[0]);
+  TEST_ASSERT_EQUAL_INT(3, s_codes[1]);
+  TEST_ASSERT_EQUAL_INT(3, s_ended[0]);
+  TEST_ASSERT_EQUAL_INT(0, s_ended[1]);
+  TEST_ASSERT_EQUAL_UINT(2, s_log_when_end_returned);
+  TEST_ASSERT_EQUAL(E_OK, s_referred_system);
+  TEST_ASSERT_EQUAL_HEX(TSS_DDSP, s_state_in_handler_of_code_3);
+  TEST_ASSERT_EQUAL(E_OK, s_dispatch_enabled);
+  TEST_ASSERT_EQUAL(E_OK, s_slept);
+  TEST_ASSERT_EQUAL_UINT(2, s_log_when_slept);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
 // tk_def_tex() refuses a task made with TA_RNG0, and a task made with any
 // other level may have a handler.
 static void
@@ -624,6 +715,8 @@ static const test_case_t s_cases[] = {
     CASE(
         tk_end_tex_false_takes_in_pending_codes_lowest_first_and_ends_handler_when_none_is_left),
     CASE(code_0_starts_over_handler_and_its_handler_ends_the_task),
+    CASE(
+        tk_end_tex_true_with_dispatch_disabled_starts_pending_handler_before_it_returns),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
     CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
     CASE(
