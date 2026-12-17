@@ -98,6 +98,18 @@ preempts the task. The size check leaves room for the initial frame and some
 stack space. Choose the runtime capacity for your task rather than relying on
 the 2048-byte example below.
 
+A task that has a [task exception handler](#task-exceptions) needs more. The
+handler can start wherever an interrupt can preempt the task. Below the
+128-byte frame of that interrupt, the kernel puts a record of 48 bytes and a
+frame of 128 bytes that enters the handler, and the entry routine `tkmc_tex_run`
+has a frame of its own (32 bytes in the `debug` preset). So the deepest use of
+the task grows by the frame of the interrupt, those 176 bytes, the frame of
+`tkmc_tex_run` and the deepest use of the handler, and the 128 bytes for an
+interrupt inside the handler go below that. A handler that has
+started and not returned stays on the stack: the handler of code 0 over another
+handler, and the handler that `tk_end_tex(TRUE)` starts with codes pending, each
+add the same again.
+
 This example creates one task on its dedicated static buffer; give each other
 task its own buffer as well:
 
@@ -506,6 +518,107 @@ alarm handler, when it times out and when `tk_rel_wai` releases it; a released
 task that was suspended stays suspended; a restart clears the events). The
 `wait-context` and `wait-disable` suites include `tk_wai_tev`.
 
+## Task exceptions
+
+A task can have a task exception handler, a function `void texhdr(INT texcd)`
+that runs in the task when one of its task exceptions is raised. An exception
+has a code from 0 to 31, and code 0 is the most urgent. Code n is bit n of
+`texptn` of `tk_ena_tex` and `tk_dis_tex`, of `texmask` and `pendtex` of
+`tk_ref_tex` and of `texmask` of `tk_ref_tsk`; `tk_ras_tex` takes the number n.
+The handler of a code starts when the task has a handler (`tk_def_tex`), has
+enabled the code (`tk_ena_tex`) and the code is raised (`tk_ras_tex`).
+`TK_SUPPORT_TASKEXCEPTION` is true.
+
+`tk_def_tex` defines the handler of a task, replaces it, or removes it when the
+packet is NULL. A new task has no handler and no enabled code. Each of the three
+changes disables every code and drops the codes that were raised and not yet
+handled. A task that ends, by `tk_ext_tsk`, `tk_exd_tsk` or `tk_ter_tsk`, loses
+its handler, its enabled codes and its raised codes. A dormant task may be given
+a handler and may have codes enabled, and `tk_sta_tsk` leaves them. `texatr` is
+`TA_HLNG` or `TA_ASM`, and the kernel calls the handler as a C function for
+both; any other bit is `E_RSATR`.
+
+The specification does not let a task made with `TA_RNG0` have a handler
+(`E_OBJ`, also when the call removes one). The kernel runs the four protection
+levels alike, so the rule only tells which tasks may have a handler: those made
+with `TA_RNG1` to `TA_RNG3`. `TA_RNG0` is 0, so a task created without a
+protection level is a `TA_RNG0` task.
+
+Each call checks its errors in this order, and a refusal changes nothing:
+
+| Call | Errors |
+| --- | --- |
+| `tk_def_tex` | `E_ID`; `E_RSATR` for `texatr`; `E_PAR` for a NULL `texhdr`; `E_CTX` in an ISR; `E_NOEXS`; `E_OBJ` for a `TA_RNG0` task |
+| `tk_ena_tex`, `tk_dis_tex` | `E_ID`; `E_CTX` in an ISR; `E_NOEXS` for a task that does not exist and for one without a handler |
+| `tk_ref_tex` | `E_ID`; `E_PAR` for a NULL packet; `E_CTX` in an ISR; `E_NOEXS`. A task without a handler gets `E_OK` and 0 in both fields. |
+| `tk_ras_tex` | `E_ID`; `E_PAR` for a code outside 0 to 31; `E_CTX`; `E_NOEXS`; `E_OBJ` for a dormant task; `E_NOEXS` for a task without a handler |
+| `tk_end_tex` | `E_CTX` |
+
+`TSK_SELF` names the calling task in the five calls that take a task ID, and is
+`E_ID` from an ISR or before the first task (see
+[TSK_SELF](API_Support_Status.md#tsk_self)). The specification marks the
+task-independent portion × for all six calls, so an ISR gets `E_CTX`. A task may
+call `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex` and `tk_end_tex`
+with interrupts or dispatch disabled. The specification also refuses
+`tk_ras_tex` with dispatch disabled, and this kernel adds the cases of the
+[wait calls](#context-rules-for-wait-calls): `tk_ras_tex` returns `E_CTX` with
+interrupts disabled and before the first task as well.
+
+`tk_ras_tex` raises a code. A code that the task has enabled becomes pending,
+and `pendtex` of `tk_ref_tex` shows it until the handler starts; a second raise
+of a pending code is the same request. A code that the task has not enabled is
+ignored: nothing is kept, and the call returns `E_OK`. The raise does not end
+the wait of a task that waits. `tk_dis_tex` drops the pending codes it
+disables, and enabling a code again does not bring them back.
+
+The handler starts when the task is about to run, and runs in the task, on its
+stack. A task that raises a code on itself runs the handler before `tk_ras_tex`
+returns. A task that waits runs it when its wait has ended, before the wait call
+returns, and the call still returns what its wait produced (the error code, and
+the flag pattern, message or block): the kernel keeps that result while the
+handler runs, so a wait inside the handler does not change it. When the handler
+returns, the task goes on at the point where it was interrupted, with the
+registers it had.
+
+A handler has not ended until `tk_end_tex` ends it. Returning from the handler,
+or leaving it with `longjmp`, takes the task back without ending it. While a
+handler has not ended, the other raised codes stay pending, except code 0: its
+handler starts over the handler of another code. The handler of code 0 does not
+end, and must call `tk_ext_tsk` or `tk_exd_tsk`. While it has not ended, a raise
+of code 0 is ignored and returns `E_OK`. A handler that has not ended ends with
+its task.
+
+`tk_end_tex(enatex)` returns the pending code of the highest priority, which is
+the lowest number, or 0 when none is pending. With `enatex` FALSE and a code
+pending, the handler does not end: the code leaves `pendtex`, and the caller
+goes on as the handler of that code, as in the loop that the specification
+shows. In every other case the handler has ended. With `enatex` TRUE the pending
+codes stay, and the handler of the lowest one starts before the call returns, or
+when the caller enables interrupts if it has disabled them. That handler starts
+on the stack that the ended one still uses, so a handler that has several codes
+to take in should call `tk_end_tex(FALSE)` in a loop. The call works with
+interrupts and dispatch disabled and leaves them as they were. With dispatch
+disabled, the handler that it starts runs with dispatch disabled too. It
+returns `E_CTX` in an ISR, before the first task, when no handler has started or
+the last one has ended, and in the handler of code 0. The specification leaves
+the detection of the last two to the implementation.
+
+A task that has a handler needs more stack (see [task stacks](#task-stacks)).
+
+Tests: `test/host/test_task_exception.c` on the PC (the order of the checks of
+each call in each context, `TSK_SELF`, what each call does to `texmask` and
+`pendtex`, the loss of the handler when a task ends, the codes that may start
+over a handler that has not ended, the record and the frame that start a
+handler, and what `tk_end_tex` returns and leaves), and the `task-exception`
+QEMU suite (a handler that starts before `tk_ras_tex` returns, after a wait and
+after a preemption, with 23 registers of the task kept; a wait that a handler
+interrupts and a wait inside the handler; `tk_end_tex(FALSE)` in a loop, taking
+the codes in lowest first; code 0 over another handler; `tk_end_tex(TRUE)` with
+dispatch disabled; a handler that returns without `tk_end_tex`; the loss of the
+handler with `tk_ext_tsk`; `TA_RNG0` refused and `TA_RNG3` accepted; and the
+calls from an alarm handler). The `minimal-app-symbols` tests check that an
+application that does not call these functions does not link the module.
+
 ## Referring to a task with tk_ref_tsk
 
 `tk_ref_tsk` fills a `T_RTSK` packet with the state of a task. It is not a wait
@@ -521,7 +634,7 @@ changes nothing.
 | `wupcnt` | The queued wake-up requests, 0 for a dormant task. |
 | `suscnt` | The forced-wait requests that `tk_rsm_tsk` has not undone, 0 unless the task is suspended (`TTS_SUS` or `TTS_WAS`). |
 | `waitmask` | The factors that `tk_dis_wai` has banned and `tk_ena_wai` has not lifted, also for a dormant task (see [disabling waits](#disabling-waits-with-tk_dis_wai)). |
-| `texmask` | Always 0: the kernel has no task exception. |
+| `texmask` | The task exceptions that `tk_ena_tex` has enabled and `tk_dis_tex` has not disabled, bit n for code n, 0 for a task without a handler (see [task exceptions](#task-exceptions)). |
 | `tskevent` | The task events that have occurred, bit n - 1 for event n, 0 for a dormant task (see [task events](#task-events)). |
 
 `tskid` is checked first (`E_ID`), then the packet (`E_PAR`), then whether the

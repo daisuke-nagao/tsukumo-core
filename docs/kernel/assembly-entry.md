@@ -25,7 +25,8 @@ stack-sizing requirements.
 Follow the RV32 ILP32 calling convention when calling C or kernel APIs.
 Keep `gp` and `tp` unchanged. The other initial general-register values are
 unspecified. Reserve stack space for the 128-byte trap frame as well as the
-task's own call frames.
+task's own call frames. A task that has a task exception handler needs more
+(see [Task stacks](behavior.md#task-stacks)).
 
 The routine may finish with `ret`, `tail tk_ext_tsk`, or `tail tk_exd_tsk`.
 Both `ret` and `tk_ext_tsk` leave a dormant task that can be restarted.
