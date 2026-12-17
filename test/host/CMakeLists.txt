@@ -129,8 +129,8 @@ add_test(NAME host-tests COMMAND host-tests)
 
 # kernel/sysconf.c again, built with a different limit for every object: the
 # default limits repeat, so host-tests cannot tell a name that reports the limit
-# of another object. The limits are all different and above 15, which
-# CFN_MAX_SSYPRI needs.
+# of another object. The limits are all different, and CFN_MAX_SSYPRI stays at
+# 16 or more as config.h requires.
 add_executable(sysconf-limits-test test_sysconf_limits.c
                                    ${PROJECT_SOURCE_DIR}/kernel/sysconf.c)
 target_link_libraries(sysconf-limits-test PRIVATE unity::framework)
