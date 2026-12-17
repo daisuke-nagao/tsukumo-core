@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the 20 microsecond forms of the OS calls and declare `TK_SUPPORT_USEC` true: `tk_slp_tsk_u`, `tk_dly_tsk_u`,
+  `tk_wai_sem_u`, `tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`, `tk_rcv_mbf_u`, `tk_loc_mtx_u`,
+  `tk_get_mpf_u`, `tk_get_mpl_u`, `tk_set_utc_u`, `tk_get_utc_u`, `tk_set_tim_u`, `tk_get_tim_u`, `tk_get_otm_u`,
+  `tk_cre_cyc_u`, `tk_ref_cyc_u`, `tk_sta_alm_u` and `tk_ref_alm_u`, with `T_CCYC_U`, `T_RCYC_U` and `T_RALM_U`. The tick
+  stays 10 ms, so a wait limit is rounded up to whole milliseconds and cut at `INT_MAX` ms (`UINT_MAX` ms for
+  `tk_dly_tsk_u`), the clock calls return the time as of the last tick and the nanoseconds since it in `ofs`, and
+  handlers are still called at a tick edge. `tk_cre_cyc_u` takes a cycle of at least 1000 µs. The clock in microseconds
+  stops at 2^63 − 1 µs. See [microsecond calls](docs/kernel/behavior.md#microsecond-calls)
 - Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SUBSYSTEM` and
   `TK_SUPPORT_SSYEVENT` true. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
   from 1 to `CFN_MAX_SSYPRI` (16), and removes it when the packet is NULL. `tk_evt_ssy` calls the event function of a
@@ -251,6 +259,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `tk_ref_cyc` and `tk_ref_alm` round the time left up to a whole millisecond, and cut it at `UINT_MAX`. `tk_ref_cyc`
+  used to keep only the low 32 bits
 - The kernel links the event flag, mailbox, semaphore, message buffer, mutex, cyclic handler and interrupt management
   modules (`event_flag.c`, `mailbox.c`, `semaphore.c`, `message_buffer.c`, `mutex.c`, `cyclic.c` and `intctl.c`) only
   when the application calls one of their APIs. `tkmc_start()` initializes a module only if it is linked, and the task

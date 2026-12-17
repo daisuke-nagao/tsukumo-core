@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-104 provided APIs against the official
+124 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 88 | 113 |
+| μT-Kernel/OS | 108 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 104 | 236 |
+| Total | 124 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -49,7 +49,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_clr_flg` - Clear event flag
 * [x] `tk_cre_alm` - Create alarm handler
 * [x] `tk_cre_cyc` - Create cyclic handler
-* [ ] `tk_cre_cyc_u` - Create cyclic handler (microsecond unit)
+* [x] `tk_cre_cyc_u` - Create cyclic handler (microsecond unit)
 * [x] `tk_cre_flg` - Create event flag
 * [x] `tk_cre_mbf` - Create message buffer
 * [x] `tk_cre_mbx` - Create mailbox
@@ -75,7 +75,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_dis_tex` - Disable task exception
 * [x] `tk_dis_wai` - Disable task wait state
 * [x] `tk_dly_tsk` - Delay task
-* [ ] `tk_dly_tsk_u` - Delay task (microsecond unit)
+* [x] `tk_dly_tsk_u` - Delay task (microsecond unit)
 * [x] `tk_ena_dsp` - Enable dispatch
 * [x] `tk_ena_tex` - Enable task exception
 * [x] `tk_ena_wai` - Enable task wait state
@@ -86,28 +86,28 @@ when reserved-attribute checking is enabled.
 * [x] `tk_frsm_tsk` - Force resume task in forced wait state
 * [ ] `tk_get_cpr` - Get coprocessor register
 * [x] `tk_get_mpf` - Acquire fixed-size memory block
-* [ ] `tk_get_mpf_u` - Acquire fixed-size memory block (microsecond unit)
+* [x] `tk_get_mpf_u` - Acquire fixed-size memory block (microsecond unit)
 * [x] `tk_get_mpl` - Acquire variable-size memory block
-* [ ] `tk_get_mpl_u` - Acquire variable-size memory block (microsecond unit)
+* [x] `tk_get_mpl_u` - Acquire variable-size memory block (microsecond unit)
 * [x] `tk_get_otm` - Refer system operating time
-* [ ] `tk_get_otm_u` - Refer system operating time (microsecond unit)
+* [x] `tk_get_otm_u` - Refer system operating time (microsecond unit)
 * [ ] `tk_get_reg` - Get task register
 * [x] `tk_get_tid` - Refer task ID of running task
 * [x] `tk_get_tim` - Refer system time (TRON expression)
-* [ ] `tk_get_tim_u` - Refer system time (TRON expression, microsecond unit)
+* [x] `tk_get_tim_u` - Refer system time (TRON expression, microsecond unit)
 * [x] `tk_get_utc` - Refer system time
-* [ ] `tk_get_utc_u` - Refer system time (microsecond unit)
+* [x] `tk_get_utc_u` - Refer system time (microsecond unit)
 * [x] `tk_loc_mtx` - Lock mutex
-* [ ] `tk_loc_mtx_u` - Lock mutex (microsecond unit)
+* [x] `tk_loc_mtx_u` - Lock mutex (microsecond unit)
 * [x] `tk_ras_tex` - Raise task exception
 * [x] `tk_rcv_mbf` - Receive from message buffer
-* [ ] `tk_rcv_mbf_u` - Receive from message buffer (microsecond unit)
+* [x] `tk_rcv_mbf_u` - Receive from message buffer (microsecond unit)
 * [x] `tk_rcv_mbx` - Receive from mailbox
-* [ ] `tk_rcv_mbx_u` - Receive from mailbox (microsecond unit)
+* [x] `tk_rcv_mbx_u` - Receive from mailbox (microsecond unit)
 * [x] `tk_ref_alm` - Refer alarm handler state
-* [ ] `tk_ref_alm_u` - Refer alarm handler state (microsecond unit)
+* [x] `tk_ref_alm_u` - Refer alarm handler state (microsecond unit)
 * [x] `tk_ref_cyc` - Refer cyclic handler state
-* [ ] `tk_ref_cyc_u` - Refer cyclic handler state (microsecond unit)
+* [x] `tk_ref_cyc_u` - Refer cyclic handler state (microsecond unit)
 * [x] `tk_ref_flg` - Refer event flag state
 * [x] `tk_ref_mbf` - Refer message buffer state
 * [x] `tk_ref_mbx` - Refer mailbox state
@@ -131,18 +131,18 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_set_pow` - Set power-saving mode
 * [ ] `tk_set_reg` - Set task register
 * [x] `tk_set_tim` - Set system time (TRON expression)
-* [ ] `tk_set_tim_u` - Set system time (TRON expression, microsecond unit)
+* [x] `tk_set_tim_u` - Set system time (TRON expression, microsecond unit)
 * [x] `tk_set_utc` - Set system time
-* [ ] `tk_set_utc_u` - Set system time (microsecond unit)
+* [x] `tk_set_utc_u` - Set system time (microsecond unit)
 * [x] `tk_sig_sem` - Return semaphore resource
 * [x] `tk_sig_tev` - Send task event
 * [x] `tk_slp_tsk` - Transition self-task to wakeup wait state
-* [ ] `tk_slp_tsk_u` - Transition self-task to wakeup wait state (microsecond unit)
+* [x] `tk_slp_tsk_u` - Transition self-task to wakeup wait state (microsecond unit)
 * [x] `tk_snd_mbf` - Send to message buffer
-* [ ] `tk_snd_mbf_u` - Send to message buffer (microsecond unit)
+* [x] `tk_snd_mbf_u` - Send to message buffer (microsecond unit)
 * [x] `tk_snd_mbx` - Send to mailbox
 * [x] `tk_sta_alm` - Start alarm handler
-* [ ] `tk_sta_alm_u` - Start alarm handler (microsecond unit)
+* [x] `tk_sta_alm_u` - Start alarm handler (microsecond unit)
 * [x] `tk_sta_cyc` - Start cyclic handler
 * [x] `tk_sta_tsk` - Start task
 * [x] `tk_stp_alm` - Stop alarm handler
@@ -151,11 +151,11 @@ when reserved-attribute checking is enabled.
 * [x] `tk_ter_tsk` - Force terminate other task
 * [x] `tk_unl_mtx` - Unlock mutex
 * [x] `tk_wai_flg` - Wait for event flag
-* [ ] `tk_wai_flg_u` - Wait for event flag (microsecond unit)
+* [x] `tk_wai_flg_u` - Wait for event flag (microsecond unit)
 * [x] `tk_wai_sem` - Acquire semaphore resource
-* [ ] `tk_wai_sem_u` - Acquire semaphore resource (microsecond unit)
+* [x] `tk_wai_sem_u` - Acquire semaphore resource (microsecond unit)
 * [x] `tk_wai_tev` - Wait for task event
-* [ ] `tk_wai_tev_u` - Wait for task event (microsecond unit)
+* [x] `tk_wai_tev_u` - Wait for task event (microsecond unit)
 * [x] `tk_wup_tsk` - Wake up other task
 
 ## μT-Kernel/DS API
@@ -394,13 +394,15 @@ nothing into the packet when it refuses.
 
 With `tk_ref_mbf`, the kernel provides all five message buffer APIs:
 `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` and `tk_ref_mbf`. The
-microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are not provided.
+microsecond forms `tk_snd_mbf_u` and `tk_rcv_mbf_u` are provided too (see
+[microsecond calls](#microsecond-calls)).
 
 ## Mutexes
 
 The kernel provides all five mutex APIs, `tk_cre_mtx`, `tk_del_mtx`,
 `tk_loc_mtx`, `tk_unl_mtx` and `tk_ref_mtx`; the microsecond form
-`tk_loc_mtx_u` is not provided. `tk_cre_mtx` accepts the four protocols of the
+`tk_loc_mtx_u` is provided too (see [microsecond calls](#microsecond-calls)).
+`tk_cre_mtx` accepts the four protocols of the
 specification, `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`, accepts
 `TA_NODISWAI` (see [disabling waits](#disabling-waits)) and returns `E_RSATR`
 for `TA_DSNAME`. `TA_CEILING` and `TA_INHERIT` change the priority of the
@@ -412,7 +414,8 @@ The kernel has `CFN_MAX_MTXID` (4) mutexes.
 
 The kernel provides all five fixed-size memory pool APIs, `tk_cre_mpf`,
 `tk_del_mpf`, `tk_get_mpf`, `tk_rel_mpf` and `tk_ref_mpf`; the microsecond form
-`tk_get_mpf_u` is not provided. `tk_cre_mpf` requires `TA_USERBUF` and returns
+`tk_get_mpf_u` is provided too (see [microsecond calls](#microsecond-calls)).
+`tk_cre_mpf` requires `TA_USERBUF` and returns
 `E_NOSPT` without it, because automatic buffer allocation is unavailable. It
 accepts `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` (see
 [disabling waits](#disabling-waits)) and `TA_RNG0` to `TA_RNG3`, and returns
@@ -430,7 +433,8 @@ The kernel has `CFN_MAX_MPFID` (8) pools.
 
 The kernel provides all five variable-size memory pool APIs, `tk_cre_mpl`,
 `tk_del_mpl`, `tk_get_mpl`, `tk_rel_mpl` and `tk_ref_mpl`; the microsecond form
-`tk_get_mpl_u` is not provided. `tk_cre_mpl` requires `TA_USERBUF` and returns
+`tk_get_mpl_u` is provided too (see [microsecond calls](#microsecond-calls)).
+`tk_cre_mpl` requires `TA_USERBUF` and returns
 `E_NOSPT` without it, because automatic buffer allocation is unavailable. It
 accepts `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` (see
 [disabling waits](#disabling-waits)) and `TA_RNG0` to `TA_RNG3`, and returns
@@ -463,8 +467,9 @@ kept in `waitmask` and does nothing else. The rules are in
 
 The kernel provides the task event APIs `tk_sig_tev` and `tk_wai_tev`, and
 `TK_SUPPORT_TASKEVENT` is true. `tk_ref_tsk` reports the events that have
-occurred in `tskevent`. The microsecond form `tk_wai_tev_u` is not provided.
-The rules are in [task events](behavior.md#task-events).
+occurred in `tskevent`. The microsecond form `tk_wai_tev_u` is provided too (see
+[microsecond calls](#microsecond-calls)). The rules are in
+[task events](behavior.md#task-events).
 
 ## Task exceptions
 
@@ -486,6 +491,36 @@ A subsystem ID is 1 to `CFN_MAX_SSYID` (16) and a subsystem priority is 1 to
 `svchdr` and `breakfn` of a definition and never calls them. The debugger
 support APIs `td_lst_ssy` and `td_ref_ssy` are not provided. The rules are in
 [subsystems](behavior.md#subsystems).
+
+## Microsecond calls
+
+The kernel provides the 20 microsecond forms of the OS calls, and
+`TK_SUPPORT_USEC` is true: `tk_slp_tsk_u`, `tk_dly_tsk_u`, `tk_wai_sem_u`,
+`tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`, `tk_rcv_mbf_u`,
+`tk_loc_mtx_u`, `tk_get_mpf_u`, `tk_get_mpl_u`, `tk_set_utc_u`, `tk_get_utc_u`,
+`tk_set_tim_u`, `tk_get_tim_u`, `tk_get_otm_u`, `tk_cre_cyc_u`, `tk_ref_cyc_u`,
+`tk_sta_alm_u` and `tk_ref_alm_u`. `TMO_U` and `SYSTIM_U` are signed 64-bit
+counts and `RELTIM_U` is an unsigned one, all of microseconds. Except for the
+points below, each call does what its millisecond form does, with the same
+errors in the same order. The rules are in
+[microsecond calls](behavior.md#microsecond-calls), and the differences from
+the specification in the
+[conformance review](spec-conformance-review.md#differences).
+
+The kernel tick stays 10 ms, so no call has a finer resolution than a tick:
+
+* A wait call turns the limit into milliseconds, rounding up, and waits as the
+  millisecond call does, so it ends no sooner than the limit. A limit above
+  `INT_MAX` ms (about 24.9 days), or above `UINT_MAX` ms (about 49.7 days) for
+  `tk_dly_tsk_u`, is cut to that. A `tmout_u` below `TMO_FEVR` is `E_PAR`.
+* `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return the clock in
+  microseconds as of the last tick, and write the nanoseconds since that tick
+  to `ofs`, which may be NULL. `tk_set_utc_u` and `tk_set_tim_u` keep the part
+  of the time below one millisecond, which only the microsecond calls read.
+  The clock stops at 2^63 − 1 µs; the millisecond clock goes on.
+* `tk_cre_cyc_u` takes a `cyctim_u` of 1000 µs to 2^63 − 1 µs and a `cycphs_u`
+  of 0 to 2^63 − 1 µs, and `tk_ref_cyc_u` and `tk_ref_alm_u` report the time
+  left in microseconds. Handlers are still called at a tick.
 
 ## TSK_SELF
 
