@@ -9,7 +9,7 @@
 #if defined(PUBLIC_DECLARATIONS_UMBRELLA)
 #include <tk/tkernel.h>
 
-_Static_assert(TK_SUPPORT_USEC == FALSE, "microsecond profile changed");
+_Static_assert(TK_SUPPORT_USEC == TRUE, "microsecond profile changed");
 _Static_assert(TK_SUPPORT_ASM == TRUE, "assembly support profile changed");
 _Static_assert(TK_SUPPORT_UTC == TRUE, "UNIX time profile changed");
 _Static_assert(TK_SUPPORT_TRONTIME == TRUE, "TRON time profile changed");
@@ -44,6 +44,8 @@ _Static_assert(_Generic(&tk_snd_mbf,
                "CONST must make the tk_snd_mbf() message const");
 _Static_assert(_Generic(&tk_cre_cyc, ID (*)(const T_CCYC *): 1, default: 0),
                "CONST must make the tk_cre_cyc() parameter const");
+_Static_assert(_Generic(&tk_cre_cyc_u, ID (*)(const T_CCYC_U *): 1, default: 0),
+               "CONST must make the tk_cre_cyc_u() parameter const");
 _Static_assert(_Generic(&tk_cre_alm, ID (*)(const T_CALM *): 1, default: 0),
                "CONST must make the tk_cre_alm() parameter const");
 _Static_assert(_Generic(&tk_def_tex, ER (*)(ID, const T_DTEX *): 1, default: 0),
@@ -71,6 +73,9 @@ _Static_assert(_Generic(&tk_snd_mbf,
                "disabled CONST must leave the tk_snd_mbf() message mutable");
 _Static_assert(_Generic(&tk_cre_cyc, ID (*)(T_CCYC *): 1, default: 0),
                "disabled CONST must leave the tk_cre_cyc() parameter mutable");
+_Static_assert(_Generic(&tk_cre_cyc_u, ID (*)(T_CCYC_U *): 1, default: 0),
+               "disabled CONST must leave the tk_cre_cyc_u() parameter "
+               "mutable");
 _Static_assert(_Generic(&tk_cre_alm, ID (*)(T_CALM *): 1, default: 0),
                "disabled CONST must leave the tk_cre_alm() parameter mutable");
 _Static_assert(_Generic(&tk_def_tex, ER (*)(ID, T_DTEX *): 1, default: 0),
@@ -275,6 +280,20 @@ _Static_assert(sizeof(T_RCYC) == 12 && offsetof(T_RCYC, exinf) == 0 &&
                    offsetof(T_RCYC, lfttim) == 4 &&
                    offsetof(T_RCYC, cycstat) == 8,
                "RV32 T_RCYC layout changed");
+_Static_assert(sizeof(T_CCYC_U) == 32 && offsetof(T_CCYC_U, exinf) == 0 &&
+                   offsetof(T_CCYC_U, cycatr) == 4 &&
+                   offsetof(T_CCYC_U, cychdr) == 8 &&
+                   offsetof(T_CCYC_U, cyctim_u) == 16 &&
+                   offsetof(T_CCYC_U, cycphs_u) == 24,
+               "RV32 T_CCYC_U layout changed");
+_Static_assert(sizeof(T_RCYC_U) == 24 && offsetof(T_RCYC_U, exinf) == 0 &&
+                   offsetof(T_RCYC_U, lfttim_u) == 8 &&
+                   offsetof(T_RCYC_U, cycstat) == 16,
+               "RV32 T_RCYC_U layout changed");
+_Static_assert(sizeof(T_RALM_U) == 24 && offsetof(T_RALM_U, exinf) == 0 &&
+                   offsetof(T_RALM_U, lfttim_u) == 8 &&
+                   offsetof(T_RALM_U, almstat) == 16,
+               "RV32 T_RALM_U layout changed");
 _Static_assert(sizeof(T_CALM) == 12 && offsetof(T_CALM, exinf) == 0 &&
                    offsetof(T_CALM, almatr) == 4 &&
                    offsetof(T_CALM, almhdr) == 8,
@@ -304,6 +323,54 @@ _Static_assert(_Generic(&tk_get_tim, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_tim() must take a mutable SYSTIM pointer");
 _Static_assert(_Generic(&tk_get_otm, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_otm() must take a mutable SYSTIM pointer");
+
+_Static_assert(_Generic(&tk_slp_tsk_u, ER (*)(TMO_U): 1, default: 0),
+               "tk_slp_tsk_u() must return ER and take a TMO_U");
+_Static_assert(_Generic(&tk_dly_tsk_u, ER (*)(RELTIM_U): 1, default: 0),
+               "tk_dly_tsk_u() must return ER and take a RELTIM_U");
+_Static_assert(_Generic(&tk_wai_tev_u, INT (*)(UINT, TMO_U): 1, default: 0),
+               "tk_wai_tev_u() must return INT and take a UINT and a TMO_U");
+_Static_assert(_Generic(&tk_wai_sem_u, ER (*)(ID, INT, TMO_U): 1, default: 0),
+               "tk_wai_sem_u() must return ER and take an ID, an INT and a "
+               "TMO_U");
+_Static_assert(_Generic(&tk_wai_flg_u,
+                   ER (*)(ID, UINT, UINT, UINT *, TMO_U): 1,
+                   default: 0),
+               "tk_wai_flg_u() must be tk_wai_flg() with a TMO_U");
+_Static_assert(_Generic(&tk_rcv_mbx_u,
+                   ER (*)(ID, T_MSG **, TMO_U): 1,
+                   default: 0),
+               "tk_rcv_mbx_u() must be tk_rcv_mbx() with a TMO_U");
+_Static_assert(_Generic(&tk_rcv_mbf_u,
+                   INT (*)(ID, void *, TMO_U): 1,
+                   default: 0),
+               "tk_rcv_mbf_u() must be tk_rcv_mbf() with a TMO_U");
+_Static_assert(_Generic(&tk_loc_mtx_u, ER (*)(ID, TMO_U): 1, default: 0),
+               "tk_loc_mtx_u() must be tk_loc_mtx() with a TMO_U");
+_Static_assert(_Generic(&tk_get_mpf_u,
+                   ER (*)(ID, void **, TMO_U): 1,
+                   default: 0),
+               "tk_get_mpf_u() must be tk_get_mpf() with a TMO_U");
+_Static_assert(_Generic(&tk_get_mpl_u,
+                   ER (*)(ID, SZ, void **, TMO_U): 1,
+                   default: 0),
+               "tk_get_mpl_u() must be tk_get_mpl() with a TMO_U");
+_Static_assert(_Generic(&tk_sta_alm_u, ER (*)(ID, RELTIM_U): 1, default: 0),
+               "tk_sta_alm_u() must be tk_sta_alm() with a RELTIM_U");
+_Static_assert(_Generic(&tk_ref_alm_u, ER (*)(ID, T_RALM_U *): 1, default: 0),
+               "tk_ref_alm_u() must take a mutable T_RALM_U");
+_Static_assert(_Generic(&tk_ref_cyc_u, ER (*)(ID, T_RCYC_U *): 1, default: 0),
+               "tk_ref_cyc_u() must take a mutable T_RCYC_U");
+_Static_assert(_Generic(&tk_set_utc_u, ER (*)(SYSTIM_U): 1, default: 0),
+               "tk_set_utc_u() must take a SYSTIM_U by value");
+_Static_assert(_Generic(&tk_set_tim_u, ER (*)(SYSTIM_U): 1, default: 0),
+               "tk_set_tim_u() must take a SYSTIM_U by value");
+_Static_assert(_Generic(&tk_get_utc_u, ER (*)(SYSTIM_U *, UW *): 1, default: 0),
+               "tk_get_utc_u() must take mutable tim_u and ofs pointers");
+_Static_assert(_Generic(&tk_get_tim_u, ER (*)(SYSTIM_U *, UW *): 1, default: 0),
+               "tk_get_tim_u() must take mutable tim_u and ofs pointers");
+_Static_assert(_Generic(&tk_get_otm_u, ER (*)(SYSTIM_U *, UW *): 1, default: 0),
+               "tk_get_otm_u() must take mutable tim_u and ofs pointers");
 _Static_assert(_Generic(&tk_ret_int, void (*)(void): 1, default: 0),
                "tk_ret_int must be a public nonreturning void API");
 _Static_assert(_Generic(&CheckInt, BOOL (*)(UINT): 1, default: 0),
@@ -331,6 +398,13 @@ _Static_assert(_Generic(((struct systim *)0)->lo, UW: 1, default: 0),
                "systim.lo must have type UW");
 _Static_assert(_Generic((SYSTIM){0}, struct systim: 1, default: 0),
                "SYSTIM must alias struct systim");
+
+_Static_assert(sizeof(TMO_U) == 8 && (TMO_U)-1 < 0,
+               "TMO_U must be signed 64-bit");
+_Static_assert(sizeof(RELTIM_U) == 8 && (RELTIM_U)-1 > 0,
+               "RELTIM_U must be unsigned 64-bit");
+_Static_assert(sizeof(SYSTIM_U) == 8 && (SYSTIM_U)-1 < 0,
+               "SYSTIM_U must be signed 64-bit");
 
 LOCAL int local_variable = 7;
 LOCAL int local_function(void) { return local_variable; }

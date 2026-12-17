@@ -139,7 +139,9 @@ extern ER tk_sta_tsk(ID tskid, INT stacd);
 extern ER tk_del_tsk(ID tskid);
 extern ER tk_ter_tsk(ID tskid);
 extern ER tk_dly_tsk(RELTIM dlytm);
+extern ER tk_dly_tsk_u(RELTIM_U dlytm_u);
 extern ER tk_slp_tsk(TMO tmout);
+extern ER tk_slp_tsk_u(TMO_U tmout_u);
 extern ER tk_rel_wai(ID tskid);
 extern ER tk_wup_tsk(ID tskid);
 extern INT tk_can_wup(ID tskid);
@@ -160,6 +162,7 @@ extern ER tk_ena_wai(ID tskid);
 // code.
 extern ER tk_sig_tev(ID tskid, INT tskevt);
 extern INT tk_wai_tev(UINT waiptn, TMO tmout);
+extern INT tk_wai_tev_u(UINT waiptn, TMO_U tmout_u);
 
 // What tk_ref_tsk returns.
 typedef struct T_RTSK {
@@ -279,6 +282,15 @@ extern ER tk_get_utc(SYSTIM *pk_tim);
 extern ER tk_get_tim(SYSTIM *pk_tim);
 extern ER tk_get_otm(SYSTIM *pk_tim);
 
+// The microsecond clock calls read and set the same clocks as the millisecond
+// ones. The clocks advance in ticks of 10 ms; ofs, if not NULL, is the ns since
+// the last tick edge.
+extern ER tk_set_utc_u(SYSTIM_U tim_u);
+extern ER tk_set_tim_u(SYSTIM_U tim_u);
+extern ER tk_get_utc_u(SYSTIM_U *tim_u, UW *ofs);
+extern ER tk_get_tim_u(SYSTIM_U *tim_u, UW *ofs);
+extern ER tk_get_otm_u(SYSTIM_U *tim_u, UW *ofs);
+
 #define TA_STA 0x00000002UL /* Start the cyclic handler when it is created */
 #define TA_PHS 0x00000004UL /* Keep the cyclic handler's phase on a start */
 
@@ -299,11 +311,27 @@ typedef struct T_RCYC {
   UINT cycstat;  /* Cyclic handler status */
 } T_RCYC;
 
+typedef struct T_CCYC_U {
+  void *exinf;       /* Extended information */
+  ATR cycatr;        /* Cyclic handler attribute */
+  FP cychdr;         /* Cyclic handler address */
+  RELTIM_U cyctim_u; /* Cycle time (us) */
+  RELTIM_U cycphs_u; /* Cycle phase (us) */
+} T_CCYC_U;
+
+typedef struct T_RCYC_U {
+  void *exinf;       /* Extended information */
+  RELTIM_U lfttim_u; /* Time left until the next activation (us) */
+  UINT cycstat;      /* Cyclic handler status */
+} T_RCYC_U;
+
 extern ID tk_cre_cyc(CONST T_CCYC *pk_ccyc);
+extern ID tk_cre_cyc_u(CONST T_CCYC_U *pk_ccyc_u);
 extern ER tk_del_cyc(ID cycid);
 extern ER tk_sta_cyc(ID cycid);
 extern ER tk_stp_cyc(ID cycid);
 extern ER tk_ref_cyc(ID cycid, T_RCYC *pk_rcyc);
+extern ER tk_ref_cyc_u(ID cycid, T_RCYC_U *pk_rcyc_u);
 
 typedef struct T_CALM {
   void *exinf; /* Extended information */
@@ -320,11 +348,19 @@ typedef struct T_RALM {
   UINT almstat;  /* Alarm handler status */
 } T_RALM;
 
+typedef struct T_RALM_U {
+  void *exinf;       /* Extended information */
+  RELTIM_U lfttim_u; /* Time left until the handler is called (us) */
+  UINT almstat;      /* Alarm handler status */
+} T_RALM_U;
+
 extern ID tk_cre_alm(CONST T_CALM *pk_calm);
 extern ER tk_del_alm(ID almid);
 extern ER tk_sta_alm(ID almid, RELTIM almtim);
+extern ER tk_sta_alm_u(ID almid, RELTIM_U almtim_u);
 extern ER tk_stp_alm(ID almid);
 extern ER tk_ref_alm(ID almid, T_RALM *pk_ralm);
+extern ER tk_ref_alm_u(ID almid, T_RALM_U *pk_ralm_u);
 
 typedef struct T_DINT {
   ATR intatr; /* Interrupt handler attribute */
@@ -357,6 +393,8 @@ extern ER tk_set_flg(ID flgid, UINT setptn);
 extern ER tk_clr_flg(ID flgid, UINT clrptn);
 extern ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
                      TMO tmout);
+extern ER tk_wai_flg_u(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
+                       TMO_U tmout_u);
 extern ER tk_ref_flg(ID flgid, T_RFLG *pk_rflg);
 
 typedef struct T_CSEM {
@@ -374,6 +412,7 @@ typedef struct T_RSEM {
 
 extern ID tk_cre_sem(CONST T_CSEM *pk_csem);
 extern ER tk_wai_sem(ID semid, INT cnt, TMO tmout);
+extern ER tk_wai_sem_u(ID semid, INT cnt, TMO_U tmout_u);
 extern ER tk_sig_sem(ID semid, INT cnt);
 extern ER tk_del_sem(ID semid);
 extern ER tk_ref_sem(ID semid, T_RSEM *pk_rsem);
@@ -411,6 +450,7 @@ extern ID tk_cre_mbx(CONST T_CMBX *pk_cmbx);
 extern ER tk_del_mbx(ID mbxid);
 extern ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg);
 extern ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout);
+extern ER tk_rcv_mbx_u(ID mbxid, T_MSG **ppk_msg, TMO_U tmout_u);
 extern ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx);
 
 // ceilpri is read only under TA_CEILING. The two low bits of mtxatr are the
@@ -425,6 +465,7 @@ typedef struct T_CMTX {
 extern ID tk_cre_mtx(CONST T_CMTX *pk_cmtx);
 extern ER tk_del_mtx(ID mtxid);
 extern ER tk_loc_mtx(ID mtxid, TMO tmout);
+extern ER tk_loc_mtx_u(ID mtxid, TMO_U tmout_u);
 extern ER tk_unl_mtx(ID mtxid);
 
 typedef struct T_RMTX {
@@ -455,7 +496,9 @@ typedef struct T_RMBF {
 extern ID tk_cre_mbf(CONST T_CMBF *pk_cmbf);
 extern ER tk_del_mbf(ID mbfid);
 extern ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout);
+extern ER tk_snd_mbf_u(ID mbfid, CONST void *msg, INT msgsz, TMO_U tmout_u);
 extern INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout);
+extern INT tk_rcv_mbf_u(ID mbfid, void *msg, TMO_U tmout_u);
 extern ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf);
 
 // The pool is the caller's buffer, which TA_USERBUF in mpfatr says (without it
@@ -483,6 +526,7 @@ typedef struct T_RMPF {
 extern ID tk_cre_mpf(CONST T_CMPF *pk_cmpf);
 extern ER tk_del_mpf(ID mpfid);
 extern ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout);
+extern ER tk_get_mpf_u(ID mpfid, void **p_blf, TMO_U tmout_u);
 extern ER tk_rel_mpf(ID mpfid, void *blf);
 extern ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf);
 
@@ -511,6 +555,7 @@ typedef struct T_RMPL {
 extern ID tk_cre_mpl(CONST T_CMPL *pk_cmpl);
 extern ER tk_del_mpl(ID mplid);
 extern ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout);
+extern ER tk_get_mpl_u(ID mplid, SZ blksz, void **p_blk, TMO_U tmout_u);
 extern ER tk_rel_mpl(ID mplid, void *blk);
 extern ER tk_ref_mpl(ID mplid, T_RMPL *pk_rmpl);
 

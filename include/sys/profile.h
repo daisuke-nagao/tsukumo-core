@@ -39,7 +39,7 @@
 
 /* Supporting 64-bit and 16-bit CPUs */
 #define TK_HAS_DOUBLEWORD TRUE /* Support of 64-bit data types (D, UD, VD) */
-#define TK_SUPPORT_USEC FALSE  /* Support of microsecond */
+#define TK_SUPPORT_USEC TRUE   /* Support of microsecond */
 #define TK_SUPPORT_LARGEDEV                                                    \
   FALSE /* Support of large mass-storage device (64-bit) */
 #define TK_SUPPORT_SERCD TRUE /* Support of sub error code */
