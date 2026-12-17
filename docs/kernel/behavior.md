@@ -1547,6 +1547,47 @@ four times, 4 three times), so `test/host/test_sysconf_limits.c` builds
 QEMU suite checks the values on the target, the tick and a call in an alarm
 handler.
 
+## Fast locks
+
+A fast lock excludes tasks that rarely wait. `CreateLock()` and `CreateMLock()`
+take a semaphore or an event flag of the system, so the limits `CFN_MAX_SEMID`
+and `CFN_MAX_FLGID` bound the locks, and a full table is `E_LIMIT`. The caller
+owns the control block (`FastLock` or `FastMLock`) and must not touch its
+members. A lock is free after it is created. The kernel links the calls only
+when a program uses them, and a program that uses only `FastLock` does not
+link the event flag code.
+
+- `Lock()` adds 1 to a count and enters the kernel only if the lock was held.
+  It then waits on the semaphore, with no time limit and in the order of task
+  priority. `Unlock()` signals the semaphore if a task waits or is about to,
+  so a task that was woken has the lock. Any task may call `Unlock()`.
+- `Lock()` has no error return. If its wait fails, because `tk_rel_wai()`
+  released the task or `DeleteLock()` deleted the lock, `Lock()` returns
+  without the lock, and its count stays in the control block. A `Lock()` that
+  finds the lock free calls no wait and works in every context.
+- A multi-lock has one lock for each bit of `UINT`, the numbers 0 to 31. The
+  numbers are independent, and the tasks that wait for one number queue in the
+  order of task priority. `MLock()` returns `E_OK` when it holds the number.
+  `MLockTmo()` and `MLockTmo_u()` return `E_TMOUT` no earlier than the time
+  limit; the limit is in ms or in µs, and `TMO_POL` does not wait.
+- A woken task takes its number again, because another task can take it
+  first. If that happens, the task waits again with the whole time limit, so a
+  wait can last longer than the limit.
+- `DeleteMLock()` releases the waiting tasks with `E_DLT`, and `tk_rel_wai()`
+  releases one with `E_RLWAI`. A wait in the task-independent portion gets the
+  `E_CTX` of the event flag wait.
+- The multi-lock calls return `E_PAR` for a NULL lock, a lock that is not
+  created or is deleted, a number outside 0 to 31 and a time limit below
+  `TMO_FEVR`. `MUnlock()` returns it for the first three, though the
+  specification lists only `E_OK` for it. `Lock()`, `Unlock()` and
+  `DeleteLock()` check nothing.
+
+Tests: `test/host/test_fastlock.c` checks the calls that do not wait, every
+refusal, the state and the end cause of a waiting task, the order of the
+waiters and the use of the semaphores and event flags of the system. The
+`fastlock` QEMU suite checks contest, hand-over, the lost race, the time limit
+and the end of a wait with real tasks.
+
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and

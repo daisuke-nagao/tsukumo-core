@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the fast lock and fast multi-lock calls `CreateLock`, `DeleteLock`, `Lock`, `Unlock`, `CreateMLock`,
+  `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u` and `MUnlock`. A lock that is free costs no kernel call. Each lock
+  takes a semaphore or an event flag of the system, so a full table is `E_LIMIT`, and the kernel links the calls only
+  when the application calls them. See [fast locks](docs/kernel/behavior.md#fast-locks)
 - Add `tk_get_cfn` and `tk_get_cfs`, and declare `TK_SUPPORT_SYSCONF` true. They read a constant table: the product
   name `TSysName`, the number of each kind of object (`TMax*Id`), `TMaxSsyPri` and the tick `TTimPeriod`. `TSysStkSz`,
   `TSVCLimit` and the device names are not defined and return `E_NOEXS`. The calls work in every context, and the
