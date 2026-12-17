@@ -247,8 +247,8 @@ typedef struct T_RVER {
 
 extern ER tk_ref_ver(T_RVER *pk_rver);
 
-// sysstat of tk_ref_sys. The kernel has no quasi-task part, so it never
-// reports TSS_QTSK.
+// sysstat of tk_ref_sys. The kernel reports TSS_QTSK only for the event
+// function of tk_evt_ssy(), the one quasi-task part it has.
 #define TSS_TSK 0  /* A task part is running */
 #define TSS_DDSP 1 /* Dispatch is disabled */
 #define TSS_DINT 2 /* Interrupts are disabled */

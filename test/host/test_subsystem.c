@@ -728,6 +728,133 @@ test_tk_evt_ssy_with_id_0_refuses_the_same_contexts_as_one_id(void) {
   }
 }
 
+// While an event function runs, the task is in a quasi-task part, which
+// tk_ref_sys() reports as TSS_QTSK in place of TSS_TSK. It is a state of the
+// task: an ISR that interrupts the function reports TSS_INDP alone.
+enum { NOT_RUN = -1 };
+static INT s_sysstat[TAG_COUNT];
+static INT s_sysstat_isr;
+static INT s_sysstat_after_inner;
+
+static UINT sysstat_now(void) {
+  T_RSYS packet = {.sysstat = 0xdeadbeef};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_sys(&packet));
+  return packet.sysstat;
+}
+
+static void capture_sysstat_a(void) { s_sysstat[TAG_A] = sysstat_now(); }
+static void capture_sysstat_b(void) { s_sysstat[TAG_B] = sysstat_now(); }
+
+static void capture_sysstat_a_and_in_an_isr(void) {
+  s_sysstat[TAG_A] = sysstat_now();
+  const host_context_t entered = host_enter(TRUE, FALSE);
+  s_sysstat_isr = sysstat_now();
+  host_leave(entered);
+}
+
+static void start_capturing(void) {
+  start_recording();
+  for (INT tag = 0; tag < TAG_COUNT; ++tag) {
+    s_sysstat[tag] = NOT_RUN;
+  }
+  s_sysstat_isr = NOT_RUN;
+  s_sysstat_after_inner = NOT_RUN;
+}
+
+static void
+test_tk_ref_sys_reports_quasi_task_part_while_event_function_runs(void) {
+  enum { TASK = 0, TASK_DI = 1 };
+  for (UINT context = TASK; context <= TASK_DI; ++context) {
+    start_capturing();
+    define_event_subsystem(TAG_A, 3);
+    s_action[TAG_A] = capture_sysstat_a_and_in_an_isr;
+    const UINT dint = context == TASK_DI ? TSS_DINT : 0;
+
+    TEST_ASSERT_EQUAL_INT(E_OK,
+                          event_in_context(subsystem_of(TAG_A), 1, 0, context));
+
+    TEST_ASSERT_EQUAL_INT(TSS_QTSK | dint, s_sysstat[TAG_A]);
+    TEST_ASSERT_EQUAL_INT(TSS_INDP, s_sysstat_isr);
+    const host_context_t entered = host_enter(FALSE, context == TASK_DI);
+    TEST_ASSERT_EQUAL_UINT(TSS_TSK | dint, sysstat_now());
+    host_leave(entered);
+  }
+}
+
+static void
+test_tk_ref_sys_reports_quasi_task_part_in_every_function_of_id_0(void) {
+  start_capturing();
+  define_all_event_subsystems();
+  s_action[TAG_A] = capture_sysstat_a;
+  s_action[TAG_B] = capture_sysstat_b;
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(0, 1, 0));
+
+  TEST_ASSERT_EQUAL_INT(TSS_QTSK, s_sysstat[TAG_A]);
+  TEST_ASSERT_EQUAL_INT(TSS_QTSK, s_sysstat[TAG_B]);
+  TEST_ASSERT_EQUAL_UINT(TSS_TSK, sysstat_now());
+}
+
+// The quasi-task part nests: it ends with the outermost call.
+static void call_event_b_and_capture_after_it(void) {
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(subsystem_of(TAG_B), 1, 0));
+  s_sysstat_after_inner = sysstat_now();
+}
+
+static void
+test_tk_ref_sys_keeps_quasi_task_part_until_outermost_call_returns(void) {
+  start_capturing();
+  define_event_subsystem(TAG_A, 3);
+  define_event_subsystem(TAG_B, 4);
+  s_action[TAG_A] = call_event_b_and_capture_after_it;
+  s_action[TAG_B] = capture_sysstat_b;
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(subsystem_of(TAG_A), 1, 0));
+
+  TEST_ASSERT_EQUAL_INT(TSS_QTSK, s_sysstat[TAG_B]);
+  TEST_ASSERT_EQUAL_INT(TSS_QTSK, s_sysstat_after_inner);
+  TEST_ASSERT_EQUAL_UINT(TSS_TSK, sysstat_now());
+  TEST_ASSERT_EQUAL_UINT(0, host_tcb(1)->qtskcnt);
+}
+
+// A call that is refused does not enter the quasi-task part.
+static void test_tk_evt_ssy_leaves_task_part_when_it_refuses(void) {
+  start_capturing();
+  define_event_subsystem(TAG_A, 3);
+
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_evt_ssy(subsystem_of(TAG_B), 1, 0));
+  TEST_ASSERT_EQUAL_INT(E_ID, tk_evt_ssy(-1, 1, 0));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+  TEST_ASSERT_EQUAL_INT(E_CTX, tk_evt_ssy(subsystem_of(TAG_A), 1, 0));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_dsp());
+
+  TEST_ASSERT_EQUAL_UINT(0, host_tcb(1)->qtskcnt);
+  TEST_ASSERT_EQUAL_UINT(TSS_TSK, sysstat_now());
+}
+
+// A task that is made dormant while in an event function (another task ends it,
+// or it ends itself) starts again in the task part.
+static void
+test_task_that_becomes_dormant_in_event_function_restarts_in_task_part(void) {
+  host_reset();
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  const ID victim = host_make_task(HOST_LOW_PRIORITY);
+  host_tcb(victim)->qtskcnt = 2;
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(victim));
+  TEST_ASSERT_EQUAL_UINT(0, host_tcb(victim)->qtskcnt);
+
+  // A task that is made starts in the task part, whatever its slot held.
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_tsk(victim));
+  for (UINT slot = 0; slot < CFN_MAX_TSKID; ++slot) {
+    if (tkmc_tcbs[slot].tskstat == TTS_NOEXS) {
+      tkmc_tcbs[slot].qtskcnt = 3;
+    }
+  }
+  const ID again = host_make_task(HOST_LOW_PRIORITY);
+  TEST_ASSERT_EQUAL_UINT(0, host_tcb(again)->qtskcnt);
+}
+
 void run_subsystem_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_def_ssy_keeps_priority_and_handlers_of_that_subsystem_only);
@@ -759,4 +886,10 @@ void run_subsystem_tests(void) {
   RUN_TEST(
       test_tk_evt_ssy_with_id_0_does_not_call_subsystem_removed_by_earlier_function);
   RUN_TEST(test_tk_evt_ssy_with_id_0_refuses_the_same_contexts_as_one_id);
+  RUN_TEST(test_tk_ref_sys_reports_quasi_task_part_while_event_function_runs);
+  RUN_TEST(test_tk_ref_sys_reports_quasi_task_part_in_every_function_of_id_0);
+  RUN_TEST(test_tk_ref_sys_keeps_quasi_task_part_until_outermost_call_returns);
+  RUN_TEST(test_tk_evt_ssy_leaves_task_part_when_it_refuses);
+  RUN_TEST(
+      test_task_that_becomes_dormant_in_event_function_restarts_in_task_part);
 }

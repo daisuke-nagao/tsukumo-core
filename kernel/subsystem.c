@@ -153,19 +153,27 @@ ER tk_evt_ssy(ID ssid, INT evttyp, INT info) {
     EI(intsts);
     return E_CTX;
   }
-  if (ssid == 0) {
-    EI(intsts);
-    return call_all_event_functions(evttyp, info);
-  }
-  const SSYCB *ssycb = &tkmc_ssycbs[ssid - 1];
-  if (ssycb->ssypri == 0) {
+  const SSYCB *ssycb = ssid == 0 ? NULL : &tkmc_ssycbs[ssid - 1];
+  if (ssycb != NULL && ssycb->ssypri == 0) {
     EI(intsts);
     return E_NOEXS;
   }
-  const EVENT_FN eventfn = (EVENT_FN)ssycb->eventfn;
+  TCB *const caller = current;
+  ++caller->qtskcnt;
+  const EVENT_FN eventfn = ssycb != NULL ? (EVENT_FN)ssycb->eventfn : NULL;
   EI(intsts);
 
-  return eventfn == NULL ? E_OK : eventfn(evttyp, info);
+  ER ercd = E_OK;
+  if (ssid == 0) {
+    ercd = call_all_event_functions(evttyp, info);
+  } else if (eventfn != NULL) {
+    ercd = eventfn(evttyp, info);
+  }
+
+  DI(intsts);
+  --caller->qtskcnt;
+  EI(intsts);
+  return ercd;
 }
 
 /**

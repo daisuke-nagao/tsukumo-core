@@ -60,13 +60,14 @@ ER tk_ref_ver(T_RVER *pk_rver) {
  *
  * Writes into pk_rsys the packet T_RSYS describes. sysstat is TSS_INDP alone in
  * an ISR and before the first task starts; in a task it is TSS_TSK, with
- * TSS_DDSP added while dispatch is disabled and TSS_DINT while interrupts are
- * disabled. runtskid is the running task (for an ISR, the task it interrupted).
- * schedtskid is the task that should be running: the first one of the ready
- * queue of the best priority. It differs from runtskid while a task that
- * outranks the running one is ready and the switch to it has not happened yet,
- * as it does not while dispatch is disabled. Each is 0 when there is no such
- * task.
+ * TSS_DDSP added while dispatch is disabled, TSS_DINT while interrupts are
+ * disabled and TSS_QTSK while the task is in an event function that
+ * tk_evt_ssy() called. runtskid is the running task (for an ISR, the task it
+ * interrupted). schedtskid is the task that should be running: the first one of
+ * the ready queue of the best priority. It differs from runtskid while a task
+ * that outranks the running one is ready and the switch to it has not happened
+ * yet, as it does not while dispatch is disabled. Each is 0 when there is no
+ * such task.
  *
  * Not a wait call: any context may call it, with interrupts disabled too; it
  * changes nothing.
@@ -86,7 +87,8 @@ ER tk_ref_sys(T_RSYS *pk_rsys) {
   pk_rsys->sysstat = TSS_INDP;
   if (task_part) {
     pk_rsys->sysstat = TSS_TSK | (tkmc_dispatch_disabled ? TSS_DDSP : 0) |
-                       (isDI(intsts) ? TSS_DINT : 0);
+                       (isDI(intsts) ? TSS_DINT : 0) |
+                       (current->qtskcnt != 0 ? TSS_QTSK : 0);
   }
   pk_rsys->runtskid = current != NULL ? current->tskid : 0;
   pk_rsys->schedtskid = scheduled != NULL ? scheduled->tskid : 0;

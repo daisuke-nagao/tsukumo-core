@@ -318,9 +318,9 @@ suite. The timer trap runs the handler that calls `tk_get_tid` and `tk_ref_sys`.
 For the others, `tk_sta_alm` with an `almtim` of 0 calls the handler at once.
 Calls from a handler nested more deeply, or from a `TA_ASM`
 handler, also need separate validation.
-This kernel has no quasi-task portion,
-another context that the API Notation section defines, so the specification's
-rules for that context do not apply.
+The only quasi-task portion of this kernel is the event function that
+`tk_evt_ssy` calls. It runs in the calling task, so it follows the rules of the
+task portion, and `tk_ref_sys` adds `TSS_QTSK` to `sysstat` while it runs.
 
 ## Interrupt stack
 
