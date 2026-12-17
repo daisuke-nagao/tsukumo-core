@@ -57,10 +57,10 @@
 
 /* Memory Cache Control Functions */
 #define TK_SUPPORT_CACHECTRL                                                   \
-  FALSE /* Support of memory cache control functions */
-#define TK_SUPPORT_SETCACHEMODE FALSE /* Support of set cache mode function */
-#define TK_SUPPORT_WBCACHE FALSE      /* Support of write-back cache */
-#define TK_SUPPORT_WTCACHE FALSE      /* Support of write-through cache */
+  TRUE /* Support of memory cache control functions */
+#define TK_SUPPORT_SETCACHEMODE TRUE /* Support of set cache mode function */
+#define TK_SUPPORT_WBCACHE FALSE     /* Support of write-back cache */
+#define TK_SUPPORT_WTCACHE FALSE     /* Support of write-through cache */
 
 /* FPU(COP) Support Functions */
 #define TK_SUPPORT_FPU FALSE  /* Support of FPU */
