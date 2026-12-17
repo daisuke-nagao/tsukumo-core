@@ -212,6 +212,28 @@ extern ER tk_ras_tex(ID tskid, INT texcd);
 extern INT tk_end_tex(BOOL enatex);
 extern ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex);
 
+// A subsystem is defined for the event function: tk_evt_ssy() calls it. The
+// kernel has no extended SVC entry, so it only keeps svchdr and breakfn, and
+// never calls them. ssyatr has no system attribute; any nonzero value is
+// E_RSATR. ssypri is 1 (the highest) to CFN_MAX_SSYPRI. The subsystem IDs are 1
+// to CFN_MAX_SSYID (IDs 1 to 9 are reserved for uT-Kernel by the
+// specification, and the kernel accepts them).
+typedef struct T_DSSY {
+  ATR ssyatr; /* Subsystem attribute */
+  PRI ssypri; /* Subsystem priority */
+  FP svchdr;  /* Extended SVC handler address */
+  FP breakfn; /* Break function address */
+  FP eventfn; /* Event function address */
+} T_DSSY;
+
+typedef struct T_RSSY {
+  PRI ssypri; /* Subsystem priority */
+} T_RSSY;
+
+extern ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy);
+extern ER tk_evt_ssy(ID ssid, INT evttyp, INT info);
+extern ER tk_ref_ssy(ID ssid, T_RSSY *pk_rssy);
+
 // What tk_ref_ver returns. The kernel has no maker code, product ID, product
 // version or product number to report, so those fields are 0. spver holds
 // TK_SPECVER_MAGIC in bits 15 to 12 and TK_SPECVER in bits 11 to 0.
