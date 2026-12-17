@@ -117,8 +117,9 @@ void tkmc_prepare_external_interrupt(tkmc_interrupt_context *ctx, void *frame) {
     if (ctx->handler != NULL) {
       ctx->saved_threshold = in_w(PLIC_THRESHOLD);
       // The threshold only rises here. A claim that returns a source below a
-      // level that SetCtrlIntLevel() raised after the trap began must not let
-      // the sources between the two in.
+      // level that SetCtrlIntLevel() raised just before the trap was taken,
+      // while the PLIC still asserted the interrupt, must not let the sources
+      // between the two in.
       const UW priority = in_w(PLIC_PRIORITY(ctx->intno));
       if (priority > ctx->saved_threshold) {
         out_w(PLIC_THRESHOLD, priority);
@@ -332,7 +333,9 @@ _Static_assert(INTLEVEL_EI == 1 && INTLEVEL_DI == PLIC_MAX_PRIORITY + 1,
 //
 // A handler cannot lower the threshold below the priority of its own source:
 // only a source of a higher priority may nest in it, which bounds the nesting
-// at the number of priorities, and the interrupt stack is sized for that.
+// at the number of priorities, and the interrupt stack is sized for that. The
+// floor is the priority that the source has now: a handler that lowers its own
+// source's priority with EnableInt() lowers the floor with it.
 static UW threshold_floor_of_active_handler(void) {
   for (const tkmc_interrupt_context *ctx = tkmc_active_interrupt_context;
        ctx != NULL; ctx = ctx->previous) {

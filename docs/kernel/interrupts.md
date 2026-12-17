@@ -275,7 +275,8 @@ pending and is served when the level is lowered.
 - The calls change no flag of the CPU, so `DI()` and `EI()` and the level are
   independent. They work in every context and return no error.
 - While a handler runs, the threshold is the priority of its source, so
-  `GetCtrlIntLevel()` in a handler returns that priority plus 1. The kernel
+  `GetCtrlIntLevel()` in a handler returns that priority plus 1, or the level
+  that was in force at the trap if that is higher. The kernel
   puts back the threshold that it found when the handler returns. A level that
   a handler sets therefore lasts until the handler returns.
 - A handler can raise the level but not lower it below the priority of its own
@@ -284,7 +285,11 @@ pending and is served when the level is lowered.
   number of priorities that the interrupt stack is sized for (see
   [Nested interrupts](#nested-interrupts)). The kernel also never lowers the
   threshold on entry: when a claim returns a source below a level that was
-  raised after the trap began, the handler runs with the level in force.
+  raised just before the trap was taken, while the PLIC still asserted the
+  interrupt, the handler runs with the level in force. The floor is the
+  priority that the source has when the call is made, so a handler that lowers
+  its own source's priority with `EnableInt()` lowers the floor too, and the
+  bound on the nesting no longer holds.
 - The level is global. A task that sets it and then waits leaves it set for
   every other task until some task sets it again.
 
