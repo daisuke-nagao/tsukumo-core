@@ -148,8 +148,8 @@ static TCB *first_deadline(void) {
  * default in another object file is itself taken out of the library, in an
  * order that decides which definition the linker keeps.
  */
-__attribute__((weak)) void tkmc_run_cyclic_handlers(UD now_ms) { (void)now_ms; }
-__attribute__((weak)) void tkmc_run_alarm_handlers(UD now_ms) { (void)now_ms; }
+__attribute__((weak)) void tkmc_run_cyclic_handlers(UD now_us) { (void)now_us; }
+__attribute__((weak)) void tkmc_run_alarm_handlers(UD now_us) { (void)now_us; }
 
 /*
  * Timer interrupt handler.
@@ -214,9 +214,9 @@ void tkmc_timer_handler(void) {
   if (ended) {
     tkmc_dispatch_if_needed();
   }
-  const UD now_ms = s_tick * TKMC_TICK_MS;
-  tkmc_run_cyclic_handlers(now_ms);
-  tkmc_run_alarm_handlers(now_ms);
+  const UD now_us = s_tick * TKMC_TICK_US;
+  tkmc_run_cyclic_handlers(now_us);
+  tkmc_run_alarm_handlers(now_us);
 }
 
 /*
@@ -289,9 +289,7 @@ UD tkmc_divide(UD dividend, UW divisor, UW *remainder) {
   return ((UD)high_quotient << 32) | low_quotient;
 }
 
-// The milliseconds of a time in microseconds, rounded up, or max_ms if that is
-// more.
-static UD us_to_ms(UD us, UD max_ms) {
+UD tkmc_us_to_ms(UD us, UD max_ms) {
   if (us > max_ms * 1000) {
     return max_ms;
   }
@@ -307,7 +305,7 @@ TMO tkmc_tmo_u_to_ms(TMO_U tmout_u) {
   if (tmout_u <= 0) {
     return (TMO)tmout_u;
   }
-  return (TMO)us_to_ms((UD)tmout_u, __INT_MAX__);
+  return (TMO)tkmc_us_to_ms((UD)tmout_u, __INT_MAX__);
 }
 
 /*
@@ -428,7 +426,7 @@ ER tk_slp_tsk(TMO tmout) {
  * to UINT_MAX ms if it is more.
  */
 ER tk_dly_tsk_u(RELTIM_U dlytm_u) {
-  return tk_dly_tsk((RELTIM)us_to_ms(dlytm_u, (UD)0xffffffffu));
+  return tk_dly_tsk((RELTIM)tkmc_us_to_ms(dlytm_u, (UD)0xffffffffu));
 }
 
 /**
@@ -450,7 +448,7 @@ static UD ticks_now(void) {
   return s_tick + pass_elapsed_periods(&mtimecmp);
 }
 
-UD tkmc_now_ms(void) { return ticks_now() * TKMC_TICK_MS; }
+UD tkmc_now_us(void) { return ticks_now() * TKMC_TICK_US; }
 
 /*
  * The clock in ms, less epoch_ms: base plus elapsed ticks of 10 ms, stopped at

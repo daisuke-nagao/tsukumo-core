@@ -15,18 +15,18 @@
 extern "C" {
 #endif /* __cplusplus */
 
-/* One kernel tick in ms. */
-enum { TKMC_TICK_MS = 10 };
+/* One kernel tick in us. */
+enum { TKMC_TICK_US = 10000 };
 
 extern void tkmc_start_timer(void);
 
 /**
- * @brief The operating time: the ms the timer has counted since it started,
- * ticks whose interrupt is still pending included, in steps of TKMC_TICK_MS.
+ * @brief The operating time: the us the timer has counted since it started,
+ * ticks whose interrupt is still pending included, in steps of TKMC_TICK_US.
  *
  * Interrupts must be disabled.
  */
-extern UD tkmc_now_ms(void);
+extern UD tkmc_now_us(void);
 extern void tkmc_init_timer(void);
 extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait,
                                 ID wid, ATR objatr);
@@ -60,6 +60,11 @@ extern void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr);
  * @return The quotient.
  */
 extern UD tkmc_divide(UD dividend, UW divisor, UW *remainder);
+
+/**
+ * @brief A time in us in ms, rounded up, or max_ms if that is more.
+ */
+extern UD tkmc_us_to_ms(UD us, UD max_ms);
 
 /**
  * @brief The time limit in ms that a wait call takes for a limit in
