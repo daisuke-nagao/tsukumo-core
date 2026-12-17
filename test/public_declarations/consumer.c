@@ -39,6 +39,34 @@ _Static_assert(_Generic(&tk_get_cfs,
                    INT (*)(CONST UB *, UB *, INT): 1,
                    default: 0),
                "tk_get_cfs() signature changed");
+_Static_assert(_Generic(&CreateLock,
+                   ER (*)(FastLock *, CONST UB *): 1,
+                   default: 0),
+               "CreateLock() signature changed");
+_Static_assert(_Generic(&DeleteLock, void (*)(FastLock *): 1, default: 0),
+               "DeleteLock() signature changed");
+_Static_assert(_Generic(&Lock, void (*)(FastLock *): 1, default: 0),
+               "Lock() signature changed");
+_Static_assert(_Generic(&Unlock, void (*)(FastLock *): 1, default: 0),
+               "Unlock() signature changed");
+_Static_assert(_Generic(&CreateMLock,
+                   ER (*)(FastMLock *, CONST UB *): 1,
+                   default: 0),
+               "CreateMLock() signature changed");
+_Static_assert(_Generic(&DeleteMLock, ER (*)(FastMLock *): 1, default: 0),
+               "DeleteMLock() signature changed");
+_Static_assert(_Generic(&MLock, ER (*)(FastMLock *, INT): 1, default: 0),
+               "MLock() signature changed");
+_Static_assert(_Generic(&MLockTmo,
+                   ER (*)(FastMLock *, INT, TMO): 1,
+                   default: 0),
+               "MLockTmo() signature changed");
+_Static_assert(_Generic(&MLockTmo_u,
+                   ER (*)(FastMLock *, INT, TMO_U): 1,
+                   default: 0),
+               "MLockTmo_u() signature changed");
+_Static_assert(_Generic(&MUnlock, ER (*)(FastMLock *, INT): 1, default: 0),
+               "MUnlock() signature changed");
 _Static_assert(TK_SUPPORT_CACHECTRL == TRUE, "cache control profile changed");
 _Static_assert(TK_SUPPORT_SETCACHEMODE == TRUE, "cache mode profile changed");
 _Static_assert(TK_SUPPORT_WBCACHE == FALSE && TK_SUPPORT_WTCACHE == FALSE,
