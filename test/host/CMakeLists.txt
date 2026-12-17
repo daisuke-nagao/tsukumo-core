@@ -44,6 +44,7 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/alarm.c
   ${PROJECT_SOURCE_DIR}/kernel/subsystem.c
   ${PROJECT_SOURCE_DIR}/kernel/micro_wait.c
+  ${PROJECT_SOURCE_DIR}/kernel/cache.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
 target_include_directories(
   kernel-host
@@ -83,6 +84,7 @@ add_executable(
   test_mailbox.c
   test_message_buffer.c
   test_micro_wait.c
+  test_cache.c
   test_mutex.c
   test_memset.c
   test_object_id.c
