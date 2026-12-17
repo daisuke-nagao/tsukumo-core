@@ -102,13 +102,16 @@ A task that has a [task exception handler](#task-exceptions) needs more. The
 handler can start wherever an interrupt can preempt the task. Below the
 128-byte frame of that interrupt, the kernel puts a record of 48 bytes and a
 frame of 128 bytes that enters the handler, and the entry routine `tkmc_tex_run`
-has a frame of its own (32 bytes in the `debug` preset). So the deepest use of
-the task grows by the frame of the interrupt, those 176 bytes, the frame of
-`tkmc_tex_run` and the deepest use of the handler, and the 128 bytes for an
-interrupt inside the handler go below that. A handler that has
-started and not returned stays on the stack: the handler of code 0 over another
-handler, and the handler that `tk_end_tex(TRUE)` starts with codes pending, each
-add the same again.
+has a frame of its own (32 bytes in `debug`, `debug-lto`, `debug-const-off` and
+`debug-isr-stack-check-off`, and 16 bytes in the other presets). So the deepest
+use of the task grows by the frame of the interrupt, those 176 bytes, the frame
+of `tkmc_tex_run` and the deepest use of the handler, and the 128 bytes for an
+interrupt inside the handler go below that. A handler that has started and not
+returned stays on the stack, and the kernel sets no limit on how many do. Each
+of these adds the same again: the handler of code 0 over another handler, the
+handler that `tk_end_tex(TRUE)` starts with codes pending, and the handler that
+starts for a code raised after `tk_end_tex` has ended a handler that has not yet
+returned. The specification names the last two in its notes on `tk_end_tex`.
 
 This example creates one task on its dedicated static buffer; give each other
 task its own buffer as well:
