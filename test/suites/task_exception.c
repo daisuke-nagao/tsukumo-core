@@ -7,14 +7,14 @@
 // Task exception handlers on the target: the codes as bits of a 32-bit UINT,
 // the codes raised for a task that sleeps, the handler that starts in a task
 // that raises a code on itself and in one that wakes up, the codes that
-// tk_end_tex() takes in or leaves pending, code 0 that starts over another
-// handler, what a task that ends by tk_ext_tsk() keeps of its handler, the
-// refusal of a task made with TA_RNG0, and the calls from an alarm handler,
-// which the real timer trap runs in the task-independent portion. The PC cannot
-// check the start of a handler or the end of a task: its fake schedule() never
-// runs a task on. The order of the checks, the states and the table entries are
-// checked on the PC (test/host/test_task_exception.c). Every case ends the
-// tasks it made.
+// tk_end_tex() takes in or leaves pending, a handler that returns without it,
+// code 0 that starts over another handler, what a task that ends by
+// tk_ext_tsk() keeps of its handler, the refusal of a task made with TA_RNG0,
+// and the calls from an alarm handler, which the real timer trap runs in the
+// task-independent portion. The PC cannot check the start of a handler or the
+// end of a task: its fake schedule() never runs a task on. The order of the
+// checks, the states and the table entries are checked on the PC
+// (test/host/test_task_exception.c). Every case ends the tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -618,6 +618,81 @@ tk_end_tex_true_with_dispatch_disabled_starts_pending_handler_before_it_returns(
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+static volatile UINT s_log_after_raise;
+static volatile UINT s_pendtex_after_raise;
+
+// Records its code and returns, without tk_end_tex().
+static void return_without_ending(INT texcd) {
+  const UINT n = s_log_count;
+  s_codes[n] = texcd;
+  s_log_count = n + 1;
+}
+
+static CONST T_DTEX s_returning = {.texatr = TA_HLNG,
+                                   .texhdr = (FP)return_without_ending};
+
+// Sleeps, and raises code 5 on itself once the handler of code 3 has run and
+// returned.
+static void sleep_with_handler_that_returns_without_ending(INT stacd,
+                                                           void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  T_RTEX rtex = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  s_defined = tk_def_tex(TSK_SELF, &s_returning);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_3 | CODE_5);
+  s_slept = tk_slp_tsk(TMO_FEVR);
+  s_log_when_slept = s_log_count;
+  s_raised = tk_ras_tex(TSK_SELF, 5);
+  s_log_after_raise = s_log_count;
+  s_pendtex_after_raise =
+      tk_ref_tex(TSK_SELF, &rtex) == E_OK ? rtex.pendtex : 0xdeadbeef;
+  ++s_runs;
+}
+
+// Only tk_end_tex() ends a handler. One that returns without it is still the
+// handler that runs, so a code that the task raises on itself afterwards waits,
+// and the end of the task drops it.
+static void
+handler_that_returns_without_tk_end_tex_still_holds_back_codes_raised_after_it(
+    void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_slept = E_SYS;
+  s_raised = E_SYS;
+  reset_log();
+  s_log_when_slept = 0xdeadbeef;
+  s_log_after_raise = 0xdeadbeef;
+  s_pendtex_after_raise = 0xdeadbeef;
+  const ID id = create_dormant_task(
+      sleep_with_handler_that_returns_without_ending, TA_RNG1);
+  // The task outranks the case, so it sleeps when tk_sta_tsk() returns.
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+
+  const ER raised = tk_ras_tex(id, 3);
+  // The task outranks the case, so it has ended when tk_wup_tsk() returns.
+  const ER woken = tk_wup_tsk(id);
+  T_RTEX ended = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  const ER referred = tk_ref_tex(id, &ended);
+
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL(E_OK, raised);
+  TEST_ASSERT_EQUAL(E_OK, woken);
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL(E_OK, s_slept);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_when_slept);
+  TEST_ASSERT_EQUAL(E_OK, s_raised);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_after_raise);
+  TEST_ASSERT_EQUAL_HEX32(CODE_5, s_pendtex_after_raise);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count);
+  TEST_ASSERT_EQUAL_INT(3, s_codes[0]);
+  TEST_ASSERT_EQUAL(E_OK, referred);
+  TEST_ASSERT_EQUAL_HEX32(0, ended.pendtex);
+  TEST_ASSERT_EQUAL_HEX32(0, ended.texmask);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
 // tk_def_tex() refuses a task made with TA_RNG0, and a task made with any
 // other level may have a handler.
 static void
@@ -717,6 +792,8 @@ static const test_case_t s_cases[] = {
     CASE(code_0_starts_over_handler_and_its_handler_ends_the_task),
     CASE(
         tk_end_tex_true_with_dispatch_disabled_starts_pending_handler_before_it_returns),
+    CASE(
+        handler_that_returns_without_tk_end_tex_still_holds_back_codes_raised_after_it),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
     CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
     CASE(
