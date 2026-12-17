@@ -9,22 +9,32 @@
 // that raises a code on itself and in one that wakes up, the codes that
 // tk_end_tex() takes in or leaves pending, a handler that returns without it,
 // the pattern that a flag wait returns after a handler that waits for another
-// flag, code 0 that starts over another handler, what a task that ends by
-// tk_ext_tsk() keeps of its handler, the refusal of a task made with TA_RNG0,
-// and the calls from an alarm handler, which the real timer trap runs in the
-// task-independent portion. The PC cannot check the start of a handler or the
-// end of a task: its fake schedule() never runs a task on. The order of the
-// checks, the states and the table entries are checked on the PC
+// flag, the registers of a task that a higher one preempts while a code is
+// raised for it, code 0 that starts over another handler, what a task that ends
+// by tk_ext_tsk() keeps of its handler, the refusal of a task made with
+// TA_RNG0, and the calls from an alarm handler, which the real timer trap runs
+// in the task-independent portion. The PC cannot check the start of a handler
+// or the end of a task: its fake schedule() never runs a task on. The order of
+// the checks, the states and the table entries are checked on the PC
 // (test/host/test_task_exception.c). Every case ends the tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
 
 #include "runner.h"
+#include "spin_with_registers.h"
 
 enum { CHILD_PRIORITY = 2 };
 _Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
                "the child must run before its parent resumes");
+
+// The task that spins runs below the child and above the case: the child
+// preempts it, and the case waits until both have ended.
+enum { SPINNER_PRIORITY = 3 };
+_Static_assert(CHILD_PRIORITY < SPINNER_PRIORITY &&
+                   SPINNER_PRIORITY < TEST_CASE_PRIORITY,
+               "the child must preempt the spinner, and the spinner must run "
+               "before its parent resumes");
 
 // The codes 0 and 31 are the ends of the pattern.
 enum {
@@ -45,17 +55,25 @@ static CONST T_DTEX s_dtex = {.texatr = TA_HLNG, .texhdr = (FP)handler};
 // trap too.
 static _Alignas(16) UW s_stack[512];
 
-// A task of the case, dormant. All of them share one stack, and no two run at
-// once.
-static ID create_dormant_task(void (*entry)(INT, void *), ATR ring) {
+// The stack of the task that spins, which is in use while the child's is.
+static _Alignas(16) UW s_spinner_stack[512];
+
+static ID create_task_on(void (*entry)(INT, void *), ATR ring, PRI priority,
+                         void *stack, SZ size) {
   const ID id = tk_cre_tsk(&(T_CTSK){.exinf = NULL,
                                      .tskatr = TA_HLNG | TA_USERBUF | ring,
                                      .task = (FP)entry,
-                                     .itskpri = CHILD_PRIORITY,
-                                     .stksz = sizeof(s_stack),
-                                     .bufptr = s_stack});
+                                     .itskpri = priority,
+                                     .stksz = size,
+                                     .bufptr = stack});
   TEST_ASSERT_GREATER_THAN(0, id);
   return id;
+}
+
+// A task of the case, dormant. All of them share one stack, and no two run at
+// once.
+static ID create_dormant_task(void (*entry)(INT, void *), ATR ring) {
+  return create_task_on(entry, ring, CHILD_PRIORITY, s_stack, sizeof(s_stack));
 }
 
 static void never_run(INT stacd, void *exinf) {
@@ -787,6 +805,93 @@ tk_wai_flg_returns_pattern_of_its_flag_after_handler_waited_for_another_flag(
   TEST_ASSERT_EQUAL(E_OK, deleted_second);
 }
 
+static ID s_spinner;
+static volatile UW s_spin_flag;
+static volatile UB s_spin_arm;
+static volatile UW s_changed_registers;
+static volatile UB s_armed_when_raised;
+static volatile UINT s_log_when_raised_again;
+
+enum { SPIN_MS = DELAY_MS * 20 };
+
+// Spins with a pattern in every register that a trap could change, until the
+// raiser lets it go, and records which of them changed. Its handler takes in
+// codes, and here none is left to take in.
+static void spin_with_handler_that_takes_in_codes(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  s_defined = tk_def_tex(TSK_SELF, &s_taking_in);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_2 | CODE_3);
+  s_changed_registers = test_spin_with_registers(
+      &s_spin_flag, test_mtime() + SPIN_MS * TEST_MTIME_PER_MS, &s_spin_arm, 1);
+  ++s_runs;
+}
+
+// Raises code 2 for the spinner and waits, then raises code 3, lets the spinner
+// go and ends. The spinner gets the processor back once by the wait and once by
+// the end of the raiser.
+static void raise_codes_for_spinner(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  (void)tk_dly_tsk(DELAY_MS);
+  s_armed_when_raised = s_spin_arm;
+  s_raised = tk_ras_tex(s_spinner, 2);
+  (void)tk_dly_tsk(DELAY_MS);
+  s_log_when_raised_again = s_log_count;
+  s_raised_again = tk_ras_tex(s_spinner, 3);
+  s_spin_flag = 1;
+}
+
+// A task that a higher one preempts in the middle of its code runs the handler
+// of a code raised meanwhile once it has the processor back, and goes on with
+// every register as it was. The raiser gives it the processor back in the two
+// ways that start a handler: it waits after the first code and ends after the
+// second.
+static void
+preempted_task_with_raised_codes_runs_handlers_and_keeps_every_register(void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_raised = E_SYS;
+  s_raised_again = E_SYS;
+  reset_log();
+  s_log_when_raised_again = 0xdeadbeef;
+  s_armed_when_raised = 0;
+  s_spin_flag = 0;
+  s_spin_arm = 0;
+  s_changed_registers = 0xdeadbeef;
+  const ID raiser = create_dormant_task(raise_codes_for_spinner, TA_RNG1);
+  s_spinner = create_task_on(spin_with_handler_that_takes_in_codes, TA_RNG1,
+                             SPINNER_PRIORITY, s_spinner_stack,
+                             sizeof(s_spinner_stack));
+
+  // The raiser outranks the case, so it waits when tk_sta_tsk() returns.
+  const ER started_raiser = tk_sta_tsk(raiser, 0);
+  // The spinner outranks the case too, so both have ended when tk_sta_tsk()
+  // returns.
+  const ER started_spinner = tk_sta_tsk(s_spinner, 0);
+
+  const ER deleted_raiser = tk_del_tsk(raiser);
+  const ER deleted_spinner = tk_del_tsk(s_spinner);
+  TEST_ASSERT_EQUAL(E_OK, started_raiser);
+  TEST_ASSERT_EQUAL(E_OK, started_spinner);
+  TEST_ASSERT_EQUAL_UINT(1, s_runs);
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL_UINT(1, s_armed_when_raised);
+  TEST_ASSERT_EQUAL(E_OK, s_raised);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_when_raised_again);
+  TEST_ASSERT_EQUAL(E_OK, s_raised_again);
+  TEST_ASSERT_EQUAL_UINT(2, s_log_count);
+  TEST_ASSERT_EQUAL_INT(2, s_codes[0]);
+  TEST_ASSERT_EQUAL_INT(3, s_codes[1]);
+  TEST_ASSERT_EQUAL_INT(0, s_ended[0]);
+  TEST_ASSERT_EQUAL_INT(0, s_ended[1]);
+  TEST_ASSERT_EQUAL_HEX32(0, s_changed_registers);
+  TEST_ASSERT_EQUAL(E_OK, deleted_raiser);
+  TEST_ASSERT_EQUAL(E_OK, deleted_spinner);
+}
+
 // tk_def_tex() refuses a task made with TA_RNG0, and a task made with any
 // other level may have a handler.
 static void
@@ -890,6 +995,8 @@ static const test_case_t s_cases[] = {
         handler_that_returns_without_tk_end_tex_still_holds_back_codes_raised_after_it),
     CASE(
         tk_wai_flg_returns_pattern_of_its_flag_after_handler_waited_for_another_flag),
+    CASE(
+        preempted_task_with_raised_codes_runs_handlers_and_keeps_every_register),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
     CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
     CASE(
