@@ -1575,13 +1575,18 @@ banned waits with `tk_dis_wai()` still waits for a lock.
   that task holds the number from then on, before it runs, so a task that locks
   the number next waits for it, as it does for a fast lock. A timed wait that
   has the number handed over returns `E_OK`, and the time limit never restarts.
-  If no task waits for the number, `MUnlock()` frees it.
+  `MUnlock()` frees the number only if no task is inside a multi-lock call of
+  that lock. Otherwise it keeps the number held for a task that waits for it
+  or, if none does (the tasks wait for other numbers, or timed out), for the
+  next task that finds it held.
 - `DeleteMLock()` releases the waiting tasks with `E_DLT`, and `tk_rel_wai()`
   releases one with `E_RLWAI`; a wait that fails leaves the number with its
   holder. A task that `DeleteMLock()` released leaves the control block alone,
-  so the block can be created again at once. A wait in the task-independent
-  portion gets the `E_CTX` of the event flag wait, while a number that is free
-  is taken there.
+  so the block can be created again at once, and so does a task whose wait
+  ended before the delete. A wait in the task-independent portion, or in a task
+  that cannot wait (dispatch or interrupts disabled), gets the `E_CTX` of the
+  event flag wait, even for a number that `MUnlock()` kept for a waiter. Such a
+  call takes a number that nobody holds and that `MUnlock()` freed.
 - The multi-lock calls return `E_PAR` for a NULL lock, a lock that is not
   created or is deleted, a number outside 0 to 31 and a time limit below
   `TMO_FEVR`. `MUnlock()` returns it for the first three, though the
