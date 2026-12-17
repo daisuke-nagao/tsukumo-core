@@ -103,15 +103,16 @@ handler can start wherever an interrupt can preempt the task. Below the
 128-byte frame of that interrupt, the kernel puts a record of 48 bytes and a
 frame of 128 bytes that enters the handler, and the entry routine `tkmc_tex_run`
 has a frame of its own (32 bytes in `debug`, `debug-lto`, `debug-const-off` and
-`debug-isr-stack-check-off`, and 16 bytes in the other presets). So the deepest
-use of the task grows by the frame of the interrupt, those 176 bytes, the frame
-of `tkmc_tex_run` and the deepest use of the handler, and the 128 bytes for an
-interrupt inside the handler go below that. A handler that has started and not
-returned stays on the stack, and the kernel sets no limit on how many do. Each
-of these adds the same again: the handler of code 0 over another handler, the
-handler that `tk_end_tex(TRUE)` starts with codes pending, and the handler that
-starts for a code raised after `tk_end_tex` has ended a handler that has not yet
-returned. The specification names the last two in its notes on `tk_end_tex`.
+`debug-isr-stack-check-off`, and 16 bytes in the other RV32 presets). So the
+deepest use of the task grows by the frame of the interrupt, those 176 bytes,
+the frame of `tkmc_tex_run` and the deepest use of the handler, and the 128
+bytes for an interrupt inside the handler go below that. A handler that has
+started and not returned stays on the stack, and the kernel sets no limit on how
+many do. Each of these adds the same again: the handler of code 0 over another
+handler, the handler that `tk_end_tex(TRUE)` starts with codes pending, and the
+handler that starts for a code raised after `tk_end_tex` has ended a handler
+that has not yet returned. The specification names the last two in its notes on
+`tk_end_tex`.
 
 This example creates one task on its dedicated static buffer; give each other
 task its own buffer as well:
@@ -590,7 +591,7 @@ registers it had.
 The specification starts a handler only while the task runs in the task
 portion, and counts a system call in progress as a transient state outside it,
 so a handler would wait until the call has returned. The kernel does not wait:
-it starts the handler whenever it resumes the task, also inside a system call,
+it starts the handler whenever it dispatches the task, also inside a system call,
 as in the tail of a wait call above or after an interrupt that preempted the
 task in a call. The frames of the handler go below those of the call.
 
@@ -624,14 +625,15 @@ each call in each context, `TSK_SELF`, what each call does to `texmask` and
 `pendtex`, the loss of the handler when a task ends, the codes that may start
 over a handler that has not ended, the record and the frame that start a
 handler, and what `tk_end_tex` returns and leaves), and the `task-exception`
-QEMU suite (a handler that starts before `tk_ras_tex` returns, after a wait and
-after a preemption, with 23 registers of the task kept; a wait that a handler
-interrupts and a wait inside the handler; `tk_end_tex(FALSE)` in a loop, taking
-the codes in lowest first; code 0 over another handler; `tk_end_tex(TRUE)` with
-dispatch disabled; a handler that returns without `tk_end_tex`; the loss of the
-handler with `tk_ext_tsk`; `TA_RNG0` refused and `TA_RNG3` accepted; and the
-calls from an alarm handler). The `minimal-app-symbols` tests check that an
-application that does not call these functions does not link the module.
+QEMU suite (a handler that starts before `tk_ras_tex` returns, after a wait that
+a call or the timer ends and after a preemption, with 23 registers of the task
+kept; a wait that a handler interrupts and a wait inside the handler;
+`tk_end_tex(FALSE)` in a loop, taking the codes in lowest first; code 0 over
+another handler; `tk_end_tex(TRUE)` with dispatch disabled; a handler that
+returns without `tk_end_tex`; the loss of the handler with `tk_ext_tsk`;
+`TA_RNG0` refused and `TA_RNG3` accepted; and the calls from an alarm handler).
+The `minimal-app-symbols` tests check that an application that does not call
+these functions does not link the module.
 
 ## Referring to a task with tk_ref_tsk
 
