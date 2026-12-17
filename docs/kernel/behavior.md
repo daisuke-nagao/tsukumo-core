@@ -671,7 +671,9 @@ With ssid 0 the kernel calls the event function of every defined subsystem:
 from the highest priority down for an odd `evttyp`, from the lowest up for an
 even one. The specification leaves the order of equal priorities open; the
 kernel calls the smaller ID first. The kernel reads the table again before each
-call, so a subsystem that an earlier function removed is not called. An error
+call, so a subsystem that an earlier function removed is not called, and one that
+a function removes and defines again with a lower place in the order is called a
+second time. An error
 from a function does not stop the calls, and `tk_evt_ssy` returns the first
 error in the order of the calls. With no subsystem defined it returns `E_OK`.
 
@@ -680,8 +682,13 @@ adds `TSS_QTSK` to `sysstat`, and the TCB field `qtskcnt` counts the calls of
 the task that have not returned, so a call from inside a function nests. A task
 exception raised for the task in that time, code 0 included, waits in
 `pendtex`. When the outermost call returns and a code is pending, the kernel
-asks for the dispatch trap, and the handler starts before `tk_evt_ssy` returns
-to its caller. A task that becomes dormant while in a function loses the count.
+asks for the dispatch trap. With interrupts enabled the handler starts before
+`tk_evt_ssy` returns to its caller; with interrupts disabled, which includes a
+function that returns with them disabled, it starts when the caller enables them,
+as for `tk_end_tex`. A handler that has started and not ended still holds back
+every code but 0. `tk_end_tex(FALSE)` called in the function takes a waiting
+code in as it does anywhere, because the caller asks for it. A task that becomes
+dormant while in a function loses the count.
 
 The `subsystem` QEMU suite checks the caller and `TSS_QTSK`, the order for ssid
 0 and the handler of a code that the task raises on itself or that another task

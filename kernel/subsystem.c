@@ -88,8 +88,11 @@ static UINT call_order_key(ID ssid, PRI ssypri, BOOL high_first) {
 // Calls the event function of every defined subsystem, in the order of
 // call_order_key(), and returns the first error. An error does not stop the
 // calls. The table is read again before each call, with interrupts off, as a
-// function may define or remove subsystems: one removed before its turn is not
-// called.
+// function may define or remove subsystems: one that an earlier function of
+// this call removed is not called. A function that removes its own subsystem
+// and defines it again with a lower place in the order is called a second time.
+// A task that preempts this one may remove a subsystem after its function has
+// been picked, and that function is still called once.
 static ER call_all_event_functions(INT evttyp, INT info) {
   const BOOL high_first = (evttyp & 1) != 0;
   UINT done = 0; // The key of the subsystem called last.
@@ -97,7 +100,7 @@ static ER call_all_event_functions(INT evttyp, INT info) {
   for (;;) {
     UINT intsts = 0;
     DI(intsts);
-    ID next = 0;
+    ID next_ssid = 0;
     UINT next_key = 0;
     EVENT_FN eventfn = NULL;
     for (ID ssid = 1; ssid <= CFN_MAX_SSYID; ++ssid) {
@@ -106,14 +109,14 @@ static ER call_all_event_functions(INT evttyp, INT info) {
         continue;
       }
       const UINT key = call_order_key(ssid, ssycb->ssypri, high_first);
-      if (key > done && (next == 0 || key < next_key)) {
-        next = ssid;
+      if (key > done && (next_ssid == 0 || key < next_key)) {
+        next_ssid = ssid;
         next_key = key;
         eventfn = (EVENT_FN)ssycb->eventfn;
       }
     }
     EI(intsts);
-    if (next == 0) {
+    if (next_ssid == 0) {
       return result;
     }
     done = next_key;
@@ -137,7 +140,10 @@ static ER call_all_event_functions(INT evttyp, INT info) {
  *
  * Task exceptions raised for the caller while the function runs wait: their
  * handlers start after the outermost tk_evt_ssy() call returns, before it
- * returns to its caller.
+ * returns to its caller if the caller has interrupts enabled, and when it
+ * enables them otherwise. A handler that has started and not ended still holds
+ * back every code but 0, and tk_end_tex(FALSE) called in the function takes a
+ * waiting code in, as it does anywhere.
  *
  * @param ssid The subsystem ID, 1 to CFN_MAX_SSYID.
  * @param evttyp The kind of event, passed on.
@@ -177,8 +183,9 @@ ER tk_evt_ssy(ID ssid, INT evttyp, INT info) {
 
   DI(intsts);
   if (--caller->qtskcnt == 0 && caller->pendtex != 0) {
-    // The trap that EI() takes starts the handler of a code that was raised
-    // while the function ran, as in tk_ras_tex().
+    // The trap that EI() takes, when interrupts were enabled, starts the
+    // handler of a code that was raised while the function ran, as in
+    // tk_ras_tex().
     dispatch();
   }
   EI(intsts);

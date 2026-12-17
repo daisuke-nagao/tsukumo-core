@@ -289,7 +289,7 @@ never calls them (see [differences](#differences)).
 | --- | --- | --- |
 | `tk_def_ssy` | Checked / Difference / Defined choice | `kernel/subsystem.c`, `test/host/test_subsystem.c`, `subsystem`. The table keeps the priority and the three addresses of the ID and nothing of the others; NULL addresses are accepted; the checks run in the order `E_ID`, `E_RSATR`, `E_PAR`, `E_CTX`, then `E_OBJ` or `E_NOEXS`, and a refusal changes nothing; a NULL packet removes the definition and the ID can be defined again; interrupts disabled are allowed; the IDs 1 to 9, which the specification reserves for μT-Kernel, are accepted. |
 | `tk_ref_ssy` | Checked / Defined choice | `kernel/subsystem.c`, `test/host/test_subsystem.c`. `ssypri` for a defined ID; the order `E_ID`, `E_PAR` for a NULL packet, `E_CTX`, `E_NOEXS`, with nothing written on a refusal. |
-| `tk_evt_ssy` | Checked / Defined choice | `kernel/subsystem.c`, `kernel/task_exception.c`, `kernel/system.c`, `test/host/test_subsystem.c`, `subsystem`. The function of the one ID is called in the calling task with `evttyp` and `info`, outside the critical section, with the interrupt state of the caller, and its result is returned; a subsystem without a function gives `E_OK`; the order `E_ID`, `E_CTX`, `E_NOEXS` and no call on a refusal; ssid 0 calls every defined subsystem by priority (highest first for an odd `evttyp`, lowest first for an even one, the smaller ID first among equals), calls all of them after an error, returns the first error, skips a subsystem that an earlier function removed, and gives `E_OK` for an empty table; `tk_ref_sys` reports `TSS_QTSK` while the function runs, nested calls included; a task exception raised in the function waits for it and its handler starts before the call returns. |
+| `tk_evt_ssy` | Checked / Defined choice | `kernel/subsystem.c`, `kernel/task_exception.c`, `kernel/system.c`, `test/host/test_subsystem.c`, `subsystem`. The function of the one ID is called in the calling task with `evttyp` and `info`, outside the critical section, with the interrupt state of the caller, and its result is returned; a subsystem without a function gives `E_OK`; the order `E_ID`, `E_CTX`, `E_NOEXS` and no call on a refusal; ssid 0 calls every defined subsystem by priority (highest first for an odd `evttyp`, lowest first for an even one, the smaller ID first among equals), calls all of them after an error, returns the first error, skips a subsystem that an earlier function removed, and gives `E_OK` for an empty table; `tk_ref_sys` reports `TSS_QTSK` while the function runs, nested calls included; a task exception raised in the function waits for it, and its handler starts before the call returns when the caller has interrupts enabled. |
 
 The `E_CTX` and the choices of these calls are listed under
 [defined choices](#defined-choices).
@@ -495,8 +495,8 @@ presets and test commands in more detail.
    `event-flag`, `mailbox`, `message-buffer`, `interrupt`, `task-context`,
    `wait-context`, `system-time`, `task-priority`, `task-terminate`,
    `task-suspend`, `system-state`, `wait-disable`, `task-event`,
-   `task-exception`, `mbf-cost`, `mutex`, `mutex-cost`, `fixed-memory-pool` and
-   `variable-memory-pool`.
+   `task-exception`, `subsystem`, `mbf-cost`, `mutex`, `mutex-cost`,
+   `fixed-memory-pool` and `variable-memory-pool`.
    Pass `ctest -R` a regular expression that matches their CTest names
    (`qemu-<name>`). With the default instruction-count clock, each suite but
    `mbf-cost` and `mutex-cost`, which count instructions, also has a
