@@ -125,6 +125,10 @@ _Static_assert(_Generic(&tk_def_tex, ER (*)(ID, const T_DTEX *): 1, default: 0),
                "CONST must make the tk_def_tex() parameter const");
 _Static_assert(_Generic(&tk_def_ssy, ER (*)(ID, const T_DSSY *): 1, default: 0),
                "CONST must make the tk_def_ssy() parameter const");
+_Static_assert(_Generic(&tk_def_dev,
+                   ID (*)(const UB *, const T_DDEV *, T_IDEV *): 1,
+                   default: 0),
+               "CONST must make the tk_def_dev() parameters const");
 #else
 _Static_assert(_Generic(&tk_cre_tsk, ID (*)(T_CTSK *): 1, default: 0),
                "disabled CONST must leave the public parameter mutable");
@@ -159,6 +163,11 @@ _Static_assert(_Generic(&tk_def_tex, ER (*)(ID, T_DTEX *): 1, default: 0),
                "disabled CONST must leave the tk_def_tex() parameter mutable");
 _Static_assert(_Generic(&tk_def_ssy, ER (*)(ID, T_DSSY *): 1, default: 0),
                "disabled CONST must leave the tk_def_ssy() parameter mutable");
+_Static_assert(_Generic(&tk_def_dev,
+                   ID (*)(UB *, T_DDEV *, T_IDEV *): 1,
+                   default: 0),
+               "disabled CONST must leave the tk_def_dev() parameters "
+               "mutable");
 #endif
 _Static_assert(_Generic(&tk_del_cyc, ER (*)(ID): 1, default: 0),
                "tk_del_cyc() must return ER and take an ID");
@@ -255,6 +264,15 @@ _Static_assert(_Generic(&tk_evt_ssy, ER (*)(ID, INT, INT): 1, default: 0),
                "tk_evt_ssy() must return ER and take an ID and two INTs");
 _Static_assert(_Generic(&tk_ref_ssy, ER (*)(ID, T_RSSY *): 1, default: 0),
                "tk_ref_ssy() must return ER and take a mutable packet");
+_Static_assert(_Generic(&tk_ref_idv, ER (*)(T_IDEV *): 1, default: 0),
+               "tk_ref_idv() must return ER and take a mutable packet");
+_Static_assert(L_DEVNM == 8 && TDA_OPENREQ == 0x0001 && TDA_TMO_U == 0x0002 &&
+                   TDA_DEV_D == 0x0004 && TDC_READ == 1 && TDC_WRITE == 2,
+               "device management constants changed");
+_Static_assert(TSEVT_SUSPEND_BEGIN == 1 && TSEVT_SUSPEND_DONE == 2 &&
+                   TSEVT_RESUME_BEGIN == 3 && TSEVT_RESUME_DONE == 4 &&
+                   TSEVT_DEVICE_REGIST == 5 && TSEVT_DEVICE_DELETE == 6,
+               "device management event types changed");
 _Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 _Static_assert(_Generic(&tk_get_tid, ID (*)(void): 1, default: 0),
                "tk_get_tid() must return ID and take no argument");
@@ -393,6 +411,16 @@ _Static_assert(sizeof(T_DSSY) == 20 && offsetof(T_DSSY, ssyatr) == 0 &&
                "RV32 T_DSSY layout changed");
 _Static_assert(sizeof(T_RSSY) == 4 && offsetof(T_RSSY, ssypri) == 0,
                "RV32 T_RSSY layout changed");
+_Static_assert(sizeof(T_DDEV) == 44 && offsetof(T_DDEV, exinf) == 0 &&
+                   offsetof(T_DDEV, drvatr) == 4 &&
+                   offsetof(T_DDEV, devatr) == 8 &&
+                   offsetof(T_DDEV, nsub) == 12 &&
+                   offsetof(T_DDEV, blksz) == 16 &&
+                   offsetof(T_DDEV, openfn) == 20 &&
+                   offsetof(T_DDEV, eventfn) == 40,
+               "RV32 T_DDEV layout changed");
+_Static_assert(sizeof(T_IDEV) == 4 && offsetof(T_IDEV, evtmbfid) == 0,
+               "RV32 T_IDEV layout changed");
 #endif
 _Static_assert(_Generic(&tk_get_utc, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_utc() must take a mutable SYSTIM pointer");

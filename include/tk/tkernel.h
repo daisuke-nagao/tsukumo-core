@@ -241,6 +241,99 @@ extern ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy);
 extern ER tk_evt_ssy(ID ssid, INT evttyp, INT info);
 extern ER tk_ref_ssy(ID ssid, T_RSSY *pk_rssy);
 
+// The events that tk_evt_ssy() sends for the device management. evttyp is odd
+// for the ones that call the subsystems from the highest priority down, even
+// for the other direction (see tk_evt_ssy()).
+#define TSEVT_SUSPEND_BEGIN 1 /* Before the devices are suspended */
+#define TSEVT_SUSPEND_DONE 2  /* After the devices were suspended */
+#define TSEVT_RESUME_BEGIN 3  /* Before the devices are resumed */
+#define TSEVT_RESUME_DONE 4   /* After the devices were resumed */
+#define TSEVT_DEVICE_REGIST 5 /* A device was registered or updated */
+#define TSEVT_DEVICE_DELETE 6 /* A device was deleted */
+
+// Device management. A device is registered with tk_def_dev() for the physical
+// device name: 1 to L_DEVNM ASCII letters. Its subunits (logical devices) have
+// the IDs devid + 1 to devid + nsub.
+#define L_DEVNM 8 /* The length of a device name */
+
+#define TD_PROTECT 0x8000   /* Write protected */
+#define TD_REMOVABLE 0x4000 /* Removable media */
+#define TD_DEVKIND 0x00ff   /* Device or media kind */
+#define TD_DEVTYPE 0x00f0   /* Device type */
+
+#define TDK_UNDEF 0x0000 /* Undefined or unknown */
+#define TDK_DISK 0x0010  /* Disk device */
+
+#define TDK_DISK_UNDEF 0x0010 /* Other disk */
+#define TDK_DISK_RAM 0x0011   /* RAM disk */
+#define TDK_DISK_ROM 0x0012   /* ROM disk */
+#define TDK_DISK_FLA 0x0013   /* Flash ROM and other silicon disks */
+#define TDK_DISK_FD 0x0014    /* Floppy disk */
+#define TDK_DISK_HD 0x0015    /* Hard disk */
+#define TDK_DISK_CDROM 0x0016 /* CD-ROM */
+
+// The attributes of a driver (T_DDEV drvatr). The kernel defines no
+// implementation-specific attribute, so any other bit is E_RSATR. TDA_DEV_D
+// is E_NOSPT without TK_SUPPORT_LARGEDEV.
+#define TDA_OPENREQ 0x0001 /* Call the open and close functions every time */
+#define TDA_TMO_U 0x0002   /* The driver's time limits are in microseconds */
+#define TDA_DEV_D 0x0004   /* 64-bit device */
+
+// The commands of a request packet.
+#define TDC_READ 1  /* Read request */
+#define TDC_WRITE 2 /* Write request */
+
+// The registration of a device driver. The driver functions (openfn, closefn,
+// execfn, waitfn, abortfn, eventfn) are kept for the calls that open, read and
+// write the device; tk_def_dev() does not call them.
+typedef struct t_ddev {
+  void *exinf; /* Extended information */
+  ATR drvatr;  /* Driver attribute */
+  ATR devatr;  /* Device attribute */
+  INT nsub;    /* Number of subunits, 0 to 255 */
+  SZ blksz;    /* Block size of the device-specific data, -1 if unknown */
+  FP openfn;   /* Open function */
+  FP closefn;  /* Close function */
+  FP execfn;   /* Start function */
+  FP waitfn;   /* Completion wait function */
+  FP abortfn;  /* Abort function */
+  FP eventfn;  /* Event function */
+} T_DDEV;
+
+typedef struct t_idev {
+  ID evtmbfid; /* Event notification message buffer ID, 0 if there is none */
+} T_IDEV;
+
+// The request packets that the driver functions get.
+typedef struct t_devreq {
+  struct t_devreq *next; /* In: the link of the packets (NULL: the end) */
+  void *exinf;           /* Extended information, for the driver */
+  ID devid;              /* In: the device ID */
+  INT cmd : 4;           /* In: TDC_READ or TDC_WRITE */
+  BOOL abort : 1;        /* In: TRUE when an abort was requested */
+  W start;               /* In: the first data number */
+  SZ size;               /* In: the size of the request */
+  void *buf;             /* In: the buffer */
+  SZ asize;              /* Out: the size of the result */
+  ER error;              /* Out: the error of the result */
+} T_DEVREQ;
+
+typedef struct t_devreq_d {
+  struct t_devreq_d *next; /* In: the link of the packets (NULL: the end) */
+  void *exinf;             /* Extended information, for the driver */
+  ID devid;                /* In: the device ID */
+  INT cmd : 4;             /* In: TDC_READ or TDC_WRITE */
+  BOOL abort : 1;          /* In: TRUE when an abort was requested */
+  D start_d;               /* In: the first data number, 64 bits */
+  SZ size;                 /* In: the size of the request */
+  void *buf;               /* In: the buffer */
+  SZ asize;                /* Out: the size of the result */
+  ER error;                /* Out: the error of the result */
+} T_DEVREQ_D;
+
+extern ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev);
+extern ER tk_ref_idv(T_IDEV *idev);
+
 // What tk_ref_ver returns. The kernel has no maker code, product ID, product
 // version or product number to report, so those fields are 0. spver holds
 // TK_SPECVER_MAGIC in bits 15 to 12 and TK_SPECVER in bits 11 to 0.
