@@ -20,7 +20,9 @@
 // A raised code waits in pendtex until the dispatcher is about to run the task:
 // tkmc_resume_frame() then starts the handler, in the task. A handler that has
 // started and not ended (TCB.texrun) holds the codes back, as startable_codes()
-// tells, until tk_end_tex() ends it.
+// tells, until tk_end_tex() ends it. So does a task in the quasi-task part (the
+// event function of tk_evt_ssy()): tk_evt_ssy() asks for the start when its
+// outermost call returns.
 
 /**
  * @brief Define the task exception handler of a task, replace it, or remove it.
@@ -197,8 +199,12 @@ ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex) {
 // The codes whose handler may start in the task now. When no handler has
 // started, or the last one has ended, every raised code may. Otherwise only
 // code 0 may, over the handler of another code. It never waits while the
-// handler of code 0 runs: tk_ras_tex() ignores that raise.
+// handler of code 0 runs: tk_ras_tex() ignores that raise. None may while the
+// task is in the quasi-task part, code 0 included.
 static UINT startable_codes(const TCB *tcb) {
+  if (tcb->qtskcnt != 0) {
+    return 0;
+  }
   return tcb->texrun < 0 ? tcb->pendtex : tcb->pendtex & 1U;
 }
 
@@ -223,7 +229,9 @@ static INT lowest_code(UINT codes) {
  *
  * The handler starts when the task runs. When the caller raises a code on
  * itself, that is before the call returns, unless a handler that has started
- * and not ended holds the code back: it lets in code 0 only.
+ * and not ended holds the code back: it lets in code 0 only. A task in the
+ * event function of tk_evt_ssy() holds back every code, code 0 included, until
+ * the outermost call returns.
  *
  * The specification refuses the call from the task-independent portion and in
  * the dispatch-disabled state. This kernel counts a task with interrupts

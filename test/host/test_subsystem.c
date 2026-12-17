@@ -16,6 +16,7 @@
 #include "context.h"
 #include "fakes.h"
 #include "subsystem.h"
+#include "task_exception.h"
 
 // Three handlers to tell apart by address. They are never called by
 // tk_def_ssy().
@@ -855,6 +856,139 @@ test_task_that_becomes_dormant_in_event_function_restarts_in_task_part(void) {
   TEST_ASSERT_EQUAL_UINT(0, host_tcb(again)->qtskcnt);
 }
 
+// A task exception raised while the task is in an event function waits for the
+// function to return: the handler is a task-part routine, and the task is in
+// the quasi-task part. The dispatcher asks tkmc_resume_frame() whether a
+// handler starts. tk_ras_tex() on the caller asks for no dispatch trap while
+// the function runs, and the return of the outermost tk_evt_ssy() asks for the
+// trap that starts the handler.
+enum { EXCEPTION_STACK_BYTES = 1024 };
+static _Alignas(16) unsigned char s_exception_stack[EXCEPTION_STACK_BYTES];
+static ID s_raised_code;
+static UINT s_requests_before;
+static UINT s_requests_after_raise;
+static UINT s_requests_after_inner;
+static BOOL s_started_in_function;
+static UINT s_pending_in_function;
+
+static void tex_handler(INT texcd) { (void)texcd; }
+
+// Whether the dispatcher would start a handler for the running task now.
+static BOOL handler_would_start(void) {
+  unsigned char *frame =
+      s_exception_stack + sizeof(s_exception_stack) - sizeof(StashedRegisters);
+  return tkmc_resume_frame(host_tcb(1), frame) != frame;
+}
+
+static UINT pending_codes(void) {
+  T_RTEX rtex = {0xdeadbeef, 0xdeadbeef};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_tex(TSK_SELF, &rtex));
+  return rtex.pendtex;
+}
+
+// A fresh kernel with a running task that has a handler and every code enabled.
+static void start_with_exception_handler(void) {
+  host_reset();
+  host_use_ring(TA_RNG1);
+  start_a_task();
+  s_call_count = 0;
+  for (INT tag = 0; tag < TAG_COUNT; ++tag) {
+    s_returns[tag] = E_OK;
+    s_action[tag] = NULL;
+  }
+  static const T_DTEX HANDLER = {.texatr = TA_HLNG, .texhdr = (FP)tex_handler};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(TSK_SELF, &HANDLER));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(TSK_SELF, 0xffffffff));
+}
+
+static void raise_on_self_and_probe(void) {
+  s_requests_before = host_write_count(HOST_MSIP);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(TSK_SELF, s_raised_code));
+  s_requests_after_raise = host_write_count(HOST_MSIP);
+  s_pending_in_function = pending_codes();
+  s_started_in_function = handler_would_start();
+}
+
+static void
+test_task_exception_raised_in_event_function_starts_after_it_returns(void) {
+  static const INT CODES[] = {0, 2, 31};
+  for (UINT i = 0; i < HOST_COUNT(CODES); ++i) {
+    start_with_exception_handler();
+    define_event_subsystem(TAG_A, 3);
+    s_action[TAG_A] = raise_on_self_and_probe;
+    s_raised_code = CODES[i];
+    char label[32];
+    snprintf(label, sizeof(label), "code %d", (int)CODES[i]);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_evt_ssy(subsystem_of(TAG_A), 1, 0),
+                                  label);
+
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(s_requests_before, s_requests_after_raise,
+                                   label);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1U << CODES[i], s_pending_in_function,
+                                   label);
+    TEST_ASSERT_FALSE_MESSAGE(s_started_in_function, label);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(s_requests_before + 1,
+                                   host_write_count(HOST_MSIP), label);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1U << CODES[i], pending_codes(), label);
+    TEST_ASSERT_TRUE_MESSAGE(handler_would_start(), label);
+  }
+}
+
+static void
+test_task_exception_raised_in_event_function_of_id_0_starts_after_all_return(
+    void) {
+  start_with_exception_handler();
+  define_all_event_subsystems();
+  s_action[TAG_D] = raise_on_self_and_probe;
+  s_raised_code = 5;
+  const UINT before = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(0, 1, 0));
+
+  TEST_ASSERT_FALSE(s_started_in_function);
+  TEST_ASSERT_EQUAL_UINT(before, s_requests_after_raise);
+  TEST_ASSERT_EQUAL_UINT(before + 1, host_write_count(HOST_MSIP));
+  TEST_ASSERT_TRUE(handler_would_start());
+}
+
+static void raise_then_call_event_b(void) {
+  s_requests_before = host_write_count(HOST_MSIP);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(TSK_SELF, 3));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(subsystem_of(TAG_B), 1, 0));
+  s_requests_after_inner = host_write_count(HOST_MSIP);
+  s_started_in_function = handler_would_start();
+}
+
+static void
+test_task_exception_raised_in_event_function_waits_for_outermost_call(void) {
+  start_with_exception_handler();
+  define_event_subsystem(TAG_A, 3);
+  define_event_subsystem(TAG_B, 4);
+  s_action[TAG_A] = raise_then_call_event_b;
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(subsystem_of(TAG_A), 1, 0));
+
+  TEST_ASSERT_EQUAL_UINT(s_requests_before, s_requests_after_inner);
+  TEST_ASSERT_FALSE(s_started_in_function);
+  TEST_ASSERT_EQUAL_UINT(s_requests_before + 1, host_write_count(HOST_MSIP));
+  TEST_ASSERT_TRUE(handler_would_start());
+}
+
+// The return asks for the trap only for a code that is waiting: a call that
+// raised nothing leaves the dispatcher alone, as it did before.
+static void
+test_tk_evt_ssy_asks_for_no_dispatch_when_no_exception_is_pending(void) {
+  start_with_exception_handler();
+  define_all_event_subsystems();
+  const UINT before = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(subsystem_of(TAG_A), 1, 0));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(0, 1, 0));
+
+  TEST_ASSERT_EQUAL_UINT(before, host_write_count(HOST_MSIP));
+}
+
 void run_subsystem_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_def_ssy_keeps_priority_and_handlers_of_that_subsystem_only);
@@ -892,4 +1026,11 @@ void run_subsystem_tests(void) {
   RUN_TEST(test_tk_evt_ssy_leaves_task_part_when_it_refuses);
   RUN_TEST(
       test_task_that_becomes_dormant_in_event_function_restarts_in_task_part);
+  RUN_TEST(
+      test_task_exception_raised_in_event_function_starts_after_it_returns);
+  RUN_TEST(
+      test_task_exception_raised_in_event_function_of_id_0_starts_after_all_return);
+  RUN_TEST(
+      test_task_exception_raised_in_event_function_waits_for_outermost_call);
+  RUN_TEST(test_tk_evt_ssy_asks_for_no_dispatch_when_no_exception_is_pending);
 }

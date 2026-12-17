@@ -7,6 +7,7 @@
 #include <tk/tkernel.h>
 
 #include "context.h"
+#include "dispatch.h"
 #include "subsystem.h"
 #include "task.h"
 
@@ -134,6 +135,10 @@ static ER call_all_event_functions(INT evttyp, INT info) {
  * call the kernel, tk_def_ssy() on its own subsystem included. A subsystem
  * without an event function is not an error.
  *
+ * Task exceptions raised for the caller while the function runs wait: their
+ * handlers start after the outermost tk_evt_ssy() call returns, before it
+ * returns to its caller.
+ *
  * @param ssid The subsystem ID, 1 to CFN_MAX_SSYID.
  * @param evttyp The kind of event, passed on.
  * @param info A parameter of the event, passed on.
@@ -171,7 +176,11 @@ ER tk_evt_ssy(ID ssid, INT evttyp, INT info) {
   }
 
   DI(intsts);
-  --caller->qtskcnt;
+  if (--caller->qtskcnt == 0 && caller->pendtex != 0) {
+    // The trap that EI() takes starts the handler of a code that was raised
+    // while the function ran, as in tk_ras_tex().
+    dispatch();
+  }
   EI(intsts);
   return ercd;
 }
