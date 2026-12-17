@@ -591,9 +591,9 @@ registers it had.
 The specification starts a handler only while the task runs in the task
 portion, and counts a system call in progress as a transient state outside it,
 so a handler would wait until the call has returned. The kernel does not wait:
-it starts the handler whenever it dispatches the task, also inside a system call,
-as in the tail of a wait call above or after an interrupt that preempted the
-task in a call. The frames of the handler go below those of the call.
+it starts the handler whenever it dispatches the task, also inside a system
+call, as in the tail of a wait call above or after an interrupt that preempted
+the task in a call. The frames of the handler go below those of the call.
 
 A handler has not ended until `tk_end_tex` ends it. Returning from the handler,
 or leaving it with `longjmp`, takes the task back without ending it. While a
