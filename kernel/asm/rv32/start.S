@@ -139,7 +139,10 @@
  * void __launch_task(void **sp): resumes the task whose frame is at *sp, as a
  * trap exit would, and saves nothing of the context that calls it. It starts
  * the first task, and switches away from a task that ends
- * (tkmc_force_dispatch() in task.c), whose context is thrown away.
+ * (tkmc_force_dispatch() in task.c), whose context is thrown away. It also
+ * resumes the frame that a task exception handler was started over, when the
+ * handler returns (tkmc_tex_run() in task_exception.c); the context of the
+ * handler is thrown away.
  *
  * Interrupts must be off, and stay off until mret, which turns them on: every
  * frame there is to resume had them on (a trap saves a frame only when it is
