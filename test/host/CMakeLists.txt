@@ -47,6 +47,8 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/cache.c
   ${PROJECT_SOURCE_DIR}/kernel/power.c
   ${PROJECT_SOURCE_DIR}/kernel/sysconf.c
+  ${PROJECT_SOURCE_DIR}/kernel/fastlock.c
+  ${PROJECT_SOURCE_DIR}/kernel/fastmlock.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
 target_include_directories(
   kernel-host
@@ -89,6 +91,7 @@ add_executable(
   test_cache.c
   test_power.c
   test_sysconf.c
+  test_fastlock.c
   test_mutex.c
   test_memset.c
   test_object_id.c
