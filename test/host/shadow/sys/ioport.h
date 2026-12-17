@@ -44,6 +44,10 @@ static inline UD in_d(INT port) {
   return low | (high << 32);
 }
 
+// Defined by kernel/micro_wait.c, which the PC build compiles as it is.
+extern void WaitUsec(UW usec);
+extern void WaitNsec(UW nsec);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

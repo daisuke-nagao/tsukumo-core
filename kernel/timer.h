@@ -62,6 +62,12 @@ extern void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr);
 extern UD tkmc_divide(UD dividend, UW divisor, UW *remainder);
 
 /**
+ * @brief The 64-bit machine timer, read so that a carry from the low word is
+ * not missed.
+ */
+extern UD tkmc_read_mtime(void);
+
+/**
  * @brief A time in us in ms, rounded up, or max_ms if that is more.
  *
  * @param max_ms At most UD_MAX / 1000, so that max_ms * 1000 does not wrap.

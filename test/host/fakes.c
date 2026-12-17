@@ -27,6 +27,7 @@ host_access_t host_log[HOST_LOG_MAX];
 UINT host_log_count;
 UD host_mtime;
 UD host_mtime_advance_after_low_read;
+UD host_mtime_step;
 
 // Compatibility C entry used by host tests. The RV32 trap entry uses
 // prepare/finish directly so TA_ASM handlers are entered without a live C
@@ -147,7 +148,7 @@ UD host_in(INT port, UINT width) {
     break;
   case HOST_MTIME_LOW:
     value = (UW)host_mtime;
-    host_mtime += host_mtime_advance_after_low_read;
+    host_mtime += host_mtime_advance_after_low_read + host_mtime_step;
     host_mtime_advance_after_low_read = 0;
     break;
   case HOST_MTIME_HIGH:
@@ -178,7 +179,12 @@ UD host_in(INT port, UINT width) {
     TEST_FAIL_MESSAGE("the kernel read from an address the fake machine does "
                       "not have");
   }
-  record(port, width, value, FALSE);
+  // The reads of a timer that runs (host_mtime_step) are a busy loop, which
+  // would fill the log.
+  if (host_mtime_step == 0 ||
+      (port != HOST_MTIME_LOW && port != HOST_MTIME_HIGH)) {
+    record(port, width, value, FALSE);
+  }
   return value;
 }
 
@@ -706,6 +712,7 @@ void host_reset(void) {
   }
   host_mtime = 0;
   host_mtime_advance_after_low_read = 0;
+  host_mtime_step = 0;
   s_active_capture = NULL;
   host_handler_calls = 0;
   host_handler_intno = 0;
