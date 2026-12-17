@@ -18,9 +18,11 @@
 
 #include "fakes.h"
 
-static const UB *name(const char *text) { return (const UB *)text; }
+// CONST is empty in the preset that checks the declarations without it, so the
+// name is passed as a plain UB pointer.
+static UB *name(char *text) { return (UB *)text; }
 
-static INT number(const char *text) {
+static INT number(char *text) {
   W value = -1;
   TEST_ASSERT_EQUAL_INT_MESSAGE(1, tk_get_cfn(name(text), &value, 1), text);
   return value;
@@ -57,8 +59,8 @@ static void test_the_system_name_is_a_string(void) {
 // stack size (a task brings its own stack), a protection level (there is none)
 // and the device management (not provided).
 static void test_a_standard_name_without_a_counterpart_is_not_defined(void) {
-  static const char *const names[] = {"TSysStkSz",  "TSVCLimit",  "TMaxRegDev",
-                                      "TMaxOpnDev", "TMaxReqDev", "TDEvtMbfSz"};
+  static char *const names[] = {"TSysStkSz",  "TSVCLimit",  "TMaxRegDev",
+                                "TMaxOpnDev", "TMaxReqDev", "TDEvtMbfSz"};
   W value = 0;
   UB text[4];
   for (UINT i = 0; i < sizeof names / sizeof names[0]; ++i) {
@@ -70,8 +72,8 @@ static void test_a_standard_name_without_a_counterpart_is_not_defined(void) {
 }
 
 static void test_a_name_that_is_not_defined_is_e_noexs(void) {
-  static const char *const names[] = {"",         "Nothing",    "tmaxtskid",
-                                      "TMaxTskI", "TMaxTskIdd", "TMaxTskId "};
+  static char *const names[] = {"",         "Nothing",    "tmaxtskid",
+                                "TMaxTskI", "TMaxTskIdd", "TMaxTskId "};
   W value = 77;
   for (UINT i = 0; i < sizeof names / sizeof names[0]; ++i) {
     TEST_ASSERT_EQUAL_INT_MESSAGE(
