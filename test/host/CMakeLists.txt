@@ -126,6 +126,39 @@ set_source_files_properties(
                               "-Werror=unknown-attributes;-Werror=return-type")
 
 add_test(NAME host-tests COMMAND host-tests)
+
+# kernel/sysconf.c again, built with a different limit for every object: the
+# default limits repeat, so host-tests cannot tell a name that reports the limit
+# of another object. The limits are all different and above 15, which
+# CFN_MAX_SSYPRI needs.
+add_executable(sysconf-limits-test test_sysconf_limits.c
+                                   ${PROJECT_SOURCE_DIR}/kernel/sysconf.c)
+target_link_libraries(sysconf-limits-test PRIVATE unity::framework)
+target_include_directories(
+  sysconf-limits-test
+  PRIVATE $<TARGET_PROPERTY:kernel-host,INTERFACE_INCLUDE_DIRECTORIES>)
+target_compile_definitions(
+  sysconf-limits-test
+  PRIVATE TKERNEL_CHECK_CONST
+          CFN_MAX_TSKID=31
+          CFN_MAX_SEMID=11
+          CFN_MAX_FLGID=12
+          CFN_MAX_MBXID=13
+          CFN_MAX_MTXID=14
+          CFN_MAX_MBFID=15
+          CFN_MAX_MPFID=21
+          CFN_MAX_MPLID=20
+          CFN_MAX_CYCID=18
+          CFN_MAX_ALMID=19
+          CFN_MAX_SSYID=22
+          CFN_MAX_SSYPRI=23)
+target_compile_features(sysconf-limits-test PRIVATE c_std_11)
+target_compile_options(
+  sysconf-limits-test PRIVATE ${HOST_SANITIZE} -g -Wno-pointer-to-int-cast
+                              -Wno-int-to-pointer-cast -Wno-macro-redefined)
+target_link_options(sysconf-limits-test PRIVATE ${HOST_SANITIZE})
+add_test(NAME sysconf-limits-test COMMAND sysconf-limits-test)
+set_tests_properties(sysconf-limits-test PROPERTIES TIMEOUT 60)
 # A kernel bug that corrupts a queue can make a test loop forever; ctest has no
 # time limit of its own.
 set_tests_properties(host-tests PROPERTIES TIMEOUT 60)
@@ -144,7 +177,7 @@ if(WIN32)
   # they are escaped.
   string(REPLACE ";" "\;" host_path "$ENV{PATH}")
   set_tests_properties(
-    host-tests
+    host-tests sysconf-limits-test
     PROPERTIES ENVIRONMENT
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()

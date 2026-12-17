@@ -1541,8 +1541,11 @@ array of numbers or one string, and the kernel defines these:
 - The kernel links the calls only when a program uses them.
 
 Tests: `test/host/test_sysconf.c` checks every name, the rules for `max` and the
-NUL, the errors and the contexts; the `sysconf` QEMU suite checks the values on
-the target, the tick and a call in an alarm handler.
+NUL, the errors and the contexts. The default limits repeat (16 four times, 8
+four times, 4 three times), so `test/host/test_sysconf_limits.c` builds
+`kernel/sysconf.c` again with a different limit for every object. The `sysconf`
+QEMU suite checks the values on the target, the tick and a call in an alarm
+handler.
 
 ## Cyclic handlers
 

@@ -50,6 +50,9 @@ static void test_the_timer_period_is_the_tick_in_milliseconds(void) {
 
 static void test_the_system_name_is_a_string(void) {
   UB text[32];
+  for (UINT i = 0; i < sizeof text; ++i) {
+    text[i] = 'x';
+  }
   const INT length = tk_get_cfs(name("TSysName"), text, sizeof text);
   TEST_ASSERT_EQUAL_INT(12, length);
   TEST_ASSERT_EQUAL_STRING("tsukumo-core", (const char *)text);
@@ -82,17 +85,27 @@ static void test_a_name_that_is_not_defined_is_e_noexs(void) {
   TEST_ASSERT_EQUAL_INT_MESSAGE(77, value, "a refused call wrote the array");
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_get_cfn(NULL, &value, 1));
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_get_cfs(NULL, (UB *)&value, 1));
+  // The two lookups share their rule for a name that is nearly a name.
+  UB text[16];
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_get_cfs(name("TSysNam"), text, 16));
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_get_cfs(name("TSysNameX"), text, 16));
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_get_cfs(name("tsysname"), text, 16));
 }
 
 // The specification leaves the call with the other kind of data undefined; the
 // kernel answers that no information of the kind exists.
 static void test_a_name_of_the_other_kind_of_data_is_e_noexs(void) {
   W value = 77;
-  UB text[32] = {0};
+  UB text[32];
+  for (UINT i = 0; i < sizeof text; ++i) {
+    text[i] = 'x';
+  }
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_get_cfn(name("TSysName"), &value, 1));
   TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_get_cfs(name("TMaxTskId"), text, 32));
   TEST_ASSERT_EQUAL_INT_MESSAGE(77, value, "a refused call wrote the array");
-  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, text[0], "a refused call wrote the buffer");
+  for (UINT i = 0; i < sizeof text; ++i) {
+    TEST_ASSERT_EQUAL_UINT_MESSAGE('x', text[i], "a refused call wrote");
+  }
 }
 
 // The count is returned even when the array is shorter; a max of 0 only

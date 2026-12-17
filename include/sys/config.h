@@ -102,7 +102,8 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
  * management function */
 // #define CFN_SYSTEMAREA_END 0
 /* System timer interrupt period (milliseconds). Ticks are fixed at 10 ms in
- * TICK_COUNTS in timer.c and tkmc_ms_to_ticks in timer.h. */
+ * TICK_COUNTS in timer.c, tkmc_ms_to_ticks in timer.h and TTimPeriod in
+ * sysconf.c. */
 // #define CFN_TIMER_PERIOD 10
 /* Maximum number of registered devices */
 // #define CFN_MAX_REGDEV 8

@@ -38,18 +38,30 @@ static void the_numbers_are_the_limits_the_kernel_was_built_with(void) {
 
 // tk_dly_tsk(1) started in the middle of a tick ends at the second tick edge
 // after it, which is between one and two ticks away. TTimPeriod is the length
-// of that tick in milliseconds.
+// of that tick in milliseconds. A stalled host only makes a wait longer, so
+// every sample must last more than a tick and the shortest must last less than
+// two.
 static void the_timer_period_is_the_length_of_the_tick(void) {
+  enum { SAMPLES = 5 };
   const UW period_mtime = (UW)number("TTimPeriod") * TEST_MTIME_PER_MS;
-  const UW start = test_mtime_mid_tick();
-  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(1));
-  const UW elapsed = test_mtime() - start;
-  TEST_ASSERT_GREATER_THAN_UINT32(period_mtime, elapsed);
-  TEST_ASSERT_LESS_THAN_UINT32(2 * period_mtime, elapsed);
+  UW shortest = ~(UW)0;
+  for (UINT i = 0; i < SAMPLES; ++i) {
+    const UW start = test_mtime_mid_tick();
+    TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(1));
+    const UW elapsed = test_mtime() - start;
+    TEST_ASSERT_GREATER_THAN_UINT32(period_mtime, elapsed);
+    if (elapsed < shortest) {
+      shortest = elapsed;
+    }
+  }
+  TEST_ASSERT_LESS_THAN_UINT32(2 * period_mtime, shortest);
 }
 
 static void the_system_name_is_read_as_a_string(void) {
   UB text[32];
+  for (UINT i = 0; i < sizeof text; ++i) {
+    text[i] = 'x';
+  }
   TEST_ASSERT_EQUAL_INT(12, tk_get_cfs((UB *)"TSysName", text, 32));
   TEST_ASSERT_EQUAL_STRING("tsukumo-core", (const char *)text);
 }
