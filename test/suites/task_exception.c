@@ -8,16 +8,16 @@
 // the codes raised for a task that sleeps, the handler that starts in a task
 // that raises a code on itself and in one that wakes up (released by a call, or
 // at the end of its timeout), the codes that tk_end_tex() takes in or leaves
-// pending, a handler that returns without it,
-// the pattern that a flag wait returns after a handler that waits for another
-// flag, the registers of a task that a higher one preempts while a code is
-// raised for it, code 0 that starts over another handler, what a task that ends
-// by tk_ext_tsk() keeps of its handler, the refusal of a task made with
-// TA_RNG0, and the calls from an alarm handler, which the real timer trap runs
-// in the task-independent portion. The PC cannot check the start of a handler
-// or the end of a task: its fake schedule() never runs a task on. The order of
-// the checks, the states and the table entries are checked on the PC
-// (test/host/test_task_exception.c). Every case ends the tasks it made.
+// pending, a handler that returns without it, the pattern that a flag wait
+// returns after a handler that waits for another flag, the registers of a task
+// that a higher one preempts while a code is raised for it, code 0 that starts
+// over another handler, what a task that ends by tk_ext_tsk() keeps of its
+// handler, the refusal of a task made with TA_RNG0, and the calls from an alarm
+// handler, which the real timer trap runs in the task-independent portion. The
+// PC cannot check the start of a handler or the end of a task: its fake
+// schedule() never runs a task on. The order of the checks, the states and the
+// table entries are checked on the PC (test/host/test_task_exception.c). Every
+// case ends the tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -360,7 +360,7 @@ task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns(
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
-enum { SLEEP_MS = DELAY_MS * 5 };
+enum { SLEEP_MS = DELAY_MS * 10 };
 
 // Sleeps with a timeout and with a handler that only records its call, and
 // records what the sleep returned.
@@ -393,7 +393,7 @@ task_with_code_raised_while_it_sleeps_runs_handler_when_timer_ends_the_wait(
 
   const ER raised = tk_ras_tex(id, 2);
   const UINT runs_after_raise = s_handler_runs;
-  const BOOL done = TEST_WAIT_UNTIL(s_runs == 1, SLEEP_MS * 20);
+  const BOOL done = TEST_WAIT_UNTIL(s_runs == 1, SLEEP_MS * 10);
 
   const ER deleted = tk_del_tsk(id);
   TEST_ASSERT_EQUAL(E_OK, raised);
