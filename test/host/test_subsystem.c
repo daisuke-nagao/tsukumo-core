@@ -383,6 +383,207 @@ static void test_tk_ref_ssy_refuses_before_the_first_task(void) {
   TEST_ASSERT_EQUAL_INT(UNWRITTEN, referred.ssypri);
 }
 
+// Four event functions to tell apart. Each records its call, then does what
+// s_action[tag] says, and returns s_returns[tag].
+enum { TAG_A, TAG_B, TAG_C, TAG_D, TAG_COUNT };
+
+typedef struct {
+  INT tag;
+  INT evttyp;
+  INT info;
+  BOOL interrupts_enabled; // As the function saw it.
+} event_call_t;
+
+enum { MAX_CALLS = 16 };
+static event_call_t s_calls[MAX_CALLS];
+static UINT s_call_count;
+static ER s_returns[TAG_COUNT];
+static void (*s_action[TAG_COUNT])(void);
+
+static ER record_call(INT tag, INT evttyp, INT info) {
+  TEST_ASSERT_LESS_THAN_UINT(MAX_CALLS, s_call_count);
+  s_calls[s_call_count++] =
+      (event_call_t){tag, evttyp, info, host_interrupts_enabled()};
+  if (s_action[tag] != NULL) {
+    s_action[tag]();
+  }
+  return s_returns[tag];
+}
+
+static ER event_a(INT evttyp, INT info) {
+  return record_call(TAG_A, evttyp, info);
+}
+static ER event_b(INT evttyp, INT info) {
+  return record_call(TAG_B, evttyp, info);
+}
+static ER event_c(INT evttyp, INT info) {
+  return record_call(TAG_C, evttyp, info);
+}
+static ER event_d(INT evttyp, INT info) {
+  return record_call(TAG_D, evttyp, info);
+}
+
+static const FP EVENT_FUNCTIONS[TAG_COUNT] = {(FP)event_a, (FP)event_b,
+                                              (FP)event_c, (FP)event_d};
+
+// The subsystem ID that each tag is defined as.
+static ID subsystem_of(INT tag) { return 10 + tag; }
+
+// A fresh kernel with a running task, no calls recorded, and every event
+// function returning E_OK.
+static void start_recording(void) {
+  host_reset();
+  start_a_task();
+  s_call_count = 0;
+  for (INT tag = 0; tag < TAG_COUNT; ++tag) {
+    s_returns[tag] = E_OK;
+    s_action[tag] = NULL;
+  }
+}
+
+static void define_event_subsystem(INT tag, PRI ssypri) {
+  T_DSSY packet = full_packet(ssypri);
+  packet.eventfn = EVENT_FUNCTIONS[tag];
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(subsystem_of(tag), &packet));
+}
+
+static ER event_in_context(ID ssid, INT evttyp, INT info, UINT context) {
+  const host_context_t entered =
+      host_enter(context_in_isr(context), context_interrupts_off(context));
+  const ER ercd = tk_evt_ssy(ssid, evttyp, info);
+  const BOOL enabled = host_interrupts_enabled();
+  const BOOL still_in_isr = tkmc_in_isr();
+  host_leave(entered);
+  TEST_ASSERT_EQUAL(!context_interrupts_off(context), enabled);
+  TEST_ASSERT_EQUAL(context_in_isr(context), still_in_isr);
+  return ercd;
+}
+
+static void test_tk_evt_ssy_calls_event_function_of_that_subsystem_only(void) {
+  start_recording();
+  define_event_subsystem(TAG_A, 3);
+  define_event_subsystem(TAG_B, 4);
+  define_event_subsystem(TAG_C, 5);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(subsystem_of(TAG_B), 4, -77));
+
+  TEST_ASSERT_EQUAL_UINT(1, s_call_count);
+  TEST_ASSERT_EQUAL_INT(TAG_B, s_calls[0].tag);
+  TEST_ASSERT_EQUAL_INT(4, s_calls[0].evttyp);
+  TEST_ASSERT_EQUAL_INT(-77, s_calls[0].info);
+  host_check_kernel_state();
+}
+
+// The event function is the caller's own code, outside the kernel's critical
+// section: it runs with interrupts on when the caller's were on, and the call
+// returns with them as they were.
+static void
+test_tk_evt_ssy_runs_event_function_in_the_state_of_the_caller(void) {
+  enum { TASK = 0, TASK_DI = 1 };
+  for (UINT context = TASK; context <= TASK_DI; ++context) {
+    start_recording();
+    define_event_subsystem(TAG_A, 3);
+
+    TEST_ASSERT_EQUAL_INT(E_OK,
+                          event_in_context(subsystem_of(TAG_A), 1, 0, context));
+
+    TEST_ASSERT_EQUAL_UINT(1, s_call_count);
+    TEST_ASSERT_EQUAL_INT(context == TASK, s_calls[0].interrupts_enabled);
+  }
+}
+
+// What the event function returns is the result of the call, an error or not.
+static void test_tk_evt_ssy_returns_what_the_event_function_returns(void) {
+  static const ER RETURNS[] = {E_OK, E_NOMEM, E_LIMIT, E_SYS, 5};
+  for (UINT i = 0; i < HOST_COUNT(RETURNS); ++i) {
+    start_recording();
+    define_event_subsystem(TAG_A, 3);
+    s_returns[TAG_A] = RETURNS[i];
+
+    TEST_ASSERT_EQUAL_INT(RETURNS[i], tk_evt_ssy(subsystem_of(TAG_A), 2, 0));
+  }
+}
+
+// An event is not an error when the subsystem has no function for it.
+static void test_tk_evt_ssy_succeeds_without_event_function(void) {
+  start_recording();
+  T_DSSY packet = full_packet(3);
+  packet.eventfn = NULL;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(10, &packet));
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(10, 1, 0));
+
+  TEST_ASSERT_EQUAL_UINT(0, s_call_count);
+}
+
+// A function may change the table that the call is reading.
+static void remove_own_subsystem(void) {
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(subsystem_of(TAG_A), NULL));
+}
+
+static void test_tk_evt_ssy_lets_event_function_remove_its_own_subsystem(void) {
+  start_recording();
+  define_event_subsystem(TAG_A, 3);
+  s_action[TAG_A] = remove_own_subsystem;
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_evt_ssy(subsystem_of(TAG_A), 1, 0));
+
+  TEST_ASSERT_EQUAL_UINT(1, s_call_count);
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_evt_ssy(subsystem_of(TAG_A), 1, 0));
+  host_check_kernel_state();
+}
+
+// The ID, then the context, then whether the subsystem is defined. The
+// context is refused for an ISR, for the code before the first task and while
+// dispatch is disabled; interrupts off do not matter. A refusal calls nothing
+// and changes nothing.
+static void test_tk_evt_ssy_checks_id_context_and_existence_in_order(void) {
+  enum { TASK = 0, TASK_DI = 1, ISR = 2, ISR_EI = 3 };
+  enum { NO_TASK = 4, DISPATCH_OFF = 5 };
+  static const struct {
+    const char *name;
+    ID ssid;
+    UINT context;
+    ER expected;
+  } ROWS[] = {
+      {"ID below 0", -1, TASK, E_ID},
+      {"ID above the maximum", CFN_MAX_SSYID + 1, TASK, E_ID},
+      {"the ID before the context", -1, ISR, E_ID},
+      {"an ISR", 10, ISR, E_CTX},
+      {"an ISR with interrupts on", 10, ISR_EI, E_CTX},
+      {"dispatch disabled", 10, DISPATCH_OFF, E_CTX},
+      {"before the first task", 10, NO_TASK, E_CTX},
+      {"the context before the existence", 11, ISR, E_CTX},
+      {"the context before the existence, dispatch disabled", 11, DISPATCH_OFF,
+       E_CTX},
+      {"a subsystem that is not defined", 11, TASK, E_NOEXS},
+      {"a subsystem that is not defined, in DI", 11, TASK_DI, E_NOEXS},
+      {"the highest ID, not defined", CFN_MAX_SSYID, TASK, E_NOEXS},
+  };
+  for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+    start_recording();
+    define_event_subsystem(TAG_A, 3); // ID 10
+    if (ROWS[i].context == NO_TASK) {
+      current = NULL; // The state of the code before the first task.
+    }
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    ER ercd;
+    if (ROWS[i].context == DISPATCH_OFF) {
+      TEST_ASSERT_EQUAL_INT(E_OK, tk_dis_dsp());
+      host_take_snapshot(&before);
+      ercd = tk_evt_ssy(ROWS[i].ssid, 1, 0);
+    } else {
+      ercd = event_in_context(ROWS[i].ssid, 1, 0, ROWS[i].context);
+    }
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(ROWS[i].expected, ercd, ROWS[i].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_call_count, ROWS[i].name);
+    host_assert_unchanged(&before, ROWS[i].name);
+  }
+}
+
 void run_subsystem_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_def_ssy_keeps_priority_and_handlers_of_that_subsystem_only);
@@ -402,4 +603,10 @@ void run_subsystem_tests(void) {
       test_tk_ref_ssy_works_in_a_task_with_or_without_interrupts_off_not_in_an_isr);
   RUN_TEST(test_tk_ref_ssy_checks_id_packet_context_and_existence_in_order);
   RUN_TEST(test_tk_ref_ssy_refuses_before_the_first_task);
+  RUN_TEST(test_tk_evt_ssy_calls_event_function_of_that_subsystem_only);
+  RUN_TEST(test_tk_evt_ssy_runs_event_function_in_the_state_of_the_caller);
+  RUN_TEST(test_tk_evt_ssy_returns_what_the_event_function_returns);
+  RUN_TEST(test_tk_evt_ssy_succeeds_without_event_function);
+  RUN_TEST(test_tk_evt_ssy_lets_event_function_remove_its_own_subsystem);
+  RUN_TEST(test_tk_evt_ssy_checks_id_context_and_existence_in_order);
 }

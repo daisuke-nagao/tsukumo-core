@@ -73,6 +73,51 @@ ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy) {
   return ercd;
 }
 
+typedef ER (*EVENT_FN)(INT evttyp, INT info);
+
+/**
+ * @brief Call the event function of a subsystem.
+ *
+ * Calls the event function of ssid in the calling task, as the quasi-task part
+ * of the caller, and returns what it returns. The function runs outside the
+ * kernel's critical section, with interrupts as the caller had them, and may
+ * call the kernel, tk_def_ssy() on its own subsystem included. A subsystem
+ * without an event function is not an error.
+ *
+ * @param ssid The subsystem ID, 1 to CFN_MAX_SSYID.
+ * @param evttyp The kind of event, passed on.
+ * @param info A parameter of the event, passed on.
+ * @return What the event function returns; E_ID for an ID out of range; E_CTX
+ *         for an ISR, for the code before the first task and while dispatch is
+ *         disabled (interrupts off do not matter); E_NOEXS if ssid is not
+ *         defined. The checks run in this order. A refusal calls nothing.
+ */
+ER tk_evt_ssy(ID ssid, INT evttyp, INT info) {
+  if (ssid < 0 || ssid > CFN_MAX_SSYID) {
+    return E_ID;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  if (tkmc_in_isr() || current == NULL || tkmc_dispatch_disabled) {
+    EI(intsts);
+    return E_CTX;
+  }
+  if (ssid == 0) {
+    EI(intsts);
+    return E_SYS; // Every subsystem: not written yet.
+  }
+  const SSYCB *ssycb = &tkmc_ssycbs[ssid - 1];
+  if (ssycb->ssypri == 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  const EVENT_FN eventfn = (EVENT_FN)ssycb->eventfn;
+  EI(intsts);
+
+  return eventfn == NULL ? E_OK : eventfn(evttyp, info);
+}
+
 /**
  * @brief Refer to the definition of a subsystem.
  *
