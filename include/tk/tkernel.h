@@ -254,6 +254,12 @@ typedef struct T_RVER {
 
 extern ER tk_ref_ver(T_RVER *pk_rver);
 
+// The system configuration information: a name and a numeric array or a
+// string. The kernel defines the standard names that apply to it (see
+// docs/kernel/behavior.md#system-configuration-information).
+extern INT tk_get_cfn(CONST UB *name, W *val, INT max);
+extern INT tk_get_cfs(CONST UB *name, UB *buf, INT max);
+
 // sysstat of tk_ref_sys. The kernel reports TSS_QTSK only for the event
 // function of tk_evt_ssy(), the one quasi-task part it has.
 #define TSS_TSK 0  /* A task part is running */

@@ -35,7 +35,7 @@
 
 /*System Configuration Information Acquisition Functions */
 #define TK_SUPPORT_SYSCONF                                                     \
-  FALSE /* Support of system configuration information management functions */
+  TRUE /* Support of system configuration information management functions */
 
 /* Supporting 64-bit and 16-bit CPUs */
 #define TK_HAS_DOUBLEWORD TRUE /* Support of 64-bit data types (D, UD, VD) */
