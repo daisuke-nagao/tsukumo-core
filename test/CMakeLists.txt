@@ -869,6 +869,8 @@ if(QEMU_EXECUTABLE)
       CheckInt
       ClearInt
       EndOfInt
+      SetCtrlIntLevel
+      GetCtrlIntLevel
       tkmc_active_interrupt_context
       tkmc_prepare_external_interrupt
       tkmc_finish_external_interrupt

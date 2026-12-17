@@ -308,6 +308,32 @@ void ClearInt(UINT intno) {
   EI(intsts);
 }
 
+_Static_assert(INTLEVEL_EI == 1 && INTLEVEL_DI == PLIC_MAX_PRIORITY + 1,
+               "the mask levels are the PLIC priorities plus the level above "
+               "them that lets none through");
+
+// The level is the lowest priority that gets through, and the PLIC lets
+// through a priority above its threshold, so the threshold is one below the
+// level. A level outside INTLEVEL_EI to INTLEVEL_DI is cut to the nearest one:
+// the threshold register takes no value above the highest priority.
+//
+// The write is one store and needs no DI(): a trap that comes before or after
+// it sees the old or the new threshold. The mask level does not touch the
+// interrupt flag of the CPU, which DI() and EI() own. A handler runs with the
+// threshold at the priority of its source and the kernel puts the threshold it
+// found back when the handler returns, so a level set in a handler lasts until
+// the handler returns.
+void SetCtrlIntLevel(INT level) {
+  if (level < INTLEVEL_EI) {
+    level = INTLEVEL_EI;
+  } else if (level > INTLEVEL_DI) {
+    level = INTLEVEL_DI;
+  }
+  out_w(PLIC_THRESHOLD, (UW)(level - 1));
+}
+
+INT GetCtrlIntLevel(void) { return (INT)in_w(PLIC_THRESHOLD) + 1; }
+
 __attribute__((__noreturn__)) void tkmc_invalid_ret_int(void) {
   tkmc_fatal_context(TKMC_CONTEXT_RET_INT);
 }
