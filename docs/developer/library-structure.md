@@ -128,6 +128,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Task exceptions (`task_exception.c`) | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` or `tk_end_tex` |
 | Subsystems (`subsystem.c`) | `tk_def_ssy`, `tk_ref_ssy` or `tk_evt_ssy` |
 | Micro wait (`micro_wait.c`) | `WaitUsec` or `WaitNsec` |
+| Cache control (`cache.c`) | `SetCacheMode` or `ControlCache` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u` or `tk_ref_cyc_u` |
 | Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u` or `tk_ref_alm_u` |
 | Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` or `EndOfInt` |

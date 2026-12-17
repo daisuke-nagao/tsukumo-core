@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `SetCacheMode` and `ControlCache`, and declare `TK_SUPPORT_CACHECTRL` and `TK_SUPPORT_SETCACHEMODE` true.
+  The target has no cache: `ControlCache` does nothing and returns the size of the area, and `SetCacheMode` sets
+  `CM_OFF` only (`CM_WB` and `CM_WT` return `E_NOSPT`, and `TK_SUPPORT_WBCACHE` and `TK_SUPPORT_WTCACHE` stay false).
+  The specification gives no values for `CM_*` and `CC_*`, so `include/sys/cache.h` defines them. The kernel links
+  the module only when the application calls one of them. See [memory cache](docs/kernel/behavior.md#memory-cache)
 - Add `WaitUsec` and `WaitNsec` and declare `TK_SUPPORT_MICROWAIT` true. They spin on the machine timer in the running state
   and work in a task, a quasi-task part and a task-independent portion. The time is rounded up to whole timer counts
   (100 ns) and one count more is waited, so a wait never ends before the time asked; the accuracy is otherwise not
