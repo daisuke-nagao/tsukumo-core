@@ -403,3 +403,9 @@ ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx) {
   EI(intsts);
   return E_OK;
 }
+
+/** @brief tk_loc_mtx() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ER tk_loc_mtx_u(ID mtxid, TMO_U tmout_u) {
+  return tk_loc_mtx(mtxid, tkmc_tmo_u_to_ms(tmout_u));
+}

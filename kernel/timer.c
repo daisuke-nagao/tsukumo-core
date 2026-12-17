@@ -259,6 +259,48 @@ void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr) {
   }
 }
 
+UD tkmc_divide(UD dividend, UW divisor, UW *remainder) {
+  UW high_quotient = (UW)(dividend >> 32) / divisor;
+  UD rest = (UW)(dividend >> 32) % divisor;
+  UW low = (UW)dividend;
+  UW low_quotient = 0;
+  // Long division of the low word, a bit at a time: rest stays below divisor,
+  // so it fits in 33 bits before the subtraction.
+  for (int bit = 31; bit >= 0; --bit) {
+    rest = (rest << 1) | ((low >> bit) & 1);
+    low_quotient <<= 1;
+    if (rest >= divisor) {
+      rest -= divisor;
+      low_quotient |= 1;
+    }
+  }
+  if (remainder != NULL) {
+    *remainder = (UW)rest;
+  }
+  return ((UD)high_quotient << 32) | low_quotient;
+}
+
+// The milliseconds of a time in microseconds, rounded up, or max_ms if that is
+// more.
+static UD us_to_ms(UD us, UD max_ms) {
+  if (us > max_ms * 1000) {
+    return max_ms;
+  }
+  UW rest;
+  UD ms = tkmc_divide(us, 1000, &rest);
+  return ms + (rest != 0);
+}
+
+TMO tkmc_tmo_u_to_ms(TMO_U tmout_u) {
+  if (tmout_u < TMO_FEVR) {
+    return TMO_FEVR - 1;
+  }
+  if (tmout_u <= 0) {
+    return (TMO)tmout_u;
+  }
+  return (TMO)us_to_ms((UD)tmout_u, __INT_MAX__);
+}
+
 /*
  * Delay the current task for a specified timeout.
  * - Moves the current task to the timer queue if the timeout is non-zero.
@@ -371,6 +413,20 @@ ER tk_slp_tsk(TMO tmout) {
 
   return ercd;
 }
+
+/**
+ * @brief tk_dly_tsk() with a delay in microseconds: rounded up to ms, and cut
+ * to UINT_MAX ms if it is more.
+ */
+ER tk_dly_tsk_u(RELTIM_U dlytm_u) {
+  return tk_dly_tsk((RELTIM)us_to_ms(dlytm_u, (UD)0xffffffffu));
+}
+
+/**
+ * @brief tk_slp_tsk() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms().
+ */
+ER tk_slp_tsk_u(TMO_U tmout_u) { return tk_slp_tsk(tkmc_tmo_u_to_ms(tmout_u)); }
 
 /*
  * The ticks since the timer started, pending ones included. Interrupts must be

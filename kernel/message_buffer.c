@@ -486,3 +486,15 @@ ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf) {
   EI(intsts);
   return E_OK;
 }
+
+/** @brief tk_snd_mbf() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ER tk_snd_mbf_u(ID mbfid, CONST void *msg, INT msgsz, TMO_U tmout_u) {
+  return tk_snd_mbf(mbfid, msg, msgsz, tkmc_tmo_u_to_ms(tmout_u));
+}
+
+/** @brief tk_rcv_mbf() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+INT tk_rcv_mbf_u(ID mbfid, void *msg, TMO_U tmout_u) {
+  return tk_rcv_mbf(mbfid, msg, tkmc_tmo_u_to_ms(tmout_u));
+}

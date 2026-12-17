@@ -437,3 +437,9 @@ ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx) {
   EI(intsts);
   return E_OK;
 }
+
+/** @brief tk_rcv_mbx() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ER tk_rcv_mbx_u(ID mbxid, T_MSG **ppk_msg, TMO_U tmout_u) {
+  return tk_rcv_mbx(mbxid, ppk_msg, tkmc_tmo_u_to_ms(tmout_u));
+}

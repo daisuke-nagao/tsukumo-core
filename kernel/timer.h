@@ -52,6 +52,24 @@ extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait,
 extern void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr);
 
 /**
+ * @brief Divide a 64-bit number by a 32-bit one. The kernel does not link the
+ * library that a 64-bit division needs.
+ *
+ * @param divisor Not 0.
+ * @param remainder Where to write the remainder, or NULL.
+ * @return The quotient.
+ */
+extern UD tkmc_divide(UD dividend, UW divisor, UW *remainder);
+
+/**
+ * @brief The time limit in ms that a wait call takes for a limit in
+ * microseconds: 0 and TMO_FEVR as they are, a value below TMO_FEVR as one that
+ * the call refuses with E_PAR, and a positive one in ms rounded up, or
+ * INT_MAX if it is more than INT_MAX ms.
+ */
+extern TMO tkmc_tmo_u_to_ms(TMO_U tmout_u);
+
+/**
  * @brief Convert a time limit or a delay in milliseconds to the ticks a wait
  * lasts.
  *

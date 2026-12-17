@@ -426,3 +426,9 @@ ER tk_ref_sem(ID semid, T_RSEM *pk_rsem) {
   EI(intsts);
   return E_OK;
 }
+
+/** @brief tk_wai_sem() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ER tk_wai_sem_u(ID semid, INT cnt, TMO_U tmout_u) {
+  return tk_wai_sem(semid, cnt, tkmc_tmo_u_to_ms(tmout_u));
+}

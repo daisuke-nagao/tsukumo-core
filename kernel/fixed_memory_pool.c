@@ -348,3 +348,9 @@ ER tk_rel_mpf(ID mpfid, void *blf) {
   EI(intsts);
   return E_OK;
 }
+
+/** @brief tk_get_mpf() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ER tk_get_mpf_u(ID mpfid, void **p_blf, TMO_U tmout_u) {
+  return tk_get_mpf(mpfid, p_blf, tkmc_tmo_u_to_ms(tmout_u));
+}

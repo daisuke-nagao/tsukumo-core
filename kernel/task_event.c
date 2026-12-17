@@ -142,3 +142,9 @@ INT tk_wai_tev(UINT waiptn, TMO tmout) {
   EI(intsts);
   return result;
 }
+
+/** @brief tk_wai_tev() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+INT tk_wai_tev_u(UINT waiptn, TMO_U tmout_u) {
+  return tk_wai_tev(waiptn, tkmc_tmo_u_to_ms(tmout_u));
+}

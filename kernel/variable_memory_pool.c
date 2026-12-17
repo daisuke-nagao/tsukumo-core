@@ -450,3 +450,9 @@ ER tk_rel_mpl(ID mplid, void *blk) {
   EI(intsts);
   return E_OK;
 }
+
+/** @brief tk_get_mpl() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ER tk_get_mpl_u(ID mplid, SZ blksz, void **p_blk, TMO_U tmout_u) {
+  return tk_get_mpl(mplid, blksz, p_blk, tkmc_tmo_u_to_ms(tmout_u));
+}

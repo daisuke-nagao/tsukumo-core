@@ -390,3 +390,10 @@ ER tk_ref_flg(ID flgid, T_RFLG *pk_rflg) {
   EI(intsts);
   return E_OK;
 }
+
+/** @brief tk_wai_flg() with a time limit in microseconds; see
+ * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ER tk_wai_flg_u(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
+                TMO_U tmout_u) {
+  return tk_wai_flg(flgid, waiptn, wfmode, p_flgptn, tkmc_tmo_u_to_ms(tmout_u));
+}

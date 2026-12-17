@@ -42,6 +42,10 @@ _Static_assert(_Generic(&tk_snd_mbf,
                    ER (*)(ID, const void *, INT, TMO): 1,
                    default: 0),
                "CONST must make the tk_snd_mbf() message const");
+_Static_assert(_Generic(&tk_snd_mbf_u,
+                   ER (*)(ID, const void *, INT, TMO_U): 1,
+                   default: 0),
+               "CONST must make the tk_snd_mbf_u() message const");
 _Static_assert(_Generic(&tk_cre_cyc, ID (*)(const T_CCYC *): 1, default: 0),
                "CONST must make the tk_cre_cyc() parameter const");
 _Static_assert(_Generic(&tk_cre_cyc_u, ID (*)(const T_CCYC_U *): 1, default: 0),
@@ -71,6 +75,10 @@ _Static_assert(_Generic(&tk_snd_mbf,
                    ER (*)(ID, void *, INT, TMO): 1,
                    default: 0),
                "disabled CONST must leave the tk_snd_mbf() message mutable");
+_Static_assert(_Generic(&tk_snd_mbf_u,
+                   ER (*)(ID, void *, INT, TMO_U): 1,
+                   default: 0),
+               "disabled CONST must leave the tk_snd_mbf_u() message mutable");
 _Static_assert(_Generic(&tk_cre_cyc, ID (*)(T_CCYC *): 1, default: 0),
                "disabled CONST must leave the tk_cre_cyc() parameter mutable");
 _Static_assert(_Generic(&tk_cre_cyc_u, ID (*)(T_CCYC_U *): 1, default: 0),
