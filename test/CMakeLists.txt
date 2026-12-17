@@ -852,7 +852,7 @@ if(QEMU_EXECUTABLE)
   list(APPEND unused_module_symbols Kmalloc Kcalloc Krealloc Kfree)
 
   # kernel/device.c
-  list(APPEND unused_module_symbols tk_def_dev tk_ref_idv)
+  list(APPEND unused_module_symbols tk_def_dev tk_ref_idv tkmc_devcbs)
 
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
@@ -960,7 +960,7 @@ if(QEMU_EXECUTABLE)
       "sysconf|tk_get_cfn;tk_get_cfs"
       "fastlock|CreateLock;DeleteLock;Lock;Unlock;CreateMLock;DeleteMLock;MLock;MLockTmo;MLockTmo_u;MUnlock"
       "kmalloc|Kmalloc;Kcalloc;Krealloc;Kfree"
-      "device|tk_def_dev;tk_ref_idv"
+      "device|tk_def_dev;tk_ref_idv;tkmc_devcbs"
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"

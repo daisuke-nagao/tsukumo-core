@@ -235,6 +235,13 @@ static void expect_refused(const char *name, const T_DDEV *ddev, ER expected,
   host_assert_unchanged(&before, what);
 }
 
+static void test_the_first_and_the_last_letter_of_each_case_are_allowed(void) {
+  start();
+  const T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"aAzZ", &ddev, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"Zz", &ddev, NULL));
+}
+
 static void test_a_name_that_cannot_be_a_physical_device_name_is_e_par(void) {
   start();
   const T_DDEV ddev = driver(0);
@@ -247,6 +254,11 @@ static void test_a_name_that_cannot_be_a_physical_device_name_is_e_par(void) {
   expect_refused("a-b", &ddev, E_PAR, "punctuation");
   expect_refused("h d", &ddev, E_PAR, "space");
   expect_refused("h\xE9", &ddev, E_PAR, "non-ASCII");
+  // The characters next to the letter ranges in ASCII.
+  expect_refused("a@b", &ddev, E_PAR, "'@' is below 'A'");
+  expect_refused("a[b", &ddev, E_PAR, "'[' is above 'Z'");
+  expect_refused("a`b", &ddev, E_PAR, "'`' is below 'a'");
+  expect_refused("a{b", &ddev, E_PAR, "'{' is above 'z'");
   // Registering is refused for a delete too: a bad name is never registered.
   expect_refused("hd0", NULL, E_PAR, "digit in a delete");
   expect_refused("abcdefghi", NULL, E_PAR, "9 characters in a delete");
@@ -282,6 +294,9 @@ static void test_a_driver_attribute_that_is_not_defined_is_e_rsatr(void) {
   expect_refused("hda", &ddev, E_RSATR, "bit 3");
   ddev.drvatr = 0x00010000;
   expect_refused("hda", &ddev, E_RSATR, "bit 16");
+  // An undefined bit wins over TDA_DEV_D, which is E_NOSPT on its own.
+  ddev.drvatr = TDA_DEV_D | 0x0008;
+  expect_refused("hda", &ddev, E_RSATR, "TDA_DEV_D and bit 3");
   ddev.drvatr = TDA_OPENREQ | TDA_TMO_U;
   TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"hda", &ddev, NULL));
 }
@@ -314,6 +329,20 @@ test_the_parameters_are_checked_before_the_context_and_the_table(void) {
     make_name(name, i);
     tk_def_dev((const UB *)name, &ddev, NULL);
   }
+  // A handler gets E_CTX before the table is looked at (E_LIMIT, E_NOEXS), and
+  // E_PAR, E_RSATR and E_NOSPT before the context.
+  T_DDEV bad = driver(256);
+  const host_context_t handler = host_enter(TRUE, FALSE);
+  TEST_ASSERT_EQUAL_INT(E_CTX, tk_def_dev((const UB *)"zz", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(E_CTX, tk_def_dev((const UB *)"zz", NULL, NULL));
+  TEST_ASSERT_EQUAL_INT(E_PAR, tk_def_dev((const UB *)"zz", &bad, NULL));
+  bad = driver(0);
+  bad.drvatr = 0x0008;
+  TEST_ASSERT_EQUAL_INT(E_RSATR, tk_def_dev((const UB *)"zz", &bad, NULL));
+  bad.drvatr = TDA_DEV_D;
+  TEST_ASSERT_EQUAL_INT(TK_SUPPORT_LARGEDEV ? E_CTX : E_NOSPT,
+                        tk_def_dev((const UB *)"zz", &bad, NULL));
+  host_leave(handler);
   expect_refused("hd0", &ddev, E_PAR, "name before limit");
   expect_refused("zz", &ddev, E_LIMIT, "limit");
   expect_refused("zz", NULL, E_NOEXS, "delete of a name that is not there");
@@ -373,17 +402,6 @@ static void test_a_handler_and_a_task_with_dispatch_disabled_get_e_ctx(void) {
   for (UINT i = 0; i < CFN_MAX_REGDEV; ++i) {
     TEST_ASSERT_EQUAL_UINT8(0, tkmc_devcbs[i].devnm[0]);
   }
-}
-
-static void test_a_task_with_interrupts_disabled_registers_a_device(void) {
-  start();
-  const T_DDEV ddev = driver(0);
-  const host_context_t entered = host_enter(FALSE, TRUE);
-  const ID devid = tk_def_dev((const UB *)"rsa", &ddev, NULL);
-  TEST_ASSERT_FALSE_MESSAGE(host_interrupts_enabled(),
-                            "the call enabled interrupts");
-  host_leave(entered);
-  TEST_ASSERT_GREATER_THAN(0, devid);
 }
 
 static void test_before_the_first_task_the_call_is_e_ctx(void) {
@@ -448,6 +466,24 @@ test_a_registration_an_update_and_a_delete_tell_the_subsystems(void) {
   TEST_ASSERT_EQUAL_INT(3, s_log.count);
   TEST_ASSERT_EQUAL_INT(TSEVT_DEVICE_DELETE, s_log.evttyp[2]);
   TEST_ASSERT_EQUAL_INT(devid, s_log.info[2]);
+}
+
+// tk_evt_ssy() calls the functions in the interrupt state of its caller, so a
+// task that has interrupts disabled gets the event with them disabled.
+static void test_a_task_with_interrupts_disabled_registers_a_device(void) {
+  start();
+  listen();
+  const T_DDEV ddev = driver(0);
+  const host_context_t entered = host_enter(FALSE, TRUE);
+  const ID devid = tk_def_dev((const UB *)"rsa", &ddev, NULL);
+  TEST_ASSERT_FALSE_MESSAGE(host_interrupts_enabled(),
+                            "the call enabled interrupts");
+  host_leave(entered);
+  TEST_ASSERT_GREATER_THAN(0, devid);
+  TEST_ASSERT_EQUAL_INT(1, s_log.count);
+  TEST_ASSERT_EQUAL_INT(TSEVT_DEVICE_REGIST, s_log.evttyp[0]);
+  TEST_ASSERT_EQUAL_INT(devid, s_log.info[0]);
+  TEST_ASSERT_FALSE(s_log.interrupts_enabled[0]);
 }
 
 static void
@@ -562,6 +598,7 @@ void run_device_tests(void) {
   RUN_TEST(test_deleting_returns_the_id_and_frees_the_name_and_the_entry);
   RUN_TEST(test_deleting_a_device_that_is_not_registered_is_e_noexs);
   RUN_TEST(test_the_table_has_cfn_max_regdev_entries_and_then_e_limit);
+  RUN_TEST(test_the_first_and_the_last_letter_of_each_case_are_allowed);
   RUN_TEST(test_a_name_that_cannot_be_a_physical_device_name_is_e_par);
   RUN_TEST(
       test_a_subunit_number_out_of_range_or_a_logical_name_too_long_is_e_par);

@@ -266,6 +266,14 @@ _Static_assert(_Generic(&tk_ref_ssy, ER (*)(ID, T_RSSY *): 1, default: 0),
                "tk_ref_ssy() must return ER and take a mutable packet");
 _Static_assert(_Generic(&tk_ref_idv, ER (*)(T_IDEV *): 1, default: 0),
                "tk_ref_idv() must return ER and take a mutable packet");
+_Static_assert(TD_PROTECT == 0x8000 && TD_REMOVABLE == 0x4000 &&
+                   TD_DEVKIND == 0x00ff && TD_DEVTYPE == 0x00f0 &&
+                   TDK_UNDEF == 0x0000 && TDK_DISK == 0x0010 &&
+                   TDK_DISK_UNDEF == 0x0010 && TDK_DISK_RAM == 0x0011 &&
+                   TDK_DISK_ROM == 0x0012 && TDK_DISK_FLA == 0x0013 &&
+                   TDK_DISK_FD == 0x0014 && TDK_DISK_HD == 0x0015 &&
+                   TDK_DISK_CDROM == 0x0016,
+               "device attribute constants changed");
 _Static_assert(L_DEVNM == 8 && TDA_OPENREQ == 0x0001 && TDA_TMO_U == 0x0002 &&
                    TDA_DEV_D == 0x0004 && TDC_READ == 1 && TDC_WRITE == 2,
                "device management constants changed");
@@ -411,14 +419,32 @@ _Static_assert(sizeof(T_DSSY) == 20 && offsetof(T_DSSY, ssyatr) == 0 &&
                "RV32 T_DSSY layout changed");
 _Static_assert(sizeof(T_RSSY) == 4 && offsetof(T_RSSY, ssypri) == 0,
                "RV32 T_RSSY layout changed");
-_Static_assert(sizeof(T_DDEV) == 44 && offsetof(T_DDEV, exinf) == 0 &&
-                   offsetof(T_DDEV, drvatr) == 4 &&
-                   offsetof(T_DDEV, devatr) == 8 &&
-                   offsetof(T_DDEV, nsub) == 12 &&
-                   offsetof(T_DDEV, blksz) == 16 &&
-                   offsetof(T_DDEV, openfn) == 20 &&
-                   offsetof(T_DDEV, eventfn) == 40,
-               "RV32 T_DDEV layout changed");
+_Static_assert(
+    sizeof(T_DDEV) == 44 && offsetof(T_DDEV, exinf) == 0 &&
+        offsetof(T_DDEV, drvatr) == 4 && offsetof(T_DDEV, devatr) == 8 &&
+        offsetof(T_DDEV, nsub) == 12 && offsetof(T_DDEV, blksz) == 16 &&
+        offsetof(T_DDEV, openfn) == 20 && offsetof(T_DDEV, closefn) == 24 &&
+        offsetof(T_DDEV, execfn) == 28 && offsetof(T_DDEV, waitfn) == 32 &&
+        offsetof(T_DDEV, abortfn) == 36 && offsetof(T_DDEV, eventfn) == 40,
+    "RV32 T_DDEV layout changed");
+_Static_assert(sizeof(T_DEVREQ) == 36 && offsetof(T_DEVREQ, next) == 0 &&
+                   offsetof(T_DEVREQ, exinf) == 4 &&
+                   offsetof(T_DEVREQ, devid) == 8 &&
+                   offsetof(T_DEVREQ, start) == 16 &&
+                   offsetof(T_DEVREQ, size) == 20 &&
+                   offsetof(T_DEVREQ, buf) == 24 &&
+                   offsetof(T_DEVREQ, asize) == 28 &&
+                   offsetof(T_DEVREQ, error) == 32,
+               "RV32 T_DEVREQ layout changed");
+_Static_assert(sizeof(T_DEVREQ_D) == 40 && offsetof(T_DEVREQ_D, next) == 0 &&
+                   offsetof(T_DEVREQ_D, exinf) == 4 &&
+                   offsetof(T_DEVREQ_D, devid) == 8 &&
+                   offsetof(T_DEVREQ_D, start_d) == 16 &&
+                   offsetof(T_DEVREQ_D, size) == 24 &&
+                   offsetof(T_DEVREQ_D, buf) == 28 &&
+                   offsetof(T_DEVREQ_D, asize) == 32 &&
+                   offsetof(T_DEVREQ_D, error) == 36,
+               "RV32 T_DEVREQ_D layout changed");
 _Static_assert(sizeof(T_IDEV) == 4 && offsetof(T_IDEV, evtmbfid) == 0,
                "RV32 T_IDEV layout changed");
 #endif
