@@ -227,23 +227,24 @@ static void test_a_task_with_interrupts_disabled_gets_no_block(void) {
   TEST_ASSERT_FALSE_MESSAGE(host_interrupts_enabled(),
                             "the call enabled interrupts");
   host_leave(entered);
-  void *block = Kmalloc(8);
-  TEST_ASSERT_NOT_NULL(block);
+  void *whole = Kmalloc(LARGEST);
+  TEST_ASSERT_NOT_NULL_MESSAGE(whole, "the refused call took memory");
+  Kfree(whole);
   entered = host_enter(FALSE, TRUE);
   TEST_ASSERT_NULL(Kmalloc(8));
   TEST_ASSERT_FALSE(host_interrupts_enabled());
   host_leave(entered);
-  TEST_ASSERT_NOT_NULL_MESSAGE(Kmalloc(8), "the refused calls took memory");
+  TEST_ASSERT_NOT_NULL_MESSAGE(Kmalloc(LARGEST),
+                               "the refused call took memory");
 }
 
 static void test_a_task_with_dispatch_disabled_gets_no_block(void) {
   start();
-  void *small = Kmalloc(8);
-  TEST_ASSERT_NOT_NULL(small);
   tk_dis_dsp();
   TEST_ASSERT_NULL(Kmalloc(8));
   tk_ena_dsp();
-  TEST_ASSERT_NOT_NULL_MESSAGE(Kmalloc(8), "the refused call took memory");
+  TEST_ASSERT_NOT_NULL_MESSAGE(Kmalloc(LARGEST),
+                               "the refused call took memory");
 }
 
 static void test_kfree_of_null_does_nothing(void) {
