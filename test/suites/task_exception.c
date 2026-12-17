@@ -5,12 +5,13 @@
  */
 
 // Task exception handlers on the target: the codes as bits of a 32-bit UINT,
-// what a task that ends by tk_ext_tsk() keeps of its handler, the refusal of a
-// task made with TA_RNG0, and the calls from an alarm handler, which the real
-// timer trap runs in the task-independent portion. The PC cannot check the
-// end of a task: its fake schedule() never runs a task on. The order of the
-// checks, the states and the table entries are checked on the PC
-// (test/host/test_task_exception.c). Every case ends the tasks it made.
+// the codes raised for a task that sleeps, what a task that ends by
+// tk_ext_tsk() keeps of its handler, the refusal of a task made with TA_RNG0,
+// and the calls from an alarm handler, which the real timer trap runs in the
+// task-independent portion. The PC cannot check the end of a task: its fake
+// schedule() never runs a task on. The order of the checks, the states and the
+// table entries are checked on the PC (test/host/test_task_exception.c). Every
+// case ends the tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -46,6 +47,13 @@ static ID create_dormant_task(void (*entry)(INT, void *), ATR ring) {
 static void never_run(INT stacd, void *exinf) {
   (void)stacd;
   (void)exinf;
+}
+
+// Sleeps from its first run on, so that a raise finds it waiting.
+static void sleep_forever(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  (void)tk_slp_tsk(TMO_FEVR);
 }
 
 // tk_ena_tex() adds codes and tk_dis_tex() takes them away, as bits of a UINT
@@ -136,6 +144,67 @@ static void tk_ext_tsk_removes_handler_and_enabled_codes_of_task(void) {
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+// A code that the task has enabled stays pending while the task sleeps: its
+// handler starts only when the task runs, and the raise does not wake the
+// task. A code that is not enabled is ignored, and so is a second raise of a
+// pending code. A code outside the 32 bits of a UINT is refused. tk_dis_tex()
+// drops the pending codes it disables, and tk_ter_tsk() drops the rest.
+static void
+tk_ras_tex_keeps_enabled_codes_of_task_that_sleeps_and_ignores_the_others(
+    void) {
+  const ID id = create_dormant_task(sleep_forever, TA_RNG1);
+  TEST_ASSERT_EQUAL(E_OK, tk_def_tex(id, &s_dtex));
+  TEST_ASSERT_EQUAL(E_OK, tk_ena_tex(id, CODE_0 | CODE_31));
+
+  // The task outranks the case, so it sleeps when tk_sta_tsk() returns.
+  const ER started = tk_sta_tsk(id, 0);
+  T_RTSK asleep;
+  const ER referred_asleep = tk_ref_tsk(id, &asleep);
+  const ER raised_top = tk_ras_tex(id, 31);
+  const ER raised_not_enabled = tk_ras_tex(id, 2);
+  const ER raised_low = tk_ras_tex(id, 0);
+  const ER raised_top_again = tk_ras_tex(id, 31);
+  const ER raised_past_top = tk_ras_tex(id, 32);
+  const ER raised_negative = tk_ras_tex(id, -1);
+  T_RTEX raised = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  const ER referred_raised = tk_ref_tex(id, &raised);
+  T_RTSK still_asleep;
+  const ER referred_still_asleep = tk_ref_tsk(id, &still_asleep);
+  const ER disabled = tk_dis_tex(id, CODE_0);
+  T_RTEX dropped = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  const ER referred_dropped = tk_ref_tex(id, &dropped);
+  const ER terminated = tk_ter_tsk(id);
+  T_RTEX ended = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  const ER referred_ended = tk_ref_tex(id, &ended);
+  const ER deleted = tk_del_tsk(id);
+
+  TEST_ASSERT_EQUAL(E_OK, started);
+  TEST_ASSERT_EQUAL(E_OK, referred_asleep);
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, asleep.tskstat);
+  TEST_ASSERT_EQUAL_HEX(TTW_SLP, asleep.tskwait);
+  TEST_ASSERT_EQUAL(E_OK, raised_top);
+  TEST_ASSERT_EQUAL(E_OK, raised_not_enabled);
+  TEST_ASSERT_EQUAL(E_OK, raised_low);
+  TEST_ASSERT_EQUAL(E_OK, raised_top_again);
+  TEST_ASSERT_EQUAL(E_PAR, raised_past_top);
+  TEST_ASSERT_EQUAL(E_PAR, raised_negative);
+  TEST_ASSERT_EQUAL(E_OK, referred_raised);
+  TEST_ASSERT_EQUAL_HEX32(CODE_0 | CODE_31, raised.pendtex);
+  TEST_ASSERT_EQUAL_HEX32(CODE_0 | CODE_31, raised.texmask);
+  TEST_ASSERT_EQUAL(E_OK, referred_still_asleep);
+  TEST_ASSERT_EQUAL_HEX(TTS_WAI, still_asleep.tskstat);
+  TEST_ASSERT_EQUAL_HEX(TTW_SLP, still_asleep.tskwait);
+  TEST_ASSERT_EQUAL(E_OK, disabled);
+  TEST_ASSERT_EQUAL(E_OK, referred_dropped);
+  TEST_ASSERT_EQUAL_HEX32(CODE_31, dropped.pendtex);
+  TEST_ASSERT_EQUAL_HEX32(CODE_31, dropped.texmask);
+  TEST_ASSERT_EQUAL(E_OK, terminated);
+  TEST_ASSERT_EQUAL(E_OK, referred_ended);
+  TEST_ASSERT_EQUAL_HEX32(0, ended.pendtex);
+  TEST_ASSERT_EQUAL_HEX32(0, ended.texmask);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
 // tk_def_tex() refuses a task made with TA_RNG0, and a task made with any
 // other level may have a handler.
 static void
@@ -160,11 +229,11 @@ tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3(void) {
   TEST_ASSERT_EQUAL(E_OK, deleted_rng3);
 }
 
-// An alarm handler calls each of the four calls for a task that has a handler,
+// An alarm handler calls each of the five calls for a task that has a handler,
 // and for TSK_SELF, which is no task in a handler.
-enum { ALARM_MS = 50, CALL_COUNT = 4 };
-static const char *const CALL_NAMES[CALL_COUNT] = {"tk_def_tex", "tk_ena_tex",
-                                                   "tk_dis_tex", "tk_ref_tex"};
+enum { ALARM_MS = 50, CALL_COUNT = 5 };
+static const char *const CALL_NAMES[CALL_COUNT] = {
+    "tk_def_tex", "tk_ena_tex", "tk_dis_tex", "tk_ref_tex", "tk_ras_tex"};
 
 static ID s_target;
 static volatile BOOL s_handler_done;
@@ -177,6 +246,7 @@ static void call_all(ID tskid, volatile ER *results) {
   results[1] = tk_ena_tex(tskid, CODE_2);
   results[2] = tk_dis_tex(tskid, CODE_0);
   results[3] = tk_ref_tex(tskid, &rtex);
+  results[4] = tk_ras_tex(tskid, 0);
 }
 
 static void call_all_in_handler(void *exinf) {
@@ -217,12 +287,15 @@ task_exception_calls_in_alarm_handler_return_e_ctx_and_refuse_tsk_self(void) {
   }
   TEST_ASSERT_EQUAL(E_OK, referred);
   TEST_ASSERT_EQUAL_HEX32(CODE_0, rtex.texmask);
+  TEST_ASSERT_EQUAL_HEX32(0, rtex.pendtex);
   TEST_ASSERT_EQUAL(E_OK, deleted_alarm);
   TEST_ASSERT_EQUAL(E_OK, deleted_task);
 }
 
 static const test_case_t s_cases[] = {
     CASE(tk_ena_tex_and_tk_dis_tex_change_texmask_of_tk_ref_tex_and_tk_ref_tsk),
+    CASE(
+        tk_ras_tex_keeps_enabled_codes_of_task_that_sleeps_and_ignores_the_others),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),
     CASE(tk_def_tex_refuses_task_made_with_ta_rng0_and_accepts_ta_rng3),
     CASE(
