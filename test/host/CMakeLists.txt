@@ -97,6 +97,7 @@ add_executable(
   test_task_terminate.c
   test_timeout_ticks.c
   test_timer.c
+  test_usec_clock.c
   test_usec_wait.c
   test_variable_memory_pool.c
   test_wait.c

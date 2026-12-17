@@ -36,11 +36,14 @@ static UD s_mtimecmp;
  * The UTC clock (see tk_get_utc()). Touched only with interrupts disabled or
  * in the timer handler.
  * - s_tick: ticks the handler has counted since the timer started.
- * - s_utc_base: the last value set, in ms (0 to 2^63 - 1).
+ * - s_utc_base: the last value set, in whole ms (0 to 2^63 - 1).
+ * - s_utc_base_us: the part of a ms that a set in us had below the ms (0 to
+ *   999). A tick adds whole ms, so it never carries into s_utc_base.
  * - s_utc_base_tick: the tick count, pending ticks included, at that set.
  */
 static UD s_tick;
 static UD s_utc_base;
+static UW s_utc_base_us;
 static UD s_utc_base_tick;
 
 #define UTC_MAX ((UD)0x7fffffffffffffffu)
@@ -49,6 +52,11 @@ static UD s_utc_base_tick;
  * 1970-01-01 to 1985-01-01, which is 15 years with 4 leap days.
  */
 #define TRON_EPOCH_MS ((UD)(15 * 365 + 4) * 24 * 60 * 60 * 1000)
+#define TRON_EPOCH_US (TRON_EPOCH_MS * 1000)
+
+/* The us clock reads as far as INT64_MAX us: that many whole ms and us more. */
+#define US_CLOCK_MAX_MS ((D)(__INT64_MAX__ / 1000))
+#define US_CLOCK_MAX_REM ((UW)(__INT64_MAX__ % 1000))
 
 static UD read_mtime(void) {
   UW high, low, next_high;
@@ -110,6 +118,7 @@ void tkmc_start_timer(void) {
   s_mtimecmp = mtimecmp;
   s_tick = 0;
   s_utc_base = 0;
+  s_utc_base_us = 0;
   s_utc_base_tick = 0;
   tkmc_compiler_barrier();
   write_mtimecmp(mtimecmp);
@@ -444,6 +453,19 @@ static UD ticks_now(void) {
 UD tkmc_now_ms(void) { return ticks_now() * TKMC_TICK_MS; }
 
 /*
+ * The clock in ms, less epoch_ms: base plus elapsed ticks of 10 ms, stopped at
+ * UTC_MAX. A time before the epoch wraps to its two's complement.
+ */
+static UD clock_ms(UD elapsed, UD base, UD epoch_ms) {
+  // No 64 bit division: the kernel does not link the library for it.
+  UD value = UTC_MAX;
+  if (elapsed <= UTC_MAX / 10 && elapsed * 10 <= UTC_MAX - base) {
+    value = base + elapsed * 10;
+  }
+  return value - epoch_ms;
+}
+
+/*
  * Read the UTC clock if utc is TRUE, or the operating time otherwise, less
  * epoch_ms, for tk_get_utc(), tk_get_tim() and tk_get_otm(), which share their
  * parameters and returns.
@@ -467,12 +489,7 @@ static ER read_ms_clock(SYSTIM *pk_tim, BOOL utc, UD epoch_ms) {
   }
   EI(intsts);
 
-  // No 64 bit division: the kernel does not link the library for it.
-  UD value = UTC_MAX;
-  if (elapsed <= UTC_MAX / 10 && elapsed * 10 <= UTC_MAX - base) {
-    value = base + elapsed * 10;
-  }
-  value -= epoch_ms; // A time before the epoch wraps to its two's complement.
+  const UD value = clock_ms(elapsed, base, epoch_ms);
   pk_tim->hi = (W)(value >> 32);
   pk_tim->lo = (UW)value;
   return E_OK;
@@ -563,6 +580,7 @@ static ER set_utc_clock(CONST SYSTIM *pk_tim, UD epoch_ms) {
   }
   s_utc_base_tick = ticks_now();
   s_utc_base = value + epoch_ms;
+  s_utc_base_us = 0;
   EI(intsts);
   return E_OK;
 }
@@ -603,4 +621,141 @@ ER tk_set_utc(CONST SYSTIM *pk_tim) { return set_utc_clock(pk_tim, 0); }
  */
 ER tk_set_tim(CONST SYSTIM *pk_tim) {
   return set_utc_clock(pk_tim, TRON_EPOCH_MS);
+}
+
+/*
+ * The tick count as ticks_now() counts it, and the machine time since the last
+ * tick edge, in timer counts, in *counts (less than one tick). Interrupts must
+ * be disabled.
+ */
+static UD ticks_and_phase(UW *counts) {
+  UD mtimecmp = s_mtimecmp;
+  UD ticks = s_tick;
+  UD mtime;
+  // The machine time moves on between the count of the edges and this read, and
+  // can pass one more edge.
+  do {
+    ticks += pass_elapsed_periods(&mtimecmp);
+    mtime = read_mtime();
+  } while (mtime >= mtimecmp);
+  *counts = (UW)(mtime - (mtimecmp - TICK_COUNTS));
+  return ticks;
+}
+
+/*
+ * Read the UTC clock if utc is TRUE, or the operating time otherwise, less
+ * epoch_ms, in us, for tk_get_utc_u(), tk_get_tim_u() and tk_get_otm_u(). The
+ * clock stops at INT64_MAX us, where the ms clock goes on.
+ */
+static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms) {
+  if (tim_u == NULL) {
+    return E_PAR;
+  }
+
+  UINT intsts;
+  DI(intsts);
+  if (current == NULL || tkmc_in_isr()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  UW counts;
+  UD elapsed = ticks_and_phase(&counts);
+  UD base = 0;
+  UW base_us = 0;
+  if (utc) {
+    elapsed -= s_utc_base_tick;
+    base = s_utc_base;
+    base_us = s_utc_base_us;
+  }
+  EI(intsts);
+
+  const D ms = (D)clock_ms(elapsed, base, epoch_ms);
+  if (ms > US_CLOCK_MAX_MS ||
+      (ms == US_CLOCK_MAX_MS && base_us > US_CLOCK_MAX_REM)) {
+    *tim_u = __INT64_MAX__;
+  } else {
+    *tim_u = ms * 1000 + base_us;
+  }
+  if (ofs != NULL) {
+    *ofs = (UW)tkmc_divide((UD)counts * 1000000000u, TKM_BOARD_MTIME_FREQUENCY,
+                           NULL);
+  }
+  return E_OK;
+}
+
+/*
+ * Set the UTC clock to tim_u plus epoch_us, for tk_set_utc_u() and
+ * tk_set_tim_u().
+ */
+static ER set_utc_clock_us(SYSTIM_U tim_u, UD epoch_us) {
+  // A negative tim_u is a large UD, which this refuses too.
+  if ((UD)tim_u > (UD)__INT64_MAX__ - epoch_us) {
+    return E_PAR;
+  }
+  UW us;
+  const UD ms = tkmc_divide((UD)tim_u + epoch_us, 1000, &us);
+
+  UINT intsts;
+  DI(intsts);
+  if (current == NULL || tkmc_in_isr()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  s_utc_base_tick = ticks_now();
+  s_utc_base = ms;
+  s_utc_base_us = us;
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief The UTC clock in us, with the time since the last tick edge.
+ *
+ * The clock is the one of tk_get_utc(), which counts in 10 ms ticks: *tim_u
+ * reads that clock in us, and *ofs the ns since the last tick edge, counted
+ * from the machine timer. The us clock stops at INT64_MAX us, which the ms
+ * clock goes past.
+ *
+ * @param tim_u Where to write the time.
+ * @param ofs Where to write the offset, or NULL.
+ * @return E_OK, with the same contexts as tk_get_utc(); E_PAR if tim_u is NULL;
+ *         E_CTX if no current task exists or execution is in an ISR. A refusal
+ *         writes nothing.
+ */
+ER tk_get_utc_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, TRUE, 0);
+}
+
+/**
+ * @brief tk_get_utc_u() for the clock counted from 1985-01-01 00:00:00, which
+ * is negative before then; see tk_get_tim().
+ */
+ER tk_get_tim_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, TRUE, TRON_EPOCH_MS);
+}
+
+/** @brief tk_get_utc_u() for the operating time; see tk_get_otm(). */
+ER tk_get_otm_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, FALSE, 0);
+}
+
+/**
+ * @brief Set the UTC clock to tim_u us; the clock counts on in ticks of 10 ms
+ * from the moment of the call, as tk_set_utc() sets it.
+ *
+ * @param tim_u 0 to INT64_MAX. A set in us keeps the part of a ms below it,
+ *        which the ms calls do not read; a set in ms drops it.
+ * @return E_OK; E_PAR if tim_u is negative; E_CTX if no current task exists or
+ *         execution is in an ISR. A refusal changes nothing.
+ */
+ER tk_set_utc_u(SYSTIM_U tim_u) { return set_utc_clock_us(tim_u, 0); }
+
+/**
+ * @brief tk_set_utc_u() for a time counted from 1985-01-01 00:00:00; see
+ * tk_set_tim().
+ *
+ * @param tim_u 0 to INT64_MAX less the us from 1970 to 1985.
+ */
+ER tk_set_tim_u(SYSTIM_U tim_u) {
+  return set_utc_clock_us(tim_u, TRON_EPOCH_US);
 }
