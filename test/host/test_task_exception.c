@@ -1025,6 +1025,69 @@ test_tk_ras_tex_ignores_code_0_while_handler_of_code_0_has_not_ended(void) {
   }
 }
 
+// A task that raises a code on itself has its handler start before the call
+// returns, so the kernel asks for the dispatch trap that starts it. It asks for
+// nothing when the handler cannot start: the code is not enabled (ignored), or
+// a handler that has not ended is in the way (the code is kept until that
+// handler ends). Code 0 differs on both counts: it starts over the handler of
+// another code, and it is ignored during the handler of code 0, which ends the
+// task. A raise on another task asks for nothing: that task starts its handler
+// when it next runs.
+static void
+test_tk_ras_tex_on_calling_task_asks_for_handler_to_start_when_it_can(void) {
+  static const UINT ENABLED = 0x80000007; // Codes 0, 1, 2 and 31.
+  static const struct {
+    const char *name;
+    BOOL on_self;
+    BOOL by_tsk_self; // Names the calling task by TSK_SELF, not by its ID.
+    INT texrun;       // The code of the handler that has not ended, or -1.
+    INT texcd;
+    UINT pendtex;  // What tk_ref_tex() shows afterwards.
+    UINT requests; // The dispatch requests the call makes.
+  } ROWS[] = {
+      {"code 2 on the calling task", TRUE, FALSE, -1, 2, 1U << 2, 1},
+      {"code 31 on the calling task", TRUE, FALSE, -1, 31, 1U << 31, 1},
+      {"code 2 on TSK_SELF", TRUE, TRUE, -1, 2, 1U << 2, 1},
+      {"a code that is not enabled", TRUE, FALSE, -1, 3, 0, 0},
+      {"code 2, the handler of code 1 has not ended", TRUE, FALSE, 1, 2,
+       1U << 2, 0},
+      {"code 1, the handler of code 1 has not ended", TRUE, FALSE, 1, 1,
+       1U << 1, 0},
+      {"code 0, the handler of code 1 has not ended", TRUE, FALSE, 1, 0, 1U, 1},
+      {"code 2, the handler of code 0 has not ended", TRUE, FALSE, 0, 2,
+       1U << 2, 0},
+      {"code 0, the handler of code 0 has not ended", TRUE, FALSE, 0, 0, 0, 0},
+      {"code 2 on another task", FALSE, FALSE, -1, 2, 1U << 2, 0},
+      {"code 0 on another task, a handler has not ended", FALSE, FALSE, 1, 0,
+       1U, 0},
+      {"code 2 on another task, the handler of code 0 has not ended", FALSE,
+       FALSE, 0, 2, 1U << 2, 0},
+      {"code 0 on another task, the handler of code 0 has not ended", FALSE,
+       FALSE, 0, 0, 0, 0},
+  };
+  for (UINT i = 0; i < HOST_COUNT(ROWS); ++i) {
+    const char *name = ROWS[i].name;
+    const host_scene_t scene = fresh_scene(HOST_CALLER_TASK);
+    const ID tskid = ROWS[i].on_self ? scene.running : scene.ready;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_def_tex(tskid, &HLNG_HANDLER), name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_ena_tex(tskid, ENABLED), name);
+    host_tcb(tskid)->texrun = ROWS[i].texrun;
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        E_OK, tk_ras_tex(ROWS[i].by_tsk_self ? TSK_SELF : tskid, ROWS[i].texcd),
+        name);
+
+    host_snapshot_t after;
+    host_take_snapshot(&after);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(
+        ROWS[i].requests, after.switch_requests - before.switch_requests, name);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(ROWS[i].pendtex,
+                                    refer_exceptions(tskid).pendtex, name);
+  }
+}
+
 // A handler that has started and has not ended belongs to the run of the task
 // that started it: tk_ter_tsk() ends it with the task, and the task that starts
 // again has its codes handled.
@@ -1086,5 +1149,7 @@ void run_task_exception_tests(void) {
       test_tkmc_tex_restore_gives_back_wait_result_and_returns_to_interrupted_frame);
   RUN_TEST(
       test_tk_ras_tex_ignores_code_0_while_handler_of_code_0_has_not_ended);
+  RUN_TEST(
+      test_tk_ras_tex_on_calling_task_asks_for_handler_to_start_when_it_can);
   RUN_TEST(test_tk_ter_tsk_ends_handler_that_has_not_ended_with_the_task);
 }

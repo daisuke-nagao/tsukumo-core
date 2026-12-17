@@ -6,13 +6,13 @@
 
 // Task exception handlers on the target: the codes as bits of a 32-bit UINT,
 // the codes raised for a task that sleeps, the handler that starts in a task
-// that wakes up, what a task that ends by tk_ext_tsk() keeps of its handler,
-// the refusal of a task made with TA_RNG0, and the calls from an alarm handler,
-// which the real timer trap runs in the task-independent portion. The PC cannot
-// check the start of a handler or the end of a task: its fake schedule() never
-// runs a task on. The order of the checks, the states and the table entries are
-// checked on the PC (test/host/test_task_exception.c). Every case ends the
-// tasks it made.
+// that raises a code on itself and in one that wakes up, what a task that ends
+// by tk_ext_tsk() keeps of its handler, the refusal of a task made with
+// TA_RNG0, and the calls from an alarm handler, which the real timer trap runs
+// in the task-independent portion. The PC cannot check the start of a handler
+// or the end of a task: its fake schedule() never runs a task on. The order of
+// the checks, the states and the table entries are checked on the PC
+// (test/host/test_task_exception.c). Every case ends the tasks it made.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -230,6 +230,54 @@ tk_ras_tex_keeps_enabled_codes_of_task_that_sleeps_and_ignores_the_others(
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+static volatile ER s_raised;
+static volatile UINT s_runs_when_raise_returned;
+static volatile UINT s_pendtex_when_raise_returned;
+
+// Raises a code on itself, and records what the call did by the time it
+// returned.
+static void raise_on_itself(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  T_RTEX rtex = {.pendtex = 0xdeadbeef, .texmask = 0xdeadbeef};
+  s_defined = tk_def_tex(TSK_SELF, &s_recording);
+  s_enabled = tk_ena_tex(TSK_SELF, CODE_2 | CODE_31);
+  s_raised = tk_ras_tex(TSK_SELF, 2);
+  s_runs_when_raise_returned = s_handler_runs;
+  s_pendtex_when_raise_returned =
+      tk_ref_tex(TSK_SELF, &rtex) == E_OK ? rtex.pendtex : 0xdeadbeef;
+  ++s_runs;
+}
+
+// A task that raises a code on itself runs the handler for it, with the code,
+// before the call returns, and nothing is left pending.
+static void tk_ras_tex_on_calling_task_runs_handler_before_it_returns(void) {
+  s_runs = 0;
+  s_defined = E_SYS;
+  s_enabled = E_SYS;
+  s_raised = E_SYS;
+  s_handler_runs = 0;
+  s_handler_code = -1;
+  s_runs_when_raise_returned = 0xdeadbeef;
+  s_pendtex_when_raise_returned = 0xdeadbeef;
+  const ID id = create_dormant_task(raise_on_itself, TA_RNG1);
+
+  // The task outranks the case, so it has ended when tk_sta_tsk() returns.
+  const ER started = tk_sta_tsk(id, 0);
+
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL(E_OK, started);
+  TEST_ASSERT_EQUAL_UINT(1, s_runs);
+  TEST_ASSERT_EQUAL(E_OK, s_defined);
+  TEST_ASSERT_EQUAL(E_OK, s_enabled);
+  TEST_ASSERT_EQUAL(E_OK, s_raised);
+  TEST_ASSERT_EQUAL_UINT(1, s_runs_when_raise_returned);
+  TEST_ASSERT_EQUAL_UINT(1, s_handler_runs);
+  TEST_ASSERT_EQUAL_INT(2, s_handler_code);
+  TEST_ASSERT_EQUAL_HEX32(0, s_pendtex_when_raise_returned);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
 static volatile ER s_slept;
 static volatile UINT s_runs_when_wait_returned;
 
@@ -371,6 +419,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_ena_tex_and_tk_dis_tex_change_texmask_of_tk_ref_tex_and_tk_ref_tsk),
     CASE(
         tk_ras_tex_keeps_enabled_codes_of_task_that_sleeps_and_ignores_the_others),
+    CASE(tk_ras_tex_on_calling_task_runs_handler_before_it_returns),
     CASE(
         task_with_code_raised_while_it_sleeps_runs_handler_before_wait_call_returns),
     CASE(tk_ext_tsk_removes_handler_and_enabled_codes_of_task),

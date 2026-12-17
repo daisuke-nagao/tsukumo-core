@@ -7,6 +7,7 @@
 #include <tk/tkernel.h>
 
 #include "context.h"
+#include "dispatch.h"
 #include "memset.h"
 #include "task.h"
 #include "task_exception.h"
@@ -211,8 +212,9 @@ static UINT startable_codes(const TCB *tcb) {
  * started and not ended, because the task ends in that handler. The raise does
  * not end the wait of a task that waits.
  *
- * The handler starts when the task runs, unless a handler that has started and
- * not ended holds the code back: it lets in code 0 only.
+ * The handler starts when the task runs. When the caller raises a code on
+ * itself, that is before the call returns, unless a handler that has started
+ * and not ended holds the code back: it lets in code 0 only.
  *
  * The specification refuses the call from the task-independent portion and in
  * the dispatch-disabled state. This kernel counts a task with interrupts
@@ -254,6 +256,13 @@ ER tk_ras_tex(ID tskid, INT texcd) {
   } else {
     if (texcd != 0 || tcb->texrun != 0) {
       tcb->pendtex |= tcb->texmask & (1U << texcd);
+    }
+    if (tcb == current && startable_codes(tcb) != 0) {
+      // The trap that EI() takes serves this request, and the handler starts
+      // before the call returns. Nothing changed the ready queues, so next is
+      // still this task: tkmc_dispatch_if_needed() would not ask for a trap
+      // that switches to the same task, and there is no task to pick.
+      dispatch();
     }
   }
   EI(intsts);
