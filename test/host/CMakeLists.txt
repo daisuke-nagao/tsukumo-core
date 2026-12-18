@@ -96,6 +96,7 @@ add_executable(
   test_sysconf.c
   test_fastlock.c
   test_kmalloc.c
+  test_objname.c
   test_device.c
   test_deviceinfo.c
   test_devicelarge.c

@@ -34,6 +34,7 @@ void run_power_tests(void);
 void run_sysconf_tests(void);
 void run_fastlock_tests(void);
 void run_kmalloc_tests(void);
+void run_objname_tests(void);
 void run_device_tests(void);
 void run_deviceinfo_tests(void);
 void run_devicelarge_tests(void);
@@ -85,6 +86,7 @@ int main(void) {
   run_sysconf_tests();
   run_fastlock_tests();
   run_kmalloc_tests();
+  run_objname_tests();
   run_device_tests();
   run_deviceinfo_tests();
   run_devicelarge_tests();

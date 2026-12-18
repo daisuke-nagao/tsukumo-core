@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-169 provided APIs against the official
+170 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 60 | 75 |
-| Total | 169 | 236 |
+| μT-Kernel/SM | 61 | 75 |
+| Total | 170 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -257,7 +257,7 @@ when reserved-attribute checking is enabled.
 * [ ] `SetCpuIntLevel` - Set CPU internal interrupt mask level
 * [x] `SetCtrlIntLevel` - Set interrupt controller internal interrupt mask level
 * [ ] `SetIntMode` - Set interrupt mode
-* [ ] `SetOBJNAME` - Set object name
+* [x] `SetOBJNAME` - Set object name
 * [ ] `StartPhysicalTimer` - Start physical timer
 * [ ] `StopPhysicalTimer` - Stop physical timer
 * [x] `tk_cls_dev` - Close device
