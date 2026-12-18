@@ -380,8 +380,38 @@ static void test_lst_dev_follows_a_delete_and_a_registration(void) {
   expect_entry(&list[2], "ccc", 0, TDK_DISK_RAM, 1);
 }
 
+// The devices are numbered over the registered ones, so a free entry of the
+// table does not count.
+static void
+test_lst_dev_counts_the_registered_devices_not_the_table_entries(void) {
+  start();
+  define("aaa", 0, TDK_DISK_RAM, 1);
+  define("bbb", 0, TDK_DISK_RAM, 1);
+  define("ccc", 0, TDK_DISK_RAM, 1);
+  define("ddd", 0, TDK_DISK_RAM, 1);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"bbb", NULL, NULL));
+  T_LDEV list[4];
+  poison(list, sizeof list);
+  TEST_ASSERT_EQUAL_INT(1, tk_lst_dev(list, 2, 4));
+  expect_entry(&list[0], "ddd", 0, TDK_DISK_RAM, 1);
+  assert_poisoned(&list[1], sizeof list[1], "an entry past the last device");
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_lst_dev(list, 3, 4));
+}
+
 // ---- Contexts
 // -----------------------------------------------------------------
+
+// A call with a wrong argument in a handler says what is wrong with the
+// argument, as the order of the checks promises.
+static void test_the_arguments_are_checked_before_the_context(void) {
+  start();
+  T_LDEV list[1];
+  const host_context_t entered = host_enter(TRUE, FALSE);
+  TEST_ASSERT_EQUAL_INT(E_PAR, tk_ref_dev(NULL, NULL));
+  TEST_ASSERT_EQUAL_INT(E_ID, tk_oref_dev(0, NULL));
+  TEST_ASSERT_EQUAL_INT(E_PAR, tk_lst_dev(list, -1, 1));
+  host_leave(entered);
+}
 
 typedef struct {
   ER get_dev;
@@ -475,6 +505,8 @@ void run_deviceinfo_tests(void) {
   RUN_TEST(test_lst_dev_with_start_past_the_last_device_is_e_noexs);
   RUN_TEST(test_lst_dev_with_a_negative_number_or_a_null_array_is_e_par);
   RUN_TEST(test_lst_dev_follows_a_delete_and_a_registration);
+  RUN_TEST(test_lst_dev_counts_the_registered_devices_not_the_table_entries);
+  RUN_TEST(test_the_arguments_are_checked_before_the_context);
   RUN_TEST(test_a_handler_gets_e_ctx_from_all_four_calls);
   RUN_TEST(test_before_the_first_task_all_four_calls_are_e_ctx);
   RUN_TEST(test_a_task_with_interrupts_or_dispatch_disabled_gets_the_answer);

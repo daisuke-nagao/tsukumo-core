@@ -592,8 +592,9 @@ static void tk_oref_dev_names_the_open_device_until_it_is_closed(void) {
   setup();
   s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
   TEST_ASSERT_GREATER_THAN(0, s_dd);
-  T_RDEV rdev;
+  T_RDEV rdev = {.devatr = 0xdead, .blksz = -7, .nsub = -7, .subno = -7};
   const ID devid = tk_ref_dev((UB *)"qda", NULL);
+  TEST_ASSERT_GREATER_THAN(0, devid);
   TEST_ASSERT_EQUAL_INT(devid, tk_oref_dev(s_dd, &rdev));
   TEST_ASSERT_EQUAL_UINT(TDK_DISK_RAM, rdev.devatr);
   TEST_ASSERT_EQUAL_INT(512, rdev.blksz);

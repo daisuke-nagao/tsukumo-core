@@ -1752,6 +1752,8 @@ devices; none of them waits or calls a driver function.
 - **Names and IDs.** A logical name is the physical name followed by the number
   `n` of a subunit (0 to `nsub - 1`, up to 3 digits), and the ID of that subunit
   is the ID of the physical device plus `n + 1`, as `tk_opn_dev()` reads them.
+  Leading zeros are read as digits (`hda01` is subunit 1), so a subunit has
+  several names for `tk_ref_dev()` and one name from `tk_get_dev()`.
   `tk_get_dev()` writes the name (at most `L_DEVNM + 1` bytes with the NUL) and
   returns the ID of the physical device, also for a subunit. `tk_ref_dev()`
   returns the ID of the device it names, a subunit's ID for a logical name, and
@@ -1763,6 +1765,10 @@ devices; none of them waits or calls a driver function.
   subunits, a name that no registration has (also a name with too many letters
   or digits) and a subunit above `nsub - 1` are `E_NOEXS`. `tk_oref_dev()` gives
   `E_ID` for a `dd` that is out of range, free, being opened or being closed.
+  A `tk_def_dev()` update may lower `nsub` while a subunit is open: the
+  descriptor still names that subunit, so `tk_oref_dev()` gives its `subno`
+  although it is above the new `nsub`, while `tk_get_dev()` of its ID is
+  `E_NOEXS`.
   The checks run in the order parameters (`E_PAR`, `E_ID`), context, state.
   A refused call writes nothing.
 - **`tk_lst_dev()`.** The registered devices are numbered 0 to N - 1 in the order
@@ -1785,7 +1791,8 @@ Tests: `test/host/test_deviceinfo.c` checks the names and IDs of every unit of a
 device (a round trip over 256 units), the information of a physical device and
 a subunit, every refusal and that it writes nothing, a descriptor that is being
 opened or closed, the list from every `start` with a short, a long and an empty
-`ndev`, a delete and a registration between two lists, and the contexts. The
+`ndev`, a delete and a registration between two lists (also from a `start`
+behind a free entry), the order of the checks, and the contexts. The
 `device` and `deviceio` QEMU suites read the information on the target.
 
 ## Device I/O
