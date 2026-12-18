@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-151 provided APIs against the official
+160 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 42 | 75 |
-| Total | 151 | 236 |
+| μT-Kernel/SM | 51 | 75 |
+| Total | 160 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -260,27 +260,27 @@ when reserved-attribute checking is enabled.
 * [ ] `SetOBJNAME` - Set object name
 * [ ] `StartPhysicalTimer` - Start physical timer
 * [ ] `StopPhysicalTimer` - Stop physical timer
-* [ ] `tk_cls_dev` - Close device
+* [x] `tk_cls_dev` - Close device
 * [x] `tk_def_dev` - Register device
-* [ ] `tk_evt_dev` - Send driver request event to device
+* [x] `tk_evt_dev` - Send driver request event to device
 * [x] `tk_get_cfn` - Get numeric array from system configuration information
 * [x] `tk_get_cfs` - Get string from system configuration information
 * [ ] `tk_get_dev` - Get device name
 * [ ] `tk_lst_dev` - Get list of registered devices
-* [ ] `tk_opn_dev` - Open device
+* [x] `tk_opn_dev` - Open device
 * [ ] `tk_oref_dev` - Get device information
-* [ ] `tk_rea_dev` - Start reading device
+* [x] `tk_rea_dev` - Start reading device
 * [ ] `tk_rea_dev_du` - Start reading device (64-bit microsecond unit)
 * [ ] `tk_ref_dev` - Get device information
 * [x] `tk_ref_idv` - Get initial device information
-* [ ] `tk_srea_dev` - Synchronous read device
+* [x] `tk_srea_dev` - Synchronous read device
 * [ ] `tk_srea_dev_d` - Synchronous read device (64-bit)
-* [ ] `tk_sus_dev` - Suspend device
-* [ ] `tk_swri_dev` - Synchronous write device
+* [x] `tk_sus_dev` - Suspend device
+* [x] `tk_swri_dev` - Synchronous write device
 * [ ] `tk_swri_dev_d` - Synchronous write device (64-bit)
-* [ ] `tk_wai_dev` - Wait for device request completion
+* [x] `tk_wai_dev` - Wait for device request completion
 * [ ] `tk_wai_dev_u` - Wait for device request completion (microsecond unit)
-* [ ] `tk_wri_dev` - Start writing device
+* [x] `tk_wri_dev` - Start writing device
 * [ ] `tk_wri_dev_du` - Start writing device (64-bit microsecond unit)
 * [x] `Unlock` - Unlock fast lock
 * [ ] `waitfn` - Wait for completion function

@@ -1505,8 +1505,8 @@ board with a real low-power or suspend mode defines its own.
 - A `powmode` outside 1 to 3 is `E_PAR` in every context. A call from an ISR or
   before the first task starts is `E_CTX`, because the specification marks the
   task-independent portion as unavailable without an error code.
-- `TK_SUPPORT_LOWPOWER` is TRUE, but `tk_sus_dev`, which the specification ties
-  to it, is not provided.
+- `TK_SUPPORT_LOWPOWER` is TRUE, and `tk_sus_dev`, which the specification
+  ties to it, is provided; see [Device I/O](#device-io).
 - The kernel links `tk_set_pow` only when a program calls it.
 
 Tests: `test/host/test_power.c` checks the errors, the count and the suspend
@@ -1524,11 +1524,13 @@ array of numbers or one string, and the kernel defines these:
 | `TMaxTskId`, `TMaxSemId`, `TMaxFlgId`, `TMaxMbxId`, `TMaxMtxId`, `TMaxMbfId`, `TMaxMpfId`, `TMaxMplId`, `TMaxCycId`, `TMaxAlmId`, `TMaxSsyId` | numbers | the `CFN_MAX_*ID` limit of the build |
 | `TMaxSsyPri` | numbers | `CFN_MAX_SSYPRI` |
 | `TMaxRegDev` | numbers | `CFN_MAX_REGDEV` |
+| `TMaxOpnDev` | numbers | `CFN_MAX_OPNDEV` |
+| `TMaxReqDev` | numbers | `CFN_MAX_REQDEV` |
 | `TTimPeriod` | numbers | 10, the tick in milliseconds |
 
-- The specification names `TSysStkSz`, `TSVCLimit`, `TMaxOpnDev`, `TMaxReqDev`
-  and `TDEvtMbfSz` too. They are not defined: a task brings its own stack, the
-  kernel has no protection levels, and no call opens a device yet.
+- The specification names `TSysStkSz`, `TSVCLimit` and `TDEvtMbfSz` too. They
+  are not defined: a task brings its own stack, the kernel has no protection
+  levels, and it has no event message buffer for the device management.
 - The return value is the number of values, or the length of the string, even
   if it exceeds `max`. A `max` of 0 only counts. Up to `max` values or
   characters are stored, and `tk_get_cfs()` appends a `'\0'` only if the string
@@ -1654,9 +1656,9 @@ disabled, with real tasks.
 
 `tk_def_dev()` registers, updates or deletes a device driver by the physical
 device name, and `tk_ref_idv()` gives the initial information of the device
-management. No call opens, reads or writes a device yet, so the table of
-registered devices is all that exists of the device management. The driver
-functions of `T_DDEV` are kept and never called.
+management. The table of registered devices is what the calls of
+[Device I/O](#device-io) use; the driver functions of `T_DDEV` are called from
+those calls only.
 
 - A name is 1 to 8 ASCII letters. A NULL name, an empty name, a longer one, or
   one with a digit or another character is `E_PAR`. `nsub` is 0 to 255 and the
@@ -1694,16 +1696,126 @@ functions of `T_DDEV` are kept and never called.
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
   NULL packet and `E_CTX` in the task-independent portion and before the first
   task.
-- Deleting a device that is open is `E_BUSY` in the specification. The kernel
-  cannot open a device yet, so the check is not there; the open call adds it.
+- Deleting a device that has an open descriptor is `E_BUSY` and changes
+  nothing, as in the reference implementation. The specification lists only
+  `E_LIMIT` and `E_NOEXS` for this call and does not say what a delete of an
+  open device does. An update of a device that is open is allowed and takes
+  effect for the next call of a driver function.
 
 Tests: `test/host/test_device.c` checks every rule of the name and `nsub`, the
 attributes, the contexts, the order of the checks, the IDs, update and delete,
 a full table, the events and what they carry, the packet, and a long random run
-against a model of the table. The `device` QEMU suite checks tasks that register
+against a model of the table; `test/host/test_deviceio.c` checks the `E_BUSY`
+of a delete while the device is open. The `device` QEMU suite checks tasks that register
 different devices and the same one, the event reaching a real subsystem, the
 packets of both calls and a refusal in a handler of the task-independent
 portion.
+
+## Device I/O
+
+`tk_opn_dev()` opens a registered device and gives a device descriptor `dd`,
+`tk_cls_dev()` closes it, `tk_rea_dev()` and `tk_wri_dev()` start a request and
+return its ID, `tk_wai_dev()` waits for the end of requests, `tk_srea_dev()` and
+`tk_swri_dev()` do both in one call, `tk_sus_dev()` suspends the devices, and
+`tk_evt_dev()` sends an event to a driver. The calls with a 64-bit start number
+or a microsecond time limit are not provided yet.
+
+- **Descriptors.** The table has `CFN_MAX_OPNDEV` entries (16 unless the build
+  sets it) and `dd` is the index plus 1. `E_LIMIT` means no entry is free, or no
+  semaphore is left: each descriptor owns one semaphore of the system, which
+  `tk_cls_dev()` waits on (it has `TA_NODISWAI`, so `tk_dis_wai()` cannot make
+  the close fail). At most `CFN_MAX_REQDEV` requests (16) can be started and not
+  yet ended; the call that finds none left is `E_LIMIT`.
+- **Names.** The name is the physical name, or the physical name followed by
+  the number `n` of a subunit (up to 3 digits). The unit is `n + 1`, and the
+  device ID that the driver gets is the physical ID plus the unit, as in
+  `tk_def_dev()`. A name that is not registered, a subunit above `nsub - 1`, and
+  a name that has other characters than letters and digits in that order are
+  `E_NOEXS`.
+- **Open modes.** `omode` needs `TD_READ`, `TD_WRITE` or `TD_UPDATE` (`E_PAR`
+  otherwise), with at most `TD_EXCL`, `TD_WEXCL` or `TD_REXCL` added. An open
+  that the descriptors of the same device forbid by Table 1 of the
+  specification is `E_BUSY`. The physical device counts together with all its
+  subunits, and two subunits do not count together.
+- **Driver functions.** The open function runs for the first open of a unit,
+  or for every open when the driver has `TDA_OPENREQ`; the close function runs
+  for the last close of a unit, or for every close with `TDA_OPENREQ`.
+  `TD_EJECT` reaches the close function of the last close only. A driver
+  function that is NULL is skipped, except that a driver with no start function
+  or no wait function makes `tk_rea_dev()`, `tk_wri_dev()` and `tk_wai_dev()`
+  `E_NOSPT`, and a driver with no event function makes `tk_evt_dev()`
+  `E_NOSPT`. An error of the open function frees the descriptor and is the
+  result of `tk_opn_dev()`; an error of the close function is the result of
+  `tk_cls_dev()`, and the descriptor is free in both cases. With `TDA_TMO_U` the
+  time limits that the driver functions get are in microseconds (`TMO_POL` and
+  `TMO_FEVR` unchanged).
+- **Context of a driver function.** A driver function runs in the calling task
+  with interrupts enabled and no kernel lock held, as the quasi-task part of the
+  task (`tk_ref_sys()` reports `TSS_QTSK`), so it can wait. A code raised for
+  the task with `tk_ras_tex()` starts when the function has returned, not inside
+  it.
+- **Requests.** The packet that the driver functions get is
+  `T_DEVREQ` with `devid`, `cmd`, `start`, `size` and `buf`; `exinf` of the
+  packet is the driver's and starts at NULL. The packets of one descriptor are
+  in the order they were started. The start numbers from `-0x7fffffff` to
+  `-0x10000` name attribute data, which every open mode may read and write; for
+  every other number reading needs `TD_READ` or `TD_UPDATE` and writing needs
+  `TD_WRITE` or `TD_UPDATE` (`E_OACV`). An error of the start function frees the
+  request and is the result of the call.
+- **Waiting.** `tk_wai_dev(dd, reqid, ...)` calls the wait function with that
+  one request. With `reqid` 0 it passes the requests of `dd` that the driver
+  has accepted (those that a task is still starting are not in the list), linked
+  with `next`, in the order started, and the request that the wait function
+  names ends. When the wait function names a request, the size and the error of
+  its packet go to `asize` and `ioer`, the request is freed, and the result is
+  its ID. A negative result of the wait function (`E_TMOUT`, `E_ABORT`) is the
+  result of the call, writes `asize` and `ioer` not, and keeps the request. An
+  index outside the list is `E_SYS`. Two tasks cannot wait for one request, nor
+  a task for any request while another waits for one (`E_OBJ`); `reqid` 0 with no
+  request to wait for is `E_NOEXS`, and a `reqid` that is not a request of `dd`
+  is `E_ID`.
+- **Closing with tasks in the driver.** `tk_cls_dev()` sets the abort flag of
+  the packets, calls the abort function once for each task that is in the start
+  function or in the wait function of one request, and once for a wait for any
+  request (with the whole list), waits until every one of those calls has
+  returned, then waits for each request that nobody waited for with the abort
+  flag set (the result is ignored) and frees it, and only then calls the close
+  function. A call on the descriptor that comes while the close runs is `E_ID`.
+- **Context and order of checks.** An ID or parameter error (`E_ID`, `E_PAR`)
+  comes first, then the context, then the state. Every call here that opens,
+  closes, starts, waits, suspends or sends is `E_CTX` in the task-independent
+  portion, with dispatch or interrupts disabled and before the first task
+  starts. A refused call changes nothing and calls no driver function.
+- **`tk_sus_dev()`.** `TD_DISSUS` adds 1 to the count of requests that forbid
+  suspending (up to 65535, then `E_QOVR`), `TD_ENASUS` subtracts 1 (no change at
+  0) and `TD_CHECK` only reads it; each returns the count. `TD_SUSPEND` is
+  `E_BUSY` while the count is not 0 unless `TD_FORCE` is added; otherwise it
+  calls `tk_evt_ssy()` for `TSEVT_SUSPEND_BEGIN`, sends `TDV_SUSPEND` to every
+  registered physical device (the devices that are not disks first), sends
+  `TSEVT_SUSPEND_DONE`, calls `tk_set_pow(TPW_DOSUSPEND)` (which runs the
+  board's `off_pow()`), and on its return sends `TSEVT_RESUME_BEGIN`,
+  `TDV_RESUME` (the disks first), and `TSEVT_RESUME_DONE`. It returns the count.
+  The result of every event function is ignored. Any other `mode` is `E_PAR`. No
+  lock is held, so a task can register a device between the events.
+- **`tk_evt_dev()`.** `evttyp` below 0 is `E_PAR`, the negative types being the
+  ones that `tk_sus_dev()` sends; a `devid` that is not a registered device or
+  one of its subunits is `E_NOEXS`. The call returns what the event function
+  returns, with `evtinf` and the `exinf` of the registration.
+- **Task exceptions.** A task exception does not end the requests of the task, as
+  the specification says it should: the kernel never calls `breakfn` of a
+  subsystem (see [Subsystems](#subsystems)), and the specification ties the
+  abort to the same mechanism.
+
+Tests: `test/host/test_deviceio.c` checks every table of the descriptors,
+Table 1 of the open modes, the order of the checks, the contexts, the packets,
+the waits and their errors, the time limits of `TDA_TMO_U`, the close with
+requests left, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
+checks, between real tasks, a wait that a completion ends, the abort of a task
+in the wait function, in a wait for any request and in the start function and
+that `tk_cls_dev()` waits until it has left, the requests that nobody waited
+for, a code raised in a wait function, the order of `tk_sus_dev()` with the
+board's `off_pow()`, an exclusive open between tasks and the refusals in a
+handler.
 
 ## Cyclic handlers
 
