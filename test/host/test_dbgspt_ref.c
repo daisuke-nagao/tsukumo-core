@@ -336,7 +336,8 @@ static void test_td_ref_ssy_works_before_the_first_task(void) {
 }
 
 // td_ref_sys() gives the state that tk_ref_sys() gives in the same context: a
-// handler gets TSS_INDP, a task TSS_TSK, and interrupts off add TSS_DINT.
+// handler gets TSS_INDP alone, and a task gets TSS_TSK, with TSS_DINT added
+// while its interrupts are off.
 static void test_td_ref_sys_gives_what_tk_ref_sys_gives_in_each_context(void) {
   setup();
   host_make_task(HOST_LOW_PRIORITY);
@@ -460,18 +461,22 @@ static void test_td_ref_tsk_adds_the_start_address_and_the_stack(void) {
 // A task that waits for a semaphore, is suspended, has a wakeup queued, has an
 // event, a disabled wait factor, an enabled task exception and a priority that
 // a mutex raised has a value in every field of the packet that differs from the
-// others, so a field that the call leaves out or takes from another shows.
+// others (the test checks that), so a field that the call leaves out or takes
+// from another shows.
+enum { BASE_PRIORITY = 9, CEILING_PRIORITY = 7, SEMAPHORES_BEFORE = 4 };
 static void test_td_ref_tsk_copies_every_field_of_a_busy_task(void) {
   host_reset();
   host_use_ring(TA_RNG1);
-  // The semaphore is the third, so its ID is none of the counts below.
-  TEST_ASSERT_GREATER_THAN(0, create_sem());
-  TEST_ASSERT_GREATER_THAN(0, create_sem());
+  // The semaphore comes after some others, so that its ID is not one of the
+  // other values of the packet.
+  for (UINT i = 0; i < SEMAPHORES_BEFORE; ++i) {
+    TEST_ASSERT_GREATER_THAN(0, create_sem());
+  }
   const ID semid = create_sem();
-  const ID mtxid = tk_cre_mtx(
-      &(T_CMTX){.mtxatr = TA_CEILING, .ceilpri = HOST_HIGH_PRIORITY - 1});
+  const ID mtxid =
+      tk_cre_mtx(&(T_CMTX){.mtxatr = TA_CEILING, .ceilpri = CEILING_PRIORITY});
   TEST_ASSERT_GREATER_THAN(0, mtxid);
-  const ID waiter = host_make_task(HOST_HIGH_PRIORITY);
+  const ID waiter = host_make_task(BASE_PRIORITY);
   const ID other = host_make_task(HOST_LOW_PRIORITY);
   host_set_current(waiter);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_loc_mtx(mtxid, TMO_FEVR));
@@ -484,21 +489,32 @@ static void test_td_ref_tsk_copies_every_field_of_a_busy_task(void) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_sus_tsk(waiter));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_wup_tsk(waiter));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_wup_tsk(waiter));
-  TEST_ASSERT_GREATER_OR_EQUAL(0, tk_sig_tev(waiter, 2));
+  TEST_ASSERT_GREATER_OR_EQUAL(0, tk_sig_tev(waiter, 5));
   TEST_ASSERT_GREATER_OR_EQUAL(0, tk_dis_wai(waiter, TTW_FLG));
 
   T_RTSK expected;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_tsk(waiter, &expected));
   TEST_ASSERT_EQUAL_INT(semid, expected.wid);
-  TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY - 1, expected.tskpri);
-  TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY, expected.tskbpri);
+  TEST_ASSERT_EQUAL_INT(CEILING_PRIORITY, expected.tskpri);
+  TEST_ASSERT_EQUAL_INT(BASE_PRIORITY, expected.tskbpri);
   TEST_ASSERT_EQUAL_UINT(TTW_SEM, expected.tskwait);
   TEST_ASSERT_EQUAL_INT(1, expected.suscnt);
   TEST_ASSERT_EQUAL_INT(2, expected.wupcnt);
-  TEST_ASSERT_NOT_EQUAL(0, expected.waitmask);
+  TEST_ASSERT_EQUAL_HEX(TTW_FLG, expected.waitmask);
   TEST_ASSERT_EQUAL_HEX(0x6, expected.texmask);
-  TEST_ASSERT_NOT_EQUAL(0, expected.tskevent);
+  TEST_ASSERT_EQUAL_HEX(1U << 4, expected.tskevent);
   TEST_ASSERT_NOT_EQUAL(0, expected.tskstat & TTS_SUS);
+  const UW values[] = {(UW)expected.tskpri, (UW)expected.tskbpri,
+                       expected.tskstat,    expected.tskwait,
+                       (UW)expected.wid,    (UW)expected.wupcnt,
+                       (UW)expected.suscnt, expected.waitmask,
+                       expected.texmask,    expected.tskevent};
+  for (UINT i = 0; i < HOST_COUNT(values); ++i) {
+    for (UINT j = i + 1; j < HOST_COUNT(values); ++j) {
+      TEST_ASSERT_NOT_EQUAL_MESSAGE(values[i], values[j],
+                                    "two fields of the packet have one value");
+    }
+  }
 
   for (UINT c = 0; c < HOST_COUNT(contexts); ++c) {
     TD_RTSK got;
@@ -513,8 +529,8 @@ static void test_td_ref_tsk_copies_every_field_of_a_busy_task(void) {
   host_check_kernel_state();
 }
 
-// TSK_SELF from a task is the calling task, not the first or the running one
-// by some other rule: the packet is that of the ID of the caller.
+// TSK_SELF from a task is the calling task, not the first task: the packet is
+// that of the ID of the caller.
 static void test_td_ref_tsk_of_TSK_SELF_is_the_calling_task(void) {
   host_reset();
   host_make_task(HOST_LOW_PRIORITY);
