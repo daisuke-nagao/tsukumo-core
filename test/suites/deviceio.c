@@ -1,0 +1,570 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// Device I/O between real tasks: a driver whose start and wait functions block
+// on a semaphore, as a driver that waits for an interrupt does. What the PC
+// tests (test_deviceio.c) cannot show is checked here: a task that blocks in a
+// driver function is aborted by tk_cls_dev() and the close waits until it has
+// left the function, a code raised for a task in a driver function runs after
+// the function returns, tk_sus_dev() runs the suspend in the order of the
+// specification with the board's off_pow(), and a handler of the
+// task-independent portion is refused.
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "runner.h"
+
+enum {
+  CHILD_PRIORITY = 3,
+  LATE_PRIORITY = 5,
+  SSYID = 12,
+  LOG_SIZE = 16,
+  PAUSE_MS = 20,
+  ABORTED_WAIT = 1000, // The abort of a wait, in the log of the driver
+};
+_Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
+               "a child must preempt the case, to start at once");
+_Static_assert(LATE_PRIORITY > TEST_CASE_PRIORITY,
+               "a child must wait until the case blocks");
+
+// ---- The driver
+// ---------------------------------------------------------------
+
+static volatile ID s_sem;          // Signalled by complete() and abortfn()
+static volatile BOOL s_block_exec; // The start function waits like a wait does
+static volatile BOOL s_abort_pending;
+static volatile UINT s_abort_calls;
+static volatile INT s_abort_nreq;
+static volatile ID s_abort_tskid;
+static volatile UINT s_abort_waits; // Waits that began with the abort flag set
+static volatile UINT s_closes;
+static volatile BOOL s_left_driver; // A task came out of a driver function
+static volatile BOOL s_left_driver_at_close;
+static volatile BOOL s_child_returned;
+static T_DEVREQ *volatile s_last_req;
+
+static void complete(T_DEVREQ *req, SZ size) {
+  req->asize = size;
+  req->error = E_OK;
+  req->exinf = (void *)1; // The packet's exinf is the driver's: 1 means done
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_sem, 1));
+}
+
+static ER qda_open(ID devid, UINT omode, void *exinf) {
+  (void)devid;
+  (void)omode;
+  (void)exinf;
+  return E_OK;
+}
+
+static ER qda_close(ID devid, UINT option, void *exinf) {
+  (void)devid;
+  (void)option;
+  (void)exinf;
+  s_closes = s_closes + 1;
+  s_left_driver_at_close = s_left_driver;
+  return E_OK;
+}
+
+static ER qda_exec(T_DEVREQ *devreq, TMO tmout, void *exinf) {
+  (void)tmout;
+  (void)exinf;
+  s_last_req = devreq;
+  if (s_block_exec) {
+    tk_wai_sem(s_sem, 1, TMO_FEVR);
+    if (s_abort_pending) {
+      s_abort_pending = FALSE;
+      s_left_driver = TRUE;
+      return E_ABORT;
+    }
+  }
+  return E_OK;
+}
+
+static INT qda_wait(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
+  (void)exinf;
+  if (devreq->abort) {
+    s_abort_waits = s_abort_waits + 1;
+    return E_ABORT;
+  }
+  for (;;) {
+    INT index = 0;
+    for (T_DEVREQ *d = devreq; d != NULL && index < nreq; d = d->next) {
+      if (d->exinf != NULL) {
+        return index;
+      }
+      ++index;
+    }
+    const ER ercd = tk_wai_sem(s_sem, 1, tmout);
+    if (ercd == E_TMOUT) {
+      return E_TMOUT;
+    }
+    if (s_abort_pending) {
+      s_abort_pending = FALSE;
+      s_left_driver = TRUE;
+      return E_ABORT;
+    }
+  }
+}
+
+static ER qda_abort(ID tskid, T_DEVREQ *devreq, INT nreq, void *exinf) {
+  (void)devreq;
+  (void)exinf;
+  s_abort_calls = s_abort_calls + 1;
+  s_abort_nreq = nreq;
+  s_abort_tskid = tskid;
+  s_abort_pending = TRUE;
+  tk_sig_sem(s_sem, 1);
+  return E_OK;
+}
+
+static INT qda_event(INT evttyp, void *evtinf, void *exinf);
+
+static T_DDEV driver(UINT devatr) {
+  return (T_DDEV){.exinf = NULL,
+                  .drvatr = 0,
+                  .devatr = devatr,
+                  .nsub = 0,
+                  .blksz = 512,
+                  .openfn = (FP)qda_open,
+                  .closefn = (FP)qda_close,
+                  .execfn = (FP)qda_exec,
+                  .waitfn = (FP)qda_wait,
+                  .abortfn = (FP)qda_abort,
+                  .eventfn = (FP)qda_event};
+}
+
+static void setup(void) {
+  s_block_exec = FALSE;
+  s_abort_pending = FALSE;
+  s_abort_calls = 0;
+  s_abort_nreq = 0;
+  s_abort_tskid = 0;
+  s_abort_waits = 0;
+  s_closes = 0;
+  s_child_returned = FALSE;
+  s_left_driver = FALSE;
+  s_left_driver_at_close = FALSE;
+  s_last_req = NULL;
+  s_sem = tk_cre_sem(
+      &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 8});
+  TEST_ASSERT_GREATER_THAN(0, s_sem);
+  T_DDEV ddev = driver(TDK_DISK_RAM);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qda", &ddev, NULL));
+}
+
+static void teardown(void) {
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qda", NULL, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_sem));
+}
+
+// ---- A task that waits in a driver function
+// ----------------------------------
+
+static volatile ID s_dd;
+static volatile ID s_req;
+static volatile ER s_child_result;
+static volatile SZ s_child_asize;
+static volatile ER s_child_ioer;
+static char s_buffer[8];
+
+static void waiter_for_one_request(void *arg) {
+  (void)arg;
+  SZ asize = 0;
+  ER ioer = 0;
+  s_child_result = tk_wai_dev(s_dd, s_req, &asize, &ioer, TMO_FEVR);
+  s_child_asize = asize;
+  s_child_ioer = ioer;
+  s_child_returned = TRUE;
+  test_checkpoint();
+}
+
+static void waiter_for_any_request(void *arg) {
+  (void)arg;
+  SZ asize = 0;
+  ER ioer = 0;
+  s_child_result = tk_wai_dev(s_dd, 0, &asize, &ioer, TMO_FEVR);
+  s_child_asize = asize;
+  s_child_ioer = ioer;
+  s_child_returned = TRUE;
+  test_checkpoint();
+}
+
+static void synchronous_reader(void *arg) {
+  (void)arg;
+  SZ asize = 0;
+  s_child_result = tk_srea_dev(s_dd, 0, s_buffer, 8, &asize);
+  s_child_asize = asize;
+  s_child_returned = TRUE;
+  test_checkpoint();
+}
+
+static void synchronous_writer(void *arg) {
+  (void)arg;
+  SZ asize = 0;
+  s_child_result = tk_swri_dev(s_dd, 0, s_buffer, 8, &asize);
+  s_child_asize = asize;
+  s_child_returned = TRUE;
+  test_checkpoint();
+}
+
+static void starter(void *arg) {
+  (void)arg;
+  s_child_result = tk_rea_dev(s_dd, 0, s_buffer, 1, TMO_FEVR);
+  s_child_returned = TRUE;
+  test_checkpoint();
+}
+
+static void
+a_task_blocked_in_the_wait_function_is_woken_by_the_completion(void) {
+  setup();
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  s_req = tk_rea_dev(s_dd, 0, s_buffer, 8, TMO_FEVR);
+  TEST_ASSERT_GREATER_THAN(0, s_req);
+  T_DEVREQ *const packet = s_last_req;
+  test_spawn(waiter_for_one_request, CHILD_PRIORITY, NULL);
+  TEST_ASSERT_FALSE_MESSAGE(s_child_returned,
+                            "the wait returned before the completion");
+  complete(packet, 5);
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(s_req, s_child_result);
+  TEST_ASSERT_EQUAL_INT(5, s_child_asize);
+  TEST_ASSERT_EQUAL_INT(E_OK, s_child_ioer);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  teardown();
+}
+
+static void the_synchronous_calls_return_when_the_completion_comes(void) {
+  setup();
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  static void (*const children[])(void *) = {synchronous_reader,
+                                             synchronous_writer};
+  for (UINT i = 0; i < 2; ++i) {
+    s_child_returned = FALSE;
+    s_child_result = E_SYS;
+    s_last_req = NULL;
+    test_spawn(children[i], CHILD_PRIORITY, NULL);
+    TEST_ASSERT_FALSE_MESSAGE(s_child_returned,
+                              "the call returned before the completion");
+    TEST_ASSERT_NOT_NULL(s_last_req);
+    complete(s_last_req, 7);
+    test_join_expect(i + 1);
+    TEST_ASSERT_EQUAL_INT(E_OK, s_child_result);
+    TEST_ASSERT_EQUAL_INT(7, s_child_asize);
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_abort_waits, "a request was left");
+  teardown();
+}
+
+static void closing_aborts_a_task_that_waits_for_one_request(void) {
+  setup();
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  s_req = tk_rea_dev(s_dd, 0, s_buffer, 8, TMO_FEVR);
+  TEST_ASSERT_GREATER_THAN(0, s_req);
+  const ID child = test_spawn(waiter_for_one_request, LATE_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(E_ABORT, s_child_result);
+  TEST_ASSERT_EQUAL_UINT(1, s_abort_calls);
+  TEST_ASSERT_EQUAL_INT(1, s_abort_nreq);
+  TEST_ASSERT_EQUAL_INT(child, s_abort_tskid);
+  TEST_ASSERT_EQUAL_UINT(1, s_closes);
+  TEST_ASSERT_TRUE_MESSAGE(s_left_driver_at_close,
+                           "the close function ran before the task left the "
+                           "wait function");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, s_abort_waits,
+                                 "the request that nobody got was not ended");
+  TEST_ASSERT_EQUAL_INT(E_ID, tk_wai_dev(s_dd, s_req, &(SZ){0}, &(ER){0}, 0));
+  teardown();
+}
+
+static void closing_aborts_a_task_that_waits_for_any_request(void) {
+  setup();
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  TEST_ASSERT_GREATER_THAN(0, tk_rea_dev(s_dd, 0, s_buffer, 8, TMO_FEVR));
+  TEST_ASSERT_GREATER_THAN(0, tk_wri_dev(s_dd, 1, s_buffer, 8, TMO_FEVR));
+  const ID child = test_spawn(waiter_for_any_request, LATE_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(E_ABORT, s_child_result);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, s_abort_calls,
+                                 "one abort for the whole wait");
+  TEST_ASSERT_EQUAL_INT(2, s_abort_nreq);
+  TEST_ASSERT_EQUAL_INT(child, s_abort_tskid);
+  TEST_ASSERT_TRUE(s_left_driver_at_close);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(2, s_abort_waits,
+                                 "each request was ended at the close");
+  teardown();
+}
+
+static void closing_aborts_a_task_that_is_in_the_start_function(void) {
+  setup();
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  s_block_exec = TRUE;
+  const ID child = test_spawn(starter, LATE_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  test_join_expect(1);
+  s_block_exec = FALSE;
+  TEST_ASSERT_EQUAL_INT(E_ABORT, s_child_result);
+  TEST_ASSERT_EQUAL_UINT(1, s_abort_calls);
+  TEST_ASSERT_EQUAL_INT(1, s_abort_nreq);
+  TEST_ASSERT_EQUAL_INT(child, s_abort_tskid);
+  TEST_ASSERT_TRUE(s_left_driver_at_close);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_abort_waits,
+                                 "a request that was refused was waited for");
+  teardown();
+}
+
+static void a_close_ends_the_requests_that_nobody_waited_for(void) {
+  setup();
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_GREATER_THAN(0, tk_rea_dev(s_dd, 0, s_buffer, 1, TMO_FEVR));
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  TEST_ASSERT_EQUAL_UINT(3, s_abort_waits);
+  TEST_ASSERT_EQUAL_UINT(0, s_abort_calls);
+  TEST_ASSERT_EQUAL_UINT(1, s_closes);
+  teardown();
+}
+
+// ---- A code raised for a task in a driver function
+// ---------------------------------
+
+enum { LOG_WAIT_ENTER = 100, LOG_WAIT_EXIT = 101, LOG_HANDLER = 102 };
+
+static volatile INT s_log[LOG_SIZE];
+static volatile UINT s_log_count;
+
+static void log_event(INT code) {
+  if (s_log_count < LOG_SIZE) {
+    s_log[s_log_count] = code;
+  }
+  s_log_count = s_log_count + 1;
+}
+
+static void log_handler(INT texcd) {
+  (void)texcd;
+  log_event(LOG_HANDLER);
+}
+
+static CONST T_DTEX s_dtex = {.texatr = TA_HLNG, .texhdr = (FP)log_handler};
+
+static INT logging_wait(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
+  log_event(LOG_WAIT_ENTER);
+  const INT result = qda_wait(devreq, nreq, tmout, exinf);
+  log_event(LOG_WAIT_EXIT);
+  return result;
+}
+
+static void handler_child(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  TEST_ASSERT_EQUAL(E_OK, tk_def_tex(TSK_SELF, &s_dtex));
+  TEST_ASSERT_EQUAL(E_OK, tk_ena_tex(TSK_SELF, 1U << 2));
+  SZ asize = 0;
+  ER ioer = 0;
+  s_child_result = tk_wai_dev(s_dd, s_req, &asize, &ioer, TMO_FEVR);
+  log_event(s_child_result);
+  s_child_returned = TRUE;
+}
+
+static _Alignas(16) UW s_stack[TEST_STACK_WORDS];
+
+static void
+a_code_raised_in_the_wait_function_runs_after_the_function_returns(void) {
+  setup();
+  T_DDEV ddev = driver(TDK_DISK_RAM);
+  ddev.waitfn = (FP)logging_wait;
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qda", &ddev, NULL));
+  s_log_count = 0;
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  s_req = tk_rea_dev(s_dd, 0, s_buffer, 8, TMO_FEVR);
+  TEST_ASSERT_GREATER_THAN(0, s_req);
+  T_DEVREQ *const packet = s_last_req;
+  const ID child =
+      tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                           .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
+                           .task = (FP)handler_child,
+                           .itskpri = CHILD_PRIORITY,
+                           .stksz = sizeof(s_stack),
+                           .bufptr = s_stack});
+  TEST_ASSERT_GREATER_THAN(0, child);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(child, 0));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_ras_tex(child, 2));
+  // The code is pending: the task is still in the wait function.
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count);
+  complete(packet, 1);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_DMT, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(child));
+  TEST_ASSERT_EQUAL_UINT(4, s_log_count);
+  TEST_ASSERT_EQUAL(LOG_WAIT_ENTER, s_log[0]);
+  TEST_ASSERT_EQUAL(LOG_WAIT_EXIT, s_log[1]);
+  TEST_ASSERT_EQUAL(LOG_HANDLER, s_log[2]);
+  TEST_ASSERT_EQUAL(s_req, s_log[3]);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  teardown();
+}
+
+// ---- tk_sus_dev()
+// -------------------------------------------------------------
+
+static volatile UINT s_off_pow_calls;
+static volatile BOOL s_off_pow_saw_interrupts_off;
+
+// Returns at once, as a suspend does when its resume cause is already there.
+void off_pow(void) {
+  s_off_pow_calls = s_off_pow_calls + 1;
+  s_off_pow_saw_interrupts_off = !test_irq_enabled();
+  log_event(300);
+}
+
+static volatile BOOL s_event_interrupts_on;
+
+static INT qda_event(INT evttyp, void *evtinf, void *exinf) {
+  (void)evtinf;
+  (void)exinf;
+  s_event_interrupts_on = test_irq_enabled();
+  log_event(100 + evttyp);
+  return 0;
+}
+
+static INT serial_event(INT evttyp, void *evtinf, void *exinf) {
+  (void)evtinf;
+  (void)exinf;
+  log_event(200 + evttyp);
+  return 0;
+}
+
+static ER ssy_event(INT evttyp, INT info) {
+  (void)info;
+  log_event(400 + evttyp);
+  return E_OK;
+}
+
+static void a_suspend_runs_the_events_and_off_pow_in_the_specified_order(void) {
+  setup();
+  T_DDEV serial = driver(TDK_UNDEF);
+  serial.eventfn = (FP)serial_event;
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", &serial, NULL));
+  T_DSSY dssy = {.ssyatr = 0, .ssypri = 1, .eventfn = (FP)ssy_event};
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, &dssy));
+  s_log_count = 0;
+  s_off_pow_calls = 0;
+  s_event_interrupts_on = FALSE;
+  TEST_ASSERT_EQUAL_INT(0, tk_sus_dev(TD_SUSPEND));
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, NULL));
+  TEST_ASSERT_EQUAL_UINT(1, s_off_pow_calls);
+  TEST_ASSERT_TRUE(s_off_pow_saw_interrupts_off);
+  TEST_ASSERT_TRUE_MESSAGE(s_event_interrupts_on,
+                           "an event function ran with interrupts off");
+  static const INT expected[] = {
+      400 + TSEVT_SUSPEND_BEGIN,
+      200 + TDV_SUSPEND,
+      100 + TDV_SUSPEND,
+      400 + TSEVT_SUSPEND_DONE,
+      300,
+      400 + TSEVT_RESUME_BEGIN,
+      100 + TDV_RESUME,
+      200 + TDV_RESUME,
+      400 + TSEVT_RESUME_DONE,
+  };
+  TEST_ASSERT_EQUAL_UINT(sizeof expected / sizeof expected[0], s_log_count);
+  TEST_ASSERT_EQUAL_INT_ARRAY(expected, s_log, 9);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", NULL, NULL));
+  teardown();
+}
+
+// ---- Exclusive open between tasks
+// ---------------------------------------------------
+
+static volatile ID s_child_dd;
+
+static void opener(void *arg) {
+  (void)arg;
+  s_child_result = tk_opn_dev((UB *)"qda", TD_READ);
+  s_child_dd = s_child_result;
+  test_checkpoint();
+}
+
+static void
+an_exclusive_open_is_busy_for_another_task_until_it_is_closed(void) {
+  setup();
+  const ID dd = tk_opn_dev((UB *)"qda", TD_UPDATE | TD_EXCL);
+  TEST_ASSERT_GREATER_THAN(0, dd);
+  test_spawn(opener, CHILD_PRIORITY, NULL);
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(E_BUSY, s_child_result);
+  TEST_ASSERT_EQUAL_INT(E_BUSY, tk_def_dev((UB *)"qda", NULL, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(dd, 0));
+  test_spawn(opener, CHILD_PRIORITY, NULL);
+  test_join_expect(2); // The checkpoints of the case: one for each child
+  TEST_ASSERT_GREATER_THAN(0, s_child_dd);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_child_dd, 0));
+  teardown();
+}
+
+// ---- A handler
+// ---------------------------------------------------------------
+
+static volatile ER s_handler_results[5];
+static volatile UINT s_calls;
+
+static void calling_handler(void *exinf) {
+  (void)exinf;
+  s_handler_results[0] = tk_opn_dev((UB *)"qda", TD_READ);
+  s_handler_results[1] = tk_cls_dev(1, 0);
+  s_handler_results[2] = tk_sus_dev(TD_CHECK);
+  s_handler_results[3] = tk_evt_dev(1 << 8, 0, NULL);
+  s_handler_results[4] = tk_rea_dev(1, 0, s_buffer, 1, TMO_POL);
+  s_calls = s_calls + 1;
+}
+
+static void a_handler_of_the_task_independent_portion_is_refused(void) {
+  setup();
+  s_calls = 0;
+  for (UINT i = 0; i < 5; ++i) {
+    s_handler_results[i] = E_SYS;
+  }
+  const ID almid =
+      tk_cre_alm(&(T_CALM){.almatr = TA_HLNG, .almhdr = (FP)calling_handler});
+  TEST_ASSERT_GREATER_THAN(0, almid);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(almid, 10));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_calls >= 1, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_alm(almid));
+  for (UINT i = 0; i < 5; ++i) {
+    TEST_ASSERT_EQUAL_INT(E_CTX, s_handler_results[i]);
+  }
+  teardown();
+}
+
+static const test_case_t s_cases[] = {
+    CASE(a_task_blocked_in_the_wait_function_is_woken_by_the_completion),
+    CASE(the_synchronous_calls_return_when_the_completion_comes),
+    CASE(closing_aborts_a_task_that_waits_for_one_request),
+    CASE(closing_aborts_a_task_that_waits_for_any_request),
+    CASE(closing_aborts_a_task_that_is_in_the_start_function),
+    CASE(a_close_ends_the_requests_that_nobody_waited_for),
+    CASE(a_code_raised_in_the_wait_function_runs_after_the_function_returns),
+    CASE(a_suspend_runs_the_events_and_off_pow_in_the_specified_order),
+    CASE(an_exclusive_open_is_busy_for_another_task_until_it_is_closed),
+    CASE(a_handler_of_the_task_independent_portion_is_refused),
+};
+
+TEST_SUITE_MAIN("deviceio", s_cases, 5000)
