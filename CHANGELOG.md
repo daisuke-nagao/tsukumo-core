@@ -58,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first task too. See [debugger support](docs/kernel/behavior.md#debugger-support)
 - Add the debugger calls `td_ref_dsname` and `td_set_dsname`, which return `E_NOSPT` for every object because the
   kernel has no DS object names (`TK_SUPPORT_DSNAME` is false). See
-  [debugger support](docs/kernel/behavior.md#debugger-support)
+  [DS object names](docs/kernel/behavior.md#td_ref_dsname-and-td_set_dsname)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
   See [object names](docs/kernel/behavior.md#object-names)

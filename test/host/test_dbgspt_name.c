@@ -10,6 +10,7 @@
 // reference implementation does without object names, and change nothing.
 
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <tk/dbgspt.h>
@@ -42,14 +43,19 @@ test_the_name_calls_are_not_supported_for_any_object_or_context(void) {
     const host_context_t entered = host_enter((c & 1U) != 0, (c & 2U) != 0);
     for (UINT t = 0; t < HOST_COUNT(types); ++t) {
       for (UINT i = 0; i < HOST_COUNT(ids); ++i) {
+        char where[80];
+        snprintf(where, sizeof where, "context %u, type %u, ID %d", c,
+                 (unsigned)types[t], (int)ids[i]);
         UB name[NAME_SIZE];
         memset(name, SENTINEL, sizeof name);
-        TEST_ASSERT_EQUAL_INT(E_NOSPT, td_ref_dsname(types[t], ids[i], name));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(
+            E_NOSPT, td_ref_dsname(types[t], ids[i], name), where);
         for (UINT b = 0; b < NAME_SIZE; ++b) {
-          TEST_ASSERT_EQUAL_UINT8(SENTINEL, name[b]);
+          TEST_ASSERT_EQUAL_UINT8_MESSAGE(SENTINEL, name[b], where);
         }
-        TEST_ASSERT_EQUAL_INT(
-            E_NOSPT, td_set_dsname(types[t], ids[i], (CONST UB *)"abc_123"));
+        TEST_ASSERT_EQUAL_INT_MESSAGE(
+            E_NOSPT, td_set_dsname(types[t], ids[i], (CONST UB *)"abc_123"),
+            where);
       }
     }
     // The reference implementation answers before it looks at the arguments.
