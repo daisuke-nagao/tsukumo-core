@@ -495,17 +495,21 @@ static ER read_ms_clock(SYSTIM *pk_tim, UW *ofs, BOOL utc, UD epoch_ms,
   UW counts = 0;
   UD elapsed = ofs != NULL ? ticks_and_phase(&counts) : ticks_now();
   UD base = 0;
+  UW base_us = 0;
   if (utc) {
     elapsed -= s_utc_base_tick;
     base = s_utc_base;
+    base_us = s_utc_base_us;
   }
   EI(intsts);
 
   const UD value = clock_ms(elapsed, base, epoch_ms);
   pk_tim->hi = (W)(value >> 32);
   pk_tim->lo = (UW)value;
+  // The part of a ms that tk_set_utc_u() sets is not in the ms time, so it is
+  // in the offset: the time is tim plus ofs.
   if (ofs != NULL) {
-    *ofs = counts_to_ns(counts);
+    *ofs = counts_to_ns(counts) + base_us * 1000;
   }
   return E_OK;
 }
@@ -663,9 +667,10 @@ static UD ticks_and_phase(UW *counts) {
 
 /*
  * Read the UTC clock if utc is TRUE, or the operating time otherwise, less
- * epoch_ms, in us, for tk_get_utc_u(), tk_get_tim_u() and tk_get_otm_u(). The
- * UTC clock and the operating time stop at INT64_MAX us, where the ms clock
- * goes on, and the TRON time stops with the UTC clock.
+ * epoch_ms, in us, for tk_get_utc_u(), tk_get_tim_u() and tk_get_otm_u(), and
+ * for the td_get calls, which set isr_ok. The UTC clock and the operating time
+ * stop at INT64_MAX us, where the ms clock goes on, and the TRON time stops
+ * with the UTC clock.
  */
 static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms,
                         BOOL isr_ok) {

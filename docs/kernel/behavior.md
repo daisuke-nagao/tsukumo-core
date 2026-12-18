@@ -1884,9 +1884,12 @@ queue, a priority out of range, a short list and the contexts.
 `td_get_utc()`, `td_get_tim()` and `td_get_otm()` give the time of `tk_get_utc()`,
 `tk_get_tim()` and `tk_get_otm()` in milliseconds, and the `_u` calls give the
 time of `tk_get_utc_u()`, `tk_get_tim_u()` and `tk_get_otm_u()` in microseconds.
-Each also gives `*ofs`, the nanoseconds from the last tick edge to the call, as
-the `_u` calls of the time management do (see "Clock calls" under
-[Microsecond calls](#microsecond-calls)).
+Each also gives `*ofs`, the nanoseconds from the time returned to the time of
+the call. For the `_u` calls this is the time since the last tick edge, as in the
+`tk_get_*_u` calls (see "Clock calls" under
+[Microsecond calls](#microsecond-calls)). The ms calls add the part of a
+millisecond below `tim` that `tk_set_utc_u()` or `tk_set_tim_u()` set (0 to 999
+µs), so that `tim` plus `ofs` is the time of the `_u` call.
 
 - Unlike the `tk_get_` calls, they work from the task-independent portion and
   before the first task: they never return `E_CTX`. They also work with
@@ -1896,8 +1899,8 @@ the `_u` calls of the time management do (see "Clock calls" under
   lists only `E_OK`, and the reference implementation writes through the pointers
   without a check.
 - A tick whose timer interrupt has not run is counted, as in the `tk_get_` calls,
-  so `ofs` is below one tick (10,000,000 ns) and the time and the offset belong
-  to one moment. A read does not use up that tick: the timer interrupt counts it
+  so the time since the tick edge is below one tick (10,000,000 ns) and the time
+  and the offset belong to one moment. A read does not use up that tick: the timer interrupt counts it
   once.
 - Setting the time with `tk_set_utc()` moves the UTC and the TRON time, not the
   operating time.

@@ -215,7 +215,8 @@ static void test_a_null_time_is_refused_and_a_null_offset_is_left_out(void) {
 }
 
 // A read does not use up a tick whose timer interrupt has not run: the
-// interrupt still counts it, once.
+// interrupt still counts it, once, and sets the compare value for the next
+// edge, which it would not if the read had done it.
 static void test_a_read_leaves_a_pending_tick_to_the_timer_interrupt(void) {
   for (UINT c = 0; c < HOST_COUNT(calls); ++c) {
     host_reset();
@@ -223,10 +224,44 @@ static void test_a_read_leaves_a_pending_tick_to_the_timer_interrupt(void) {
     host_mtime = HOST_TICK + 250;
     EXPECT(&calls[c], 1, 250 * NS_PER_COUNT);
     EXPECT(&calls[c], 1, 250 * NS_PER_COUNT);
+    host_log_count = 0;
     tkmc_timer_handler();
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(2, host_write_count(HOST_MTIMECMP_LOW),
+                                   calls[c].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(
+        2 * HOST_TICK, host_last_write(HOST_MTIMECMP_LOW), calls[c].name);
     EXPECT(&calls[c], 1, 250 * NS_PER_COUNT);
     host_check_kernel_state();
   }
+}
+
+// A time set in microseconds has a part of a millisecond that the ms time does
+// not hold: ofs gives it with the time since the tick edge, so that tim plus
+// ofs is the time of the us call. The operating time has no such part.
+static void test_ofs_of_the_ms_calls_holds_the_part_of_a_ms_set_in_us(void) {
+  host_reset();
+  run_a_task();
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_set_utc_u(INT64_C(1000500)));
+  host_mtime = 40;
+  const UW edge_ns = 40 * NS_PER_COUNT;
+  host_log_count = 0;
+
+  SYSTIM tim;
+  UW ofs = OFS_SENTINEL;
+  TEST_ASSERT_EQUAL_INT(E_OK, td_get_utc(&tim, &ofs));
+  TEST_ASSERT_EQUAL_HEX64(1000, ms_of(tim));
+  TEST_ASSERT_EQUAL_UINT32(500000 + edge_ns, ofs);
+  TEST_ASSERT_EQUAL_INT(E_OK, td_get_tim(&tim, &ofs));
+  TEST_ASSERT_EQUAL_HEX64(1000 - TRON_EPOCH_MS, ms_of(tim));
+  TEST_ASSERT_EQUAL_UINT32(500000 + edge_ns, ofs);
+  TEST_ASSERT_EQUAL_INT(E_OK, td_get_otm(&tim, &ofs));
+  TEST_ASSERT_EQUAL_HEX64(0, ms_of(tim));
+  TEST_ASSERT_EQUAL_UINT32(edge_ns, ofs);
+
+  SYSTIM_U tim_u;
+  TEST_ASSERT_EQUAL_INT(E_OK, td_get_utc_u(&tim_u, &ofs));
+  TEST_ASSERT_EQUAL_HEX64(1000500, tim_u);
+  TEST_ASSERT_EQUAL_UINT32(edge_ns, ofs);
 }
 
 void run_dbgspt_time_tests(void) {
@@ -237,4 +272,5 @@ void run_dbgspt_time_tests(void) {
   RUN_TEST(test_a_clock_is_read_in_every_context);
   RUN_TEST(test_a_null_time_is_refused_and_a_null_offset_is_left_out);
   RUN_TEST(test_a_read_leaves_a_pending_tick_to_the_timer_interrupt);
+  RUN_TEST(test_ofs_of_the_ms_calls_holds_the_part_of_a_ms_set_in_us);
 }

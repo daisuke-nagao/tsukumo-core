@@ -115,10 +115,11 @@ extern INT td_mpf_que(ID mpfid, ID list[], INT nent);
 extern INT td_mpl_que(ID mplid, ID list[], INT nent);
 
 // Read the clocks of tk_get_utc(), tk_get_tim() and tk_get_otm(), and of their
-// _u calls in microseconds, and give in *ofs the nanoseconds since the last
-// tick edge, which the time of the tk_ calls does not have. Unlike the tk_
-// calls they work from an ISR and before the first task. E_PAR for a NULL time;
-// a NULL ofs is left out.
+// _u calls in microseconds, and give in *ofs the nanoseconds from the time
+// they return to the time of the call: since the last tick edge, and for the
+// ms calls also the part of a ms that tk_set_utc_u() sets. The tk_ ms calls
+// have no ofs. Unlike the tk_ calls they work from an ISR and before the first
+// task. E_PAR for a NULL time; a NULL ofs is left out.
 extern ER td_get_utc(SYSTIM *tim, UW *ofs);
 extern ER td_get_utc_u(SYSTIM_U *tim_u, UW *ofs);
 extern ER td_get_tim(SYSTIM *tim, UW *ofs);
