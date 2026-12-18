@@ -853,8 +853,14 @@ if(QEMU_EXECUTABLE)
   list(APPEND unused_module_symbols Kmalloc Kcalloc Krealloc Kfree)
 
   # kernel/device.c
-  list(APPEND unused_module_symbols tk_def_dev tk_ref_idv tkmc_devcbs
-       tkmc_opncbs)
+  list(
+    APPEND
+    unused_module_symbols
+    tk_def_dev
+    tk_ref_idv
+    tkmc_devcbs
+    tkmc_devlock
+    tkmc_opncbs)
 
   # kernel/deviceio.c
   list(

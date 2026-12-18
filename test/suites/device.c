@@ -118,6 +118,153 @@ static void a_registration_and_a_delete_call_the_event_function(void) {
   TEST_ASSERT_EQUAL_INT(devid, s_info[1]);
 }
 
+// ---- The order of the events
+// ----------------------------------------------------
+
+enum { LOG_SIZE = 8, A_BEGIN = 1, A_END = 2, B_EVENT = 3 };
+
+static volatile INT s_log[LOG_SIZE];
+static volatile UINT s_log_count;
+static volatile ID s_gate; // The event of the first registration waits for it
+static volatile BOOL s_second_returned;
+
+static void log_event(INT code) {
+  if (s_log_count < LOG_SIZE) {
+    s_log[s_log_count] = code;
+  }
+  s_log_count = s_log_count + 1;
+}
+
+static ER blocking_event_function(INT evttyp, INT info) {
+  (void)evttyp;
+  (void)info;
+  if (s_log_count == 0) {
+    log_event(A_BEGIN);
+    tk_wai_sem(s_gate, 1, TMO_FEVR);
+    log_event(A_END);
+  } else {
+    log_event(B_EVENT);
+  }
+  return E_OK;
+}
+
+static void first_registrant(void *arg) {
+  (void)arg;
+  T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", &ddev, NULL));
+  test_checkpoint();
+}
+
+static void second_registrant(void *arg) {
+  (void)arg;
+  T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", &ddev, NULL));
+  s_second_returned = TRUE;
+  test_checkpoint();
+}
+
+// The events reach the subsystems in the order of the changes of the table: a
+// task that changes the table while another one has changed it and not yet
+// told the subsystems waits, also when tk_rel_wai() ends its wait.
+static void the_events_arrive_in_the_order_of_the_changes(void) {
+  s_log_count = 0;
+  s_second_returned = FALSE;
+  s_gate = tk_cre_sem(
+      &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_gate);
+  T_DSSY dssy = {
+      .ssyatr = 0, .ssypri = 1, .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, &dssy));
+  test_spawn(first_registrant, SECOND_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count); // The first event waits for the gate
+  const ID second = test_spawn(second_registrant, SECOND_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(
+      s_second_returned || (test_task_state(second) & TTS_WAI) != 0, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(second));
+  TEST_ASSERT_FALSE(TEST_WAIT_UNTIL(s_second_returned, 3 * PAUSE_MS));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, s_log_count,
+                                 "the second event came before the first");
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_gate, 1));
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL_UINT(3, s_log_count);
+  TEST_ASSERT_EQUAL_INT(A_BEGIN, s_log[0]);
+  TEST_ASSERT_EQUAL_INT(A_END, s_log[1]);
+  TEST_ASSERT_EQUAL_INT(B_EVENT, s_log[2]);
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_gate));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", NULL, NULL));
+}
+
+static volatile BOOL s_raised;
+static volatile BOOL s_handler_ran;
+static volatile BOOL s_returned_from_def;
+
+static ER raising_event_function(INT evttyp, INT info) {
+  (void)evttyp;
+  (void)info;
+  if (!s_raised) {
+    s_raised = TRUE;
+    TEST_ASSERT_EQUAL(E_OK, tk_ras_tex(TSK_SELF, 2));
+  }
+  return E_OK;
+}
+
+static void ending_handler(INT texcd) {
+  (void)texcd;
+  s_handler_ran = TRUE;
+  tk_ext_tsk();
+}
+
+static CONST T_DTEX s_dtex_ending = {.texatr = TA_HLNG,
+                                     .texhdr = (FP)ending_handler};
+
+static void registrant_with_ending_handler(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  TEST_ASSERT_EQUAL(E_OK, tk_def_tex(TSK_SELF, &s_dtex_ending));
+  TEST_ASSERT_EQUAL(E_OK, tk_ena_tex(TSK_SELF, 1U << 2));
+  T_DDEV ddev = driver(0);
+  tk_def_dev((UB *)"rsa", &ddev, NULL);
+  s_returned_from_def = TRUE;
+}
+
+static _Alignas(16) UW s_registrant_stack[TEST_STACK_WORDS];
+
+// A task exception that an event function raises for its own task starts a
+// handler only when the call has told every subsystem and released the lock,
+// so that a handler that ends the task cannot leave the registry locked.
+static void
+a_task_exception_raised_in_an_event_function_runs_after_the_call(void) {
+  s_raised = FALSE;
+  s_handler_ran = FALSE;
+  s_returned_from_def = FALSE;
+  T_DSSY dssy = {
+      .ssyatr = 0, .ssypri = 1, .eventfn = (FP)raising_event_function};
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, &dssy));
+  const ID registrant =
+      tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                           .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
+                           .task = (FP)registrant_with_ending_handler,
+                           .itskpri = SECOND_PRIORITY,
+                           .stksz = sizeof(s_registrant_stack),
+                           .bufptr = s_registrant_stack});
+  TEST_ASSERT_GREATER_THAN(0, registrant);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(registrant, 0));
+  TEST_ASSERT_TRUE(
+      TEST_WAIT_UNTIL(test_task_state(registrant) == TTS_DMT, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(registrant));
+  TEST_ASSERT_TRUE(s_raised);
+  TEST_ASSERT_TRUE_MESSAGE(s_handler_ran, "the handler did not run");
+  TEST_ASSERT_FALSE_MESSAGE(s_returned_from_def,
+                            "the call returned before the handler ran");
+  T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", &ddev, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", NULL, NULL));
+}
+
 // ---- The initial information
 // -------------------------------------------------
 
@@ -164,6 +311,8 @@ static const test_case_t s_cases[] = {
     CASE(tasks_that_register_different_devices_get_different_ids),
     CASE(tasks_that_register_one_name_share_one_entry),
     CASE(a_registration_and_a_delete_call_the_event_function),
+    CASE(the_events_arrive_in_the_order_of_the_changes),
+    CASE(a_task_exception_raised_in_an_event_function_runs_after_the_call),
     CASE(the_initial_information_is_the_same_from_both_calls),
     CASE(a_handler_of_the_task_independent_portion_is_refused),
 };

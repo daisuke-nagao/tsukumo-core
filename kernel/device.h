@@ -25,6 +25,19 @@ typedef struct DEVCB {
 
 extern DEVCB tkmc_devcbs[CFN_MAX_REGDEV];
 
+// The lock that keeps the events of tk_def_dev() in the order of the changes of
+// the table: a task holds it from the change to the end of the event. It is
+// recursive, so that an event function can call tk_def_dev(). All zero is
+// "free".
+typedef struct {
+  ID owner;    // The task that holds it, or 0
+  UINT depth;  // The calls of tk_def_dev() of the owner that are not finished
+  INT waiters; // The tasks that wait for it or are about to
+  ID semid;    // The semaphore they wait on, created by the first wait; 0 until
+} DEVLOCK;
+
+extern DEVLOCK tkmc_devlock;
+
 // An open device: the entry that a device descriptor (dd = index + 1) names.
 // All zero is "free", and the table needs no initialization.
 enum {

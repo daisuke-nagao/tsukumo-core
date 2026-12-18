@@ -789,6 +789,7 @@ void host_reset(void) {
   memset(tkmc_ssycbs, 0, sizeof(tkmc_ssycbs));
   // Likewise the device table: all zero is "no device registered".
   memset(tkmc_devcbs, 0, sizeof(tkmc_devcbs));
+  memset(&tkmc_devlock, 0, sizeof(tkmc_devlock));
   // And the open devices, the requests and the suspend counter.
   memset(tkmc_opncbs, 0, sizeof(tkmc_opncbs));
   memset(tkmc_reqcbs, 0, sizeof(tkmc_reqcbs));
