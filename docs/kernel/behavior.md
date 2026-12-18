@@ -1787,7 +1787,8 @@ and `td_lst_ssy()` list the IDs of the objects of one kind that exist. Each take
 - The lists include the objects that the kernel makes for itself, so a debugger
   may see an ID that the application never created: the idle task and the
   initial task (while it exists), the semaphore that the device management makes
-  when a task first waits, the semaphore of each fast lock, and the pool of
+  when a task first waits, the semaphore of each open device, the semaphore of
+  each fast lock, the event flag of each fast multi-lock, and the pool of
   `Kmalloc()`, which the first call makes. A subsystem exists while its
   priority is not 0.
 - The call disables interrupts while it walks the table, so the list is that of
