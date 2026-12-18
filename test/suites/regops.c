@@ -98,6 +98,7 @@ a_task_that_has_not_run_starts_where_and_with_what_it_was_given(void) {
 
 static volatile UW s_seen;
 static volatile UW s_woke;
+static volatile UW s_sleeper_sp;
 
 // s2 is a register that a task switch has to keep: the task puts a value in it,
 // sleeps, and reads it back. The clobber makes the compiler keep its own use of
@@ -108,6 +109,7 @@ static void sleeper(INT stacd, void *exinf) {
   (void)stacd;
   (void)exinf;
   UW seen;
+  s_sleeper_sp = test_read_sp();
   __asm__ volatile("li s2, %0" ::"i"(SLEEPER_VALUE) : "s2");
   (void)tk_slp_tsk(TMO_FEVR);
   __asm__ volatile("mv %0, s2" : "=r"(seen));
@@ -116,8 +118,10 @@ static void sleeper(INT stacd, void *exinf) {
 }
 
 // A task that sleeps has saved the registers it had: tk_get_reg() reads them,
-// pc and sp in the sleep, inside its stack. tk_set_reg() changes one, and the
-// task wakes with it.
+// the sp a little below the one the task had before the call, and the pc in the
+// call. tk_set_reg() gives back what was read, which the task can only go on
+// with if the pc and the sp are the ones it needs, and changes one register,
+// which the task wakes with.
 static void
 a_task_that_sleeps_has_and_wakes_with_the_registers_it_is_given(void) {
   s_seen = 0;
@@ -132,10 +136,12 @@ a_task_that_sleeps_has_and_wakes_with_the_registers_it_is_given(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_get_reg(id, &regs, &eit, &cregs));
   TEST_ASSERT_EQUAL_HEX32(SLEEPER_VALUE, regs.s2);
   TEST_ASSERT_NOT_EQUAL((UW)sleeper, eit.pc);
-  TEST_ASSERT_TRUE(cregs.sp > (UW)s_stack && cregs.sp <= stack_top());
+  TEST_ASSERT_TRUE_MESSAGE(cregs.sp <= s_sleeper_sp &&
+                               cregs.sp + 512 > s_sleeper_sp,
+                           "the sp is that of the sleep, in the stack");
 
   regs.s2 = 0x13579bdf;
-  TEST_ASSERT_EQUAL(E_OK, tk_set_reg(id, &regs, NULL, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_set_reg(id, &regs, &eit, &cregs));
   TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
 
   // The task outranks the case: it has run on and ended.

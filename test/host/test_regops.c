@@ -106,6 +106,7 @@ test_registers_set_are_the_registers_got_in_every_state_of_a_task(void) {
       {"a ready task", HOST_TARGET_READY, FALSE},
       {"a waiting task", HOST_TARGET_WAITING, FALSE},
       {"a suspended task", HOST_TARGET_READY, TRUE},
+      {"a waiting and suspended task", HOST_TARGET_WAITING, TRUE},
   };
   for (UINT row = 0; row < HOST_COUNT(rows); ++row) {
     for (UINT off = 0; off < 2; ++off) {
@@ -151,7 +152,6 @@ static void test_a_set_changes_only_the_task_and_the_packets_given(void) {
   const host_scene_t scene = host_build_scene(HOST_CALLER_TASK);
   TEST_ASSERT_EQUAL(E_OK, get_all(scene.ready));
   const T_REGS ready_regs = s_regs;
-  const T_EIT ready_eit = s_eit;
   TEST_ASSERT_EQUAL(E_OK, get_all(scene.waiting));
   const T_REGS waiting_regs = s_regs;
   const T_EIT waiting_eit = s_eit;
@@ -174,7 +174,6 @@ static void test_a_set_changes_only_the_task_and_the_packets_given(void) {
   TEST_ASSERT_EQUAL(E_OK, get_all(scene.waiting));
   TEST_ASSERT_EQUAL_MEMORY(&waiting_regs, &s_regs, sizeof s_regs);
   TEST_ASSERT_EQUAL_HEX32(waiting_eit.pc, s_eit.pc);
-  (void)ready_eit;
   host_check_kernel_state();
 }
 
@@ -207,6 +206,19 @@ static void test_a_get_writes_only_the_packets_given(void) {
 
 typedef ER (*call_t)(ID);
 
+// The 32 words of the frame that a task has saved, if it has a frame.
+static BOOL read_frame(ID tskid, UW frame[32]) {
+  if (tskid < 1 || tskid > CFN_MAX_TSKID) {
+    return FALSE;
+  }
+  const TCB *tcb = host_tcb(tskid);
+  if (tcb->tskstat == TTS_NOEXS || tcb->sp == NULL) {
+    return FALSE;
+  }
+  memcpy(frame, tcb->sp, 32 * sizeof(UW));
+  return TRUE;
+}
+
 // A call is refused in this order: the context (E_CTX), the ID (E_ID, and E_OBJ
 // for the calling task), then the task (E_NOEXS, E_OBJ for a dormant task). A
 // refusal changes nothing.
@@ -230,6 +242,8 @@ static void test_get_and_set_refuse_bad_calls_and_change_nothing(void) {
        E_NOEXS},
       {"a dormant task", HOST_CALLER_TASK, HOST_TARGET_DORMANT, 0, E_OBJ},
       {"a ready task from an ISR", HOST_CALLER_ISR, HOST_TARGET_READY, 0,
+       E_CTX},
+      {"TSK_SELF from an ISR", HOST_CALLER_ISR, HOST_TARGET_LITERAL, TSK_SELF,
        E_CTX},
       {"an ID past the table from an ISR", HOST_CALLER_ISR, HOST_TARGET_LITERAL,
        CFN_MAX_TSKID + 1, E_CTX},
@@ -257,6 +271,8 @@ static void test_get_and_set_refuse_bad_calls_and_change_nothing(void) {
       s_eit.pc = 0x8000600;
       s_cregs.sp = 0;
       const T_REGS regs_in = s_regs;
+      UW frame_before[32] = {0};
+      const BOOL has_frame = read_frame(id, frame_before);
       host_snapshot_t before;
       host_take_snapshot(&before);
 
@@ -265,9 +281,19 @@ static void test_get_and_set_refuse_bad_calls_and_change_nothing(void) {
 
       TEST_ASSERT_EQUAL_MESSAGE(rows[row].expected, result, where);
       host_assert_unchanged(&before, where);
+      // The saved frame lies on the stack of the task, which the snapshot of
+      // the tables does not hold.
+      UW frame_after[32] = {0};
+      TEST_ASSERT_EQUAL_MESSAGE(has_frame, read_frame(id, frame_after), where);
+      TEST_ASSERT_EQUAL_MEMORY_MESSAGE(frame_before, frame_after,
+                                       sizeof frame_before, where);
       if (call == 0) {
         TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&regs_in, &s_regs, sizeof s_regs,
-                                         "a refused get writes nothing");
+                                         "a refused get writes no registers");
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(0x8000600, s_eit.pc,
+                                        "a refused get writes no pc");
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(0, s_cregs.sp,
+                                        "a refused get writes no sp");
       }
       host_check_kernel_state();
     }
@@ -276,19 +302,27 @@ static void test_get_and_set_refuse_bad_calls_and_change_nothing(void) {
 
 // A register value that the kernel cannot give a task: a pc that is odd, and a
 // stack pointer other than the one the task has. The refusal is E_PAR and no
-// packet is written, however many of the others are good.
+// packet is written, whichever of the others are given and good. A value that
+// it can give, a pc two or four bytes on and the sp the task has, is set.
 static void
 test_set_refuses_a_value_it_cannot_set_and_writes_none_of_the_packets(void) {
   static const struct {
     const char *name;
-    UW pc_offset; // Added to the pc the task has.
-    UW sp_offset; // Added to the sp the task has.
+    BOOL regs, eit, cregs; // The packets that are given.
+    UW pc_offset;          // Added to the pc the task has.
+    UW sp_offset;          // Added to the sp the task has.
     ER expected;
   } rows[] = {
-      {"an odd pc", 1, 0, E_PAR},
-      {"another sp", 0, 16, E_PAR},
-      {"a pc in the next halfword", 2, 0, E_OK},
-      {"the sp it has", 4, 0, E_OK},
+      {"an odd pc with the others", TRUE, TRUE, TRUE, 1, 0, E_PAR},
+      {"an odd pc alone", FALSE, TRUE, FALSE, 1, 0, E_PAR},
+      {"an odd pc and the registers", TRUE, TRUE, FALSE, 3, 0, E_PAR},
+      {"a sp above, with the others", TRUE, TRUE, TRUE, 0, 16, E_PAR},
+      {"a sp above alone", FALSE, FALSE, TRUE, 0, 16, E_PAR},
+      {"a sp below alone", FALSE, FALSE, TRUE, 0, (UW)-16, E_PAR},
+      {"a sp four bytes above alone", FALSE, FALSE, TRUE, 0, 4, E_PAR},
+      {"a pc two bytes on", TRUE, TRUE, TRUE, 2, 0, E_OK},
+      {"a pc four bytes on alone", FALSE, TRUE, FALSE, 4, 0, E_OK},
+      {"the sp the task has alone", FALSE, FALSE, TRUE, 0, 0, E_OK},
   };
   for (UINT row = 0; row < HOST_COUNT(rows); ++row) {
     host_reset();
@@ -301,19 +335,19 @@ test_set_refuses_a_value_it_cannot_set_and_writes_none_of_the_packets(void) {
     const T_REGS regs = distinct_regs(0x900);
     const T_EIT eit = {.pc = old_eit.pc + rows[row].pc_offset};
     const T_CREGS cregs = {.sp = old_cregs.sp + rows[row].sp_offset};
-    const ER result = tk_set_reg(scene.ready, &regs, &eit, &cregs);
+    const ER result = tk_set_reg(scene.ready, rows[row].regs ? &regs : NULL,
+                                 rows[row].eit ? &eit : NULL,
+                                 rows[row].cregs ? &cregs : NULL);
 
     TEST_ASSERT_EQUAL_MESSAGE(rows[row].expected, result, rows[row].name);
     TEST_ASSERT_EQUAL(E_OK, get_all(scene.ready));
-    if (result == E_OK) {
-      TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&regs, &s_regs, sizeof regs,
-                                       rows[row].name);
-      TEST_ASSERT_EQUAL_HEX32_MESSAGE(eit.pc, s_eit.pc, rows[row].name);
-    } else {
-      TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&old_regs, &s_regs, sizeof regs,
-                                       rows[row].name);
-      TEST_ASSERT_EQUAL_HEX32_MESSAGE(old_eit.pc, s_eit.pc, rows[row].name);
-    }
+    const BOOL written = result == E_OK;
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(written && rows[row].regs ? &regs
+                                                               : &old_regs,
+                                     &s_regs, sizeof regs, rows[row].name);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(written && rows[row].eit ? eit.pc
+                                                             : old_eit.pc,
+                                    s_eit.pc, rows[row].name);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(old_cregs.sp, s_cregs.sp, rows[row].name);
     host_check_kernel_state();
   }

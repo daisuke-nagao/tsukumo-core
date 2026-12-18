@@ -124,6 +124,7 @@ jobs:
               "minimal-app-symbols-control-kmalloc",
               "minimal-app-symbols-control-device",
               "minimal-app-symbols-control-deviceio",
+              "minimal-app-symbols-control-regops",
               "minimal-app-symbols-control-fixed-memory-pool",
               "minimal-app-symbols-control-variable-memory-pool",
               "minimal-app-symbols-control-interrupt",

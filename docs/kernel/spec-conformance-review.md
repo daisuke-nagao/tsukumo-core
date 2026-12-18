@@ -168,8 +168,10 @@ The service profile item is `TK_SUPPORT_REGOPS`.
 
 `tk_get_cpr` and `tk_set_cpr` are not provided: the specification offers them
 only where a coprocessor exists (`TK_SUPPORT_COP0` to `TK_SUPPORT_COP3`), and
-the target (`rv32imac`) has none, so all four items stay FALSE. The reference
-implementation does not build them either when its number of coprocessors is 0.
+the target (`rv32imac`) has none and no FPU, so `TK_SUPPORT_FPU` and
+`TK_SUPPORT_COP0` to `TK_SUPPORT_COP3` stay FALSE and no floating-point
+registers are in `T_REGS`. The reference implementation does not build them
+either when its number of coprocessors is 0.
 
 ### Synchronization and communication
 

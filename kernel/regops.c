@@ -16,8 +16,42 @@
 _Static_assert(sizeof(T_REGS) ==
                    __builtin_offsetof(StashedRegisters, registers.mepc),
                "T_REGS must be the registers of the frame that precede mepc");
-_Static_assert(__builtin_offsetof(StashedRegisters, registers.ra) == 0,
-               "T_REGS must start at the first word of the frame");
+// The members have the names of the frame's, and each is the word of that name.
+// copy_words() below depends on it, and on UW and UINT being one type.
+_Static_assert(_Generic((UW)0, UINT: 1, default: 0), "UW must be UINT");
+#define SAME_AS_FRAME(field)                                                   \
+  _Static_assert(__builtin_offsetof(T_REGS, field) ==                          \
+                     __builtin_offsetof(StashedRegisters, registers.field),    \
+                 "T_REGS." #field " must be the frame word of that name")
+SAME_AS_FRAME(ra);
+SAME_AS_FRAME(t0);
+SAME_AS_FRAME(t1);
+SAME_AS_FRAME(t2);
+SAME_AS_FRAME(s0);
+SAME_AS_FRAME(s1);
+SAME_AS_FRAME(a0);
+SAME_AS_FRAME(a1);
+SAME_AS_FRAME(a2);
+SAME_AS_FRAME(a3);
+SAME_AS_FRAME(a4);
+SAME_AS_FRAME(a5);
+SAME_AS_FRAME(a6);
+SAME_AS_FRAME(a7);
+SAME_AS_FRAME(s2);
+SAME_AS_FRAME(s3);
+SAME_AS_FRAME(s4);
+SAME_AS_FRAME(s5);
+SAME_AS_FRAME(s6);
+SAME_AS_FRAME(s7);
+SAME_AS_FRAME(s8);
+SAME_AS_FRAME(s9);
+SAME_AS_FRAME(s10);
+SAME_AS_FRAME(s11);
+SAME_AS_FRAME(t3);
+SAME_AS_FRAME(t4);
+SAME_AS_FRAME(t5);
+SAME_AS_FRAME(t6);
+#undef SAME_AS_FRAME
 
 // The check order is that of the reference implementation: the context, the
 // ID, then the task. TSK_SELF names the calling task, which is refused.

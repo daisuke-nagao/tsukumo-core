@@ -1726,7 +1726,13 @@ the registers that the task finds when the call returns.
 - The calls disable interrupts while they copy, so the registers are those of
   one moment. The calls do not look at what a change does to the task: a
   register that holds a value the task does not expect, such as a changed s0 or
-  ra, is the caller's concern.
+  ra, is the caller's concern. That includes a task in a task exception handler,
+  whose registers hold the address of the record that the handler's return
+  reads, and the idle task, which the kernel needs to stay ready.
+- The stack pointer that `tk_get_reg()` returns is that of the moment the task
+  stopped. A task that runs a task exception handler before it is read again
+  stops with another one, so a `tk_set_reg()` that passes back an old stack
+  pointer gets `E_PAR`.
 - `TK_SUPPORT_REGOPS` is true. `tk_get_cpr()` and `tk_set_cpr()` are not provided,
   as the target has no coprocessor (see the
   [conformance review](spec-conformance-review.md#task-registers)).
