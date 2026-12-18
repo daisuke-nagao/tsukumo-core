@@ -265,13 +265,13 @@ when reserved-attribute checking is enabled.
 * [x] `tk_evt_dev` - Send driver request event to device
 * [x] `tk_get_cfn` - Get numeric array from system configuration information
 * [x] `tk_get_cfs` - Get string from system configuration information
-* [ ] `tk_get_dev` - Get device name
-* [ ] `tk_lst_dev` - Get list of registered devices
+* [x] `tk_get_dev` - Get device name
+* [x] `tk_lst_dev` - Get list of registered devices
 * [x] `tk_opn_dev` - Open device
-* [ ] `tk_oref_dev` - Get device information
+* [x] `tk_oref_dev` - Get device information
 * [x] `tk_rea_dev` - Start reading device
 * [ ] `tk_rea_dev_du` - Start reading device (64-bit microsecond unit)
-* [ ] `tk_ref_dev` - Get device information
+* [x] `tk_ref_dev` - Get device information
 * [x] `tk_ref_idv` - Get initial device information
 * [x] `tk_srea_dev` - Synchronous read device
 * [ ] `tk_srea_dev_d` - Synchronous read device (64-bit)

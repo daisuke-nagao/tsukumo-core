@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   delete sends `TSEVT_DEVICE_REGIST` or `TSEVT_DEVICE_DELETE` to the subsystems, in the order of the changes of the
   table: a recursive lock keeps a second task waiting until the first one has told the subsystems. See
   [device registration](docs/kernel/behavior.md#device-registration)
+- Add the device information calls `tk_get_dev`, `tk_ref_dev`, `tk_oref_dev` and `tk_lst_dev`, and the packets `T_RDEV`
+  and `T_LDEV`. A logical name is the physical name and the number of a subunit, and the ID of the subunit is the ID of
+  the device plus the unit. The calls never wait, so they also work with interrupts or dispatch disabled. See
+  [device information](docs/kernel/behavior.md#device-information)
 - Add the device I/O calls `tk_opn_dev`, `tk_cls_dev`, `tk_rea_dev`, `tk_wri_dev`, `tk_srea_dev`, `tk_swri_dev`,
   `tk_wai_dev`, `tk_sus_dev` and `tk_evt_dev`, with `CFN_MAX_OPNDEV` (16) open devices and `CFN_MAX_REQDEV` (16)
   requests, and give `TMaxOpnDev` and `TMaxReqDev` a value in `tk_get_cfn`. A driver function runs in the calling task

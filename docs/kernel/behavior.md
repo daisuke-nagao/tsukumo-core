@@ -1741,6 +1741,53 @@ register a device, that a caller with interrupts disabled does not take it, that
 a refused call (an unknown name, a bad parameter, a full table) leaves it free,
 and the `E_LIMIT` of a task that must wait and finds no semaphore.
 
+## Device information
+
+`tk_get_dev()` gives the name of a device from its ID, `tk_ref_dev()` the ID and
+the information of a device from its name, `tk_oref_dev()` the same for an open
+descriptor, and `tk_lst_dev()` lists the registered devices. They read the
+table of [registered devices](#device-registration) and the table of open
+devices; none of them waits or calls a driver function.
+
+- **Names and IDs.** A logical name is the physical name followed by the number
+  `n` of a subunit (0 to `nsub - 1`, up to 3 digits), and the ID of that subunit
+  is the ID of the physical device plus `n + 1`, as `tk_opn_dev()` reads them.
+  `tk_get_dev()` writes the name (at most `L_DEVNM + 1` bytes with the NUL) and
+  returns the ID of the physical device, also for a subunit. `tk_ref_dev()`
+  returns the ID of the device it names, a subunit's ID for a logical name, and
+  writes `devatr`, `blksz` and `nsub` of the registration and `subno`, which is
+  0 for a physical device and `n + 1` for a subunit. A NULL `rdev` writes
+  nothing. `tk_oref_dev()` does the same for the device that `dd` names.
+- **Errors.** `devnm` NULL is `E_PAR` for `tk_get_dev()` and `tk_ref_dev()`, as
+  for `tk_opn_dev()`. A `devid` that is not a registered device or one of its
+  subunits, a name that no registration has (also a name with too many letters
+  or digits) and a subunit above `nsub - 1` are `E_NOEXS`. `tk_oref_dev()` gives
+  `E_ID` for a `dd` that is out of range, free, being opened or being closed.
+  The checks run in the order parameters (`E_PAR`, `E_ID`), context, state.
+  A refused call writes nothing.
+- **`tk_lst_dev()`.** The registered devices are numbered 0 to N - 1 in the order
+  of the table entries, so a device that is registered after a delete may take
+  the place of the one deleted. The call writes `ndev` entries from number
+  `start` (`devatr`, `blksz`, `nsub` and the physical name, padded with NUL up to
+  `L_DEVNM` and with no NUL when the name has 8 letters) and returns the number
+  of devices from `start` on, N - `start`. A result of `ndev` or less means that
+  all were written. `ndev` 0 writes nothing and accepts a NULL `ldev`. A
+  `start` of N or more, also with an empty table, is `E_NOEXS`. A negative
+  `start` or `ndev`, and a NULL `ldev` with `ndev` above 0, are `E_PAR`; the
+  specification lists neither (the reference implementation returns `E_PAR` for
+  a negative number and does not check the pointer).
+- **Contexts.** The calls return `E_CTX` in the task-independent portion and
+  before the first task starts. They work in the quasi-task part and with
+  interrupts or dispatch disabled, because they never wait. The table is read
+  with interrupts disabled, so the answer is one state of the table.
+
+Tests: `test/host/test_deviceinfo.c` checks the names and IDs of every unit of a
+device (a round trip over 256 units), the information of a physical device and
+a subunit, every refusal and that it writes nothing, a descriptor that is being
+opened or closed, the list from every `start` with a short, a long and an empty
+`ndev`, a delete and a registration between two lists, and the contexts. The
+`device` and `deviceio` QEMU suites read the information on the target.
+
 ## Device I/O
 
 `tk_opn_dev()` opens a registered device and gives a device descriptor `dd`,
