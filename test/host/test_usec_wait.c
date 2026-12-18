@@ -7,10 +7,8 @@
 // The wait calls with a time limit in microseconds (tk_slp_tsk_u() and the
 // others that end in _u) wait as the millisecond calls do: the kernel counts in
 // 10 ms ticks, so a limit is the microseconds rounded up to ticks, plus one
-// tick as tk_slp_tsk() adds it. A limit the millisecond call cannot take (more
-// than INT_MAX ms, or UINT_MAX ms for tk_dly_tsk_u()) is cut to the largest it
-// takes. TMO_POL and TMO_FEVR keep their meaning, and a TMO_U below TMO_FEVR is
-// E_PAR.
+// tick as tk_slp_tsk() adds it. TMO_POL and TMO_FEVR keep their meaning.
+// A TMO_U below TMO_FEVR is E_PAR.
 //
 // Every call here blocks at once, with nothing to end the wait. The tick count
 // is read from the task as soon as it waits; how a count turns into a time-out
@@ -150,7 +148,7 @@ static ID prepare(UINT api) {
 
 static const struct {
   TMO_U us;
-  UINT ticks;
+  UD ticks;
 } s_limits[] = {
     {1, 2},
     {999, 2},
@@ -165,7 +163,8 @@ static const struct {
     // The largest limit that is INT_MAX ms, and one µs more.
     {(TMO_U)INT_MAX * 1000, (UINT)MAX_MS_TICKS},
     {(TMO_U)INT_MAX * 1000 + 1, (UINT)MAX_MS_TICKS},
-    {INT64_MAX, (UINT)MAX_MS_TICKS},
+    {(TMO_U)UINT_MAX * 10000, (UD)UINT_MAX + 1},
+    {INT64_MAX, INT64_MAX / 10000 + 2},
 };
 
 static void test_wait_calls_round_microsecond_limit_up_to_ticks_plus_one(void) {
@@ -178,8 +177,13 @@ static void test_wait_calls_round_microsecond_limit_up_to_ticks_plus_one(void) {
       HOST_EXPECT_WAIT(s_apis[api].call(s_limits[i].us));
       TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_WAI, tkmc_tcbs[waiter - 1].tskstat,
                                      label);
-      TEST_ASSERT_EQUAL_UINT_MESSAGE(s_limits[i].ticks,
-                                     tkmc_tcbs[waiter - 1].delay_ticks, label);
+      TEST_ASSERT_EQUAL_UINT64_MESSAGE(
+          s_limits[i].ticks, tkmc_tcbs[waiter - 1].delay_ticks, label);
+      if (s_limits[i].ticks == (UD)UINT_MAX + 1) {
+        host_tick(1);
+        TEST_ASSERT_EQUAL_UINT64_MESSAGE(
+            UINT_MAX, tkmc_tcbs[waiter - 1].delay_ticks, label);
+      }
       host_check_kernel_state();
     }
   }
@@ -222,18 +226,17 @@ static void test_wait_calls_refuse_limit_below_tmo_fevr_with_e_par(void) {
   }
 }
 
-// A delay is a RELTIM_U, which takes any 64-bit value: tk_dly_tsk_u() cuts one
-// above UINT_MAX ms to UINT_MAX ms, the most tk_dly_tsk() takes.
+// The unsigned delay reaches beyond the largest signed timeout.
 static const struct {
   RELTIM_U us;
-  UINT ticks;
+  UD ticks;
 } s_delays[] = {
     {1, 2},
     {10000, 2},
     {10001, 3},
     {(RELTIM_U)UINT_MAX * 1000, (UINT)MAX_RELTIM_TICKS},
     {(RELTIM_U)UINT_MAX * 1000 + 1, (UINT)MAX_RELTIM_TICKS},
-    {UINT64_MAX, (UINT)MAX_RELTIM_TICKS},
+    {UINT64_MAX, UINT64_MAX / 10000 + 2},
 };
 
 static void test_tk_dly_tsk_u_rounds_delay_up_to_ticks_plus_one(void) {
@@ -242,7 +245,7 @@ static void test_tk_dly_tsk_u_rounds_delay_up_to_ticks_plus_one(void) {
     const ID waiter = host_make_task(HOST_HIGH_PRIORITY);
     host_set_current(waiter);
     HOST_EXPECT_WAIT(tk_dly_tsk_u(s_delays[i].us));
-    TEST_ASSERT_EQUAL_UINT_MESSAGE(
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(
         s_delays[i].ticks, tkmc_tcbs[waiter - 1].delay_ticks, "tk_dly_tsk_u()");
     host_check_kernel_state();
   }

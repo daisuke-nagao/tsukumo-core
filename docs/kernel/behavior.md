@@ -346,7 +346,7 @@ The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 (`E_QOVR`). A refusal changes nothing. `E_OBJ` is for:
 
 - `tk_can_wup`: a dormant task.
-- `tk_sus_tsk`: a dormant task and the calling task.
+- `tk_sus_tsk`: a dormant task, the calling task and the idle task.
 - `tk_rsm_tsk` and `tk_frsm_tsk`: a task that is not suspended, which includes
   the calling task, a dormant task, a ready task and a task that waits and is
   not suspended.
@@ -803,8 +803,9 @@ dormant:
 
 Both calls check, in this order, the ID (`E_ID`), the context (`E_CTX`),
 whether the task exists (`E_NOEXS`) and its state (`E_OBJ`): `tk_del_tsk`
-refuses a task that is not dormant, and `tk_ter_tsk` a dormant task and the
-calling task. `TSK_SELF` is not accepted: from a task it is `E_OBJ`, and from an
+refuses a task that is not dormant. `tk_ter_tsk` refuses a dormant task, the
+calling task and the idle task, which must stay ready when all other tasks wait.
+`TSK_SELF` is not accepted: from a task it is `E_OBJ`, and from an
 ISR or before the first task it is `E_ID` (see
 [TSK_SELF](API_Support_Status.md#tsk_self)). A refusal changes nothing. Neither
 call waits, so a task with interrupts disabled may call them, and they leave the
@@ -1363,20 +1364,14 @@ in ticks, and only the offset that `tk_get_utc_u`, `tk_get_tim_u` and
 
 **Wait calls.** `tk_slp_tsk_u`, `tk_dly_tsk_u`, `tk_wai_sem_u`,
 `tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`,
-`tk_rcv_mbf_u`, `tk_loc_mtx_u`, `tk_get_mpf_u` and `tk_get_mpl_u` turn
-`tmout_u` into milliseconds and call the millisecond form, so they check the
-arguments, the context and the object in the same order and return the same
-results.
+`tk_rcv_mbf_u`, `tk_loc_mtx_u`, `tk_get_mpf_u` and `tk_get_mpl_u` use the
+same argument, context and object checks as their millisecond forms.
 
 - `TMO_POL` (0) and `TMO_FEVR` (−1) pass through unchanged.
-- A `tmout_u` below `TMO_FEVR` is `E_PAR`, returned where the millisecond call
-  checks its limit.
-- A positive `tmout_u` is divided by 1000 and rounded up, so a wait ends no
-  sooner than the limit asks. A wait of `n` ms then takes `n / 10` rounded up,
-  plus one, ticks, as `tk_slp_tsk` does.
-- The result is cut to `INT_MAX` ms (about 24.9 days). `tk_dly_tsk_u`, whose
-  millisecond form takes an unsigned time, cuts at `UINT_MAX` ms (about 49.7
-  days). A wait with a longer limit ends at the cut, not at the limit.
+- A `tmout_u` below `TMO_FEVR` is `E_PAR`.
+- A positive limit is rounded up to 10 ms ticks, plus one tick for the
+  partial tick at entry. The timer queue retains the full range of `TMO_U`
+  and the unsigned `RELTIM_U` of `tk_dly_tsk_u`.
 
 **Clock calls.** `tk_get_utc_u` and `tk_get_tim_u` read the clock of
 `tk_set_utc` and `tk_set_tim`, and `tk_get_otm_u` the operating time, in
@@ -1564,9 +1559,9 @@ banned waits with `tk_dis_wai()` still waits for a lock.
   It then waits on the semaphore, with no time limit and in the order of task
   priority. `Unlock()` signals the semaphore if a task waits or is about to,
   so a task that was woken has the lock. Any task may call `Unlock()`.
-- `Lock()` has no error return. If its wait fails, for example because
-  `tk_rel_wai()` released the task, `DeleteLock()` deleted the lock, or the
-  task has dispatch or interrupts disabled and cannot wait, `Lock()` returns
+- `Lock()` has no error return. After `tk_rel_wai()` it waits again without
+  incrementing the count. If the lock is deleted or the task cannot wait
+  because dispatch or interrupts are disabled, `Lock()` returns
   without the lock, and its count stays in the control block. A `Lock()` that
   finds the lock free calls no wait and works in every context.
 - A multi-lock has one lock for each bit of `UINT`, the numbers 0 to 31. The
@@ -2095,10 +2090,8 @@ numbers and limits in microseconds" below says what differs.
   function that is NULL is skipped, except that a driver with no start function
   makes `tk_rea_dev()` and `tk_wri_dev()` `E_NOSPT`, one with no wait function
   makes `tk_wai_dev()` `E_NOSPT`, and one with no event function makes
-  `tk_evt_dev()` `E_NOSPT`. A unit counts as open from the start of its first
-  open, so a second open that comes while the open function runs does not call
-  it, and an open that comes while the close function of the last close runs
-  calls the open function at once; the reference implementation does the same.
+  `tk_evt_dev()` `E_NOSPT`. An open of the same unit during descriptor setup
+  or retirement returns `E_BUSY`. The caller can retry after the driver returns.
   An error of the open function frees the descriptor and is the result of
   `tk_opn_dev()`; an error of the close function is the result of
   `tk_cls_dev()`, and the descriptor is free in both cases. With `TDA_TMO_U` the
@@ -2115,12 +2108,9 @@ numbers and limits in microseconds" below says what differs.
   `start`, `size` and `buf`; `exinf` of the
   packet is the driver's and starts at NULL. The packets of one descriptor are
   in the order they were started. The start numbers below 0 name
-  attribute data. The numbers from `-0x7fffffff` to `-0x10000` may be read and
-  written with every open mode, as in the reference implementation (the
-  specification gives no such exception, see the
-  [differences](spec-conformance-review.md#differences)); for every other number,
-  the common attributes `-1` to `-99` included, reading needs `TD_READ` or
-  `TD_UPDATE` and writing needs `TD_WRITE` or `TD_UPDATE` (`E_OACV`). An error of the start function frees the
+  attribute data. For every start number, reading needs `TD_READ` or
+  `TD_UPDATE` and writing needs `TD_WRITE` or `TD_UPDATE` (`E_OACV`).
+  An error of the start function frees the
   request and is the result of the call.
 - **Waiting.** `tk_wai_dev(dd, reqid, ...)` calls the wait function with that
   one request. With `reqid` 0 it passes the requests of `dd` that the driver
@@ -2155,8 +2145,7 @@ numbers and limits in microseconds" below says what differs.
   number as well (sign-extended). For a driver without `TDA_DEV_D` a `start_d`
   that does not fit a W is `E_PAR`, checked after the descriptor is known to be
   open and before the open mode (`E_OACV`); the driver is not called. The open
-  mode applies to a 64-bit start number as it does to a W one, so a number
-  below `-0x7fffffff` is checked against the mode. A limit below `TMO_FEVR` is
+  mode applies to all 64-bit start numbers. A limit below `TMO_FEVR` is
   `E_PAR` with the parameters. A driver with `TDA_TMO_U` gets the limit as it
   is (a limit in ms of the older calls is multiplied by 1000); a driver without
   it gets a limit in us rounded up to whole ms, and `INT_MAX` ms for a longer

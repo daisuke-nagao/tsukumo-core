@@ -123,39 +123,7 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
   return new_semid;
 }
 
-/**
- * @brief Wait (pend) on a semaphore.
- *
- * This function causes the current task to wait for the specified number of
- * semaphore resources. It performs parameter validation, checks for immediate
- * availability, and if necessary, enqueues the task in the semaphore's wait
- * queue. For polling (non-blocking) requests, it returns immediately if
- * resources are insufficient. When resources become available or on timeout,
- * the task is resumed.
- *
- * A request takes the resources at once only if enough are left and no waiter
- * comes before it. Under TA_CNT, any request may take them. Under TA_FIRST, a
- * request that finds tasks waiting takes nothing at once, unless the semaphore
- * is TA_TPRI and the task has a strictly higher priority than the first
- * waiter. A request that may not take the resources is refused like one that
- * finds too few: E_TMOUT for a poll, a wait otherwise.
- *
- * @param semid Semaphore identifier.
- * @param cnt Number of resources requested.
- * @param tmout Timeout period (TMO_POL for polling; TMO_FEVR for infinite wait
- * or 1 to INT_MAX ms for finite timeout, counted as in tk_slp_tsk()).
- * @return E_OK upon success, or an error code like E_ID, E_PAR, E_TMOUT, or
- * E_NOEXS. E_PAR also for a cnt above the maximum of the semaphore, after
- * E_NOEXS: such a request could only wait for ever. E_CTX if interrupts are
- * disabled, no current task exists or execution is in an ISR (see
- * tk_slp_tsk()): checked before the semaphore is looked at, so
- * even a request that could succeed at once is refused and nothing is changed.
- * E_DISWAI if the caller disabled TTW_SEM with tk_dis_wai() and the semaphore
- * was not made with TA_NODISWAI: checked after E_PAR for the count, so a
- * request that could succeed at once, or poll, is refused and nothing is
- * changed. A wait that tk_dis_wai() ends returns E_DISWAI too.
- */
-ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
+static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
   // Validate parameters: semid must be within valid range, cnt positive,
   // timeout valid.
   if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
@@ -233,6 +201,42 @@ ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
   EI(intsts);
 
   return ercd;
+}
+
+/**
+ * @brief Wait (pend) on a semaphore.
+ *
+ * This function causes the current task to wait for the specified number of
+ * semaphore resources. It performs parameter validation, checks for immediate
+ * availability, and if necessary, enqueues the task in the semaphore's wait
+ * queue. For polling (non-blocking) requests, it returns immediately if
+ * resources are insufficient. When resources become available or on timeout,
+ * the task is resumed.
+ *
+ * A request takes the resources at once only if enough are left and no waiter
+ * comes before it. Under TA_CNT, any request may take them. Under TA_FIRST, a
+ * request that finds tasks waiting takes nothing at once, unless the semaphore
+ * is TA_TPRI and the task has a strictly higher priority than the first
+ * waiter. A request that may not take the resources is refused like one that
+ * finds too few: E_TMOUT for a poll, a wait otherwise.
+ *
+ * @param semid Semaphore identifier.
+ * @param cnt Number of resources requested.
+ * @param tmout Timeout period (TMO_POL for polling; TMO_FEVR for infinite wait
+ * or 1 to INT_MAX ms for finite timeout, counted as in tk_slp_tsk()).
+ * @return E_OK upon success, or an error code like E_ID, E_PAR, E_TMOUT, or
+ * E_NOEXS. E_PAR also for a cnt above the maximum of the semaphore, after
+ * E_NOEXS: such a request could only wait for ever. E_CTX if interrupts are
+ * disabled, no current task exists or execution is in an ISR (see
+ * tk_slp_tsk()): checked before the semaphore is looked at, so
+ * even a request that could succeed at once is refused and nothing is changed.
+ * E_DISWAI if the caller disabled TTW_SEM with tk_dis_wai() and the semaphore
+ * was not made with TA_NODISWAI: checked after E_PAR for the count, so a
+ * request that could succeed at once, or poll, is refused and nothing is
+ * changed. A wait that tk_dis_wai() ends returns E_DISWAI too.
+ */
+ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
+  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks(tmout));
 }
 
 /**
@@ -429,9 +433,9 @@ ER tk_ref_sem(ID semid, T_RSEM *pk_rsem) {
 }
 
 /** @brief tk_wai_sem() with a time limit in microseconds; see
- * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_wai_sem_u(ID semid, INT cnt, TMO_U tmout_u) {
-  return tk_wai_sem(semid, cnt, tkmc_tmo_u_to_ms(tmout_u));
+  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks_u(tmout_u));
 }
 
 // Refers to the semaphore IDs in use, in ascending order. See

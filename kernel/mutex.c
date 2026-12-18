@@ -256,27 +256,7 @@ ER tk_del_mtx(ID mtxid) {
   return E_OK;
 }
 
-/**
- * @brief Lock a mutex, waiting for it if another task holds it.
- *
- * Under TA_CEILING the holder runs at the ceiling of the mutex if that is above
- * its priority, until it unlocks it.
- *
- * @param mtxid The mutex.
- * @param tmout TMO_POL, TMO_FEVR or a limit in milliseconds, counted as in
- *        tk_slp_tsk().
- * @return E_OK; E_ID; E_PAR for a tmout below TMO_FEVR; E_CTX with interrupts
- *         disabled, without a task or in an ISR, checked before the mutex is
- *         looked at (see tk_wai_sem()); E_NOEXS; E_DISWAI if the caller
- *         disabled TTW_MTX with tk_dis_wai() and the mutex was not made with
- *         TA_NODISWAI, checked before E_ILUSE, so a free mutex and a poll are
- *         refused too, and a wait that tk_dis_wai() ends returns it as well;
- *         E_ILUSE when the caller holds the mutex already, or its
- *         base priority is above the ceiling of a TA_CEILING mutex (also for
- *         TMO_POL); E_TMOUT for a poll of a held mutex or a limit that ran
- *         out; E_RLWAI; E_DLT. A refusal changes nothing.
- */
-ER tk_loc_mtx(ID mtxid, TMO tmout) {
+static ER loc_mtx_ticks(ID mtxid, D tmout) {
   if (!tkmc_id_in_range(mtxid, CFN_MAX_MTXID)) {
     return E_ID;
   }
@@ -333,6 +313,30 @@ ER tk_loc_mtx(ID mtxid, TMO tmout) {
   ER ercd = tkmc_take_wakeup_cause(current);
   EI(intsts);
   return ercd;
+}
+
+/**
+ * @brief Lock a mutex, waiting for it if another task holds it.
+ *
+ * Under TA_CEILING the holder runs at the ceiling of the mutex if that is above
+ * its priority, until it unlocks it.
+ *
+ * @param mtxid The mutex.
+ * @param tmout TMO_POL, TMO_FEVR or a limit in milliseconds, counted as in
+ *        tk_slp_tsk().
+ * @return E_OK; E_ID; E_PAR for a tmout below TMO_FEVR; E_CTX with interrupts
+ *         disabled, without a task or in an ISR, checked before the mutex is
+ *         looked at (see tk_wai_sem()); E_NOEXS; E_DISWAI if the caller
+ *         disabled TTW_MTX with tk_dis_wai() and the mutex was not made with
+ *         TA_NODISWAI, checked before E_ILUSE, so a free mutex and a poll are
+ *         refused too, and a wait that tk_dis_wai() ends returns it as well;
+ *         E_ILUSE when the caller holds the mutex already, or its
+ *         base priority is above the ceiling of a TA_CEILING mutex (also for
+ *         TMO_POL); E_TMOUT for a poll of a held mutex or a limit that ran
+ *         out; E_RLWAI; E_DLT. A refusal changes nothing.
+ */
+ER tk_loc_mtx(ID mtxid, TMO tmout) {
+  return loc_mtx_ticks(mtxid, tkmc_timeout_ticks(tmout));
 }
 
 /**
@@ -420,9 +424,9 @@ ER td_ref_mtx(ID mtxid, TD_RMTX *pk_rmtx) {
 }
 
 /** @brief tk_loc_mtx() with a time limit in microseconds; see
- * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_loc_mtx_u(ID mtxid, TMO_U tmout_u) {
-  return tk_loc_mtx(mtxid, tkmc_tmo_u_to_ms(tmout_u));
+  return loc_mtx_ticks(mtxid, tkmc_timeout_ticks_u(tmout_u));
 }
 
 // Refers to the mutex IDs in use, in ascending order. See

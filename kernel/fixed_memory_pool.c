@@ -223,29 +223,7 @@ ER tk_del_mpf(ID mpfid) {
   return E_OK;
 }
 
-/**
- * @brief Takes a block from a fixed-size memory pool.
- *
- * Writes the start address of a free block to *p_blf. The block is not cleared,
- * and its contents are not defined. The call is for a task that may wait, so it
- * is refused even when a block is free if the caller could not wait (see
- * tk_slp_tsk()). When no block is free, a poll (TMO_POL) returns E_TMOUT, and
- * any other call waits for tmout ms, counted as in tk_slp_tsk(), or for ever
- * (TMO_FEVR). The waiting tasks queue in the order they came, or under TA_TPRI
- * by priority, behind the waiters of their own priority.
- *
- * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blf or a
- * tmout below TMO_FEVR, then E_CTX in an ISR, with interrupts or dispatch
- * disabled, or with no current task, then E_NOEXS if the pool does not exist,
- * then E_DISWAI if the caller disabled TTW_MPF with tk_dis_wai() and the pool
- * was not made with TA_NODISWAI. E_DISWAI is checked before the blocks are
- * looked at, so a call that could succeed at once, or a poll, is refused too.
- * A wait ends with E_TMOUT when tmout has run out, with E_RLWAI when
- * tk_rel_wai() ended it, with E_DISWAI when tk_dis_wai() ended it, or with
- * E_DLT when tk_del_mpf() deleted the pool. Only E_OK writes *p_blf, and a
- * refusal changes nothing.
- */
-ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
+static ER get_mpf_ticks(ID mpfid, void **p_blf, D tmout) {
   if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
     return E_ID;
   }
@@ -300,6 +278,32 @@ ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
 
   EI(intsts);
   return E_OK;
+}
+
+/**
+ * @brief Takes a block from a fixed-size memory pool.
+ *
+ * Writes the start address of a free block to *p_blf. The block is not cleared,
+ * and its contents are not defined. The call is for a task that may wait, so it
+ * is refused even when a block is free if the caller could not wait (see
+ * tk_slp_tsk()). When no block is free, a poll (TMO_POL) returns E_TMOUT, and
+ * any other call waits for tmout ms, counted as in tk_slp_tsk(), or for ever
+ * (TMO_FEVR). The waiting tasks queue in the order they came, or under TA_TPRI
+ * by priority, behind the waiters of their own priority.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blf or a
+ * tmout below TMO_FEVR, then E_CTX in an ISR, with interrupts or dispatch
+ * disabled, or with no current task, then E_NOEXS if the pool does not exist,
+ * then E_DISWAI if the caller disabled TTW_MPF with tk_dis_wai() and the pool
+ * was not made with TA_NODISWAI. E_DISWAI is checked before the blocks are
+ * looked at, so a call that could succeed at once, or a poll, is refused too.
+ * A wait ends with E_TMOUT when tmout has run out, with E_RLWAI when
+ * tk_rel_wai() ended it, with E_DISWAI when tk_dis_wai() ended it, or with
+ * E_DLT when tk_del_mpf() deleted the pool. Only E_OK writes *p_blf, and a
+ * refusal changes nothing.
+ */
+ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
+  return get_mpf_ticks(mpfid, p_blf, tkmc_timeout_ticks(tmout));
 }
 
 /**
@@ -365,9 +369,9 @@ ER tk_rel_mpf(ID mpfid, void *blf) {
 }
 
 /** @brief tk_get_mpf() with a time limit in microseconds; see
- * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_get_mpf_u(ID mpfid, void **p_blf, TMO_U tmout_u) {
-  return tk_get_mpf(mpfid, p_blf, tkmc_tmo_u_to_ms(tmout_u));
+  return get_mpf_ticks(mpfid, p_blf, tkmc_timeout_ticks_u(tmout_u));
 }
 
 // Refers to the fixed-size memory pool IDs in use, in ascending order. See
