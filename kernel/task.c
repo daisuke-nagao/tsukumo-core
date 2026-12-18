@@ -16,6 +16,7 @@
 
 /* Array of Task Control Blocks (TCBs) for managing tasks */
 TCB tkmc_tcbs[CFN_MAX_TSKID];
+ID tkmc_idle_id;
 
 /* List of free TCBs available for allocation */
 tkmc_list_head tkmc_free_tcb;
@@ -162,6 +163,7 @@ typedef __UINTPTR_TYPE__ tkmc_uintptr_t;
  * - Prepares each TCB with default values and adds them to the free list.
  */
 void tkmc_init_tcb(void) {
+  tkmc_idle_id = 0;
   /* Initialize the free TCB list */
   tkmc_init_list_head(&tkmc_free_tcb);
 
@@ -684,7 +686,7 @@ void tk_exd_tsk(void) {
  * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
  * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
  *         before the first task; E_OBJ for TSK_SELF from a task, for the
- *         calling task and for a dormant task; E_CTX in an ISR; E_NOEXS. The
+ *         calling task, idle or a dormant task; E_CTX in an ISR; E_NOEXS. The
  *         checks run in this order. A refusal changes nothing.
  */
 ER tk_ter_tsk(ID tskid) {
@@ -702,7 +704,8 @@ ER tk_ter_tsk(ID tskid) {
   DI(intsts);
   if (tcb->tskstat == TTS_NOEXS) {
     ercd = E_NOEXS;
-  } else if (tcb->tskstat == TTS_DMT || tcb == current) {
+  } else if (tcb->tskstat == TTS_DMT || tcb == current ||
+             tskid == tkmc_idle_id) {
     ercd = E_OBJ;
   } else {
     if (tkmc_is_waiting(tcb)) {
@@ -917,7 +920,7 @@ INT tk_can_wup(ID tskid) {
  * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
  * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
  *         before the first task; E_NOEXS; E_OBJ for TSK_SELF from a task, for
- *         the calling task and for a dormant task; E_CTX for the running task
+ *         the calling task, idle or a dormant task; E_CTX for the running task
  *         from an ISR while dispatch is disabled; E_QOVR when
  *         TK_SUSPEND_MAXCNT requests are queued. The checks run in this order.
  *         A refusal changes nothing.
@@ -934,7 +937,8 @@ ER tk_sus_tsk(ID tskid) {
   DI(intsts);
   if (tcb->tskstat == TTS_NOEXS) {
     ercd = E_NOEXS;
-  } else if (tcb->tskstat == TTS_DMT || (tcb == current && !tkmc_in_isr())) {
+  } else if (tcb->tskstat == TTS_DMT || tskid == tkmc_idle_id ||
+             (tcb == current && !tkmc_in_isr())) {
     ercd = E_OBJ;
   } else if (tcb == current && tkmc_dispatch_disabled) {
     // Only an ISR gets here: a task that names itself is refused above.
