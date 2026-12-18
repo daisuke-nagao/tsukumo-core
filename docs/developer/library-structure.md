@@ -125,7 +125,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Fixed-size memory pools (`fixed_memory_pool.c`) | `tk_cre_mpf`, `tk_del_mpf`, `tk_get_mpf`, `tk_get_mpf_u`, `tk_rel_mpf`, `tk_ref_mpf`, `td_lst_mpf`, `td_ref_mpf` or `td_mpf_que` |
 | Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_get_mpl_u`, `tk_rel_mpl`, `tk_ref_mpl`, `td_lst_mpl`, `td_ref_mpl` or `td_mpl_que` |
 | Task events (`task_event.c`) | `tk_sig_tev`, `tk_wai_tev` or `tk_wai_tev_u` |
-| System state (`system.c`) | `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp`, `tk_ena_dsp` or `td_ref_sys` |
+| System state (`system.c`) | `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp`, `tk_ena_dsp`, `td_ref_sys`, `td_ref_dsname` or `td_set_dsname` |
 | Task exceptions (`task_exception.c`) | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex` or `td_ref_tex` |
 | Subsystems (`subsystem.c`) | `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `td_lst_ssy` or `td_ref_ssy` |
 | Micro wait (`micro_wait.c`) | `WaitUsec` or `WaitNsec` |

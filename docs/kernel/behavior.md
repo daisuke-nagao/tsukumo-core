@@ -1681,7 +1681,7 @@ error, so it works in every context.
   depend on `TK_SUPPORT_DSNAME` (false) or on `TA_DSNAME`, which the create
   calls refuse with `E_RSATR`: those are the object names of μT-Kernel/DS
   (`td_ref_dsname`), which the kernel keeps apart from `exinf` and does not
-  provide.
+  have (see [td_ref_dsname and td_set_dsname](#td_ref_dsname-and-td_set_dsname)).
 
 Tests: `test/host/test_objname.c` checks the bytes that the macro leaves, on a
 variable between guard bytes and on the `exinf` of a `T_CTSK`, for names of
@@ -1910,6 +1910,20 @@ edges and after an edge whose interrupt has not run, after a set of the time,
 from a task, from an ISR, with interrupts disabled and before the first task,
 with a NULL `tim` and a NULL `ofs`, and checks that a read leaves a pending tick
 to the timer interrupt.
+
+### td_ref_dsname and td_set_dsname
+
+The specification supports these calls only with `TK_SUPPORT_DSNAME`, which is
+false: the kernel has no DS object names, and the create calls refuse
+`TA_DSNAME` with `E_RSATR`. The calls exist so that a debugger links, and both
+return `E_NOSPT` for every `type`, `id` and `dsname`, as the reference
+implementation does without object names. They check no argument, write nothing
+and change nothing, and work from a task, an ISR and with interrupts disabled.
+
+Tests: `test/host/test_dbgspt_name.c` calls both for every object type of the
+specification, the reserved type and numbers that are no type, for an object
+that exists, one that does not and IDs out of range, with a NULL name, in each
+context.
 
 ## Device registration
 

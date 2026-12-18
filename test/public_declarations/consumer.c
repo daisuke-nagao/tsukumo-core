@@ -347,6 +347,13 @@ _Static_assert(_Generic(&td_get_tim_u, ER (*)(SYSTIM_U *, UW *): 1, default: 0),
                "td_get_tim_u() signature changed");
 _Static_assert(_Generic(&td_get_otm_u, ER (*)(SYSTIM_U *, UW *): 1, default: 0),
                "td_get_otm_u() signature changed");
+_Static_assert(_Generic(&td_ref_dsname, ER (*)(UINT, ID, UB *): 1, default: 0),
+               "td_ref_dsname() signature changed");
+_Static_assert(_Generic(&td_set_dsname,
+                   ER (*)(UINT, ID, CONST UB *): 1,
+                   default: 0),
+               "td_set_dsname() signature changed");
+_Static_assert(TN_TSK == 0x01 && TN_ALM == 0x0b, "object types changed");
 _Static_assert(_Generic(&td_ref_sys, ER (*)(TD_RSYS *): 1, default: 0),
                "td_ref_sys() signature changed");
 // The task's start address and stack, which td_ref_tsk() adds to T_RTSK.

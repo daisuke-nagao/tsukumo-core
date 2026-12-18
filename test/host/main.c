@@ -40,6 +40,7 @@ void run_dbgspt_list_tests(void);
 void run_dbgspt_ref_tests(void);
 void run_dbgspt_que_tests(void);
 void run_dbgspt_time_tests(void);
+void run_dbgspt_name_tests(void);
 void run_device_tests(void);
 void run_deviceinfo_tests(void);
 void run_devicelarge_tests(void);
@@ -97,6 +98,7 @@ int main(void) {
   run_dbgspt_ref_tests();
   run_dbgspt_que_tests();
   run_dbgspt_time_tests();
+  run_dbgspt_name_tests();
   run_device_tests();
   run_deviceinfo_tests();
   run_devicelarge_tests();

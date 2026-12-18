@@ -127,6 +127,25 @@ extern ER td_get_tim_u(SYSTIM_U *tim_u, UW *ofs);
 extern ER td_get_otm(SYSTIM *tim, UW *ofs);
 extern ER td_get_otm_u(SYSTIM_U *tim_u, UW *ofs);
 
+// The object types of td_ref_dsname() and td_set_dsname().
+#define TN_TSK 0x01 // Task
+#define TN_SEM 0x02 // Semaphore
+#define TN_FLG 0x03 // Event flag
+#define TN_MBX 0x04 // Mailbox
+#define TN_MBF 0x05 // Message buffer
+#define TN_POR 0x06 // Reserved
+#define TN_MTX 0x07 // Mutex
+#define TN_MPL 0x08 // Variable-size memory pool
+#define TN_MPF 0x09 // Fixed-size memory pool
+#define TN_CYC 0x0a // Cyclic handler
+#define TN_ALM 0x0b // Alarm handler
+
+// The DS object names, which the kernel does not have (TK_SUPPORT_DSNAME is
+// false): both calls return E_NOSPT whatever the arguments are, and write
+// nothing.
+extern ER td_ref_dsname(UINT type, ID id, UB *dsname);
+extern ER td_set_dsname(UINT type, ID id, CONST UB *dsname);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */
