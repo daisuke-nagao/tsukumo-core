@@ -1730,9 +1730,9 @@ the registers that the task finds when the call returns.
   whose registers hold the address of the record that the handler's return
   reads, and the idle task, which the kernel needs to stay ready.
 - The stack pointer that `tk_get_reg()` returns is that of the moment the task
-  stopped. A task that runs a task exception handler before it is read again
-  stops with another one, so a `tk_set_reg()` that passes back an old stack
-  pointer gets `E_PAR`.
+  stopped. A task that runs again before it is read again, and stops with
+  another call depth or after a task exception handler, has another one, so a
+  `tk_set_reg()` that passes back an old stack pointer gets `E_PAR`.
 - `TK_SUPPORT_REGOPS` is true. `tk_get_cpr()` and `tk_set_cpr()` are not provided,
   as the target has no coprocessor (see the
   [conformance review](spec-conformance-review.md#task-registers)).

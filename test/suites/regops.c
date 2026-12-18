@@ -120,8 +120,8 @@ static void sleeper(INT stacd, void *exinf) {
 // A task that sleeps has saved the registers it had: tk_get_reg() reads them,
 // the sp a little below the one the task had before the call, and the pc in the
 // call. tk_set_reg() gives back what was read, which the task can only go on
-// with if the pc and the sp are the ones it needs, and changes one register,
-// which the task wakes with.
+// with if the pc is the one it needs (the sp is checked, not written), and
+// changes one register, which the task wakes with.
 static void
 a_task_that_sleeps_has_and_wakes_with_the_registers_it_is_given(void) {
   s_seen = 0;
