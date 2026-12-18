@@ -147,6 +147,7 @@ static void released_locker(void *arg) {
   (void)arg;
   Lock(&g_release_lock);
   g_released_returned = TRUE;
+  Unlock(&g_release_lock);
   test_checkpoint();
 }
 
@@ -158,9 +159,9 @@ static void next_locker(void *arg) {
   test_checkpoint();
 }
 
-// Lock() has no error to report the release with, so it returns without the
-// lock; the holder keeps it, and the task that locks next waits for it.
-static void a_released_lock_wait_returns_and_the_holder_keeps_the_lock(void) {
+// The released task runs immediately at higher priority.
+static void
+a_released_waiter_retries_before_entering_the_critical_section(void) {
   g_released_returned = FALSE;
   g_next_got = FALSE;
   TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_release_lock, NULL));
@@ -168,13 +169,16 @@ static void a_released_lock_wait_returns_and_the_holder_keeps_the_lock(void) {
   const ID released = test_spawn(released_locker, FIRST_PRIORITY, NULL);
   TEST_ASSERT_FALSE(g_released_returned);
   TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(released));
-  TEST_ASSERT_TRUE(g_released_returned);
+  TEST_ASSERT_FALSE(g_released_returned);
 
   test_spawn(next_locker, FIRST_PRIORITY, NULL);
   TEST_ASSERT_FALSE_MESSAGE(g_next_got, "the lock was taken from its holder");
   Unlock(&g_release_lock);
   test_join_expect(2);
+  TEST_ASSERT_TRUE(g_released_returned);
   TEST_ASSERT_TRUE(g_next_got);
+  Lock(&g_release_lock);
+  Unlock(&g_release_lock);
   DeleteLock(&g_release_lock);
 }
 
@@ -439,7 +443,7 @@ static const test_case_t s_cases[] = {
     CASE(unlock_serves_the_waiter_of_the_highest_priority_first),
     CASE(unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet),
     CASE(delete_lock_releases_the_tasks_that_wait),
-    CASE(a_released_lock_wait_returns_and_the_holder_keeps_the_lock),
+    CASE(a_released_waiter_retries_before_entering_the_critical_section),
     CASE(any_task_may_unlock),
     CASE(a_number_of_a_multi_lock_keeps_two_tasks_out_together),
     CASE(a_held_number_does_not_hold_up_another),

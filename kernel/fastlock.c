@@ -12,9 +12,8 @@
 // Lock() that makes it positive finds the lock held and waits on the
 // semaphore. Unlock() takes 1 off, and a count that was positive had a task
 // that waits or is about to, so it signals the semaphore. A Lock() that finds
-// the lock free never enters the kernel. A Lock() whose wait fails (the task
-// was released from the wait, or the lock deleted) leaves its count behind, as
-// the specification does not give Lock() a way to report that. The semaphore
+// the lock free never enters the kernel. A forced release retries the wait with
+// the same count because Lock() cannot report failure. The semaphore
 // has TA_NODISWAI, so a task that banned waits with tk_dis_wai() still waits
 // for the lock: the refusal could not be reported either, and Lock() would
 // return at once into the critical section of the holder.
@@ -75,7 +74,9 @@ void DeleteLock(FastLock *lock) {
  */
 void Lock(FastLock *lock) {
   if (increment(lock) > 0) {
-    tk_wai_sem(lock->id, 1, TMO_FEVR);
+    const ID id = lock->id;
+    while (tk_wai_sem(id, 1, TMO_FEVR) == E_RLWAI && lock->id == id) {
+    }
   }
 }
 
