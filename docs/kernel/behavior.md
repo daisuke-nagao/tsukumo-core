@@ -1764,12 +1764,14 @@ devices; none of them waits or calls a driver function.
   for `tk_opn_dev()`. A `devid` that is not a registered device or one of its
   subunits, a name that no registration has (also a name with too many letters
   or digits) and a subunit above `nsub - 1` are `E_NOEXS`. `tk_oref_dev()` gives
-  `E_ID` for a `dd` that is out of range, free, being opened or being closed.
+  `E_ID` for a `dd` that is out of range, free, being opened or being closed;
+  only the out-of-range check comes before the context check.
   A `tk_def_dev()` update may lower `nsub` while a subunit is open: the
   descriptor still names that subunit, so `tk_oref_dev()` gives its `subno`
   although it is above the new `nsub`, while `tk_get_dev()` of its ID is
   `E_NOEXS`.
-  The checks run in the order parameters (`E_PAR`, `E_ID`), context, state.
+  The checks run in the order parameters (`E_PAR`, `E_ID` for an out-of-range
+  `dd`), context, state (`E_ID` for a `dd` that is not open).
   A refused call writes nothing.
 - **`tk_lst_dev()`.** The registered devices are numbered 0 to N - 1 in the order
   of the table entries, so a device that is registered after a delete may take

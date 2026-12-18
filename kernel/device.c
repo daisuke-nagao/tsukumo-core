@@ -431,10 +431,11 @@ ID tk_ref_dev(CONST UB *devnm, T_RDEV *rdev) {
  * @param dd The device descriptor.
  * @param rdev Where to write the information, or NULL for none.
  * @return The ID of the device that dd names (a subunit's ID for a subunit);
- *         E_ID for a descriptor that is out of range, not open or being closed;
- *         E_CTX for an ISR and for the code before the first task. The checks
- *         run in this order. A refusal writes nothing. A task with interrupts
- * or dispatch disabled may call it.
+ *         E_ID for a descriptor that is out of range; E_CTX for an ISR and for
+ *         the code before the first task; E_ID for a descriptor that is not
+ *         open or is being closed. The checks run in this order. A refusal
+ *         writes nothing. A task with interrupts or dispatch disabled may call
+ *         it.
  */
 ID tk_oref_dev(ID dd, T_RDEV *rdev) {
   if (dd < 1 || dd > CFN_MAX_OPNDEV) {
