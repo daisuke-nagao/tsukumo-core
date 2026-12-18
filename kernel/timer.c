@@ -176,7 +176,7 @@ void tkmc_timer_handler(void) {
   tkmc_compiler_barrier();
   write_mtimecmp(mtimecmp);
 
-  /* Advance only to the next deadline before completing a wait: an earlier
+  /* Complete waits in deadline order before aging the survivors: an earlier
    * timeout can hand semaphore units, the room of a message buffer or the free
    * memory of a variable-size pool to a waiter with a later deadline. Re-scan
    * after each completion, which can remove other timer entries too.
@@ -197,19 +197,13 @@ void tkmc_timer_handler(void) {
    */
   BOOL ended = FALSE;
   TCB *first;
-  while ((first = first_deadline()) != NULL) {
-    const UINT ticks = first->delay_ticks;
-    const UINT step = ticks < periods ? ticks : periods;
-    TCB *tcb;
-    tkmc_list_for_each_entry(tcb, &tkmc_timer_queue, head) {
-      tcb->delay_ticks -= step;
-    }
-    periods -= step;
-    if (ticks > step) {
-      break;
-    }
+  while ((first = first_deadline()) != NULL && first->delay_ticks <= periods) {
     tkmc_complete_wait(first, E_TMOUT);
     ended = TRUE;
+  }
+  TCB *tcb;
+  tkmc_list_for_each_entry(tcb, &tkmc_timer_queue, head) {
+    tcb->delay_ticks -= periods;
   }
   if (ended) {
     tkmc_dispatch_if_needed();
@@ -233,7 +227,7 @@ void tkmc_timer_handler(void) {
  * is pending are added to the count: the handler takes them off every waiting
  * task when it runs, and they came before this wait began.
  */
-void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait, ID wid,
+void tkmc_schedule_timer(TCB *tcb, UD delay_ticks, UINT tskwait, ID wid,
                          ATR objatr) {
   UD mtimecmp = s_mtimecmp;
   tcb->tskstat = TTS_WAI;
@@ -251,10 +245,10 @@ void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait, ID wid,
 
 // See timer.h. Not inline: no cost suite measures a wait entry, so one copy of
 // the code beats a copy at each caller.
-void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr) {
+void tkmc_start_wait(D tmout, UINT tskwait, ID wid, ATR objatr) {
   TCB *tcb = current;
   if (tmout > 0) {
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait, wid, objatr);
+    tkmc_schedule_timer(tcb, (UD)tmout, tskwait, wid, objatr);
   } else {
     tcb->tskstat = TTS_WAI;
     tcb->tskwait = tskwait;
@@ -298,40 +292,21 @@ UD tkmc_us_to_ms(UD us, UD max_ms) {
   return ms + (rest != 0);
 }
 
-TMO tkmc_tmo_u_to_ms(TMO_U tmout_u) {
-  if (tmout_u < TMO_FEVR) {
-    return TMO_FEVR - 1;
+// Divide before rounding so even the largest unsigned delay fits.
+static UD delay_ticks_u(UD us) {
+  if (us == 0) {
+    return 0;
   }
-  if (tmout_u <= 0) {
-    return (TMO)tmout_u;
-  }
-  return (TMO)tkmc_us_to_ms((UD)tmout_u, __INT_MAX__);
+  UW rest;
+  const UD ticks = tkmc_divide(us, TKMC_TICK_US, &rest);
+  return ticks + (rest != 0) + 1;
 }
 
-/*
- * Delay the current task for a specified timeout.
- * - Moves the current task to the timer queue if the timeout is non-zero.
- * - Returns at once and changes nothing if it is zero, as the reference
- *   implementation does: it waits only for a positive delay.
- *
- * Not done: a yield to the tasks of the same priority for a zero delay. The
- * reference implementation does not make one, and the kernel follows it in
- * details the specification leaves open.
- *
- * Parameters:
- * - dlytm: 0, or a delay of 1 to UINT_MAX ms (about 49.7 days), counted as in
- *   tk_slp_tsk(). RELTIM is unsigned, so there is no invalid value.
- *
- * Returns:
- * - E_OK when the delay has passed.
- * - E_RLWAI if tk_rel_wai() ended the delay early.
- * - E_CTX if interrupts are disabled, no current task exists, or execution is
- *   in an ISR, even for dlytm == 0. Nothing is changed. See tk_slp_tsk().
- * - E_DISWAI if the caller disabled TTW_DLY with tk_dis_wai(), even for
- *   dlytm == 0. The check follows E_CTX, and nothing is changed. A delay that
- *   tk_dis_wai() ends returns E_DISWAI too.
- */
-ER tk_dly_tsk(RELTIM dlytm) {
+D tkmc_timeout_ticks_u(TMO_U us) {
+  return us > 0 ? (D)delay_ticks_u((UD)us) : us;
+}
+
+static ER delay_ticks(UD dlytm) {
   UINT intsts;
   DI(intsts);
   if (!tkmc_can_block(intsts)) {
@@ -348,7 +323,7 @@ ER tk_dly_tsk(RELTIM dlytm) {
   }
 
   /* Move the task to the timer queue with the specified timeout */
-  tkmc_schedule_timer(current, tkmc_ms_to_ticks(dlytm), TTW_DLY, 0, 0);
+  tkmc_schedule_timer(current, dlytm, TTW_DLY, 0, 0);
   EI(intsts);
   // wait to be awaken
   DI(intsts);
@@ -360,31 +335,7 @@ ER tk_dly_tsk(RELTIM dlytm) {
   return ercd;
 }
 
-/*
- * Put the current task to sleep until it is woken up or tmout runs out.
- * A queued wakeup request, if any, is used up instead of sleeping, one per
- * call; nothing else in the kernel uses one up.
- *
- * Parameters:
- * - tmout: TMO_POL, TMO_FEVR, or a time limit of 1 to INT_MAX ms (about 24.9
- *   days). A time limit is counted in 10 ms ticks: rounded up, plus one tick,
- *   since the first tick comes at any time after the sleep begins. The other
- *   wait calls count theirs the same way.
- *
- * Returns:
- * - E_OK if the task was woken up or a wakeup request was queued.
- * - E_TMOUT if tmout ran out, or at once for TMO_POL without a queued wakeup.
- * - E_PAR if tmout is below TMO_FEVR.
- * - E_CTX if interrupts are disabled, no current task exists, or execution is
- *   in an ISR, even when a wakeup is queued. Nothing is changed. ISR state is
- *   recorded by the trap entry independently of MIE, so it also holds in a
- *   handler that has turned interrupts on.
- * - E_DISWAI if the caller disabled TTW_SLP with tk_dis_wai(), even when a
- *   wakeup is queued, and even for TMO_POL. The check follows E_PAR and E_CTX,
- *   and nothing is changed: the queued wakeup stays. A sleep that tk_dis_wai()
- *   ends returns E_DISWAI too.
- */
-ER tk_slp_tsk(TMO tmout) {
+static ER slp_tsk_ticks(D tmout) {
   if (tmout < TMO_FEVR) {
     return E_PAR;
   }
@@ -421,19 +372,70 @@ ER tk_slp_tsk(TMO tmout) {
   return ercd;
 }
 
-/**
- * @brief tk_dly_tsk() with a delay in microseconds: rounded up to ms, and cut
- * to UINT_MAX ms if it is more.
+/*
+ * Put the current task to sleep until it is woken up or tmout runs out.
+ * A queued wakeup request, if any, is used up instead of sleeping, one per
+ * call; nothing else in the kernel uses one up.
+ *
+ * Parameters:
+ * - tmout: TMO_POL, TMO_FEVR, or a time limit of 1 to INT_MAX ms (about 24.9
+ *   days). A time limit is counted in 10 ms ticks: rounded up, plus one tick,
+ *   since the first tick comes at any time after the sleep begins. The other
+ *   wait calls count theirs the same way.
+ *
+ * Returns:
+ * - E_OK if the task was woken up or a wakeup request was queued.
+ * - E_TMOUT if tmout ran out, or at once for TMO_POL without a queued wakeup.
+ * - E_PAR if tmout is below TMO_FEVR.
+ * - E_CTX if interrupts are disabled, no current task exists, or execution is
+ *   in an ISR, even when a wakeup is queued. Nothing is changed. ISR state is
+ *   recorded by the trap entry independently of MIE, so it also holds in a
+ *   handler that has turned interrupts on.
+ * - E_DISWAI if the caller disabled TTW_SLP with tk_dis_wai(), even when a
+ *   wakeup is queued, and even for TMO_POL. The check follows E_PAR and E_CTX,
+ *   and nothing is changed: the queued wakeup stays. A sleep that tk_dis_wai()
+ *   ends returns E_DISWAI too.
  */
+ER tk_slp_tsk(TMO tmout) { return slp_tsk_ticks(tkmc_timeout_ticks(tmout)); }
+
+/*
+ * Delay the current task for a specified timeout.
+ * - Moves the current task to the timer queue if the timeout is non-zero.
+ * - Returns at once and changes nothing if it is zero, as the reference
+ *   implementation does: it waits only for a positive delay.
+ *
+ * Not done: a yield to the tasks of the same priority for a zero delay. The
+ * reference implementation does not make one, and the kernel follows it in
+ * details the specification leaves open.
+ *
+ * Parameters:
+ * - dlytm: 0, or a delay of 1 to UINT_MAX ms (about 49.7 days), counted as in
+ *   tk_slp_tsk(). RELTIM is unsigned, so there is no invalid value.
+ *
+ * Returns:
+ * - E_OK when the delay has passed.
+ * - E_RLWAI if tk_rel_wai() ended the delay early.
+ * - E_CTX if interrupts are disabled, no current task exists, or execution is
+ *   in an ISR, even for dlytm == 0. Nothing is changed. See tk_slp_tsk().
+ * - E_DISWAI if the caller disabled TTW_DLY with tk_dis_wai(), even for
+ *   dlytm == 0. The check follows E_CTX, and nothing is changed. A delay that
+ *   tk_dis_wai() ends returns E_DISWAI too.
+ */
+ER tk_dly_tsk(RELTIM dlytm) {
+  return delay_ticks(dlytm == 0 ? 0 : tkmc_ms_to_ticks(dlytm));
+}
+
 ER tk_dly_tsk_u(RELTIM_U dlytm_u) {
-  return tk_dly_tsk((RELTIM)tkmc_us_to_ms(dlytm_u, (UD)0xffffffffu));
+  return delay_ticks(delay_ticks_u(dlytm_u));
 }
 
 /**
  * @brief tk_slp_tsk() with a time limit in microseconds; see
- * tkmc_tmo_u_to_ms().
+ * tkmc_timeout_ticks_u().
  */
-ER tk_slp_tsk_u(TMO_U tmout_u) { return tk_slp_tsk(tkmc_tmo_u_to_ms(tmout_u)); }
+ER tk_slp_tsk_u(TMO_U tmout_u) {
+  return slp_tsk_ticks(tkmc_timeout_ticks_u(tmout_u));
+}
 
 /*
  * The ticks since the timer started, pending ones included. Interrupts must be
