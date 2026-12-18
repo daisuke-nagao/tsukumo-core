@@ -1556,9 +1556,9 @@ banned waits with `tk_dis_wai()` still waits for a lock.
   It then waits on the semaphore, with no time limit and in the order of task
   priority. `Unlock()` signals the semaphore if a task waits or is about to,
   so a task that was woken has the lock. Any task may call `Unlock()`.
-- `Lock()` has no error return. If its wait fails, for example because
-  `tk_rel_wai()` released the task, `DeleteLock()` deleted the lock, or the
-  task has dispatch or interrupts disabled and cannot wait, `Lock()` returns
+- `Lock()` has no error return. After `tk_rel_wai()` it waits again without
+  incrementing the count. If the lock is deleted or the task cannot wait
+  because dispatch or interrupts are disabled, `Lock()` returns
   without the lock, and its count stays in the control block. A `Lock()` that
   finds the lock free calls no wait and works in every context.
 - A multi-lock has one lock for each bit of `UINT`, the numbers 0 to 31. The
