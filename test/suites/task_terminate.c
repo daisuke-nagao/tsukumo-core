@@ -22,6 +22,7 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
+#include "idl_tsk.h"
 #include "runner.h"
 #include "task.h"
 
@@ -337,7 +338,25 @@ tk_ter_tsk_and_tk_del_tsk_refuse_bad_calls_and_change_nothing(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(sleeper));
 }
 
+static void tk_ter_tsk_keeps_the_idle_task_ready(void) {
+  for (UINT i = 0; i < CFN_MAX_TSKID; ++i) {
+    if (tkmc_tcbs[i].task == (FP)tkmc_idl_tsk) {
+      const ID idle = (ID)i + 1;
+      const ER result = tk_ter_tsk(idle);
+      if (result == E_OK) {
+        // The runner must still be able to block after a failed check.
+        TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(idle, 0));
+      }
+      TEST_ASSERT_EQUAL(E_OBJ, result);
+      TEST_ASSERT_EQUAL_UINT(TTS_RDY, test_task_state(idle));
+      return;
+    }
+  }
+  TEST_FAIL_MESSAGE("idle task missing");
+}
+
 static const test_case_t s_cases[] = {
+    CASE(tk_ter_tsk_keeps_the_idle_task_ready),
     CASE(tk_ter_tsk_stops_preempted_task_and_restart_begins_at_entry),
     CASE(tk_ter_tsk_ends_semaphore_wait_and_signal_stays_in_semaphore),
     CASE(tk_ter_tsk_cancels_time_limit_of_sleeping_task),
