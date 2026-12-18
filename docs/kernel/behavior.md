@@ -1685,12 +1685,20 @@ those calls only.
   because the table has changed already. The call comes after the critical
   section of `tk_def_dev()`, in the interrupt state of the caller, so a task
   with interrupts disabled gets the event with them disabled.
-  No lock spans the change and its event, because one would deadlock a
-  subsystem whose event function calls `tk_def_dev()`. A task that preempts the
-  caller between the two can change the table and send its own event first, so
-  subsystems can see the events in another order than the changes, and a
-  deleted entry can already hold another device with the same ID. An event
-  function that needs the state reads the table, not the order of the events.
+  The events reach the subsystems in the order of the changes of the table: a
+  task holds a lock from the change to the end of the event, and another task
+  that calls `tk_def_dev()` waits until the lock is free. The lock is recursive,
+  so an event function can call `tk_def_dev()`; the nested change and its event
+  then happen inside the event function, before it returns. The holder is in the
+  quasi-task part, so a task exception raised for it starts after the lock is
+  free, and a handler that ends the task cannot keep the lock. A `tk_rel_wai()`
+  on the waiting task does not end its wait. A caller with interrupts disabled
+  cannot wait and does not take the lock: its event can come before the event
+  of a task that is between its change and its event. The first task that has to
+  wait takes a semaphore of the system for the lock and keeps it; if none is
+  left the call is `E_LIMIT` and changes nothing. A task that `tk_ter_tsk()`
+  ends between its change and its event keeps the lock for good, and every later
+  call of a task that can wait blocks.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
@@ -1708,8 +1716,14 @@ a full table, the events and what they carry, the packet, and a long random run
 against a model of the table; `test/host/test_deviceio.c` checks the `E_BUSY`
 of a delete while the device is open. The `device` QEMU suite checks tasks that register
 different devices and the same one, the event reaching a real subsystem, the
+order of the events when a second task changes the table while the first one
+is still telling the subsystems (also after a `tk_rel_wai()` on the second), the
 packets of both calls and a refusal in a handler of the task-independent
-portion.
+portion. `test_device.c` also checks that the lock is held, with the task in the
+quasi-task part, while the subsystems are told, that an event function can
+register a device, that a caller with interrupts disabled does not take it, that
+every refused call leaves it free, and the `E_LIMIT` of a task that must wait and
+finds no semaphore.
 
 ## Device I/O
 
