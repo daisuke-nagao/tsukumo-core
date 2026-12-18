@@ -77,10 +77,9 @@ _Static_assert(_Generic(&Kfree, void (*)(void *): 1, default: 0),
                "Kfree() signature changed");
 
 // SetOBJNAME is a macro: it must compile in a statement of an application,
-// on the exinf of a packet, with a string literal as the name.
-LOCAL void set_a_task_name(T_CTSK *ctsk) {
-  SetOBJNAME(ctsk->exinf, (CONST UB *)"TEST");
-}
+// on the exinf of a packet, with a plain string literal as the name, as the
+// specification's example has it.
+LOCAL void set_a_task_name(T_CTSK *ctsk) { SetOBJNAME(ctsk->exinf, "TEST"); }
 _Static_assert(TK_SUPPORT_MEMLIB == TRUE, "memory library profile changed");
 _Static_assert(TK_SUPPORT_CACHECTRL == TRUE, "cache control profile changed");
 _Static_assert(TK_SUPPORT_SETCACHEMODE == TRUE, "cache mode profile changed");

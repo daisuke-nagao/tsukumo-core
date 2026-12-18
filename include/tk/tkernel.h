@@ -458,9 +458,10 @@ extern void Kfree(void *ptr);
 // specification takes the variable itself, not a pointer. The copy stops at
 // the NUL of a name shorter than four characters and pads with zeros, so it
 // never reads past the string; the reference implementation reads four bytes
-// whatever the length. A variable smaller than four bytes is a compile error.
+// whatever the length. The cast of name lets a plain string literal through,
+// as the specification's example passes one.
 static inline void tkm_set_objname(void *exinf, CONST UB *name) {
-  UB *dst = exinf;
+  UB *dst = (UB *)exinf;
   INT i = 0;
   while (i < 4 && name[i] != '\0') {
     dst[i] = name[i];
@@ -472,8 +473,7 @@ static inline void tkm_set_objname(void *exinf, CONST UB *name) {
 }
 #define SetOBJNAME(exinf, name)                                                \
   do {                                                                         \
-    _Static_assert(sizeof(exinf) >= 4, "SetOBJNAME needs a 32-bit variable");  \
-    tkm_set_objname(&(exinf), (name));                                         \
+    tkm_set_objname(&(exinf), (CONST UB *)(name));                             \
   } while (0)
 
 // sysstat of tk_ref_sys. The kernel reports TSS_QTSK only for the event

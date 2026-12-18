@@ -1671,19 +1671,22 @@ error, so it works in every context.
   string. A name of more than four characters gives its first four, with no
   NUL after them: a function of the C library needs the NUL added, as the
   specification says.
-- A variable of fewer than four bytes is a compile error. A variable of more
-  than four bytes (a `void *` on a host with 64-bit pointers, which the PC unit
-  tests use) keeps its other bytes. The macro evaluates `name` once and is one
-  statement, so it is safe in an `if` and `else`.
+- The variable is a 32-bit one. A larger variable (a `void *` on a host with
+  64-bit pointers, which the PC unit tests use) keeps its other bytes; a smaller
+  one is overrun, and the macro does not check the size. The macro casts `name`
+  to `CONST UB *`, so a plain string literal does not draw a warning about the
+  signedness of the pointer. It evaluates `name` once and is one statement, so
+  it is safe in an `if` and `else`.
 - The name goes in the `exinf` of the object and nowhere else. It does not
   depend on `TK_SUPPORT_DSNAME` (false) or on `TA_DSNAME`, which the create
   calls refuse with `E_RSATR`: those are the object names of μT-Kernel/DS
-  (`td_ref_dsname`), kept apart from `exinf`, which the kernel does not provide.
+  (`td_ref_dsname`), which the kernel keeps apart from `exinf` and does not
+  provide.
 
 Tests: `test/host/test_objname.c` checks the bytes that the macro leaves, on a
 variable between guard bytes and on the `exinf` of a `T_CTSK`, for names of
-four, fewer and more characters, the evaluation of `name`, and the use as one
-statement. `test/public_declarations/consumer.c` compiles the macro for RV32.
+four, fewer and more characters, the bytes of a larger variable, the evaluation
+of `name`, and the use as one statement. `test/public_declarations/consumer.c` compiles the macro for RV32.
 
 ## Device registration
 

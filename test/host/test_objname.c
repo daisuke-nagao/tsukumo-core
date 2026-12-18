@@ -41,8 +41,22 @@ static void test_a_name_of_four_characters_is_the_exinf_in_order(void) {
 static void test_a_name_of_four_characters_is_the_exinf_of_a_task(void) {
   T_CTSK ctsk;
   memset(&ctsk, 0xFF, sizeof ctsk);
-  SetOBJNAME(ctsk.exinf, (const UB *)"TEST");
+  SetOBJNAME(ctsk.exinf, "TEST");
   TEST_ASSERT_EQUAL_MEMORY("TEST", &ctsk.exinf, 4);
+}
+
+// The exinf of a task is a pointer: wider than four bytes on the host. The
+// macro writes the first four bytes and no more, also for a short name, whose
+// padding would otherwise reach the rest.
+static void test_a_variable_wider_than_four_bytes_keeps_its_other_bytes(void) {
+  T_CTSK ctsk;
+  memset(&ctsk, 0xFF, sizeof ctsk);
+  SetOBJNAME(ctsk.exinf, "AB");
+  TEST_ASSERT_EQUAL_MEMORY("AB\0", &ctsk.exinf, 4);
+  const UB *bytes = (const UB *)&ctsk.exinf;
+  for (size_t i = 4; i < sizeof ctsk.exinf; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(0xFF, bytes[i], "a byte past the fourth");
+  }
 }
 
 static void test_a_shorter_name_is_padded_with_nul_and_reads_no_further(void) {
@@ -87,12 +101,19 @@ static void test_the_macro_is_one_statement_of_an_if_and_else(void) {
   else
     SetOBJNAME(g.exinf, (const UB *)"ELSE");
   expect_bytes("THEN", &g);
+  yes = 0;
+  if (yes)
+    SetOBJNAME(g.exinf, (const UB *)"THEN");
+  else
+    SetOBJNAME(g.exinf, (const UB *)"ELSE");
+  expect_bytes("ELSE", &g);
 }
 
 void run_objname_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_a_name_of_four_characters_is_the_exinf_in_order);
   RUN_TEST(test_a_name_of_four_characters_is_the_exinf_of_a_task);
+  RUN_TEST(test_a_variable_wider_than_four_bytes_keeps_its_other_bytes);
   RUN_TEST(test_a_shorter_name_is_padded_with_nul_and_reads_no_further);
   RUN_TEST(test_an_empty_name_clears_the_exinf);
   RUN_TEST(test_the_first_four_characters_of_a_longer_name_are_taken);
