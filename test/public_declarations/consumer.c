@@ -129,6 +129,16 @@ _Static_assert(_Generic(&tk_def_dev,
                    ID (*)(const UB *, const T_DDEV *, T_IDEV *): 1,
                    default: 0),
                "CONST must make the tk_def_dev() parameters const");
+_Static_assert(_Generic(&tk_opn_dev, ID (*)(const UB *, UINT): 1, default: 0),
+               "CONST must make the tk_opn_dev() name const");
+_Static_assert(_Generic(&tk_wri_dev,
+                   ID (*)(ID, W, const void *, SZ, TMO): 1,
+                   default: 0),
+               "CONST must make the tk_wri_dev() buffer const");
+_Static_assert(_Generic(&tk_swri_dev,
+                   ER (*)(ID, W, const void *, SZ, SZ *): 1,
+                   default: 0),
+               "CONST must make the tk_swri_dev() buffer const");
 #else
 _Static_assert(_Generic(&tk_cre_tsk, ID (*)(T_CTSK *): 1, default: 0),
                "disabled CONST must leave the public parameter mutable");
@@ -168,6 +178,16 @@ _Static_assert(_Generic(&tk_def_dev,
                    default: 0),
                "disabled CONST must leave the tk_def_dev() parameters "
                "mutable");
+_Static_assert(_Generic(&tk_opn_dev, ID (*)(UB *, UINT): 1, default: 0),
+               "disabled CONST must leave the tk_opn_dev() name mutable");
+_Static_assert(_Generic(&tk_wri_dev,
+                   ID (*)(ID, W, void *, SZ, TMO): 1,
+                   default: 0),
+               "disabled CONST must leave the tk_wri_dev() buffer mutable");
+_Static_assert(_Generic(&tk_swri_dev,
+                   ER (*)(ID, W, void *, SZ, SZ *): 1,
+                   default: 0),
+               "disabled CONST must leave the tk_swri_dev() buffer mutable");
 #endif
 _Static_assert(_Generic(&tk_del_cyc, ER (*)(ID): 1, default: 0),
                "tk_del_cyc() must return ER and take an ID");
@@ -274,6 +294,33 @@ _Static_assert(TD_PROTECT == 0x8000 && TD_REMOVABLE == 0x4000 &&
                    TDK_DISK_FD == 0x0014 && TDK_DISK_HD == 0x0015 &&
                    TDK_DISK_CDROM == 0x0016,
                "device attribute constants changed");
+_Static_assert(_Generic(&tk_cls_dev, ER (*)(ID, UINT): 1, default: 0),
+               "tk_cls_dev() must return ER and take an ID and a UINT");
+_Static_assert(_Generic(&tk_rea_dev,
+                   ID (*)(ID, W, void *, SZ, TMO): 1,
+                   default: 0),
+               "tk_rea_dev() must return ID and take a mutable buffer");
+_Static_assert(_Generic(&tk_srea_dev,
+                   ER (*)(ID, W, void *, SZ, SZ *): 1,
+                   default: 0),
+               "tk_srea_dev() must return ER and take a mutable buffer");
+_Static_assert(_Generic(&tk_wai_dev,
+                   ID (*)(ID, ID, SZ *, ER *, TMO): 1,
+                   default: 0),
+               "tk_wai_dev() must return ID and take two mutable results");
+_Static_assert(_Generic(&tk_sus_dev, INT (*)(UINT): 1, default: 0),
+               "tk_sus_dev() must return INT and take a UINT");
+_Static_assert(_Generic(&tk_evt_dev, INT (*)(ID, INT, void *): 1, default: 0),
+               "tk_evt_dev() must return INT and take an ID, an INT and a "
+               "pointer");
+_Static_assert(TD_READ == 0x1 && TD_WRITE == 0x2 && TD_UPDATE == 0x3 &&
+                   TD_EXCL == 0x100 && TD_WEXCL == 0x200 && TD_REXCL == 0x400 &&
+                   TD_EJECT == 0x1,
+               "device open mode constants changed");
+_Static_assert(TD_SUSPEND == 1 && TD_DISSUS == 2 && TD_ENASUS == 3 &&
+                   TD_CHECK == 4 && TD_FORCE == 0x8000 && TDV_SUSPEND == -1 &&
+                   TDV_RESUME == -2 && TDV_CARDEVT == 1 && TDV_USBEVT == 2,
+               "device suspend and event constants changed");
 _Static_assert(L_DEVNM == 8 && TDA_OPENREQ == 0x0001 && TDA_TMO_U == 0x0002 &&
                    TDA_DEV_D == 0x0004 && TDC_READ == 1 && TDC_WRITE == 2,
                "device management constants changed");

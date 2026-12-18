@@ -334,6 +334,43 @@ typedef struct t_devreq_d {
 extern ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev);
 extern ER tk_ref_idv(T_IDEV *idev);
 
+// The open mode of tk_opn_dev(): one of TD_READ, TD_WRITE and TD_UPDATE, and at
+// most one exclusion.
+#define TD_READ 0x0001   /* Read only */
+#define TD_WRITE 0x0002  /* Write only */
+#define TD_UPDATE 0x0003 /* Read and write */
+#define TD_EXCL 0x0100   /* No other open */
+#define TD_WEXCL 0x0200  /* No other open for writing */
+#define TD_REXCL 0x0400  /* No other open for reading */
+
+#define TD_EJECT 0x0001 /* The option of tk_cls_dev(): eject the media */
+
+// The mode of tk_sus_dev().
+#define TD_SUSPEND 0x0001 /* Suspend */
+#define TD_DISSUS 0x0002  /* Forbid suspending */
+#define TD_ENASUS 0x0003  /* Allow suspending */
+#define TD_CHECK 0x0004   /* Only get the count of requests that forbid it */
+#define TD_FORCE                                                               \
+  0x8000 /* With TD_SUSPEND: suspend although it is forbidden                  \
+          */
+
+// The driver request events: tk_sus_dev() sends the negative ones, and
+// tk_evt_dev() takes the positive ones.
+#define TDV_SUSPEND (-1) /* Suspend */
+#define TDV_RESUME (-2)  /* Resume */
+#define TDV_CARDEVT 1    /* Reserved */
+#define TDV_USBEVT 2     /* USB event */
+
+extern ID tk_opn_dev(CONST UB *devnm, UINT omode);
+extern ER tk_cls_dev(ID dd, UINT option);
+extern ID tk_rea_dev(ID dd, W start, void *buf, SZ size, TMO tmout);
+extern ER tk_srea_dev(ID dd, W start, void *buf, SZ size, SZ *asize);
+extern ID tk_wri_dev(ID dd, W start, CONST void *buf, SZ size, TMO tmout);
+extern ER tk_swri_dev(ID dd, W start, CONST void *buf, SZ size, SZ *asize);
+extern ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout);
+extern INT tk_sus_dev(UINT mode);
+extern INT tk_evt_dev(ID devid, INT evttyp, void *evtinf);
+
 // What tk_ref_ver returns. The kernel has no maker code, product ID, product
 // version or product number to report, so those fields are 0. spver holds
 // TK_SPECVER_MAGIC in bits 15 to 12 and TK_SPECVER in bits 11 to 0.
