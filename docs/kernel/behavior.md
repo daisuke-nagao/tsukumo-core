@@ -1699,7 +1699,9 @@ those calls only.
   `CFN_MAX_SEMID` semaphores is gone from then on and an application must not
   delete it; if none is left the call is `E_LIMIT` and changes nothing. The
   release wakes every waiter, and each looks at the lock again, so a waiter that
-  is refused or ended does not leave the next one asleep. A `tk_dis_wai()` does
+  is refused or ended does not leave the next one asleep. A waiter counts until
+  it runs, so a release in between signals for it again; the spare wake-ups cost
+  a later waiter one more look at the lock each. A `tk_dis_wai()` does
   not end the wait. A task that waits for the lock cannot serve a task that
   waits for it: an event function that waits for a task which calls
   `tk_def_dev()` in the meantime deadlocks. A task that `tk_ter_tsk()` ends
@@ -1707,8 +1709,8 @@ those calls only.
   of a task that can wait blocks, except the call of the same task started
   again or of a task made later in its control block, which has the same task
   ID and counts as the holder. A task that `tk_ter_tsk()` ends while it waits
-  leaves a count of waiters that is too high, so later releases leave spare
-  wake-ups behind, which cost a later waiter one more look at the lock each.
+  leaves a count of waiters that is too high for good, so every later release
+  leaves a spare wake-up.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a

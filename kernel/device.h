@@ -32,7 +32,8 @@ extern DEVCB tkmc_devcbs[CFN_MAX_REGDEV];
 typedef struct {
   ID owner;    // The task that holds it, or 0
   UINT depth;  // The calls of tk_def_dev() of the owner that are not finished
-  INT waiters; // The tasks that wait for it or are about to
+  INT waiters; // The tasks that wait for it, are about to, or are woken and
+               // have not run yet
   ID semid;    // The semaphore they wait on; 0 until the first wait makes it
 } DEVLOCK;
 

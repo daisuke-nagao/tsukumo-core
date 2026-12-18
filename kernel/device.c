@@ -79,10 +79,14 @@ static ER make_registry_semaphore(void) {
                                         .sematr = TA_TFIFO | TA_NODISWAI,
                                         .isemcnt = 0,
                                         .maxsem = TK_SEMAPHORE_MAXCNT});
-  if (semid < E_OK) {
-    return E_LIMIT;
-  }
   UINT intsts = 0;
+  if (semid < E_OK) {
+    // Another task may have made it in the last slot meanwhile.
+    DI(intsts);
+    const ER ercd = tkmc_devlock.semid != 0 ? E_OK : E_LIMIT;
+    EI(intsts);
+    return ercd;
+  }
   DI(intsts);
   const BOOL made_by_other = tkmc_devlock.semid != 0;
   if (!made_by_other) {
