@@ -33,7 +33,7 @@ typedef struct {
   ID owner;    // The task that holds it, or 0
   UINT depth;  // The calls of tk_def_dev() of the owner that are not finished
   INT waiters; // The tasks that wait for it or are about to
-  ID semid;    // The semaphore they wait on, created by the first wait; 0 until
+  ID semid;    // The semaphore they wait on; 0 until the first wait makes it
 } DEVLOCK;
 
 extern DEVLOCK tkmc_devlock;

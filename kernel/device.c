@@ -70,31 +70,29 @@ BOOL tkmc_device_is_open(const DEVCB *devcb) {
   return FALSE;
 }
 
-// Waits until the lock may be free. The semaphore is made by the first wait, so
-// that a system where nobody waits does not use one. Called with interrupts
-// enabled. A tk_rel_wai() on the task ends the wait with E_RLWAI, which the
-// caller treats like a wake-up: it looks at the lock again.
-static ER wait_for_registry_lock(void) {
-  if (tkmc_devlock.semid == 0) {
-    const ID semid = tk_cre_sem(&(T_CSEM){.exinf = NULL,
-                                          .sematr = TA_TFIFO | TA_NODISWAI,
-                                          .isemcnt = 0,
-                                          .maxsem = TK_SEMAPHORE_MAXCNT});
-    if (semid < E_OK) {
-      return E_LIMIT;
-    }
-    UINT intsts = 0;
-    DI(intsts);
-    const BOOL made_by_other = tkmc_devlock.semid != 0;
-    if (!made_by_other) {
-      tkmc_devlock.semid = semid;
-    }
-    EI(intsts);
-    if (made_by_other) {
-      tk_del_sem(semid);
-    }
+// Makes the semaphore that the waiters sleep on, unless another task has made
+// it. The first wait makes it, so that a system where nobody waits does not use
+// one, and before the task counts itself as a waiter, so that a release always
+// has a semaphore to signal. Called with interrupts enabled.
+static ER make_registry_semaphore(void) {
+  const ID semid = tk_cre_sem(&(T_CSEM){.exinf = NULL,
+                                        .sematr = TA_TFIFO | TA_NODISWAI,
+                                        .isemcnt = 0,
+                                        .maxsem = TK_SEMAPHORE_MAXCNT});
+  if (semid < E_OK) {
+    return E_LIMIT;
   }
-  return tk_wai_sem(tkmc_devlock.semid, 1, TMO_FEVR);
+  UINT intsts = 0;
+  DI(intsts);
+  const BOOL made_by_other = tkmc_devlock.semid != 0;
+  if (!made_by_other) {
+    tkmc_devlock.semid = semid;
+  }
+  EI(intsts);
+  if (made_by_other) {
+    tk_del_sem(semid);
+  }
+  return E_OK;
 }
 
 /**
@@ -169,9 +167,21 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   const BOOL may_wait = tkmc_can_block(intsts);
   while (may_wait && tkmc_devlock.owner != 0 &&
          tkmc_devlock.owner != caller->tskid) {
+    if (tkmc_devlock.semid == 0) {
+      EI(intsts);
+      const ER made = make_registry_semaphore();
+      DI(intsts);
+      if (made != E_OK) {
+        EI(intsts);
+        return made;
+      }
+      continue;
+    }
     ++tkmc_devlock.waiters;
     EI(intsts);
-    const ER waited = wait_for_registry_lock();
+    // A tk_rel_wai() on the task ends the wait with E_RLWAI, which counts like
+    // a wake-up: the task looks at the lock again.
+    const ER waited = tk_wai_sem(tkmc_devlock.semid, 1, TMO_FEVR);
     DI(intsts);
     --tkmc_devlock.waiters;
     if (waited != E_OK && waited != E_RLWAI) {
@@ -240,7 +250,9 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
     if (--tkmc_devlock.depth == 0) {
       tkmc_devlock.owner = 0;
       if (tkmc_devlock.waiters > 0) {
-        tk_sig_sem(tkmc_devlock.semid, 1);
+        // Every waiter looks at the lock again, so that a waiter that finds
+        // the call refused, or that ends, cannot leave the next one asleep.
+        tk_sig_sem(tkmc_devlock.semid, tkmc_devlock.waiters);
       }
     }
     if (--caller->qtskcnt == 0 && caller->pendtex != 0) {

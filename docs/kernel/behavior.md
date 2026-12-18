@@ -1695,10 +1695,20 @@ those calls only.
   on the waiting task does not end its wait. A caller with interrupts disabled
   cannot wait and does not take the lock: its event can come before the event
   of a task that is between its change and its event. The first task that has to
-  wait takes a semaphore of the system for the lock and keeps it; if none is
-  left the call is `E_LIMIT` and changes nothing. A task that `tk_ter_tsk()`
-  ends between its change and its event keeps the lock for good, and every later
-  call of a task that can wait blocks.
+  wait takes a semaphore of the system for the lock and keeps it, so one of the
+  `CFN_MAX_SEMID` semaphores is gone from then on and an application must not
+  delete it; if none is left the call is `E_LIMIT` and changes nothing. The
+  release wakes every waiter, and each looks at the lock again, so a waiter that
+  is refused or ended does not leave the next one asleep. A `tk_dis_wai()` does
+  not end the wait. A task that waits for the lock cannot serve a task that
+  waits for it: an event function that waits for a task which calls
+  `tk_def_dev()` in the meantime deadlocks. A task that `tk_ter_tsk()` ends
+  between its change and its event keeps the lock for good, and every later call
+  of a task that can wait blocks, except the call of the same task started
+  again or of a task made later in its control block, which has the same task
+  ID and counts as the holder. A task that `tk_ter_tsk()` ends while it waits
+  leaves a count of waiters that is too high, so later releases leave spare
+  wake-ups behind, which cost a later waiter one more look at the lock each.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
@@ -1719,11 +1729,15 @@ different devices and the same one, the event reaching a real subsystem, the
 order of the events when a second task changes the table while the first one
 is still telling the subsystems (also after a `tk_rel_wai()` on the second), the
 packets of both calls and a refusal in a handler of the task-independent
-portion. `test_device.c` also checks that the lock is held, with the task in the
+portion. It also checks that a waiter that is refused does not leave the next
+waiter asleep, that `tk_dis_wai()` does not end the wait, and that a task
+exception which an event function raises for its own task starts the handler
+when the call ends, so that a handler which ends the task does not keep the
+lock. `test_device.c` also checks that the lock is held, with the task in the
 quasi-task part, while the subsystems are told, that an event function can
 register a device, that a caller with interrupts disabled does not take it, that
-every refused call leaves it free, and the `E_LIMIT` of a task that must wait and
-finds no semaphore.
+a refused call (an unknown name, a bad parameter, a full table) leaves it free,
+and the `E_LIMIT` of a task that must wait and finds no semaphore.
 
 ## Device I/O
 

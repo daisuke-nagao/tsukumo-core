@@ -155,6 +155,15 @@ static void first_registrant(void *arg) {
   test_checkpoint();
 }
 
+static volatile BOOL s_deleter_returned;
+
+static void deleter_of_an_unknown_name(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_def_dev((UB *)"nox", NULL, NULL));
+  s_deleter_returned = TRUE;
+  test_checkpoint();
+}
+
 static void second_registrant(void *arg) {
   (void)arg;
   T_DDEV ddev = driver(0);
@@ -181,6 +190,9 @@ static void the_events_arrive_in_the_order_of_the_changes(void) {
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(
       s_second_returned || (test_task_state(second) & TTS_WAI) != 0, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(second));
+  TEST_ASSERT_FALSE(TEST_WAIT_UNTIL(s_second_returned, 3 * PAUSE_MS));
+  // The wait cannot be disabled either: it ends only when the lock is free.
+  TEST_ASSERT_GREATER_OR_EQUAL_INT(0, tk_dis_wai(second, TTW_SEM));
   TEST_ASSERT_FALSE(TEST_WAIT_UNTIL(s_second_returned, 3 * PAUSE_MS));
   TEST_ASSERT_EQUAL_UINT_MESSAGE(1, s_log_count,
                                  "the second event came before the first");
@@ -265,6 +277,37 @@ a_task_exception_raised_in_an_event_function_runs_after_the_call(void) {
   TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", NULL, NULL));
 }
 
+// A task that wakes up and is refused hands the lock on: the next waiter wakes
+// up too, although the lock is free and no task will release it again.
+static void a_waiter_that_is_refused_does_not_stop_the_next_waiter(void) {
+  s_log_count = 0;
+  s_second_returned = FALSE;
+  s_deleter_returned = FALSE;
+  s_gate = tk_cre_sem(
+      &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_gate);
+  T_DSSY dssy = {
+      .ssyatr = 0, .ssypri = 1, .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, &dssy));
+  test_spawn(first_registrant, SECOND_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count);
+  const ID deleter =
+      test_spawn(deleter_of_an_unknown_name, SECOND_PRIORITY, NULL);
+  const ID second = test_spawn(second_registrant, SECOND_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL((test_task_state(deleter) & TTS_WAI) != 0 &&
+                                       (test_task_state(second) & TTS_WAI) != 0,
+                                   1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_gate, 1));
+  TEST_ASSERT_TRUE_MESSAGE(TEST_WAIT_UNTIL(s_second_returned, 1000),
+                           "a waiter stayed asleep while the lock was free");
+  test_join_expect(3);
+  TEST_ASSERT_TRUE(s_deleter_returned);
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_gate));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", NULL, NULL));
+}
+
 // ---- The initial information
 // -------------------------------------------------
 
@@ -312,6 +355,7 @@ static const test_case_t s_cases[] = {
     CASE(tasks_that_register_one_name_share_one_entry),
     CASE(a_registration_and_a_delete_call_the_event_function),
     CASE(the_events_arrive_in_the_order_of_the_changes),
+    CASE(a_waiter_that_is_refused_does_not_stop_the_next_waiter),
     CASE(a_task_exception_raised_in_an_event_function_runs_after_the_call),
     CASE(the_initial_information_is_the_same_from_both_calls),
     CASE(a_handler_of_the_task_independent_portion_is_refused),
