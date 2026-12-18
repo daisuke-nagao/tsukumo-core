@@ -162,31 +162,8 @@ static BOOL check_ptn(UINT flgptn, UINT waiptn, UINT wfmode) {
   return cond ? TRUE : FALSE;
 }
 
-/**
- * @brief Wait for event flag.
- *
- * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
- *
- * A NULL p_flgptn is E_PAR, after the ID range check but before any context,
- * existence, single-waiter or pattern check, even for a poll. Nothing changes.
- *
- * With valid arguments, returns E_CTX if interrupts are disabled, no current
- * task exists or execution is in an ISR (see tk_slp_tsk()), before looking at
- * the flag. Even a pattern that is already
- * set is refused; nothing changes and *p_flgptn is not written.
- *
- * Returns E_DISWAI if the caller disabled TTW_FLG with tk_dis_wai() and the
- * flag was not made with TA_NODISWAI. That check follows E_NOEXS and comes
- * before the single-waiter check (E_OBJ), the pattern and the poll: even a
- * pattern that is already set, a poll and a second task on a TA_WSGL flag are
- * refused, and nothing changes. A wait that tk_dis_wai() ends returns E_DISWAI
- * too.
- *
- * Returns E_OBJ when a task already waits for a flag that allows one waiter
- * (TA_WSGL). That check too comes before the pattern: a set pattern does not
- * let the second task pass, nor does a poll, and the pattern stays as it is.
- */
-ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
+static ER wai_flg_ticks(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
+                        D tmout) {
   // Basic validation
   if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
     return E_ID;
@@ -279,6 +256,35 @@ ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
   EI(intsts);
 
   return ercd;
+}
+
+/**
+ * @brief Wait for event flag.
+ *
+ * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
+ *
+ * A NULL p_flgptn is E_PAR, after the ID range check but before any context,
+ * existence, single-waiter or pattern check, even for a poll. Nothing changes.
+ *
+ * With valid arguments, returns E_CTX if interrupts are disabled, no current
+ * task exists or execution is in an ISR (see tk_slp_tsk()), before looking at
+ * the flag. Even a pattern that is already
+ * set is refused; nothing changes and *p_flgptn is not written.
+ *
+ * Returns E_DISWAI if the caller disabled TTW_FLG with tk_dis_wai() and the
+ * flag was not made with TA_NODISWAI. That check follows E_NOEXS and comes
+ * before the single-waiter check (E_OBJ), the pattern and the poll: even a
+ * pattern that is already set, a poll and a second task on a TA_WSGL flag are
+ * refused, and nothing changes. A wait that tk_dis_wai() ends returns E_DISWAI
+ * too.
+ *
+ * Returns E_OBJ when a task already waits for a flag that allows one waiter
+ * (TA_WSGL). That check too comes before the pattern: a set pattern does not
+ * let the second task pass, nor does a poll, and the pattern stays as it is.
+ */
+ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
+  return wai_flg_ticks(flgid, waiptn, wfmode, p_flgptn,
+                       tkmc_timeout_ticks(tmout));
 }
 
 /**
@@ -393,10 +399,11 @@ ER tk_ref_flg(ID flgid, T_RFLG *pk_rflg) {
 }
 
 /** @brief tk_wai_flg() with a time limit in microseconds; see
- * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_wai_flg_u(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
                 TMO_U tmout_u) {
-  return tk_wai_flg(flgid, waiptn, wfmode, p_flgptn, tkmc_tmo_u_to_ms(tmout_u));
+  return wai_flg_ticks(flgid, waiptn, wfmode, p_flgptn,
+                       tkmc_timeout_ticks_u(tmout_u));
 }
 
 // Refers to the event flag IDs in use, in ascending order. See

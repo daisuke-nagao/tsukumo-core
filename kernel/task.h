@@ -105,7 +105,7 @@ typedef struct TCB {
   SZ stksz;      // The size of that buffer.
   FP task;
   void *exinf;
-  UINT delay_ticks;
+  UD delay_ticks;
   ER wupcause;
   UINT wupcnt;
   UINT suscnt; // The tk_sus_tsk() calls that no tk_rsm_tsk() has undone: not 0
@@ -286,6 +286,8 @@ extern TCB *current;
 extern TCB *next;
 extern tkmc_list_head tkmc_ready_queue[CFN_MAX_PRI];
 extern TCB tkmc_tcbs[CFN_MAX_TSKID];
+// The scheduler needs one runnable task even when every application task waits.
+extern ID tkmc_idle_id;
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -93,8 +93,12 @@ static BOOL is_large(const T_DDEV *ddev) {
 
 // The driver gets the limit in its own unit: a driver in ms gets the limit
 // rounded up to whole ms, and the most that TMO holds for a longer one.
+static TMO driver_timeout_ms(TMO_U us) {
+  return us <= 0 ? (TMO)us : (TMO)tkmc_us_to_ms((UD)us, __INT_MAX__);
+}
+
 static ER call_exec(const T_DDEV *ddev, REQCB *reqcb, TMO_U tmout_u) {
-  const TMO ms = tkmc_tmo_u_to_ms(tmout_u);
+  const TMO ms = driver_timeout_ms(tmout_u);
   if (is_large(ddev)) {
     return (ddev->drvatr & TDA_TMO_U) != 0
                ? ((EXEC_FN_UD)ddev->execfn)(&reqcb->req_d, tmout_u, ddev->exinf)
@@ -107,7 +111,7 @@ static ER call_exec(const T_DDEV *ddev, REQCB *reqcb, TMO_U tmout_u) {
 
 // list is the first request of the list that the packets link.
 static INT call_wait(const T_DDEV *ddev, REQCB *list, INT nreq, TMO_U tmout_u) {
-  const TMO ms = tkmc_tmo_u_to_ms(tmout_u);
+  const TMO ms = driver_timeout_ms(tmout_u);
   if (is_large(ddev)) {
     return (ddev->drvatr & TDA_TMO_U) != 0
                ? ((WAIT_FN_UD)ddev->waitfn)(&list->req_d, nreq, tmout_u,
@@ -172,8 +176,15 @@ static ER check_open_mode(const DEVCB *devcb, INT unitno, UINT omode) {
   INT wexcl = 0;
   for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
     const OPNCB *opncb = &tkmc_opncbs[i];
-    if (opncb->state == TKMC_OPN_FREE || opncb->state == TKMC_OPN_RETIRED ||
-        opncb->devcb != devcb) {
+    if (opncb->state == TKMC_OPN_FREE || opncb->devcb != devcb) {
+      continue;
+    }
+    // A descriptor cannot rely on unfinished setup or race the last close.
+    if (opncb->unitno == unitno && (opncb->state == TKMC_OPN_OPENING ||
+                                    opncb->state == TKMC_OPN_RETIRED)) {
+      return E_BUSY;
+    }
+    if (opncb->state == TKMC_OPN_RETIRED) {
       continue;
     }
     if (unitno == 0 || opncb->unitno == 0 || opncb->unitno == unitno) {
@@ -211,10 +222,10 @@ static ER check_open_mode(const DEVCB *devcb, INT unitno, UINT omode) {
  *         omode without TD_UPDATE bits; E_CTX in an ISR, with interrupts or
  *         dispatch disabled and before the first task; E_NOEXS for a name that
  *         is not registered or whose subunit does not exist; E_BUSY if the open
- *         modes forbid it; E_LIMIT if no descriptor or no semaphore is left;
- *         the error of the open function. The checks run in this order. A
- *         refusal opens nothing, and the error of the open function frees the
- *         descriptor again.
+ *         modes forbid it or the unit is opening or retiring; E_LIMIT if no
+ *         descriptor or no semaphore is left; the error of the open function.
+ *         The checks run in this order. A refusal opens nothing, and the error
+ *         of the open function frees the descriptor again.
  */
 ID tk_opn_dev(CONST UB *devnm, UINT omode) {
   if (devnm == NULL || (omode & TD_UPDATE) == 0) {
@@ -483,14 +494,6 @@ ER tk_cls_dev(ID dd, UINT option) {
   return ercd;
 }
 
-// The open mode does not apply to the start numbers -0x7fffffff to -0x10000,
-// as in the reference implementation, also for a 64-bit start number. The
-// specification calls every number below 0 attribute data and has no such
-// exception.
-static BOOL is_attribute_data(D start_d) {
-  return start_d <= -0x00010000 && start_d >= -0x7fffffff;
-}
-
 static ID start_request(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u,
                         INT cmd) {
   if (dd < 1 || dd > CFN_MAX_OPNDEV) {
@@ -516,10 +519,8 @@ static ID start_request(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u,
     EI(intsts);
     return E_PAR;
   }
-  const UINT mode = is_attribute_data(start_d) ? 0
-                    : cmd == TDC_READ          ? TD_READ
-                                               : TD_WRITE;
-  if (mode != 0 && (opncb->omode & mode) == 0) {
+  const UINT mode = cmd == TDC_READ ? TD_READ : TD_WRITE;
+  if ((opncb->omode & mode) == 0) {
     EI(intsts);
     return E_OACV;
   }
@@ -585,8 +586,8 @@ static ID start_request(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u,
  *
  * Starts the request with the start function of the driver, in the caller as a
  * quasi-task part, and returns without waiting for the end: tk_wai_dev() waits
- * for it, and buf must stay until it has. Start numbers from -0x7fffffff to
- * -0x10000 (attribute data) can be read whatever the open mode is. A task, with
+ * for it, and buf must stay until it has. The open mode applies to attribute
+ * data as well as ordinary data. A task, with
  * interrupts and dispatch enabled, may call it.
  *
  * @param dd The device descriptor.
@@ -613,9 +614,8 @@ ID tk_rea_dev(ID dd, W start, void *buf, SZ size, TMO tmout) {
  *
  * As tk_rea_dev(). A driver without TDA_DEV_D gets the start number as a W, and
  * a start_d that does not fit is E_PAR; a driver without TDA_TMO_U gets the
- * limit rounded up to whole ms (at most INT_MAX ms). The start numbers of the
- * attribute data that the open mode does not apply to are the same as for
- * tk_rea_dev().
+ * limit rounded up to whole ms (at most INT_MAX ms). The open mode applies to
+ * all start numbers.
  *
  * @param dd The device descriptor.
  * @param start_d The first data number, or the number of the attribute data.
@@ -990,6 +990,7 @@ INT tk_sus_dev(UINT mode) {
       --tkmc_dissus_count;
     }
   }
+  INT count = (INT)tkmc_dissus_count;
   EI(intsts);
 
   if (suspend) {
@@ -1003,8 +1004,11 @@ INT tk_sus_dev(UINT mode) {
     send_event_to_all(TDV_RESUME, TRUE, caller);
     send_event_to_all(TDV_RESUME, FALSE, caller);
     tk_evt_ssy(0, TSEVT_RESUME_DONE, 0);
+    DI(intsts);
+    count = (INT)tkmc_dissus_count;
+    EI(intsts);
   }
-  return (INT)tkmc_dissus_count;
+  return count;
 }
 
 /**

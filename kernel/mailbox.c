@@ -314,23 +314,7 @@ ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg) {
   return E_OK; // Success.
 }
 
-/**
- * @brief Receive a message from a mailbox.
- *
- * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
- *
- * Returns E_CTX if there is no current task, execution is in an ISR, or
- * interrupts are disabled (see tk_slp_tsk()). The context check comes before
- * the mailbox is looked at, so even a queued message is refused; nothing is
- * changed and *ppk_msg is not written.
- *
- * Returns E_DISWAI if the caller disabled TTW_MBX with tk_dis_wai() and the
- * mailbox was not made with TA_NODISWAI. That check follows E_NOEXS and comes
- * before the message is looked at: even a queued message and a poll are
- * refused, and nothing is changed. A wait that tk_dis_wai() ends returns
- * E_DISWAI too.
- */
-ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
+static ER rcv_mbx_ticks(ID mbxid, T_MSG **ppk_msg, D tmout) {
   if (!tkmc_id_in_range(mbxid, CFN_MAX_MBXID)) {
     return E_ID;
   }
@@ -401,6 +385,26 @@ ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
 }
 
 /**
+ * @brief Receive a message from a mailbox.
+ *
+ * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
+ *
+ * Returns E_CTX if there is no current task, execution is in an ISR, or
+ * interrupts are disabled (see tk_slp_tsk()). The context check comes before
+ * the mailbox is looked at, so even a queued message is refused; nothing is
+ * changed and *ppk_msg is not written.
+ *
+ * Returns E_DISWAI if the caller disabled TTW_MBX with tk_dis_wai() and the
+ * mailbox was not made with TA_NODISWAI. That check follows E_NOEXS and comes
+ * before the message is looked at: even a queued message and a poll are
+ * refused, and nothing is changed. A wait that tk_dis_wai() ends returns
+ * E_DISWAI too.
+ */
+ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout) {
+  return rcv_mbx_ticks(mbxid, ppk_msg, tkmc_timeout_ticks(tmout));
+}
+
+/**
  * @brief Refer to the state of a mailbox.
  *
  * Writes into pk_rmbx: exinf as created, wtsk (the task at the head of the wait
@@ -440,9 +444,9 @@ ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx) {
 }
 
 /** @brief tk_rcv_mbx() with a time limit in microseconds; see
- * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_rcv_mbx_u(ID mbxid, T_MSG **ppk_msg, TMO_U tmout_u) {
-  return tk_rcv_mbx(mbxid, ppk_msg, tkmc_tmo_u_to_ms(tmout_u));
+  return rcv_mbx_ticks(mbxid, ppk_msg, tkmc_timeout_ticks_u(tmout_u));
 }
 
 // Refers to the mailbox IDs in use, in ascending order. See
