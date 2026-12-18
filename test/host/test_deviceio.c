@@ -25,6 +25,8 @@ static int s_exinf;
 
 // What the driver saw and what it is to answer.
 static struct {
+  BOOL reopen;
+  ID nested_dd;
   INT opens;
   ID open_devid;
   UINT open_omode;
@@ -75,6 +77,10 @@ static ER open_function(ID devid, UINT omode, void *exinf) {
   m.open_exinf = exinf;
   m.open_interrupts_enabled = host_interrupts_enabled();
   m.open_qtskcnt = tkmc_tcbs[0].qtskcnt;
+  if (m.reopen) {
+    m.reopen = FALSE;
+    m.nested_dd = tk_opn_dev((const UB *)"hda", TD_READ);
+  }
   return m.open_result;
 }
 
@@ -83,6 +89,10 @@ static ER close_function(ID devid, UINT option, void *exinf) {
   m.closes += 1;
   m.close_devid = devid;
   m.close_option = option;
+  if (m.reopen) {
+    m.reopen = FALSE;
+    m.nested_dd = tk_opn_dev((const UB *)"hda", TD_READ);
+  }
   return m.close_result;
 }
 
@@ -639,15 +649,29 @@ static void test_a_mode_that_does_not_allow_the_direction_is_e_oacv(void) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(writer, 0));
 }
 
-// The numbers -0x10000 and below name attribute data, which a descriptor opened
-// for reading only can write, and one opened for writing only can read.
-static void test_attribute_data_is_not_subject_to_the_open_mode(void) {
+static void test_an_open_cannot_race_driver_setup_or_teardown(void) {
+  start();
+  m.reopen = TRUE;
+  m.open_result = E_IO;
+  TEST_ASSERT_EQUAL_INT(E_IO, tk_opn_dev((const UB *)"hda", TD_READ));
+  TEST_ASSERT_EQUAL_INT(E_BUSY, m.nested_dd);
+  m.open_result = E_OK;
+  const ID dd = open_ok("hda", TD_READ);
+  m.reopen = TRUE;
+  m.nested_dd = 0;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+  TEST_ASSERT_EQUAL_INT(E_BUSY, m.nested_dd);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(open_ok("hda", TD_READ), 0));
+  TEST_ASSERT_EQUAL_INT(3, m.opens);
+}
+
+static void test_the_open_mode_applies_to_attribute_data(void) {
   start();
   const ID reader = open_ok("hda", TD_READ);
   const ID writer = open_ok("hda", TD_WRITE);
   char buffer[4];
-  TEST_ASSERT_GREATER_THAN(0, tk_wri_dev(reader, -0x10000, buffer, 1, 0));
-  TEST_ASSERT_GREATER_THAN(0, tk_rea_dev(writer, -0x7fffffff, buffer, 1, 0));
+  TEST_ASSERT_EQUAL_INT(E_OACV, tk_wri_dev(reader, -0x10000, buffer, 1, 0));
+  TEST_ASSERT_EQUAL_INT(E_OACV, tk_rea_dev(writer, -0x7fffffff, buffer, 1, 0));
   TEST_ASSERT_EQUAL_INT(E_OACV, tk_wri_dev(reader, -0xffff, buffer, 1, 0));
   TEST_ASSERT_EQUAL_INT(E_OACV, tk_wri_dev(reader, 0x7fffffff, buffer, 1, 0));
   TEST_ASSERT_EQUAL_INT(E_OACV,
@@ -1499,7 +1523,8 @@ void run_deviceio_tests(void) {
   RUN_TEST(
       test_a_driver_that_counts_in_microseconds_gets_the_time_limit_in_microseconds);
   RUN_TEST(test_a_mode_that_does_not_allow_the_direction_is_e_oacv);
-  RUN_TEST(test_attribute_data_is_not_subject_to_the_open_mode);
+  RUN_TEST(test_an_open_cannot_race_driver_setup_or_teardown);
+  RUN_TEST(test_the_open_mode_applies_to_attribute_data);
   RUN_TEST(test_the_start_function_error_is_returned_and_no_request_is_kept);
   RUN_TEST(test_a_driver_without_a_start_function_is_e_nospt);
   RUN_TEST(test_requests_are_limited_to_cfn_max_reqdev_and_then_e_limit);
