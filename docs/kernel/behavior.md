@@ -1741,10 +1741,8 @@ or a microsecond time limit are not provided yet.
   function that is NULL is skipped, except that a driver with no start function
   makes `tk_rea_dev()` and `tk_wri_dev()` `E_NOSPT`, one with no wait function
   makes `tk_wai_dev()` `E_NOSPT`, and one with no event function makes
-  `tk_evt_dev()` `E_NOSPT`. A unit counts as open from the start of its first
-  open, so a second open that comes while the open function runs does not call
-  it, and an open that comes while the close function of the last close runs
-  calls the open function at once; the reference implementation does the same.
+  `tk_evt_dev()` `E_NOSPT`. An open of the same unit during descriptor setup
+  or retirement returns `E_BUSY`. The caller can retry after the driver returns.
   An error of the open function frees the descriptor and is the result of
   `tk_opn_dev()`; an error of the close function is the result of
   `tk_cls_dev()`, and the descriptor is free in both cases. With `TDA_TMO_U` the
@@ -1760,12 +1758,9 @@ or a microsecond time limit are not provided yet.
   `T_DEVREQ` with `devid`, `cmd`, `start`, `size` and `buf`; `exinf` of the
   packet is the driver's and starts at NULL. The packets of one descriptor are
   in the order they were started. The start numbers below 0 name
-  attribute data. The numbers from `-0x7fffffff` to `-0x10000` may be read and
-  written with every open mode, as in the reference implementation (the
-  specification gives no such exception, see the
-  [differences](spec-conformance-review.md#differences)); for every other number,
-  the common attributes `-1` to `-99` included, reading needs `TD_READ` or
-  `TD_UPDATE` and writing needs `TD_WRITE` or `TD_UPDATE` (`E_OACV`). An error of the start function frees the
+  attribute data. For every start number, reading needs `TD_READ` or
+  `TD_UPDATE` and writing needs `TD_WRITE` or `TD_UPDATE` (`E_OACV`).
+  An error of the start function frees the
   request and is the result of the call.
 - **Waiting.** `tk_wai_dev(dd, reqid, ...)` calls the wait function with that
   one request. With `reqid` 0 it passes the requests of `dd` that the driver

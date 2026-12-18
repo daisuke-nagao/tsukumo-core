@@ -503,12 +503,6 @@ function is called, by `tk_evt_ssy`. See
 [kernel behavior](behavior.md#power-saving) and
 [the power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html).
 
-The specification says that a task is not to use a descriptor opened with
-`TD_READ` for a write, and the reverse. The kernel follows the reference
-implementation, which skips that check for the start numbers `-0x7fffffff` to
-`-0x10000` (attribute data of the device or the driver), so a task can read and
-write them with every open mode. See [kernel behavior](behavior.md#device-io).
-
 The specification says that a task exception ends the requests of the task that
 a device driver has in progress. The kernel never calls the `breakfn` of a
 subsystem (see the difference above), and the device I/O calls do not call the
