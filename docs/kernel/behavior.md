@@ -320,7 +320,7 @@ The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 (`E_QOVR`). A refusal changes nothing. `E_OBJ` is for:
 
 - `tk_can_wup`: a dormant task.
-- `tk_sus_tsk`: a dormant task and the calling task.
+- `tk_sus_tsk`: a dormant task, the calling task and the idle task.
 - `tk_rsm_tsk` and `tk_frsm_tsk`: a task that is not suspended, which includes
   the calling task, a dormant task, a ready task and a task that waits and is
   not suspended.
@@ -592,8 +592,9 @@ dormant:
 
 Both calls check, in this order, the ID (`E_ID`), the context (`E_CTX`),
 whether the task exists (`E_NOEXS`) and its state (`E_OBJ`): `tk_del_tsk`
-refuses a task that is not dormant, and `tk_ter_tsk` a dormant task and the
-calling task. `TSK_SELF` is not accepted: from a task it is `E_OBJ`, and from an
+refuses a task that is not dormant. `tk_ter_tsk` refuses a dormant task, the
+calling task and the idle task, which must stay ready when all other tasks wait.
+`TSK_SELF` is not accepted: from a task it is `E_OBJ`, and from an
 ISR or before the first task it is `E_ID` (see
 [TSK_SELF](API_Support_Status.md#tsk_self)). A refusal changes nothing. Neither
 call waits, so a task with interrupts disabled may call them, and they leave the
