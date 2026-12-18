@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-164 provided APIs against the official
+169 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 55 | 75 |
-| Total | 164 | 236 |
+| μT-Kernel/SM | 60 | 75 |
+| Total | 169 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -270,18 +270,18 @@ when reserved-attribute checking is enabled.
 * [x] `tk_opn_dev` - Open device
 * [x] `tk_oref_dev` - Get device information
 * [x] `tk_rea_dev` - Start reading device
-* [ ] `tk_rea_dev_du` - Start reading device (64-bit microsecond unit)
+* [x] `tk_rea_dev_du` - Start reading device (64-bit microsecond unit)
 * [x] `tk_ref_dev` - Get device information
 * [x] `tk_ref_idv` - Get initial device information
 * [x] `tk_srea_dev` - Synchronous read device
-* [ ] `tk_srea_dev_d` - Synchronous read device (64-bit)
+* [x] `tk_srea_dev_d` - Synchronous read device (64-bit)
 * [x] `tk_sus_dev` - Suspend device
 * [x] `tk_swri_dev` - Synchronous write device
-* [ ] `tk_swri_dev_d` - Synchronous write device (64-bit)
+* [x] `tk_swri_dev_d` - Synchronous write device (64-bit)
 * [x] `tk_wai_dev` - Wait for device request completion
-* [ ] `tk_wai_dev_u` - Wait for device request completion (microsecond unit)
+* [x] `tk_wai_dev_u` - Wait for device request completion (microsecond unit)
 * [x] `tk_wri_dev` - Start writing device
-* [ ] `tk_wri_dev_du` - Start writing device (64-bit microsecond unit)
+* [x] `tk_wri_dev_du` - Start writing device (64-bit microsecond unit)
 * [x] `Unlock` - Unlock fast lock
 * [ ] `waitfn` - Wait for completion function
 * [x] `WaitNsec` - Micro wait (nanoseconds)

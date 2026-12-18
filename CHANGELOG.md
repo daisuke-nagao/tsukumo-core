@@ -23,7 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requests, and give `TMaxOpnDev` and `TMaxReqDev` a value in `tk_get_cfn`. A driver function runs in the calling task
   as its quasi-task part, `tk_cls_dev` aborts the tasks that are in the driver and waits until they have left, and a
   delete of a device that has an open descriptor is `E_BUSY`. A task exception does not end the requests of a task.
-  The calls with a 64-bit start number or a microsecond time limit are not provided yet. See
+  See [device I/O](docs/kernel/behavior.md#device-io)
+- Add the device I/O calls with a 64-bit start number or a time limit in microseconds: `tk_rea_dev_du`, `tk_wri_dev_du`,
+  `tk_srea_dev_d`, `tk_swri_dev_d` and `tk_wai_dev_u`, and declare `TK_SUPPORT_LARGEDEV` true, so `tk_def_dev` accepts
+  `TDA_DEV_D` and the driver functions of such a device get `T_DEVREQ_D`. A driver without `TDA_DEV_D` gets a start
+  number that fits a W (`E_PAR` otherwise), and one without `TDA_TMO_U` gets the limit in whole ms, rounded up. An
+  update that adds or removes `TDA_DEV_D` while the device is open is `E_BUSY`. See
   [device I/O](docs/kernel/behavior.md#device-io)
 - Add the system memory allocation calls `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`, and declare `TK_SUPPORT_MEMLIB`
   true. The memory is one area of `TKM_KMALLOC_SIZE` bytes (8192 by default) that a variable-size memory pool manages,
