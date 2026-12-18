@@ -36,14 +36,16 @@ static void test_each_name_reports_the_limit_of_its_own_object(void) {
   TEST_ASSERT_EQUAL_INT(CFN_MAX_SSYID, number("TMaxSsyId"));
   TEST_ASSERT_EQUAL_INT(CFN_MAX_SSYPRI, number("TMaxSsyPri"));
   TEST_ASSERT_EQUAL_INT(CFN_MAX_REGDEV, number("TMaxRegDev"));
+  TEST_ASSERT_EQUAL_INT(CFN_MAX_OPNDEV, number("TMaxOpnDev"));
+  TEST_ASSERT_EQUAL_INT(CFN_MAX_REQDEV, number("TMaxReqDev"));
 }
 
-// The thirteen limits of this build differ, so the check above is not vacuous.
+// The fifteen limits of this build differ, so the check above is not vacuous.
 static void test_the_limits_of_this_build_are_all_different(void) {
   static char *const names[] = {
-      "TMaxTskId", "TMaxSemId",  "TMaxFlgId", "TMaxMbxId", "TMaxMtxId",
-      "TMaxMbfId", "TMaxMpfId",  "TMaxMplId", "TMaxCycId", "TMaxAlmId",
-      "TMaxSsyId", "TMaxSsyPri", "TMaxRegDev"};
+      "TMaxTskId", "TMaxSemId",  "TMaxFlgId",  "TMaxMbxId",  "TMaxMtxId",
+      "TMaxMbfId", "TMaxMpfId",  "TMaxMplId",  "TMaxCycId",  "TMaxAlmId",
+      "TMaxSsyId", "TMaxSsyPri", "TMaxRegDev", "TMaxOpnDev", "TMaxReqDev"};
   enum { COUNT = sizeof names / sizeof names[0] };
   for (UINT i = 0; i < COUNT; ++i) {
     for (UINT j = i + 1; j < COUNT; ++j) {

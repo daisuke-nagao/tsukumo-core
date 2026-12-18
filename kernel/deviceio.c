@@ -1,0 +1,914 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <sys/interrupt.h>
+#include <tk/tkernel.h>
+
+#include "context.h"
+#include "device.h"
+#include "dispatch.h"
+#include "list.h"
+#include "task.h"
+
+REQCB tkmc_reqcbs[CFN_MAX_REQDEV];
+
+// The number of tk_sus_dev(TD_DISSUS) calls that no TD_ENASUS undid.
+// TD_SUSPEND is refused while it is not 0.
+UINT tkmc_dissus_count;
+
+// A limit above the 255 that the specification asks for, as for
+// TPW_DISLOWPOW.
+enum { DISSUS_MAX = 0xffff };
+
+typedef ER (*OPEN_FN)(ID devid, UINT omode, void *exinf);
+typedef ER (*CLOSE_FN)(ID devid, UINT option, void *exinf);
+typedef ER (*EXEC_FN)(T_DEVREQ *devreq, TMO tmout, void *exinf);
+typedef ER (*EXEC_FN_U)(T_DEVREQ *devreq, TMO_U tmout_u, void *exinf);
+typedef INT (*WAIT_FN)(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf);
+typedef INT (*WAIT_FN_U)(T_DEVREQ *devreq, INT nreq, TMO_U tmout_u,
+                         void *exinf);
+typedef ER (*ABORT_FN)(ID tskid, T_DEVREQ *devreq, INT nreq, void *exinf);
+typedef INT (*EVENT_FN)(INT evttyp, void *evtinf, void *exinf);
+
+// The devid of a device that is open: the physical device ID plus the unit.
+static ID devid_of(const DEVCB *devcb, INT unitno) {
+  return (ID)(((devcb - tkmc_devcbs + 1) << 8) + unitno);
+}
+
+static ID dd_of(const OPNCB *opncb) { return (ID)(opncb - tkmc_opncbs + 1); }
+
+static ID reqid_of(const REQCB *reqcb) { return (ID)(reqcb - tkmc_reqcbs + 1); }
+
+// The request that a packet belongs to.
+static REQCB *reqcb_of(T_DEVREQ *devreq) {
+  return tkmc_container_of(devreq, REQCB, req);
+}
+
+// A driver function runs as the quasi-task part of the calling task, as an
+// event function of a subsystem does (see tk_evt_ssy()).
+static void enter_driver(TCB *caller) {
+  UINT intsts = 0;
+  DI(intsts);
+  ++caller->qtskcnt;
+  EI(intsts);
+}
+
+static void leave_driver(TCB *caller) {
+  UINT intsts = 0;
+  DI(intsts);
+  if (--caller->qtskcnt == 0 && caller->pendtex != 0) {
+    dispatch();
+  }
+  EI(intsts);
+}
+
+static TMO_U microseconds(TMO tmout) {
+  return tmout == TMO_FEVR ? TMO_FEVR : (TMO_U)tmout * 1000;
+}
+
+static ER call_exec(const T_DDEV *ddev, T_DEVREQ *devreq, TMO tmout) {
+  return (ddev->drvatr & TDA_TMO_U) != 0
+             ? ((EXEC_FN_U)ddev->execfn)(devreq, microseconds(tmout),
+                                         ddev->exinf)
+             : ((EXEC_FN)ddev->execfn)(devreq, tmout, ddev->exinf);
+}
+
+static INT call_wait(const T_DDEV *ddev, T_DEVREQ *devreq, INT nreq,
+                     TMO tmout) {
+  return (ddev->drvatr & TDA_TMO_U) != 0
+             ? ((WAIT_FN_U)ddev->waitfn)(devreq, nreq, microseconds(tmout),
+                                         ddev->exinf)
+             : ((WAIT_FN)ddev->waitfn)(devreq, nreq, tmout, ddev->exinf);
+}
+
+// Whether the caller may call the I/O calls: a task, with interrupts and
+// dispatch enabled. intsts is the interrupt state at entry.
+static BOOL may_call(UINT intsts) { return tkmc_can_block(intsts); }
+
+// Whether the device has another open descriptor for the same unit. The
+// descriptors that are out of the list (RETIRED) and the one of the caller
+// (`self`) do not count. Called with interrupts disabled.
+static BOOL is_open_elsewhere(const DEVCB *devcb, INT unitno,
+                              const OPNCB *self) {
+  for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
+    const OPNCB *opncb = &tkmc_opncbs[i];
+    if (opncb != self && opncb->state != TKMC_OPN_FREE &&
+        opncb->state != TKMC_OPN_RETIRED && opncb->devcb == devcb &&
+        opncb->unitno == unitno) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+// E_BUSY if the modes of the descriptors that are open now (those of the unit,
+// of the physical device and of every subunit when the physical device is
+// opened) forbid omode, as the table of tk_opn_dev() says. Called with
+// interrupts disabled.
+static ER check_open_mode(const DEVCB *devcb, INT unitno, UINT omode) {
+  INT readers = 0;
+  INT writers = 0;
+  INT rexcl = 0;
+  INT wexcl = 0;
+  for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
+    const OPNCB *opncb = &tkmc_opncbs[i];
+    if (opncb->state == TKMC_OPN_FREE || opncb->state == TKMC_OPN_RETIRED ||
+        opncb->devcb != devcb) {
+      continue;
+    }
+    if (unitno == 0 || opncb->unitno == 0 || opncb->unitno == unitno) {
+      readers += (opncb->omode & TD_READ) != 0;
+      writers += (opncb->omode & TD_WRITE) != 0;
+      rexcl += (opncb->omode & (TD_EXCL | TD_REXCL)) != 0;
+      wexcl += (opncb->omode & (TD_EXCL | TD_WEXCL)) != 0;
+    }
+  }
+  if (((omode & (TD_EXCL | TD_REXCL)) != 0 && readers > 0) ||
+      ((omode & (TD_EXCL | TD_WEXCL)) != 0 && writers > 0) ||
+      ((omode & TD_READ) != 0 && rexcl > 0) ||
+      ((omode & TD_WRITE) != 0 && wexcl > 0)) {
+    return E_BUSY;
+  }
+  return E_OK;
+}
+
+// Splits a device name into the physical name and the unit: the letters, then
+// the number n of a subunit, which makes the unit n + 1. FALSE for a name that
+// no registration can have: no letters, more than L_DEVNM of them, or anything
+// but up to three digits after them.
+static BOOL split_name(const UB *devnm, UB *physical, INT *unitno) {
+  UINT n = 0;
+  while (devnm[n] != '\0' && (devnm[n] < '0' || devnm[n] > '9')) {
+    if (n == L_DEVNM) {
+      return FALSE;
+    }
+    physical[n] = devnm[n];
+    ++n;
+  }
+  physical[n] = '\0';
+  if (n == 0) {
+    return FALSE;
+  }
+  INT unit = 0;
+  UINT digits = 0;
+  for (; devnm[n] != '\0'; ++n, ++digits) {
+    if (devnm[n] < '0' || devnm[n] > '9' || digits == 3) {
+      return FALSE;
+    }
+    unit = unit * 10 + (devnm[n] - '0');
+  }
+  *unitno = digits > 0 ? unit + 1 : 0;
+  return TRUE;
+}
+
+/**
+ * @brief Open a device.
+ *
+ * devnm is the physical name of a registered device, or a logical name: the
+ * physical name followed by the number of a subunit. The call checks that the
+ * open modes allow the descriptor (the table in the specification), takes one
+ * of the CFN_MAX_OPNDEV entries and one semaphore of the system that
+ * tk_cls_dev() waits on, and calls the open function of the driver in the
+ * caller as a quasi-task part. A device that is open already calls it again
+ * only with TDA_OPENREQ. A task, with interrupts and dispatch enabled, may call
+ * it.
+ *
+ * @param devnm The device name.
+ * @param omode TD_READ, TD_WRITE or TD_UPDATE, and TD_EXCL, TD_WEXCL or
+ *        TD_REXCL.
+ * @return The device descriptor, 1 or more; E_PAR for a NULL name and for an
+ *         omode without TD_UPDATE bits; E_CTX in an ISR, with interrupts or
+ *         dispatch disabled and before the first task; E_NOEXS for a name that
+ *         is not registered or whose subunit does not exist; E_BUSY if the open
+ *         modes forbid it; E_LIMIT if no descriptor or no semaphore is left;
+ *         the error of the open function. The checks run in this order. A
+ *         refusal opens nothing, and the error of the open function frees the
+ *         descriptor again.
+ */
+ID tk_opn_dev(CONST UB *devnm, UINT omode) {
+  if (devnm == NULL || (omode & TD_UPDATE) == 0) {
+    return E_PAR;
+  }
+  UB physical[L_DEVNM + 1];
+  INT unitno = 0;
+  const BOOL name_ok = split_name(devnm, physical, &unitno);
+
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_call(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  DEVCB *const devcb = name_ok ? tkmc_find_devcb(physical) : NULL;
+  if (devcb == NULL || unitno > devcb->ddev.nsub) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  ER ercd = check_open_mode(devcb, unitno, omode);
+  if (ercd != E_OK) {
+    EI(intsts);
+    return ercd;
+  }
+  OPNCB *opncb = NULL;
+  for (UINT i = 0; i < CFN_MAX_OPNDEV && opncb == NULL; ++i) {
+    if (tkmc_opncbs[i].state == TKMC_OPN_FREE) {
+      opncb = &tkmc_opncbs[i];
+    }
+  }
+  if (opncb == NULL) {
+    EI(intsts);
+    return E_LIMIT;
+  }
+  const T_DDEV ddev = devcb->ddev;
+  const BOOL call_open =
+      ddev.openfn != NULL && (!is_open_elsewhere(devcb, unitno, NULL) ||
+                              (ddev.drvatr & TDA_OPENREQ) != 0);
+  *opncb = (OPNCB){.state = TKMC_OPN_OPENING,
+                   .devcb = devcb,
+                   .unitno = unitno,
+                   .omode = omode};
+  EI(intsts);
+
+  T_CSEM csem = {.exinf = NULL,
+                 .sematr = TA_TFIFO | TA_FIRST | TA_NODISWAI,
+                 .isemcnt = 0,
+                 .maxsem = 1};
+  const ID semid = tk_cre_sem(&csem);
+  if (semid < E_OK) {
+    DI(intsts);
+    *opncb = (OPNCB){0};
+    EI(intsts);
+    return E_LIMIT;
+  }
+  opncb->abort_semid = semid;
+
+  if (call_open) {
+    TCB *const caller = current;
+    enter_driver(caller);
+    ercd = ((OPEN_FN)ddev.openfn)(devid_of(devcb, unitno), omode, ddev.exinf);
+    leave_driver(caller);
+    if (ercd < E_OK) {
+      tk_del_sem(semid);
+      DI(intsts);
+      *opncb = (OPNCB){0};
+      EI(intsts);
+      return ercd;
+    }
+  }
+
+  DI(intsts);
+  opncb->state = TKMC_OPN_OPEN;
+  EI(intsts);
+  return dd_of(opncb);
+}
+
+// Called with interrupts disabled for a request of a task that has left a
+// driver function: tells the task in tk_cls_dev() that one call returned.
+static void notify_abort_done(OPNCB *opncb) {
+  if (opncb->abort_tskid > 0 && --opncb->abort_cnt == 0) {
+    tk_sig_sem(opncb->abort_semid, 1);
+  }
+}
+
+// Called with interrupts disabled. Takes the request off its open device and
+// makes it free.
+static void free_request(REQCB *reqcb) {
+  OPNCB *const opncb = reqcb->opncb;
+  REQCB *previous = NULL;
+  for (REQCB *r = opncb->first_req; r != reqcb; r = r->link) {
+    previous = r;
+  }
+  if (previous == NULL) {
+    opncb->first_req = reqcb->link;
+  } else {
+    previous->link = reqcb->link;
+  }
+  if (opncb->last_req == reqcb) {
+    opncb->last_req = previous;
+  }
+  *reqcb = (REQCB){0};
+}
+
+// Whether a task waits for the request with tk_wai_dev(dd, 0): the abort
+// function is called once for that whole wait. Called with interrupts disabled.
+static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
+  for (const T_DEVREQ *d = opncb->waireqlst; d != NULL; d = d->next) {
+    if (d == &reqcb->req) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+// Aborts what the tasks inside driver functions of the open device are doing,
+// waits for those calls to return, and then finishes the requests that the
+// driver has still to complete (a wait with the abort flag set).
+static void abort_all_requests(OPNCB *opncb, TCB *caller) {
+  UINT intsts = 0;
+  DI(intsts);
+  const T_DDEV ddev = opncb->devcb->ddev;
+  opncb->abort_tskid = caller->tskid;
+  opncb->abort_cnt = 1; // The caller itself, so that the count cannot reach 0
+                        // before the last call below.
+  if (opncb->nwaireq > 0) {
+    // A task waits for any of several requests: only its wait ends. The
+    // requests go on and keep abort as it is.
+    T_DEVREQ *const list = opncb->waireqlst;
+    const INT nreq = opncb->nwaireq;
+    const ID waiter = reqcb_of(list)->tskid;
+    ++opncb->abort_cnt;
+    EI(intsts);
+    if (ddev.abortfn != NULL) {
+      enter_driver(caller);
+      ((ABORT_FN)ddev.abortfn)(waiter, list, nreq, ddev.exinf);
+      leave_driver(caller);
+    }
+    DI(intsts);
+  }
+  for (;;) {
+    REQCB *next = NULL;
+    for (REQCB *r = opncb->first_req; r != NULL && next == NULL; r = r->link) {
+      if (r->tskid != 0 && !r->aborted && !is_in_wait_list(opncb, r)) {
+        next = r;
+      }
+    }
+    for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
+      r->req.abort = TRUE;
+    }
+    if (next == NULL) {
+      break;
+    }
+    next->aborted = TRUE;
+    ++opncb->abort_cnt;
+    const ID tskid = next->tskid;
+    EI(intsts);
+    if (ddev.abortfn != NULL) {
+      enter_driver(caller);
+      ((ABORT_FN)ddev.abortfn)(tskid, &next->req, 1, ddev.exinf);
+      leave_driver(caller);
+    }
+    DI(intsts);
+  }
+  const BOOL wait = --opncb->abort_cnt > 0;
+  EI(intsts);
+  if (wait) {
+    tk_wai_sem(opncb->abort_semid, 1, TMO_FEVR);
+  }
+
+  // Requests that the driver accepted and the application never waited for:
+  // wait for each to end, with the abort flag set, and free it.
+  DI(intsts);
+  opncb->abort_tskid = 0;
+  while (opncb->first_req != NULL) {
+    REQCB *const reqcb = opncb->first_req;
+    if (!reqcb->done && ddev.waitfn != NULL) {
+      reqcb->req.abort = TRUE;
+      EI(intsts);
+      enter_driver(caller);
+      call_wait(&ddev, &reqcb->req, 1, TMO_FEVR);
+      leave_driver(caller);
+      DI(intsts);
+    }
+    free_request(reqcb);
+  }
+  EI(intsts);
+}
+
+/**
+ * @brief Close a device.
+ *
+ * Aborts the requests of the descriptor that are in a driver function (the
+ * abort function of the driver, and the abort flag of every request), waits
+ * for those driver functions to return, waits for the requests that the driver
+ * accepted to end, calls the close function of the driver in the caller as a
+ * quasi-task part, and frees the descriptor. The close function is called for
+ * the last descriptor of the unit only, or for every one with TDA_OPENREQ, and
+ * TD_EJECT reaches it only for the last. A task, with interrupts and dispatch
+ * enabled, may call it.
+ *
+ * @param dd The device descriptor.
+ * @param option TD_EJECT or 0.
+ * @return E_OK or the error of the close function; E_ID for a descriptor that
+ *         is out of range or not open; E_CTX in an ISR, with interrupts or
+ *         dispatch disabled and before the first task. The checks run in this
+ *         order. A refusal changes nothing.
+ */
+ER tk_cls_dev(ID dd, UINT option) {
+  if (dd < 1 || dd > CFN_MAX_OPNDEV) {
+    return E_ID;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_call(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  OPNCB *const opncb = &tkmc_opncbs[dd - 1];
+  if (opncb->state != TKMC_OPN_OPEN) {
+    EI(intsts);
+    return E_ID;
+  }
+  opncb->state = TKMC_OPN_CLOSING;
+  EI(intsts);
+
+  TCB *const caller = current;
+  abort_all_requests(opncb, caller);
+
+  DI(intsts);
+  const DEVCB *const devcb = opncb->devcb;
+  const INT unitno = opncb->unitno;
+  const T_DDEV ddev = devcb->ddev;
+  const ID devid = devid_of(devcb, unitno);
+  const ID semid = opncb->abort_semid;
+  opncb->state = TKMC_OPN_RETIRED;
+  CLOSE_FN closefn = (CLOSE_FN)ddev.closefn;
+  if (is_open_elsewhere(devcb, unitno, opncb)) {
+    option &= ~TD_EJECT;
+    if ((ddev.drvatr & TDA_OPENREQ) == 0) {
+      closefn = NULL;
+    }
+  }
+  EI(intsts);
+
+  tk_del_sem(semid);
+  ER ercd = E_OK;
+  if (closefn != NULL) {
+    enter_driver(caller);
+    ercd = closefn(devid, option, ddev.exinf);
+    leave_driver(caller);
+  }
+  DI(intsts);
+  *opncb = (OPNCB){0};
+  EI(intsts);
+  return ercd;
+}
+
+// The numbers of the attribute data are -0x10000 and below; the open mode does
+// not apply to them.
+static BOOL is_attribute_data(W start) {
+  return start <= -0x00010000 && start >= -0x7fffffff;
+}
+
+static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
+                        INT cmd) {
+  if (dd < 1 || dd > CFN_MAX_OPNDEV) {
+    return E_ID;
+  }
+  if (tmout < TMO_FEVR) {
+    return E_PAR;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_call(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  OPNCB *const opncb = &tkmc_opncbs[dd - 1];
+  if (opncb->state != TKMC_OPN_OPEN) {
+    EI(intsts);
+    return E_ID;
+  }
+  const UINT mode = is_attribute_data(start) ? 0
+                    : cmd == TDC_READ        ? TD_READ
+                                             : TD_WRITE;
+  if (mode != 0 && (opncb->omode & mode) == 0) {
+    EI(intsts);
+    return E_OACV;
+  }
+  const T_DDEV ddev = opncb->devcb->ddev;
+  if (ddev.execfn == NULL) {
+    EI(intsts);
+    return E_NOSPT;
+  }
+  REQCB *reqcb = NULL;
+  for (UINT i = 0; i < CFN_MAX_REQDEV && reqcb == NULL; ++i) {
+    if (tkmc_reqcbs[i].opncb == NULL) {
+      reqcb = &tkmc_reqcbs[i];
+    }
+  }
+  if (reqcb == NULL) {
+    EI(intsts);
+    return E_LIMIT;
+  }
+  TCB *const caller = current;
+  *reqcb = (REQCB){.opncb = opncb, .tskid = caller->tskid};
+  reqcb->req = (T_DEVREQ){.devid = devid_of(opncb->devcb, opncb->unitno),
+                          .cmd = cmd,
+                          .start = start,
+                          .size = size,
+                          .buf = buf};
+  if (opncb->last_req == NULL) {
+    opncb->first_req = reqcb;
+  } else {
+    opncb->last_req->link = reqcb;
+  }
+  opncb->last_req = reqcb;
+  EI(intsts);
+
+  enter_driver(caller);
+  const ER ercd = call_exec(&ddev, &reqcb->req, tmout);
+  leave_driver(caller);
+
+  DI(intsts);
+  reqcb->tskid = 0;
+  const ID reqid = reqid_of(reqcb);
+  if (ercd < E_OK) {
+    // The driver did not take the request.
+    if (opncb->state == TKMC_OPN_OPEN) {
+      free_request(reqcb);
+    } else {
+      reqcb->done = TRUE;
+    }
+  }
+  notify_abort_done(opncb);
+  EI(intsts);
+  return ercd < E_OK ? ercd : reqid;
+}
+
+/**
+ * @brief Start reading from a device.
+ *
+ * Starts the request with the start function of the driver, in the caller as a
+ * quasi-task part, and returns without waiting for the end: tk_wai_dev() waits
+ * for it, and buf must stay until it has. Attribute data (start of -0x10000
+ * and below) can be read whatever the open mode is. A task, with interrupts and
+ * dispatch enabled, may call it.
+ *
+ * @param dd The device descriptor.
+ * @param start The first data number, or the number of the attribute data.
+ * @param buf Where the data goes.
+ * @param size The size, in the unit of the device.
+ * @param tmout The time in ms that the driver may wait to accept the request,
+ *        TMO_POL or TMO_FEVR.
+ * @return The request ID, 1 or more; E_ID for a descriptor that is out of range
+ *         or not open; E_PAR for a tmout below TMO_FEVR; E_CTX in an ISR, with
+ *         interrupts or dispatch disabled and before the first task; E_OACV if
+ *         the open mode does not allow reading; E_NOSPT if the driver has no
+ *         start function; E_LIMIT if CFN_MAX_REQDEV requests are in use; the
+ *         error of the start function. The checks run in this order. An error
+ *         frees the request again.
+ */
+ID tk_rea_dev(ID dd, W start, void *buf, SZ size, TMO tmout) {
+  return start_request(dd, start, buf, size, tmout, TDC_READ);
+}
+
+/**
+ * @brief Start writing to a device.
+ *
+ * As tk_rea_dev(), for writing: the open mode must allow it.
+ *
+ * @param dd The device descriptor.
+ * @param start The first data number, or the number of the attribute data.
+ * @param buf The data.
+ * @param size The size, in the unit of the device.
+ * @param tmout The time in ms that the driver may wait to accept the request.
+ * @return The request ID; the errors of tk_rea_dev().
+ */
+ID tk_wri_dev(ID dd, W start, CONST void *buf, SZ size, TMO tmout) {
+  return start_request(dd, start, (void *)buf, size, tmout, TDC_WRITE);
+}
+
+/**
+ * @brief Wait for the end of a request that tk_rea_dev() or tk_wri_dev()
+ * started.
+ *
+ * Calls the wait function of the driver in the caller as a quasi-task part.
+ * With reqid 0 it waits for any request of dd that the driver has accepted
+ * (those that a task is still starting do not count). The size and the error
+ * of the request go to asize and ioer, and the request ends; with an error as
+ * the return value (a time out, an abort) they are not written and the request
+ * goes on. Two tasks cannot wait for the same request, and a task cannot wait
+ * for any request while another waits for one.
+ *
+ * @param dd The device descriptor.
+ * @param reqid The request ID, or 0 for any request of dd.
+ * @param asize Where the size of the request goes.
+ * @param ioer Where the error of the request goes.
+ * @param tmout The time in ms to wait, TMO_POL or TMO_FEVR.
+ * @return The ID of the request that ended; E_ID for a descriptor or a request
+ *         that is out of range, not open or not of dd; E_PAR for a NULL asize
+ *         or ioer and for a tmout below TMO_FEVR; E_CTX in an ISR, with
+ *         interrupts or dispatch disabled and before the first task; E_OBJ if
+ *         another task waits for the request; E_NOEXS if reqid is 0 and no
+ *         request is there to wait for; E_NOSPT if the driver has no wait
+ *         function; the error of the wait function (E_TMOUT, E_ABORT).
+ */
+ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
+  if (dd < 1 || dd > CFN_MAX_OPNDEV || reqid < 0 || reqid > CFN_MAX_REQDEV) {
+    return E_ID;
+  }
+  if (asize == NULL || ioer == NULL || tmout < TMO_FEVR) {
+    return E_PAR;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_call(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  OPNCB *const opncb = &tkmc_opncbs[dd - 1];
+  if (opncb->state != TKMC_OPN_OPEN) {
+    EI(intsts);
+    return E_ID;
+  }
+  const T_DDEV ddev = opncb->devcb->ddev;
+  TCB *const caller = current;
+  T_DEVREQ *list = NULL;
+  INT nreq = 0;
+  if (reqid == 0) {
+    if (opncb->nwaireq > 0 || opncb->waitone > 0) {
+      EI(intsts);
+      return E_OBJ;
+    }
+    REQCB *last = NULL;
+    for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
+      if (r->tskid != 0 || r->done) {
+        continue;
+      }
+      if (last == NULL) {
+        list = &r->req;
+      } else {
+        last->req.next = &r->req;
+      }
+      last = r;
+      ++nreq;
+    }
+    if (nreq == 0) {
+      EI(intsts);
+      return E_NOEXS;
+    }
+    last->req.next = NULL;
+  } else {
+    REQCB *const r = &tkmc_reqcbs[reqid - 1];
+    if (r->opncb != opncb) {
+      EI(intsts);
+      return E_ID;
+    }
+    if (opncb->nwaireq > 0 || r->tskid != 0) {
+      EI(intsts);
+      return E_OBJ;
+    }
+    r->req.next = NULL;
+    list = &r->req;
+    nreq = 1;
+  }
+  if (ddev.waitfn == NULL) {
+    EI(intsts);
+    return E_NOSPT;
+  }
+  for (T_DEVREQ *d = list; d != NULL; d = d->next) {
+    reqcb_of(d)->tskid = caller->tskid;
+  }
+  if (reqid == 0) {
+    opncb->waireqlst = list;
+    opncb->nwaireq = nreq;
+  } else {
+    ++opncb->waitone;
+  }
+  EI(intsts);
+
+  enter_driver(caller);
+  const INT creqno = call_wait(&ddev, list, nreq, tmout);
+  leave_driver(caller);
+
+  DI(intsts);
+  ER ercd = E_OK;
+  if (creqno < E_OK) {
+    ercd = creqno;
+  } else if (creqno >= nreq) {
+    ercd = E_SYS;
+  }
+  if (reqid == 0) {
+    opncb->nwaireq = 0;
+    opncb->waireqlst = NULL;
+  } else {
+    --opncb->waitone;
+  }
+  REQCB *completed = NULL;
+  INT index = 0;
+  for (T_DEVREQ *d = list; d != NULL; d = d->next, ++index) {
+    REQCB *const r = reqcb_of(d);
+    if (index == creqno && ercd == E_OK) {
+      completed = r;
+      *asize = d->asize;
+      *ioer = d->error;
+    }
+    r->tskid = 0;
+  }
+  const ID done_reqid = completed != NULL ? reqid_of(completed) : 0;
+  if (completed != NULL) {
+    if (opncb->state == TKMC_OPN_OPEN) {
+      free_request(completed);
+    } else {
+      completed->done = TRUE;
+    }
+  }
+  notify_abort_done(opncb);
+  EI(intsts);
+  return ercd < E_OK ? ercd : done_reqid;
+}
+
+/**
+ * @brief Read from a device and wait for the end.
+ *
+ * tk_rea_dev() with TMO_FEVR, then tk_wai_dev() for its request.
+ *
+ * @param dd The device descriptor.
+ * @param start The first data number, or the number of the attribute data.
+ * @param buf Where the data goes.
+ * @param size The size, in the unit of the device.
+ * @param asize Where the size that was read goes.
+ * @return E_OK, or the error of the request; the errors of tk_rea_dev() and
+ *         tk_wai_dev(), and E_PAR for a NULL asize before anything starts.
+ */
+ER tk_srea_dev(ID dd, W start, void *buf, SZ size, SZ *asize) {
+  if (asize == NULL) {
+    return E_PAR;
+  }
+  ER ioer = E_OK;
+  ER ercd = tk_rea_dev(dd, start, buf, size, TMO_FEVR);
+  if (ercd > 0) {
+    ercd = tk_wai_dev(dd, ercd, asize, &ioer, TMO_FEVR);
+    if (ercd > 0) {
+      ercd = ioer;
+    }
+  }
+  return ercd;
+}
+
+/**
+ * @brief Write to a device and wait for the end.
+ *
+ * tk_wri_dev() with TMO_FEVR, then tk_wai_dev() for its request.
+ *
+ * @param dd The device descriptor.
+ * @param start The first data number, or the number of the attribute data.
+ * @param buf The data.
+ * @param size The size, in the unit of the device.
+ * @param asize Where the size that was written goes.
+ * @return E_OK, or the error of the request; the errors of tk_wri_dev() and
+ *         tk_wai_dev(), and E_PAR for a NULL asize before anything starts.
+ */
+ER tk_swri_dev(ID dd, W start, CONST void *buf, SZ size, SZ *asize) {
+  if (asize == NULL) {
+    return E_PAR;
+  }
+  ER ioer = E_OK;
+  ER ercd = tk_wri_dev(dd, start, buf, size, TMO_FEVR);
+  if (ercd > 0) {
+    ercd = tk_wai_dev(dd, ercd, asize, &ioer, TMO_FEVR);
+    if (ercd > 0) {
+      ercd = ioer;
+    }
+  }
+  return ercd;
+}
+
+// Calls the event function of the physical device at index, outside the
+// critical section.
+static void send_event(UINT index, INT evttyp, TCB *caller) {
+  UINT intsts = 0;
+  DI(intsts);
+  const T_DDEV ddev = tkmc_devcbs[index].ddev;
+  const BOOL registered = tkmc_devcbs[index].devnm[0] != '\0';
+  EI(intsts);
+  if (registered && ddev.eventfn != NULL) {
+    enter_driver(caller);
+    ((EVENT_FN)ddev.eventfn)(evttyp, NULL, ddev.exinf);
+    leave_driver(caller);
+  }
+}
+
+// Sends the event to every physical device of the kind: the disk devices, or
+// the others.
+static void send_event_to_all(INT evttyp, BOOL disks, TCB *caller) {
+  for (UINT i = 0; i < CFN_MAX_REGDEV; ++i) {
+    UINT intsts = 0;
+    DI(intsts);
+    const BOOL is_disk = (tkmc_devcbs[i].ddev.devatr & TD_DEVTYPE) == TDK_DISK;
+    EI(intsts);
+    if (is_disk == disks) {
+      send_event(i, evttyp, caller);
+    }
+  }
+}
+
+/**
+ * @brief Suspend the devices, or forbid or allow it.
+ *
+ * TD_DISSUS and TD_ENASUS count the requests that forbid suspending, and
+ * TD_CHECK only returns the count. TD_SUSPEND, refused with E_BUSY while the
+ * count is not 0 unless TD_FORCE is given, tells the subsystems
+ * (TSEVT_SUSPEND_BEGIN), sends TDV_SUSPEND to every registered physical device
+ * (the devices that are not disks first), tells the subsystems again
+ * (TSEVT_SUSPEND_DONE), runs tk_set_pow(TPW_DOSUSPEND), and on its return does
+ * the same in the opposite order with TSEVT_RESUME_BEGIN, TDV_RESUME and
+ * TSEVT_RESUME_DONE. What the event functions and the subsystems return is
+ * ignored. A task, with interrupts and dispatch enabled, may call it.
+ *
+ * @param mode TD_SUSPEND with or without TD_FORCE, TD_DISSUS, TD_ENASUS or
+ *        TD_CHECK.
+ * @return The count of the requests that forbid suspending after the call (a
+ *         TD_ENASUS with none to undo changes nothing); E_PAR for any other
+ *         mode; E_CTX in an ISR, with interrupts or dispatch disabled and
+ * before the first task; E_BUSY for TD_SUSPEND while suspending is forbidden;
+ *         E_QOVR when 65535 requests forbid it. The checks run in this order.
+ *         A refusal changes nothing.
+ */
+INT tk_sus_dev(UINT mode) {
+  const UINT action = mode & 0xf;
+  if (action < TD_SUSPEND || action > TD_CHECK) {
+    return E_PAR;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_call(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  BOOL suspend = FALSE;
+  if (action == TD_SUSPEND) {
+    if (tkmc_dissus_count > 0 && (mode & TD_FORCE) == 0) {
+      EI(intsts);
+      return E_BUSY;
+    }
+    suspend = TRUE;
+  } else if (action == TD_DISSUS) {
+    if (tkmc_dissus_count >= DISSUS_MAX) {
+      EI(intsts);
+      return E_QOVR;
+    }
+    ++tkmc_dissus_count;
+  } else if (action == TD_ENASUS) {
+    if (tkmc_dissus_count > 0) {
+      --tkmc_dissus_count;
+    }
+  }
+  EI(intsts);
+
+  if (suspend) {
+    TCB *const caller = current;
+    tk_evt_ssy(0, TSEVT_SUSPEND_BEGIN, 0);
+    send_event_to_all(TDV_SUSPEND, FALSE, caller);
+    send_event_to_all(TDV_SUSPEND, TRUE, caller);
+    tk_evt_ssy(0, TSEVT_SUSPEND_DONE, 0);
+    tk_set_pow(TPW_DOSUSPEND);
+    tk_evt_ssy(0, TSEVT_RESUME_BEGIN, 0);
+    send_event_to_all(TDV_RESUME, TRUE, caller);
+    send_event_to_all(TDV_RESUME, FALSE, caller);
+    tk_evt_ssy(0, TSEVT_RESUME_DONE, 0);
+  }
+  return (INT)tkmc_dissus_count;
+}
+
+/**
+ * @brief Send a driver request event to a device.
+ *
+ * Calls the event function of the driver with evttyp and evtinf, in the caller
+ * as a quasi-task part, and returns what it returns. The negative event types
+ * belong to the device management itself (tk_sus_dev()). A task, with
+ * interrupts and dispatch enabled, may call it.
+ *
+ * @param devid The device ID of a physical device or a subunit.
+ * @param evttyp The event type, 0 or more.
+ * @param evtinf The information of the event, passed on.
+ * @return What the event function returns; E_PAR for a negative evttyp; E_CTX
+ *         in an ISR, with interrupts or dispatch disabled and before the first
+ *         task; E_NOEXS for a devid that is not a registered device or one of
+ *         its subunits; E_NOSPT if the driver has no event function. The checks
+ *         run in this order. A refusal calls nothing.
+ */
+INT tk_evt_dev(ID devid, INT evttyp, void *evtinf) {
+  if (evttyp < 0) {
+    return E_PAR;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_call(intsts)) {
+    EI(intsts);
+    return E_CTX;
+  }
+  const INT index = devid > 0 ? (devid >> 8) - 1 : -1;
+  const INT unitno = devid & 0xff;
+  if (index < 0 || index >= CFN_MAX_REGDEV ||
+      tkmc_devcbs[index].devnm[0] == '\0' ||
+      unitno > tkmc_devcbs[index].ddev.nsub) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  const T_DDEV ddev = tkmc_devcbs[index].ddev;
+  if (ddev.eventfn == NULL) {
+    EI(intsts);
+    return E_NOSPT;
+  }
+  TCB *const caller = current;
+  EI(intsts);
+
+  enter_driver(caller);
+  const INT retcode = ((EVENT_FN)ddev.eventfn)(evttyp, evtinf, ddev.exinf);
+  leave_driver(caller);
+  return retcode;
+}

@@ -121,10 +121,16 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
  * TICK_COUNTS in timer.c, tkmc_ms_to_ticks in timer.h and TTimPeriod in
  * sysconf.c. */
 // #define CFN_TIMER_PERIOD 10
-/* Maximum number of open devices */
-// #define CFN_MAX_OPNDEV 16
-/* Maximum number of device requests */
-// #define CFN_MAX_REQDEV 16
+/* Maximum number of open devices (open device descriptors) */
+#ifndef CFN_MAX_OPNDEV
+#define CFN_MAX_OPNDEV 16
+#endif
+
+/* Maximum number of device requests that have been started and not yet waited
+ * for to the end */
+#ifndef CFN_MAX_REQDEV
+#define CFN_MAX_REQDEV 16
+#endif
 
 #ifdef __cplusplus
 } /* extern "C" */

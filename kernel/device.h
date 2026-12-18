@@ -25,6 +25,60 @@ typedef struct DEVCB {
 
 extern DEVCB tkmc_devcbs[CFN_MAX_REGDEV];
 
+// An open device: the entry that a device descriptor (dd = index + 1) names.
+// All zero is "free", and the table needs no initialization.
+enum {
+  TKMC_OPN_FREE = 0,
+  TKMC_OPN_OPENING, // tk_opn_dev() is calling the open function.
+  TKMC_OPN_OPEN,    // The descriptor is valid.
+  TKMC_OPN_CLOSING, // tk_cls_dev() is aborting the requests.
+  TKMC_OPN_RETIRED, // Out of the device's open list, until closefn returns.
+};
+
+struct tkmc_reqcb;
+
+typedef struct OPNCB {
+  UINT state;   // TKMC_OPN_xxx
+  DEVCB *devcb; // The device that is open
+  INT unitno;   // 0 for the physical device, n + 1 for subunit n
+  UINT omode;   // The open mode
+  struct tkmc_reqcb *first_req; // The requests, oldest first
+  struct tkmc_reqcb *last_req;
+  INT waitone; // The tasks in tk_wai_dev() for one request
+  INT nwaireq; // The requests that a task in tk_wai_dev(dd, 0) waits for
+  T_DEVREQ *waireqlst; // and their list, or NULL
+  ID abort_tskid; // The task in tk_cls_dev() that waits for the calls of the
+                  // driver functions to return, or 0
+  INT abort_cnt;  // The calls of driver functions it waits for
+  ID abort_semid; // The semaphore it waits on
+} OPNCB;
+
+extern OPNCB tkmc_opncbs[CFN_MAX_OPNDEV];
+
+// A request that tk_rea_dev() or tk_wri_dev() started and tk_wai_dev() has not
+// yet waited for to the end (reqid = index + 1). All zero is "free".
+typedef struct tkmc_reqcb {
+  OPNCB *opncb;            // The open device of the request, NULL while free
+  struct tkmc_reqcb *link; // The next request of the same open device
+  ID tskid;                // The task that is in a driver function for it (the
+                           // start function or the wait function), or 0
+  BOOL aborted;            // The abort function was called for it
+  BOOL done;               // The driver finished with it while its descriptor
+                           // was closing, so tk_cls_dev() frees it unwaited
+  T_DEVREQ req;            // The packet that the driver functions get
+} REQCB;
+
+extern REQCB tkmc_reqcbs[CFN_MAX_REQDEV];
+
+// The number of tk_sus_dev(TD_DISSUS) calls that no TD_ENASUS undid.
+extern UINT tkmc_dissus_count;
+
+// Whether the device has an open descriptor. Called with interrupts disabled.
+extern BOOL tkmc_device_is_open(const DEVCB *devcb);
+
+// The registered device named devnm, or NULL. Called with interrupts disabled.
+extern DEVCB *tkmc_find_devcb(const UB *devnm);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */
