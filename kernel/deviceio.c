@@ -142,32 +142,6 @@ static ER check_open_mode(const DEVCB *devcb, INT unitno, UINT omode) {
   return E_OK;
 }
 
-// Splits a device name into the physical name and the unit: the letters, then
-// the number n of a subunit, which makes the unit n + 1. FALSE for a name that
-// no registration can have: more than L_DEVNM letters, or anything
-// but up to three digits after them.
-static BOOL split_name(const UB *devnm, UB *physical, INT *unitno) {
-  UINT n = 0;
-  while (devnm[n] != '\0' && (devnm[n] < '0' || devnm[n] > '9')) {
-    if (n == L_DEVNM) {
-      return FALSE;
-    }
-    physical[n] = devnm[n];
-    ++n;
-  }
-  physical[n] = '\0';
-  INT unit = 0;
-  UINT digits = 0;
-  for (; devnm[n] != '\0'; ++n, ++digits) {
-    if (devnm[n] < '0' || devnm[n] > '9' || digits == 3) {
-      return FALSE;
-    }
-    unit = unit * 10 + (devnm[n] - '0');
-  }
-  *unitno = digits > 0 ? unit + 1 : 0;
-  return TRUE;
-}
-
 /**
  * @brief Open a device.
  *
@@ -198,7 +172,7 @@ ID tk_opn_dev(CONST UB *devnm, UINT omode) {
   }
   UB physical[L_DEVNM + 1];
   INT unitno = 0;
-  const BOOL name_ok = split_name(devnm, physical, &unitno);
+  const BOOL name_ok = tkmc_split_device_name(devnm, physical, &unitno);
 
   UINT intsts = 0;
   DI(intsts);

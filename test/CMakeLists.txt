@@ -858,9 +858,14 @@ if(QEMU_EXECUTABLE)
     unused_module_symbols
     tk_def_dev
     tk_ref_idv
+    tk_get_dev
+    tk_ref_dev
+    tk_oref_dev
+    tk_lst_dev
     tkmc_devcbs
     tkmc_devlock
-    tkmc_opncbs)
+    tkmc_opncbs
+    tkmc_split_device_name)
 
   # kernel/deviceio.c
   list(
@@ -983,7 +988,7 @@ if(QEMU_EXECUTABLE)
       "sysconf|tk_get_cfn;tk_get_cfs"
       "fastlock|CreateLock;DeleteLock;Lock;Unlock;CreateMLock;DeleteMLock;MLock;MLockTmo;MLockTmo_u;MUnlock"
       "kmalloc|Kmalloc;Kcalloc;Krealloc;Kfree"
-      "device|tk_def_dev;tk_ref_idv;tkmc_devcbs"
+      "device|tk_def_dev;tk_ref_idv;tk_get_dev;tk_ref_dev;tk_oref_dev;tk_lst_dev;tkmc_devcbs"
       "deviceio|tk_opn_dev;tk_cls_dev;tk_rea_dev;tk_srea_dev;tk_wri_dev;tk_swri_dev;tk_wai_dev;tk_sus_dev;tk_evt_dev;tkmc_reqcbs;tkmc_dissus_count"
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
