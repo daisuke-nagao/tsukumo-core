@@ -282,6 +282,8 @@ extern TCB *current;
 extern TCB *next;
 extern tkmc_list_head tkmc_ready_queue[CFN_MAX_PRI];
 extern TCB tkmc_tcbs[CFN_MAX_TSKID];
+// The scheduler needs one runnable task even when every application task waits.
+extern ID tkmc_idle_id;
 
 #ifdef __cplusplus
 } /* extern "C" */
