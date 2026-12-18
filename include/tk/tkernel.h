@@ -69,8 +69,9 @@ extern "C" {
 /*
  * TSK_SELF is 0. Only tk_ref_tsk, tk_chg_pri and tk_can_wup accept it.
  * tk_sta_tsk, tk_wup_tsk, tk_rel_wai, tk_del_tsk, tk_ter_tsk, tk_sus_tsk,
- * tk_rsm_tsk and tk_frsm_tsk refuse 0 from a task with E_OBJ, as a request on
- * the calling task, and with E_ID from an ISR or before the first task;
+ * tk_rsm_tsk, tk_frsm_tsk, tk_get_reg and tk_set_reg refuse 0 from a task with
+ * E_OBJ, as a request on the calling task, and with E_ID from an ISR or before
+ * the first task (tk_get_reg and tk_set_reg give E_CTX to an ISR first);
  * everywhere else 0 is an invalid ID (E_ID). See
  * docs/kernel/API_Support_Status.md.
  */
@@ -152,6 +153,30 @@ extern INT tk_can_wup(ID tskid);
 extern ER tk_sus_tsk(ID tskid);
 extern ER tk_rsm_tsk(ID tskid);
 extern ER tk_frsm_tsk(ID tskid);
+
+// The registers of a task that is not running (see
+// docs/kernel/behavior.md#task-registers). T_REGS is the general registers the
+// task saves when it stops, in the order of the saved frame; the zero register,
+// sp, gp and tp are not in it. T_EIT is the pc the task resumes at, and T_CREGS
+// the sp it resumes with.
+typedef struct T_REGS {
+  UW ra;                                       /* x1 */
+  UW t0, t1, t2;                               /* x5 - x7 */
+  UW s0, s1;                                   /* x8, x9 */
+  UW a0, a1, a2, a3, a4, a5, a6, a7;           /* x10 - x17 */
+  UW s2, s3, s4, s5, s6, s7, s8, s9, s10, s11; /* x18 - x27 */
+  UW t3, t4, t5, t6;                           /* x28 - x31 */
+} T_REGS;
+typedef struct T_EIT {
+  UW pc; /* mepc */
+} T_EIT;
+typedef struct T_CREGS {
+  UW sp; /* x2 */
+} T_CREGS;
+extern ER tk_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit,
+                     T_CREGS *pk_cregs);
+extern ER tk_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
+                     CONST T_CREGS *pk_cregs);
 
 // tk_dis_wai returns what the task waits for after the call, in the bits of
 // tskwait of tk_ref_tsk (0 if it does not wait), or an error code.

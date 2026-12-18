@@ -113,6 +113,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/kmalloc.c
     kernel/device.c
     kernel/deviceio.c
+    kernel/regops.c
     kernel/intctl.c
     kernel/panic.c)
 

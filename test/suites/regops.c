@@ -1,0 +1,186 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// The task register calls on the target, where a task really runs on the
+// registers that tk_set_reg() gives it and where the registers that
+// tk_get_reg() reads are the ones the task had when it stopped. The PC tests
+// check what the calls return and refuse, but never run a task on. Every case
+// ends the tasks it made.
+
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "runner.h"
+
+enum { HIGH_PRIORITY = 2, LOW_PRIORITY = 6 };
+_Static_assert(HIGH_PRIORITY < TEST_CASE_PRIORITY,
+               "a task of HIGH_PRIORITY must run before its parent resumes");
+_Static_assert(LOW_PRIORITY > TEST_CASE_PRIORITY,
+               "a task of LOW_PRIORITY must wait until its parent blocks");
+
+static _Alignas(16) UW s_stack[TEST_STACK_WORDS];
+
+static ID create_child(FP entry, PRI priority, void *exinf) {
+  const ID id = tk_cre_tsk(&(T_CTSK){.exinf = exinf,
+                                     .tskatr = TA_HLNG | TA_USERBUF,
+                                     .task = entry,
+                                     .itskpri = priority,
+                                     .stksz = sizeof(s_stack),
+                                     .bufptr = s_stack});
+  TEST_ASSERT_GREATER_THAN(0, id);
+  return id;
+}
+
+static UW stack_top(void) { return (UW)s_stack + sizeof(s_stack); }
+
+// ---- A task that has not run
+// ---------------------------------------------------------
+
+static volatile UW s_first_stacd;
+static volatile UW s_first_exinf;
+static volatile UW s_second_stacd;
+static volatile UW s_second_exinf;
+static volatile UW s_first_ran;
+static volatile UW s_second_ran;
+
+static void first_entry(INT stacd, void *exinf) {
+  s_first_stacd = (UW)stacd;
+  s_first_exinf = (UW)exinf;
+  s_first_ran = 1;
+}
+
+static void second_entry(INT stacd, void *exinf) {
+  s_second_stacd = (UW)stacd;
+  s_second_exinf = (UW)exinf;
+  s_second_ran = 1;
+}
+
+// The registers of a task that was started and has not run are those of its
+// start. When another pc and other arguments are set, the task starts there
+// with them, and ends when the function returns, as every task does.
+static void
+a_task_that_has_not_run_starts_where_and_with_what_it_was_given(void) {
+  s_first_ran = s_second_ran = 0;
+  const ID id = create_child((FP)first_entry, LOW_PRIORITY, (void *)0x1111);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 5));
+
+  T_REGS regs;
+  T_EIT eit;
+  T_CREGS cregs;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_reg(id, &regs, &eit, &cregs));
+  TEST_ASSERT_EQUAL_HEX32(5, regs.a0);
+  TEST_ASSERT_EQUAL_HEX32(0x1111, regs.a1);
+  TEST_ASSERT_EQUAL_HEX32((UW)first_entry, eit.pc);
+  TEST_ASSERT_EQUAL_HEX32((UW)tk_ext_tsk, regs.ra);
+  TEST_ASSERT_EQUAL_HEX32(stack_top(), cregs.sp);
+
+  regs.a0 = 77;
+  regs.a1 = 0x5555;
+  eit.pc = (UW)second_entry;
+  TEST_ASSERT_EQUAL(E_OK, tk_set_reg(id, &regs, &eit, &cregs));
+
+  // The task is below the case: it runs when the case sleeps.
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_second_ran != 0, 1000));
+  const BOOL dormant = TEST_WAIT_UNTIL(test_task_state(id) == TTS_DMT, 1000);
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_TRUE(dormant);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+  TEST_ASSERT_EQUAL_HEX32(0, s_first_ran);
+  TEST_ASSERT_EQUAL_HEX32(77, s_second_stacd);
+  TEST_ASSERT_EQUAL_HEX32(0x5555, s_second_exinf);
+}
+
+// ---- A task that waits
+// -------------------------------------------------------------
+
+static volatile UW s_seen;
+static volatile UW s_woke;
+
+// s2 is a register that a task switch has to keep: the task puts a value in it,
+// sleeps, and reads it back. The clobber makes the compiler keep its own use of
+// s2 out of the way, and nothing of the task lives in s2 across the call.
+#define SLEEPER_VALUE 0x2468ace0u
+
+static void sleeper(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  UW seen;
+  __asm__ volatile("li s2, %0" ::"i"(SLEEPER_VALUE) : "s2");
+  (void)tk_slp_tsk(TMO_FEVR);
+  __asm__ volatile("mv %0, s2" : "=r"(seen));
+  s_seen = seen;
+  s_woke = 1;
+}
+
+// A task that sleeps has saved the registers it had: tk_get_reg() reads them,
+// pc and sp in the sleep, inside its stack. tk_set_reg() changes one, and the
+// task wakes with it.
+static void
+a_task_that_sleeps_has_and_wakes_with_the_registers_it_is_given(void) {
+  s_seen = 0;
+  s_woke = 0;
+  const ID id = create_child((FP)sleeper, HIGH_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(id));
+
+  T_REGS regs;
+  T_EIT eit;
+  T_CREGS cregs;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_reg(id, &regs, &eit, &cregs));
+  TEST_ASSERT_EQUAL_HEX32(SLEEPER_VALUE, regs.s2);
+  TEST_ASSERT_NOT_EQUAL((UW)sleeper, eit.pc);
+  TEST_ASSERT_TRUE(cregs.sp > (UW)s_stack && cregs.sp <= stack_top());
+
+  regs.s2 = 0x13579bdf;
+  TEST_ASSERT_EQUAL(E_OK, tk_set_reg(id, &regs, NULL, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
+
+  // The task outranks the case: it has run on and ended.
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL_UINT(1, s_woke);
+  TEST_ASSERT_EQUAL_HEX32(0x13579bdf, s_seen);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
+// ---- A handler
+// ---------------------------------------------------------------------
+
+static volatile ER s_handler_get;
+static volatile ER s_handler_set;
+static volatile ID s_handler_target;
+
+static void register_handler(void *exinf) {
+  (void)exinf;
+  T_REGS regs;
+  T_EIT eit = {.pc = 0};
+  s_handler_get = tk_get_reg(s_handler_target, &regs, &eit, NULL);
+  s_handler_set = tk_set_reg(s_handler_target, &regs, &eit, NULL);
+}
+
+static void a_handler_of_the_task_independent_portion_is_refused(void) {
+  s_handler_get = s_handler_set = E_SYS;
+  const ID id = create_child((FP)sleeper, HIGH_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+  s_handler_target = id;
+  const ID alm =
+      tk_cre_alm(&(T_CALM){.almatr = TA_HLNG, .almhdr = (FP)register_handler});
+  TEST_ASSERT_GREATER_THAN(0, alm);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(alm, 10));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_handler_get != E_SYS, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_alm(alm));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(id));
+  TEST_ASSERT_EQUAL_INT(E_CTX, s_handler_get);
+  TEST_ASSERT_EQUAL_INT(E_CTX, s_handler_set);
+}
+
+static const test_case_t s_cases[] = {
+    CASE(a_task_that_has_not_run_starts_where_and_with_what_it_was_given),
+    CASE(a_task_that_sleeps_has_and_wakes_with_the_registers_it_is_given),
+    CASE(a_handler_of_the_task_independent_portion_is_refused),
+};
+
+TEST_SUITE_MAIN("regops", s_cases, 5000)
