@@ -151,6 +151,13 @@ static ID create_dormant_task(void) {
 // E_NOEXS, and a dormant task E_OBJ. The caller goes on running, so it was not
 // suspended.
 static void tk_sus_tsk_refuses_bad_calls_and_changes_nothing(void) {
+  const ER result = tk_sus_tsk(tkmc_idle_id);
+  if (result == E_OK) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(tkmc_idle_id));
+  }
+  TEST_ASSERT_EQUAL(E_OBJ, result);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, test_task_state(tkmc_idle_id));
+
   const ID unused = CFN_MAX_TSKID;
   T_RTSK state;
   TEST_ASSERT_EQUAL(E_NOEXS, tk_ref_tsk(unused, &state));
