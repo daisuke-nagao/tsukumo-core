@@ -346,7 +346,7 @@ The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 (`E_QOVR`). A refusal changes nothing. `E_OBJ` is for:
 
 - `tk_can_wup`: a dormant task.
-- `tk_sus_tsk`: a dormant task and the calling task.
+- `tk_sus_tsk`: a dormant task, the calling task and the idle task.
 - `tk_rsm_tsk` and `tk_frsm_tsk`: a task that is not suspended, which includes
   the calling task, a dormant task, a ready task and a task that waits and is
   not suspended.
@@ -803,8 +803,9 @@ dormant:
 
 Both calls check, in this order, the ID (`E_ID`), the context (`E_CTX`),
 whether the task exists (`E_NOEXS`) and its state (`E_OBJ`): `tk_del_tsk`
-refuses a task that is not dormant, and `tk_ter_tsk` a dormant task and the
-calling task. `TSK_SELF` is not accepted: from a task it is `E_OBJ`, and from an
+refuses a task that is not dormant. `tk_ter_tsk` refuses a dormant task, the
+calling task and the idle task, which must stay ready when all other tasks wait.
+`TSK_SELF` is not accepted: from a task it is `E_OBJ`, and from an
 ISR or before the first task it is `E_ID` (see
 [TSK_SELF](API_Support_Status.md#tsk_self)). A refusal changes nothing. Neither
 call waits, so a task with interrupts disabled may call them, and they leave the
@@ -1363,20 +1364,14 @@ in ticks, and only the offset that `tk_get_utc_u`, `tk_get_tim_u` and
 
 **Wait calls.** `tk_slp_tsk_u`, `tk_dly_tsk_u`, `tk_wai_sem_u`,
 `tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`,
-`tk_rcv_mbf_u`, `tk_loc_mtx_u`, `tk_get_mpf_u` and `tk_get_mpl_u` turn
-`tmout_u` into milliseconds and call the millisecond form, so they check the
-arguments, the context and the object in the same order and return the same
-results.
+`tk_rcv_mbf_u`, `tk_loc_mtx_u`, `tk_get_mpf_u` and `tk_get_mpl_u` use the
+same argument, context and object checks as their millisecond forms.
 
 - `TMO_POL` (0) and `TMO_FEVR` (−1) pass through unchanged.
-- A `tmout_u` below `TMO_FEVR` is `E_PAR`, returned where the millisecond call
-  checks its limit.
-- A positive `tmout_u` is divided by 1000 and rounded up, so a wait ends no
-  sooner than the limit asks. A wait of `n` ms then takes `n / 10` rounded up,
-  plus one, ticks, as `tk_slp_tsk` does.
-- The result is cut to `INT_MAX` ms (about 24.9 days). `tk_dly_tsk_u`, whose
-  millisecond form takes an unsigned time, cuts at `UINT_MAX` ms (about 49.7
-  days). A wait with a longer limit ends at the cut, not at the limit.
+- A `tmout_u` below `TMO_FEVR` is `E_PAR`.
+- A positive limit is rounded up to 10 ms ticks, plus one tick for the
+  partial tick at entry. The timer queue retains the full range of `TMO_U`
+  and the unsigned `RELTIM_U` of `tk_dly_tsk_u`.
 
 **Clock calls.** `tk_get_utc_u` and `tk_get_tim_u` read the clock of
 `tk_set_utc` and `tk_set_tim`, and `tk_get_otm_u` the operating time, in
