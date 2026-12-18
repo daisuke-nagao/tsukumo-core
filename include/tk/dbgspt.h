@@ -140,6 +140,31 @@ extern ER td_get_otm_u(SYSTIM_U *tim_u, UW *ofs);
 #define TN_CYC 0x0a // Cyclic handler
 #define TN_ALM 0x0b // Alarm handler
 
+// The trace hooks: the routines that run before and after a TA_HLNG interrupt
+// handler (td_hok_int()) and when a task stops and another starts
+// (td_hok_dsp(), in dispatch-disabled state, stop() with the state the task is
+// in and 0 for a task that no longer exists). NULL clears the hook, and a NULL
+// routine of a pair is not called. The kernel has no system call entry, so
+// td_hok_svc() returns E_NOSPT and sets nothing. A routine runs on the stack in
+// use, which at the end of a task is the stack of the ending task: a dispatch
+// hook routine calls td_ calls only and no tk_ call. An interrupt hook routine
+// runs as part of the handler and calls what a handler may call.
+typedef struct td_hsvc {
+  FP enter; // Before a system call or extended SVC
+  FP leave; // After it
+} TD_HSVC;
+typedef struct td_hdsp {
+  FP exec; // void exec(ID tskid): a task starts or resumes
+  FP stop; // void stop(ID tskid, UINT tskstat): a task stops
+} TD_HDSP;
+typedef struct td_hint {
+  FP enter; // void enter(UINT intno): before the handler
+  FP leave; // void leave(UINT intno): after it
+} TD_HINT;
+extern ER td_hok_svc(CONST TD_HSVC *hsvc);
+extern ER td_hok_dsp(CONST TD_HDSP *hdsp);
+extern ER td_hok_int(CONST TD_HINT *hint);
+
 // The DS object names, which the kernel does not have (TK_SUPPORT_DSNAME is
 // false): both calls return E_NOSPT whatever the arguments are, and write
 // nothing.

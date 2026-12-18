@@ -235,6 +235,12 @@ extern __attribute__((__noreturn__)) void tkmc_force_dispatch(void);
 extern void *tkmc_resume_frame(TCB *tcb, void *sp);
 extern TCB *tkmc_get_highest_priority_task(void);
 
+// Runs the hooks of td_hok_dsp() for a switch from one task to another: stop()
+// with the state of from, then exec() with to. The callers have made the
+// switch, so that from has the state it stops in. The first task of the system
+// is not hooked: no hook can be set before it starts.
+extern void tkmc_run_dispatch_hooks(const TCB *from, const TCB *to);
+
 /**
  * @brief Put a task on the wait queue of an object: at the end, or by priority
  * before the first task of a lower priority (a greater tskpri), so that tasks

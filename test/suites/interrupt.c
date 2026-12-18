@@ -28,6 +28,7 @@
 // to at the exit of that same trap, not in a software interrupt that the
 // handler only requests.
 
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 #include <unity.h>
 
@@ -264,6 +265,66 @@ static void handler_runs_with_its_interrupt_number(void) {
   TEST_ASSERT_EQUAL_UINT(UART_IRQ, s_last_intno);
   TEST_ASSERT_FALSE_MESSAGE(s_handler_pending,
                             "a claimed source was still pending");
+}
+
+// td_hok_int(): the routines run around the handler, with the interrupt number
+// the handler gets, and enter() with interrupts disabled. The log is written in
+// the interrupt, so the case reads it after clean_up().
+enum { HOOK_ENTER = 1, HOOK_HANDLER = 2, HOOK_LEAVE = 3, HOOK_LOG_SIZE = 8 };
+static volatile UINT s_hook_log[HOOK_LOG_SIZE][2];
+static volatile UINT s_hook_count;
+static volatile UINT s_hook_enter_mie;
+
+static void log_hook(UINT what, UINT intno) {
+  const UINT i = s_hook_count++;
+  if (i < HOOK_LOG_SIZE) {
+    s_hook_log[i][0] = what;
+    s_hook_log[i][1] = intno;
+  }
+}
+static void hook_enter(UINT intno) {
+  UW mstatus;
+  __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus));
+  s_hook_enter_mie = (mstatus >> 3) & 1u;
+  log_hook(HOOK_ENTER, intno);
+}
+static void hook_leave(UINT intno) { log_hook(HOOK_LEAVE, intno); }
+static void hooked_handler(UINT intno) {
+  log_hook(HOOK_HANDLER, intno);
+  out_b(UART_IER, 0);
+}
+
+static void hook_runs_around_hlng_handler_and_stops_when_cleared(void) {
+  s_hook_count = 0;
+  s_hook_enter_mie = 1;
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_def_int(UART_IRQ,
+                       &(T_DINT){.intatr = TA_HLNG, .inthdr = hooked_handler}));
+  EnableInt(UART_IRQ, PLIC_MAX_PRIORITY);
+  TEST_ASSERT_EQUAL(E_OK, td_hok_int(&(TD_HINT){.enter = (FP)hook_enter,
+                                                .leave = (FP)hook_leave}));
+  out_b(UART_IER, IER_THRE);
+  BOOL fired = WAIT_UNTIL(s_hook_count >= 3);
+  td_hok_int(NULL);
+  const UINT hooked = s_hook_count;
+  out_b(UART_IER, IER_THRE);
+  BOOL fired_again = WAIT_UNTIL(s_hook_count > hooked);
+  const UINT total = s_hook_count;
+  clean_up();
+  TEST_ASSERT_TRUE_MESSAGE(fired, "the hooked handler did not run");
+  TEST_ASSERT_EQUAL_UINT(3, hooked);
+  TEST_ASSERT_EQUAL_UINT(HOOK_ENTER, s_hook_log[0][0]);
+  TEST_ASSERT_EQUAL_UINT(HOOK_HANDLER, s_hook_log[1][0]);
+  TEST_ASSERT_EQUAL_UINT(HOOK_LEAVE, s_hook_log[2][0]);
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL_UINT(UART_IRQ, s_hook_log[i][1]);
+  }
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_hook_enter_mie,
+                                 "enter() ran with interrupts enabled");
+  TEST_ASSERT_TRUE_MESSAGE(fired_again, "the handler did not run unhooked");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(hooked + 1, total,
+                                 "only the handler runs once cleared");
+  TEST_ASSERT_EQUAL_UINT(HOOK_HANDLER, s_hook_log[3][0]);
 }
 
 static void end_of_int_is_idempotent_for_hlng_with_disabled_source(void) {
@@ -1899,6 +1960,19 @@ static void end_of_int_from_direct_return_completes_with_single_call(void) {
   run_asm_irq_exit(TRUE, 1);
 }
 
+// A TA_ASM handler is not a C function and is not hooked: the two ways it ends
+// still run as without a hook, and neither routine is called.
+static void hook_does_not_touch_ta_asm_handlers(void) {
+  s_hook_count = 0;
+  TEST_ASSERT_EQUAL(E_OK, td_hok_int(&(TD_HINT){.enter = (FP)hook_enter,
+                                                .leave = (FP)hook_leave}));
+  run_asm_irq_exit(FALSE, 1);
+  run_asm_irq_exit(TRUE, 1);
+  td_hok_int(NULL);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_hook_count,
+                                 "a TA_ASM handler was hooked");
+}
+
 static void tk_ret_int_restores_frame_and_dispatches_in_external_trap(void) {
   run_asm_irq_exit(FALSE, 0);
 }
@@ -2412,6 +2486,8 @@ __attribute__((__noreturn__)) void tkmc_context_panic(tkmc_context_api api) {
 
 static const test_case_t s_cases[] = {
     CASE(handler_runs_with_its_interrupt_number),
+    CASE(hook_runs_around_hlng_handler_and_stops_when_cleared),
+    CASE(hook_does_not_touch_ta_asm_handlers),
     CASE(end_of_int_is_idempotent_for_hlng_with_disabled_source),
     CASE(end_of_int_lets_still_asserted_source_be_raised_again),
     CASE(handler_runs_as_isr_and_its_wakeup_switches_at_trap_exit),

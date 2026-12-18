@@ -354,6 +354,18 @@ _Static_assert(_Generic(&td_set_dsname,
                    default: 0),
                "td_set_dsname() signature changed");
 _Static_assert(TN_TSK == 0x01 && TN_ALM == 0x0b, "object types changed");
+_Static_assert(_Generic(&td_hok_svc, ER (*)(CONST TD_HSVC *): 1, default: 0),
+               "td_hok_svc() signature changed");
+_Static_assert(_Generic(&td_hok_dsp, ER (*)(CONST TD_HDSP *): 1, default: 0),
+               "td_hok_dsp() signature changed");
+_Static_assert(_Generic(&td_hok_int, ER (*)(CONST TD_HINT *): 1, default: 0),
+               "td_hok_int() signature changed");
+// Each hook packet is a pair of routines, in the order of the specification.
+_Static_assert(offsetof(TD_HSVC, leave) == sizeof(FP) &&
+                   offsetof(TD_HDSP, stop) == sizeof(FP) &&
+                   offsetof(TD_HINT, leave) == sizeof(FP),
+               "hook packets changed");
+_Static_assert(TK_SUPPORT_DBGSPT == TRUE, "debugger support profile changed");
 _Static_assert(_Generic(&td_ref_sys, ER (*)(TD_RSYS *): 1, default: 0),
                "td_ref_sys() signature changed");
 // The task's start address and stack, which td_ref_tsk() adds to T_RTSK.

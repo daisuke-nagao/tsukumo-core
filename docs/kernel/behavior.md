@@ -1750,8 +1750,8 @@ The calls of μT-Kernel/DS are declared in `<tk/dbgspt.h>`, which includes
 from a task exception handler and with interrupts or dispatching disabled. They
 restore the interrupt state they found and never enable dispatching.
 
-`TK_SUPPORT_DBGSPT` is false until the kernel provides all 48 calls of the
-specification (see the
+`TK_SUPPORT_DBGSPT` is true: the kernel provides all 48 calls of the
+specification, three of them as calls that return `E_NOSPT` (see the
 [conformance review](spec-conformance-review.md#defined-choices)).
 
 ### td_get_reg and td_set_reg
@@ -1924,6 +1924,52 @@ Tests: `test/host/test_dbgspt_name.c` calls both for every object type of the
 specification, the reserved type and numbers that are no type, for an object
 that exists, one that does not and IDs out of range, with a NULL name, in each
 context.
+
+### td_hok_svc, td_hok_dsp and td_hok_int
+
+The three calls set the routines of the trace functions. A NULL pointer clears
+the hook, a routine that is NULL is not called, and `td_hok_dsp` and `td_hok_int`
+copy the routines, so the packet need not outlive the call. All three work from a
+task, an ISR and with interrupts disabled.
+
+- `td_hok_svc` returns `E_NOSPT` and sets nothing: the kernel has no system call
+  entry or extended SVC handler, so no `enter()` or `leave()` could run.
+- `td_hok_dsp` returns `E_OK`. Every task switch calls `stop(tskid, tskstat)`
+  for the task that leaves and then `exec(tskid)` for the one that starts,
+  with dispatching disabled and interrupts off, and no switch to the task that
+  already runs. `tskstat` is the state the task has stopped in: `TTS_RDY`,
+  `TTS_WAI`, `TTS_SUS`, `TTS_WAS` or `TTS_DMT`, and 0 for a task that `tk_exd_tsk`
+  removed. The switch at the end of a task (`tk_ext_tsk`, `tk_exd_tsk`) is a
+  switch like the others. The start of the first task of the system is not
+  hooked, since no hook can be set before it.
+- `td_hok_int` returns `E_OK`. One pair of routines serves all interrupt
+  numbers: `enter(intno)` runs before and `leave(intno)` after each `TA_HLNG`
+  handler that `tk_def_int` defined, with the number the handler gets, and
+  `enter()` runs with interrupts disabled. `leave()` runs with the interrupt
+  state the handler left. A handler that starts after the call is hooked; one
+  that is already running is not, and one that was hooked and clears the hook
+  still gets its `leave()`. A `TA_ASM` handler and the
+  timer interrupt, which is not an external one, are not hooked.
+
+The routines run on the stack that is in use: the interrupt stack for a switch
+that `schedule()` makes at the end of an interrupt and for `enter()` and
+`leave()`, with one more kernel frame per interrupt level, and the stack of the
+ending task for the switch at the end of a task. As the specification says, the
+routines of `td_hok_dsp` call `td_` calls only and no `tk_` call: at the end of a
+task, a call such as `tk_sta_tsk` or `tk_cre_tsk` would reuse the stack or the
+control block that the routine runs on, and one such as `tk_dis_dsp` would leave
+the next task with dispatching disabled. The routines of `td_hok_int` run as
+part of the interrupt handler and call what an interrupt handler may call.
+
+Tests: `test/host/test_dbgspt_hook.c` (the interrupt hook around a handler,
+for every source, replacement and clearing, a NULL routine, the end of the
+interrupt, a hook set or cleared by a handler; the call of the dispatch hook as
+`schedule()` makes it, with every state; each call in each context), the QEMU case
+`dispatch_hook_reports_each_switch` in the suite `timer-switch` (switches made
+by `schedule()` and by the end of a task) and
+`hook_runs_around_hlng_handler_and_stops_when_cleared` in the suite `interrupt`
+(the order, the interrupt number, interrupts disabled in `enter()`, and the
+clearing), and `hook_does_not_touch_ta_asm_handlers` in the same suite.
 
 ## Device registration
 

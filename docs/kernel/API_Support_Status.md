@@ -8,7 +8,7 @@ not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-217 provided APIs against the official
+220 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,9 +39,9 @@ when reserved-attribute checking is enabled.
 | Part | Provided | Listed |
 | --- | --- | --- |
 | μT-Kernel/OS | 111 | 113 |
-| μT-Kernel/DS | 45 | 48 |
+| μT-Kernel/DS | 48 | 48 |
 | μT-Kernel/SM | 61 | 75 |
-| Total | 217 | 236 |
+| Total | 220 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -161,9 +161,9 @@ when reserved-attribute checking is enabled.
 
 ## μT-Kernel/DS API
 
-The kernel provides these APIs one by one and declares them in `<tk/dbgspt.h>`.
-`TK_SUPPORT_DBGSPT` stays false until it provides all 48, because the
-specification supports each call only when the profile item is true (see the
+The kernel declares these APIs in `<tk/dbgspt.h>`.
+`TK_SUPPORT_DBGSPT` is true because the kernel provides all 48, as the specification
+supports each call only when the profile item is true (see the
 [conformance review](spec-conformance-review.md#debugger-support)).
 
 * [x] `td_flg_que` - Reference event flag wait queue
@@ -174,9 +174,9 @@ specification supports each call only when the profile item is true (see the
 * [x] `td_get_tim_u` - Reference system time (TRON expression, microsecond unit)
 * [x] `td_get_utc` - Reference system time
 * [x] `td_get_utc_u` - Reference system time (microsecond unit)
-* [ ] `td_hok_dsp` - Define task dispatch hook routine
-* [ ] `td_hok_int` - Define interrupt handler hook routine
-* [ ] `td_hok_svc` - Define system call/extended SVC hook routine
+* [x] `td_hok_dsp` - Define task dispatch hook routine
+* [x] `td_hok_int` - Define interrupt handler hook routine
+* [x] `td_hok_svc` - Define system call/extended SVC hook routine
 * [x] `td_lst_alm` - Reference alarm handler ID list
 * [x] `td_lst_cyc` - Reference cyclic handler ID list
 * [x] `td_lst_flg` - Reference event flag ID list

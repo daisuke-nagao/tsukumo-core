@@ -943,8 +943,10 @@ if(QEMU_EXECUTABLE)
     td_mpf_que
     td_mpl_que)
 
-  # The DS object name calls are in kernel/system.c, likewise.
-  list(APPEND unused_module_symbols td_ref_dsname td_set_dsname)
+  # The DS object name calls and td_hok_svc() are in kernel/system.c, likewise.
+  # td_hok_dsp() is in task.c, which is always linked; td_hok_int() is listed
+  # with the interrupt management module below.
+  list(APPEND unused_module_symbols td_ref_dsname td_set_dsname td_hok_svc)
 
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
@@ -986,6 +988,7 @@ if(QEMU_EXECUTABLE)
   # LTO, and the checker ignores weak symbols.
   set(intctl_symbols
       tk_def_int
+      td_hok_int
       EnableInt
       DisableInt
       CheckInt

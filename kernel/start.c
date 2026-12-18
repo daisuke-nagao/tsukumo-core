@@ -209,6 +209,10 @@ void *schedule(void *sp) {
   /* Update the current task pointer to the next task. */
   current = next;
 
+  if (tmp != next) {
+    tkmc_run_dispatch_hooks(tmp, next);
+  }
+
   /* Return the stack pointer of the next task. */
   return tkmc_resume_frame(current, current->sp);
 }

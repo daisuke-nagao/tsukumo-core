@@ -13,6 +13,8 @@ from pathlib import Path
 
 EXPECTED = {
     "handler_runs_with_its_interrupt_number": [10, 10],
+    "hook_runs_around_hlng_handler_and_stops_when_cleared": [10, 10],
+    "hook_does_not_touch_ta_asm_handlers": [10, 10, 10, 10],
     "end_of_int_is_idempotent_for_hlng_with_disabled_source": [10],
     "end_of_int_lets_still_asserted_source_be_raised_again": [10, 10],
     "handler_runs_as_isr_and_its_wakeup_switches_at_trap_exit": [10],

@@ -211,3 +211,12 @@ ER td_set_dsname(UINT type, ID id, CONST UB *dsname) {
   (void)dsname;
   return E_NOSPT;
 }
+
+// The kernel has no system call entry or extended SVC handler to hook: a
+// tk_ call is a plain C call. The call gives E_NOSPT and sets nothing, so the
+// application knows that no enter() or leave() will run. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_hok_svc(CONST TD_HSVC *hsvc) {
+  (void)hsvc;
+  return E_NOSPT;
+}
