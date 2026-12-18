@@ -5,6 +5,7 @@
  */
 
 #include "variable_memory_pool.h"
+#include <tk/dbgspt.h>
 
 #include "context.h"
 #include "dispatch.h"
@@ -455,4 +456,22 @@ ER tk_rel_mpl(ID mplid, void *blk) {
  * tkmc_tmo_u_to_ms() for how the limit is counted. */
 ER tk_get_mpl_u(ID mplid, SZ blksz, void **p_blk, TMO_U tmout_u) {
   return tk_get_mpl(mplid, blksz, p_blk, tkmc_tmo_u_to_ms(tmout_u));
+}
+
+// Refers to the variable-size memory pool IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_mpl(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_MPLID; ++i) {
+    if ((tkmc_mplcbs[i].mplid & TKMC_NOEXS_MASK) == 0) {
+      tkmc_id_list_add(list, nent, &count, tkmc_mplcbs[i].mplid);
+    }
+  }
+  EI(intsts);
+  return count;
 }

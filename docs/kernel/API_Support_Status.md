@@ -8,7 +8,7 @@ not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-174 provided APIs against the official
+185 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,9 +39,9 @@ when reserved-attribute checking is enabled.
 | Part | Provided | Listed |
 | --- | --- | --- |
 | μT-Kernel/OS | 111 | 113 |
-| μT-Kernel/DS | 2 | 48 |
+| μT-Kernel/DS | 13 | 48 |
 | μT-Kernel/SM | 61 | 75 |
-| Total | 174 | 236 |
+| Total | 185 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -177,17 +177,17 @@ specification supports each call only when the profile item is true (see the
 * [ ] `td_hok_dsp` - Define task dispatch hook routine
 * [ ] `td_hok_int` - Define interrupt handler hook routine
 * [ ] `td_hok_svc` - Define system call/extended SVC hook routine
-* [ ] `td_lst_alm` - Reference alarm handler ID list
-* [ ] `td_lst_cyc` - Reference cyclic handler ID list
-* [ ] `td_lst_flg` - Reference event flag ID list
-* [ ] `td_lst_mbf` - Reference message buffer ID list
-* [ ] `td_lst_mbx` - Reference mailbox ID list
-* [ ] `td_lst_mpf` - Reference fixed-size memory pool ID list
-* [ ] `td_lst_mpl` - Reference variable-size memory pool ID list
-* [ ] `td_lst_mtx` - Reference mutex ID list
-* [ ] `td_lst_sem` - Reference semaphore ID list
-* [ ] `td_lst_ssy` - Reference subsystem ID list
-* [ ] `td_lst_tsk` - Reference task ID list
+* [x] `td_lst_alm` - Reference alarm handler ID list
+* [x] `td_lst_cyc` - Reference cyclic handler ID list
+* [x] `td_lst_flg` - Reference event flag ID list
+* [x] `td_lst_mbf` - Reference message buffer ID list
+* [x] `td_lst_mbx` - Reference mailbox ID list
+* [x] `td_lst_mpf` - Reference fixed-size memory pool ID list
+* [x] `td_lst_mpl` - Reference variable-size memory pool ID list
+* [x] `td_lst_mtx` - Reference mutex ID list
+* [x] `td_lst_sem` - Reference semaphore ID list
+* [x] `td_lst_ssy` - Reference subsystem ID list
+* [x] `td_lst_tsk` - Reference task ID list
 * [ ] `td_mbx_que` - Reference mailbox wait queue
 * [ ] `td_mpf_que` - Reference fixed-size memory pool wait queue
 * [ ] `td_mpl_que` - Reference variable-size memory pool wait queue

@@ -892,6 +892,23 @@ if(QEMU_EXECUTABLE)
   # kernel/regops.c
   list(APPEND unused_module_symbols tk_get_reg tk_set_reg td_get_reg td_set_reg)
 
+  # The ID lists of the debugger support, td_lst_*(), each in the file of the
+  # objects it lists. td_lst_tsk is not listed: task.c is always linked, and a
+  # debug build keeps all of it.
+  list(
+    APPEND
+    unused_module_symbols
+    td_lst_sem
+    td_lst_flg
+    td_lst_mbx
+    td_lst_mtx
+    td_lst_mbf
+    td_lst_mpf
+    td_lst_mpl
+    td_lst_cyc
+    td_lst_alm
+    td_lst_ssy)
+
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
       tk_cre_mpf

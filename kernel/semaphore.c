@@ -5,6 +5,7 @@
  */
 
 #include "semaphore.h"
+#include <tk/dbgspt.h>
 
 #include "context.h"
 #include "dispatch.h"
@@ -431,4 +432,22 @@ ER tk_ref_sem(ID semid, T_RSEM *pk_rsem) {
  * tkmc_tmo_u_to_ms() for how the limit is counted. */
 ER tk_wai_sem_u(ID semid, INT cnt, TMO_U tmout_u) {
   return tk_wai_sem(semid, cnt, tkmc_tmo_u_to_ms(tmout_u));
+}
+
+// Refers to the semaphore IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_sem(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_SEMID; ++i) {
+    if ((tkmc_semcbs[i].semid & TKMC_NOEXS_MASK) == 0) {
+      tkmc_id_list_add(list, nent, &count, tkmc_semcbs[i].semid);
+    }
+  }
+  EI(intsts);
+  return count;
 }

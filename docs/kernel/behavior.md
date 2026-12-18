@@ -1772,6 +1772,31 @@ and take what the `tk_` calls do from a task and an ISR with interrupts on and
 off; and the `E_PAR` values from an ISR. The `regops` QEMU suite calls them from
 an alarm handler on a task that waits.
 
+### td_lst_tsk and the ten calls like it
+
+`td_lst_tsk()`, `td_lst_sem()`, `td_lst_flg()`, `td_lst_mbx()`, `td_lst_mtx()`,
+`td_lst_mbf()`, `td_lst_mpf()`, `td_lst_mpl()`, `td_lst_cyc()`, `td_lst_alm()`
+and `td_lst_ssy()` list the IDs of the objects of one kind that exist. Each takes
+`ID list[]` and `INT nent`:
+
+- The IDs go into `list[0]` and on, in ascending order, at most `nent` of them.
+  The result is the number of objects that exist, so a result above `nent`
+  means that the list is incomplete. Nothing is written after `list[nent - 1]`.
+- A `nent` of 0 or less writes nothing and gives the count, whatever `list` is.
+  A NULL `list` with a `nent` above 0 is `E_PAR`, the only error.
+- `td_lst_tsk()` includes the idle task and the initial task, which the kernel
+  creates at start. A subsystem exists while its priority is not 0.
+- The call disables interrupts while it walks the table, so the list is that of
+  one moment, and works from the task-independent portion. It changes nothing.
+- Each call is in the file of the objects it lists, so an application that
+  calls `td_lst_sem()` links `semaphore.c` (see
+  [Kernel modules that are linked only when used](../developer/library-structure.md#kernel-modules-that-are-linked-only-when-used)).
+
+Tests: `test/host/test_dbgspt_list.c` checks, for each of the eleven calls, the
+list after objects are made and one is deleted, a full table, a list that is too
+short, a NULL list, and a call from a task, from an ISR and with interrupts
+disabled.
+
 ## Device registration
 
 `tk_def_dev()` registers, updates or deletes a device driver by the physical

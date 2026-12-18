@@ -288,6 +288,21 @@ _Static_assert(_Generic(&tk_get_reg,
                    ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
                    default: 0),
                "tk_get_reg() signature changed");
+#define TD_LST_SIGNATURE(name)                                                 \
+  _Static_assert(_Generic(&name, INT (*)(ID *, INT): 1, default: 0),           \
+                 #name "() signature changed")
+TD_LST_SIGNATURE(td_lst_tsk);
+TD_LST_SIGNATURE(td_lst_sem);
+TD_LST_SIGNATURE(td_lst_flg);
+TD_LST_SIGNATURE(td_lst_mbx);
+TD_LST_SIGNATURE(td_lst_mtx);
+TD_LST_SIGNATURE(td_lst_mbf);
+TD_LST_SIGNATURE(td_lst_mpf);
+TD_LST_SIGNATURE(td_lst_mpl);
+TD_LST_SIGNATURE(td_lst_cyc);
+TD_LST_SIGNATURE(td_lst_alm);
+TD_LST_SIGNATURE(td_lst_ssy);
+#undef TD_LST_SIGNATURE
 _Static_assert(_Generic(&td_get_reg,
                    ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
                    default: 0),

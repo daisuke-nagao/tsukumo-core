@@ -30,6 +30,27 @@ static inline BOOL tkmc_id_in_range(ID id, ID max) {
   return (id >= 1 && id <= max) ? TRUE : FALSE;
 }
 
+/**
+ * @brief Tell whether a td_lst_xxx() call may write to list: a NULL list has
+ *        room for no entry, so it is good only when nent is 0 or less.
+ */
+static inline BOOL tkmc_id_list_valid(const ID *list, INT nent) {
+  return (list != NULL || nent <= 0) ? TRUE : FALSE;
+}
+
+/**
+ * @brief Count id for a td_lst_xxx() call, and store it if the list has room.
+ *
+ * The caller counts every object that exists, so that the result tells how many
+ * there are when the list was too short.
+ */
+static inline void tkmc_id_list_add(ID list[], INT nent, INT *count, ID id) {
+  if (*count < nent) {
+    list[*count] = id;
+  }
+  *count += 1;
+}
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

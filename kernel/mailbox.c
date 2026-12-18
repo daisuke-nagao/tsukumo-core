@@ -11,6 +11,7 @@
 #include "object_id.h"
 #include "task.h"
 #include "timer.h"
+#include <tk/dbgspt.h>
 
 #include <tk/tkernel.h>
 
@@ -442,4 +443,22 @@ ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx) {
  * tkmc_tmo_u_to_ms() for how the limit is counted. */
 ER tk_rcv_mbx_u(ID mbxid, T_MSG **ppk_msg, TMO_U tmout_u) {
   return tk_rcv_mbx(mbxid, ppk_msg, tkmc_tmo_u_to_ms(tmout_u));
+}
+
+// Refers to the mailbox IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_mbx(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_MBXID; ++i) {
+    if ((tkmc_mbxcbs[i].mbxid & TKMC_NOEXS_MASK) == 0) {
+      tkmc_id_list_add(list, nent, &count, tkmc_mbxcbs[i].mbxid);
+    }
+  }
+  EI(intsts);
+  return count;
 }
