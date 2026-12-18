@@ -77,32 +77,7 @@ ER tk_sig_tev(ID tskid, INT tskevt) {
   return ercd;
 }
 
-/**
- * @brief Wait until one of the task events in waiptn has occurred.
- *
- * If one has, the call does not wait: it clears the events in waiptn and
- * returns the events that had occurred before it cleared them, those not in
- * waiptn included. Otherwise it waits, for at most tmout, with the wait factor
- * of each event in waiptn (TTW_EV1 to TTW_EV8) and no object. The wait ends
- * when tk_sig_tev() sends one of those events, and the call returns the events
- * that had occurred as above.
- *
- * @param waiptn The events to wait for: an OR of one bit for each, bit n - 1
- *        for event n.
- * @param tmout TMO_POL, TMO_FEVR, or a time limit in ms, counted as in
- *        tk_slp_tsk().
- * @return The events that had occurred; E_PAR for a waiptn that is 0 or has a
- *         bit above bit 7, and for a tmout below TMO_FEVR; E_CTX if interrupts
- *         are disabled, no current task exists, dispatch is disabled or
- *         execution is in an ISR (see tk_slp_tsk()); E_DISWAI if the caller
- *         disabled the wait factor of an event in waiptn with tk_dis_wai(),
- *         even when an event in waiptn has occurred, and even for TMO_POL, and
- *         when tk_dis_wai() does that while the task waits; E_TMOUT when tmout
- *         ran out, and at once for TMO_POL when no awaited event occurred;
- *         E_RLWAI after tk_rel_wai(). The checks run in this order. A refusal
- *         changes nothing, and so does a failed poll.
- */
-INT tk_wai_tev(UINT waiptn, TMO tmout) {
+static INT wai_tev_ticks(UINT waiptn, D tmout) {
   if (waiptn == 0 || (waiptn & ~(UINT)ALL_EVENTS) != 0 || tmout < TMO_FEVR) {
     return E_PAR;
   }
@@ -143,8 +118,37 @@ INT tk_wai_tev(UINT waiptn, TMO tmout) {
   return result;
 }
 
+/**
+ * @brief Wait until one of the task events in waiptn has occurred.
+ *
+ * If one has, the call does not wait: it clears the events in waiptn and
+ * returns the events that had occurred before it cleared them, those not in
+ * waiptn included. Otherwise it waits, for at most tmout, with the wait factor
+ * of each event in waiptn (TTW_EV1 to TTW_EV8) and no object. The wait ends
+ * when tk_sig_tev() sends one of those events, and the call returns the events
+ * that had occurred as above.
+ *
+ * @param waiptn The events to wait for: an OR of one bit for each, bit n - 1
+ *        for event n.
+ * @param tmout TMO_POL, TMO_FEVR, or a time limit in ms, counted as in
+ *        tk_slp_tsk().
+ * @return The events that had occurred; E_PAR for a waiptn that is 0 or has a
+ *         bit above bit 7, and for a tmout below TMO_FEVR; E_CTX if interrupts
+ *         are disabled, no current task exists, dispatch is disabled or
+ *         execution is in an ISR (see tk_slp_tsk()); E_DISWAI if the caller
+ *         disabled the wait factor of an event in waiptn with tk_dis_wai(),
+ *         even when an event in waiptn has occurred, and even for TMO_POL, and
+ *         when tk_dis_wai() does that while the task waits; E_TMOUT when tmout
+ *         ran out, and at once for TMO_POL when no awaited event occurred;
+ *         E_RLWAI after tk_rel_wai(). The checks run in this order. A refusal
+ *         changes nothing, and so does a failed poll.
+ */
+INT tk_wai_tev(UINT waiptn, TMO tmout) {
+  return wai_tev_ticks(waiptn, tkmc_timeout_ticks(tmout));
+}
+
 /** @brief tk_wai_tev() with a time limit in microseconds; see
- * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
 INT tk_wai_tev_u(UINT waiptn, TMO_U tmout_u) {
-  return tk_wai_tev(waiptn, tkmc_tmo_u_to_ms(tmout_u));
+  return wai_tev_ticks(waiptn, tkmc_timeout_ticks_u(tmout_u));
 }

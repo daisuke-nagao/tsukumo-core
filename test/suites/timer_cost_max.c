@@ -355,8 +355,8 @@ static void measure(UINT c) {
   }
 }
 
-void usermain(int a0) {
-  (void)a0;
+// Release the setup packets before the deepest timed wait on the initial stack.
+static void prepare_waits(void) {
   s_main = current->tskid;
   s_done = tk_cre_sem(&(T_CSEM){
       .exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = CHILDREN});
@@ -392,6 +392,11 @@ void usermain(int a0) {
   if (tk_cre_tsk(&packet) != E_LIMIT) {
     fail("a task was left to make: the waits are not the kernel's most");
   }
+}
+
+void usermain(int a0) {
+  (void)a0;
+  prepare_waits();
 
   // Each report as soon as its case has run, and every report before any
   // judgement, so that a failure leaves the counts there are.
