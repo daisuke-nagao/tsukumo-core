@@ -49,6 +49,7 @@ static struct {
 
   INT waits;
   INT wait_nreq;
+  INT wait_walked; // The packets that the list links, whatever nreq says
   T_DEVREQ *wait_list[MAX_CALLS];
   W wait_start[MAX_CALLS]; // The start of each packet at the call
   TMO wait_tmout;
@@ -114,6 +115,7 @@ static INT wait_function(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
     m.wait_list[index] = d;
     m.wait_start[index] = d->start;
   }
+  m.wait_walked = index;
   if (m.wait_result >= 0 && m.wait_result < nreq) {
     INT i = 0;
     T_DEVREQ *done = devreq;
@@ -910,6 +912,8 @@ test_the_synchronous_calls_start_wait_and_report_the_result_of_the_request(
   TEST_ASSERT_EQUAL_INT(E_IO, tk_swri_dev(dd, 6, buffer, 4, &asize));
   TEST_ASSERT_EQUAL_INT(1, asize);
   TEST_ASSERT_EQUAL_INT(TDC_WRITE, m.exec_req.cmd);
+  TEST_ASSERT_EQUAL_INT(TMO_FEVR, m.exec_tmout);
+  TEST_ASSERT_EQUAL_INT(E_IO, tk_srea_dev(dd, 5, buffer, 4, &asize));
   TEST_ASSERT_EQUAL_UINT_MESSAGE(0, request_count(), "a request was kept");
   // An error of the start function ends the call before the wait.
   m.exec_result = E_BUSY;
@@ -920,6 +924,60 @@ test_the_synchronous_calls_start_wait_and_report_the_result_of_the_request(
   TEST_ASSERT_EQUAL_INT(E_ID, tk_swri_dev(0, 6, buffer, 4, &asize));
   TEST_ASSERT_EQUAL_INT(E_PAR, tk_swri_dev(dd, 6, buffer, 4, NULL));
   TEST_ASSERT_EQUAL_INT(E_PAR, tk_srea_dev(dd, 6, buffer, 4, NULL));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+}
+
+// ---- What one descriptor leaves to the others
+// ------------------------------------------------
+
+static void
+test_a_descriptor_of_another_device_changes_nothing_for_this_one(void) {
+  start();
+  const T_DDEV other = driver(0, 0);
+  const ID hdb = tk_def_dev((const UB *)"hdb", &other, NULL);
+  TEST_ASSERT_GREATER_THAN(0, hdb);
+  const ID busy = open_ok("hdb", TD_UPDATE | TD_EXCL);
+  // The open modes and the delete look at the descriptors of one device only.
+  const ID dd = open_ok("hda", TD_UPDATE | TD_EXCL);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+  TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", NULL, NULL));
+  TEST_ASSERT_EQUAL_INT(E_BUSY, tk_def_dev((const UB *)"hdb", NULL, NULL));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(busy, 0));
+  TEST_ASSERT_EQUAL_INT(hdb, tk_def_dev((const UB *)"hdb", NULL, NULL));
+}
+
+static void
+test_a_wait_for_one_request_does_not_stop_a_later_wait_for_any(void) {
+  start();
+  const ID dd = open_ok("hda", TD_UPDATE);
+  char buffer[4];
+  const ID first = tk_rea_dev(dd, 0, buffer, 1, TMO_FEVR);
+  const ID second = tk_rea_dev(dd, 0, buffer, 1, TMO_FEVR);
+  SZ asize;
+  ER ioer;
+  TEST_ASSERT_EQUAL_INT(first, tk_wai_dev(dd, first, &asize, &ioer, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(second, tk_wai_dev(dd, 0, &asize, &ioer, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+}
+
+// The list that a wait for any request hands over ends at its last request,
+// whatever an earlier list linked after that request.
+static void
+test_the_list_of_a_wait_for_any_request_ends_at_its_last_request(void) {
+  start();
+  const ID dd = open_ok("hda", TD_UPDATE);
+  char buffer[4];
+  tk_rea_dev(dd, 1, buffer, 1, TMO_FEVR);
+  tk_rea_dev(dd, 2, buffer, 1, TMO_FEVR);
+  SZ asize;
+  ER ioer;
+  m.wait_result = 1; // The second request ends, and the first one is left
+  TEST_ASSERT_GREATER_THAN(0, tk_wai_dev(dd, 0, &asize, &ioer, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(2, m.wait_nreq);
+  m.wait_result = 0;
+  TEST_ASSERT_GREATER_THAN(0, tk_wai_dev(dd, 0, &asize, &ioer, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(1, m.wait_nreq);
+  TEST_ASSERT_EQUAL_INT(1, m.wait_walked);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
 }
 
@@ -938,10 +996,15 @@ static ER s_nested_same;
 static ER s_nested_any;
 static ER s_nested_other;
 
+static ER s_nested_new;
+
 static void nested_calls(void) {
   SZ asize = 0;
   ER ioer = 0;
   s_nested_armed = FALSE;
+  // A request that starts while this wait runs is not in its list.
+  const ID started = tk_rea_dev(s_nested_dd, 0, &asize, 1, TMO_FEVR);
+  s_nested_new = tk_wai_dev(s_nested_dd, started, &asize, &ioer, TMO_POL);
   s_nested_same = tk_wai_dev(s_nested_dd, 1, &asize, &ioer, TMO_POL);
   s_nested_any = tk_wai_dev(s_nested_dd, 0, &asize, &ioer, TMO_POL);
   s_nested_other =
@@ -1002,6 +1065,8 @@ static void test_a_wait_for_any_request_excludes_every_other_wait(void) {
   TEST_ASSERT_EQUAL_INT_MESSAGE(E_OBJ, s_nested_any, "another wait for any");
   TEST_ASSERT_EQUAL_INT_MESSAGE(E_OBJ, s_nested_other,
                                 "the other request of the list");
+  TEST_ASSERT_EQUAL_INT_MESSAGE(E_OBJ, s_nested_new,
+                                "a request that started during the wait");
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
 }
 
@@ -1229,7 +1294,10 @@ static T_DDEV s_serial;
 static ER sequence_ssy_event(INT evttyp, INT info) {
   (void)info;
   if (s_sequence_count < 16) {
-    s_sequence[s_sequence_count++] = 90000 + evttyp;
+    // The count of off_pow() calls so far tells on which side of it the event
+    // is.
+    s_sequence[s_sequence_count++] =
+        90000 + evttyp + 10 * (INT)host_off_pow_calls;
   }
   return E_OK;
 }
@@ -1260,11 +1328,14 @@ test_a_suspend_tells_the_subsystems_and_the_devices_in_the_specified_order(
   TEST_ASSERT_EQUAL_UINT(off + 1, host_off_pow_calls);
   const INT disk = (TDK_DISK_HD & 0xff) * 100;
   const INT serial = (TDK_UNDEF & 0xff) * 100;
-  const INT expected[] = {
-      90000 + TSEVT_SUSPEND_BEGIN, serial + TDV_SUSPEND,
-      disk + TDV_SUSPEND,          90000 + TSEVT_SUSPEND_DONE,
-      90000 + TSEVT_RESUME_BEGIN,  disk + TDV_RESUME,
-      serial + TDV_RESUME,         90000 + TSEVT_RESUME_DONE};
+  const INT expected[] = {90000 + TSEVT_SUSPEND_BEGIN,
+                          serial + TDV_SUSPEND,
+                          disk + TDV_SUSPEND,
+                          90000 + TSEVT_SUSPEND_DONE,
+                          90000 + 10 + TSEVT_RESUME_BEGIN,
+                          disk + TDV_RESUME,
+                          serial + TDV_RESUME,
+                          90000 + 10 + TSEVT_RESUME_DONE};
   TEST_ASSERT_EQUAL_INT(8, s_sequence_count);
   TEST_ASSERT_EQUAL_INT_ARRAY(expected, s_sequence, 8);
 }
@@ -1370,6 +1441,9 @@ void run_deviceio_tests(void) {
   RUN_TEST(test_a_driver_without_a_wait_function_is_e_nospt);
   RUN_TEST(
       test_the_synchronous_calls_start_wait_and_report_the_result_of_the_request);
+  RUN_TEST(test_a_descriptor_of_another_device_changes_nothing_for_this_one);
+  RUN_TEST(test_a_wait_for_one_request_does_not_stop_a_later_wait_for_any);
+  RUN_TEST(test_the_list_of_a_wait_for_any_request_ends_at_its_last_request);
   RUN_TEST(test_a_wait_for_a_request_that_another_wait_has_is_e_obj);
   RUN_TEST(test_a_wait_for_any_request_excludes_every_other_wait);
   RUN_TEST(test_a_request_that_is_being_started_cannot_be_waited_for);

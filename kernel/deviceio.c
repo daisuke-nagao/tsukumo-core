@@ -88,16 +88,14 @@ static INT call_wait(const T_DDEV *ddev, T_DEVREQ *devreq, INT nreq,
 // dispatch enabled. intsts is the interrupt state at entry.
 static BOOL may_call(UINT intsts) { return tkmc_can_block(intsts); }
 
-// Whether the device has another open descriptor for the same unit. The
-// descriptors that are out of the list (RETIRED) and the one of the caller
-// (`self`) do not count. Called with interrupts disabled.
-static BOOL is_open_elsewhere(const DEVCB *devcb, INT unitno,
-                              const OPNCB *self) {
+// Whether the unit has an open descriptor. The descriptors that are out of the
+// list (RETIRED), among them the one that tk_cls_dev() is closing, do not
+// count. Called with interrupts disabled.
+static BOOL is_open_elsewhere(const DEVCB *devcb, INT unitno) {
   for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
     const OPNCB *opncb = &tkmc_opncbs[i];
-    if (opncb != self && opncb->state != TKMC_OPN_FREE &&
-        opncb->state != TKMC_OPN_RETIRED && opncb->devcb == devcb &&
-        opncb->unitno == unitno) {
+    if (opncb->state != TKMC_OPN_FREE && opncb->state != TKMC_OPN_RETIRED &&
+        opncb->devcb == devcb && opncb->unitno == unitno) {
       return TRUE;
     }
   }
@@ -137,7 +135,7 @@ static ER check_open_mode(const DEVCB *devcb, INT unitno, UINT omode) {
 
 // Splits a device name into the physical name and the unit: the letters, then
 // the number n of a subunit, which makes the unit n + 1. FALSE for a name that
-// no registration can have: no letters, more than L_DEVNM of them, or anything
+// no registration can have: more than L_DEVNM letters, or anything
 // but up to three digits after them.
 static BOOL split_name(const UB *devnm, UB *physical, INT *unitno) {
   UINT n = 0;
@@ -149,9 +147,6 @@ static BOOL split_name(const UB *devnm, UB *physical, INT *unitno) {
     ++n;
   }
   physical[n] = '\0';
-  if (n == 0) {
-    return FALSE;
-  }
   INT unit = 0;
   UINT digits = 0;
   for (; devnm[n] != '\0'; ++n, ++digits) {
@@ -224,8 +219,8 @@ ID tk_opn_dev(CONST UB *devnm, UINT omode) {
   }
   const T_DDEV ddev = devcb->ddev;
   const BOOL call_open =
-      ddev.openfn != NULL && (!is_open_elsewhere(devcb, unitno, NULL) ||
-                              (ddev.drvatr & TDA_OPENREQ) != 0);
+      ddev.openfn != NULL &&
+      (!is_open_elsewhere(devcb, unitno) || (ddev.drvatr & TDA_OPENREQ) != 0);
   *opncb = (OPNCB){.state = TKMC_OPN_OPENING,
                    .devcb = devcb,
                    .unitno = unitno,
@@ -365,7 +360,6 @@ static void abort_all_requests(OPNCB *opncb, TCB *caller) {
   while (opncb->first_req != NULL) {
     REQCB *const reqcb = opncb->first_req;
     if (!reqcb->done && ddev.waitfn != NULL) {
-      reqcb->req.abort = TRUE;
       EI(intsts);
       enter_driver(caller);
       call_wait(&ddev, &reqcb->req, 1, TMO_FEVR);
@@ -425,7 +419,7 @@ ER tk_cls_dev(ID dd, UINT option) {
   const ID semid = opncb->abort_semid;
   opncb->state = TKMC_OPN_RETIRED;
   CLOSE_FN closefn = (CLOSE_FN)ddev.closefn;
-  if (is_open_elsewhere(devcb, unitno, opncb)) {
+  if (is_open_elsewhere(devcb, unitno)) {
     option &= ~TD_EJECT;
     if ((ddev.drvatr & TDA_OPENREQ) == 0) {
       closefn = NULL;
@@ -773,9 +767,8 @@ static void send_event(UINT index, INT evttyp, TCB *caller) {
   UINT intsts = 0;
   DI(intsts);
   const T_DDEV ddev = tkmc_devcbs[index].ddev;
-  const BOOL registered = tkmc_devcbs[index].devnm[0] != '\0';
   EI(intsts);
-  if (registered && ddev.eventfn != NULL) {
+  if (ddev.eventfn != NULL) {
     enter_driver(caller);
     ((EVENT_FN)ddev.eventfn)(evttyp, NULL, ddev.exinf);
     leave_driver(caller);
