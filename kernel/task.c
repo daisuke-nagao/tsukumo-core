@@ -906,7 +906,7 @@ INT tk_can_wup(ID tskid) {
  * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
  * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
  *         before the first task; E_NOEXS; E_OBJ for TSK_SELF from a task, for
- *         the calling task and for a dormant task; E_QOVR when
+ *         the calling task, idle or a dormant task; E_QOVR when
  *         TK_SUSPEND_MAXCNT requests are queued. The checks run in this order.
  *         A refusal changes nothing.
  */
@@ -922,7 +922,8 @@ ER tk_sus_tsk(ID tskid) {
   DI(intsts);
   if (tcb->tskstat == TTS_NOEXS) {
     ercd = E_NOEXS;
-  } else if (tcb->tskstat == TTS_DMT || (tcb == current && !tkmc_in_isr())) {
+  } else if (tcb->tskstat == TTS_DMT || tskid == tkmc_idle_id ||
+             (tcb == current && !tkmc_in_isr())) {
     ercd = E_OBJ;
   } else if (tcb->suscnt >= TK_SUSPEND_MAXCNT) {
     ercd = E_QOVR;

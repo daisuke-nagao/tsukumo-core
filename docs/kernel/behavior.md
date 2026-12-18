@@ -310,7 +310,7 @@ The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 (`E_QOVR`). A refusal changes nothing. `E_OBJ` is for:
 
 - `tk_can_wup`: a dormant task.
-- `tk_sus_tsk`: a dormant task and the calling task.
+- `tk_sus_tsk`: a dormant task, the calling task and the idle task.
 - `tk_rsm_tsk` and `tk_frsm_tsk`: a task that is not suspended, which includes
   the calling task, a dormant task, a ready task and a task that waits and is
   not suspended.
