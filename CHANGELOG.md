@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See [the mask level](docs/kernel/interrupts.md#the-mask-level)
 - Add `tk_set_pow`, `low_pow` and `off_pow`, and declare `TK_SUPPORT_LOWPOWER` true. The idle task calls `low_pow` instead
   of a bare `wfi` while no `TPW_DISLOWPOW` is pending, and `TPW_DOSUSPEND` calls `off_pow` with the timer interrupt
-  masked. Both functions are weak and execute `wfi`, so a board defines its own. `tk_sus_dev` is not provided yet. The
+  masked. Both functions are weak and execute `wfi`, so a board defines its own. The
   kernel links `tk_set_pow` only when the application calls it. See [power saving](docs/kernel/behavior.md#power-saving)
 - Add `SetCacheMode` and `ControlCache`, and declare `TK_SUPPORT_CACHECTRL` and `TK_SUPPORT_SETCACHEMODE` true.
   The target has no cache: `ControlCache` does nothing and returns the size of the area, and `SetCacheMode` sets

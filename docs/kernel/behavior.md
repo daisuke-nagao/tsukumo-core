@@ -1941,7 +1941,12 @@ driver without an abort function), the requests that nobody waited for or that
 the driver completes or accepts during the close, a code raised in a driver
 function or for the closing task, a handler that ends the task, the order of `tk_sus_dev()` with the
 board's `off_pow()`, an exclusive open between tasks and the refusals in a
-handler.
+handler, and a driver with `TDA_DEV_D` and `TDA_TMO_U` (64-bit values across the
+calling convention, the abort of a task in its wait function). `test/host/test_devicelarge.c`
+checks the packet and the limit that each of the four kinds of driver gets, the
+64-bit start numbers and the `E_PAR` for one that a W cannot hold, the attribute
+range of the open mode, the wait for any request with 64-bit packets, and the
+`E_BUSY` of an update that changes `TDA_DEV_D` of an open device.
 
 ## Cyclic handlers
 
