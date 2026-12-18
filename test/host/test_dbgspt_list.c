@@ -21,7 +21,11 @@
 
 enum { MAX_LIST = 40, SENTINEL = 0x7777 };
 _Static_assert(CFN_MAX_TSKID < MAX_LIST && CFN_MAX_SEMID < MAX_LIST &&
-                   CFN_MAX_FLGID < MAX_LIST && CFN_MAX_SSYID < MAX_LIST,
+                   CFN_MAX_FLGID < MAX_LIST && CFN_MAX_MBXID < MAX_LIST &&
+                   CFN_MAX_MTXID < MAX_LIST && CFN_MAX_MBFID < MAX_LIST &&
+                   CFN_MAX_MPFID < MAX_LIST && CFN_MAX_MPLID < MAX_LIST &&
+                   CFN_MAX_CYCID < MAX_LIST && CFN_MAX_ALMID < MAX_LIST &&
+                   CFN_MAX_SSYID < MAX_LIST,
                "the lists of the tests must hold a full table");
 
 static _Alignas(16) UW s_stacks[CFN_MAX_TSKID][64];
@@ -125,6 +129,10 @@ static INT list_all(const kind_t *kind, ID ids[MAX_LIST]) {
   const INT count = kind->list(ids, MAX_LIST);
   TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(0, count, kind->name);
   TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(MAX_LIST, count, kind->name);
+  for (INT i = 0; i < count; ++i) {
+    TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(1, ids[i], kind->name);
+    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE((ID)kind->limit, ids[i], kind->name);
+  }
   return count;
 }
 
@@ -261,8 +269,12 @@ static void test_a_null_list_is_refused_only_when_it_is_given_room(void) {
   for (UINT k = 0; k < HOST_COUNT(kinds); ++k) {
     const kind_t *kind = &kinds[k];
     setup();
+    for (UINT i = 0; i < 3; ++i) {
+      TEST_ASSERT_GREATER_THAN_MESSAGE(0, kind->create(i), kind->name);
+    }
     ID all[MAX_LIST];
     const INT total = list_all(kind, all);
+    TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(3, total, kind->name);
     host_snapshot_t before;
     host_take_snapshot(&before);
 
@@ -274,6 +286,26 @@ static void test_a_null_list_is_refused_only_when_it_is_given_room(void) {
     host_assert_unchanged(&before, kind->name);
     host_check_kernel_state();
   }
+}
+
+// A task is listed in every state it can be in, not only the one a created task
+// starts in.
+static void test_td_lst_tsk_lists_a_task_in_every_state(void) {
+  host_reset();
+  const host_scene_t scene = host_build_scene(HOST_CALLER_TASK);
+  ID ids[MAX_LIST];
+  const INT count = td_lst_tsk(ids, MAX_LIST);
+  const ID expected[] = {scene.running, scene.ready, scene.waiting,
+                         scene.dormant};
+  for (UINT i = 0; i < HOST_COUNT(expected); ++i) {
+    BOOL found = FALSE;
+    for (INT j = 0; j < count; ++j) {
+      found = found || ids[j] == expected[i];
+    }
+    TEST_ASSERT_TRUE_MESSAGE(found, "a task of each state is listed");
+  }
+  TEST_ASSERT_EQUAL_INT(HOST_COUNT(expected), count);
+  host_check_kernel_state();
 }
 
 // A debugger calls the lists from a task, from an ISR, and with interrupts
@@ -323,5 +355,6 @@ void run_dbgspt_list_tests(void) {
   RUN_TEST(test_a_full_table_is_listed_whole);
   RUN_TEST(test_a_short_list_gets_the_first_IDs_and_the_full_count);
   RUN_TEST(test_a_null_list_is_refused_only_when_it_is_given_room);
+  RUN_TEST(test_td_lst_tsk_lists_a_task_in_every_state);
   RUN_TEST(test_a_list_is_the_same_from_every_context_and_changes_nothing);
 }

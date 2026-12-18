@@ -495,7 +495,7 @@ The kernel provides the three subsystem APIs `tk_def_ssy`, `tk_ref_ssy` and
 A subsystem ID is 1 to `CFN_MAX_SSYID` (16) and a subsystem priority is 1 to
 `CFN_MAX_SSYPRI` (16). The kernel has no extended SVC entry, so it keeps the
 `svchdr` and `breakfn` of a definition and never calls them. The debugger
-support APIs `td_lst_ssy` and `td_ref_ssy` are not provided. The rules are in
+support API `td_lst_ssy` is provided and `td_ref_ssy` is not. The rules are in
 [subsystems](behavior.md#subsystems).
 
 ## Microsecond calls

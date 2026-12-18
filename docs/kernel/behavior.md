@@ -1784,8 +1784,12 @@ and `td_lst_ssy()` list the IDs of the objects of one kind that exist. Each take
   means that the list is incomplete. Nothing is written after `list[nent - 1]`.
 - A `nent` of 0 or less writes nothing and gives the count, whatever `list` is.
   A NULL `list` with a `nent` above 0 is `E_PAR`, the only error.
-- `td_lst_tsk()` includes the idle task and the initial task, which the kernel
-  creates at start. A subsystem exists while its priority is not 0.
+- The lists include the objects that the kernel makes for itself, so a debugger
+  may see an ID that the application never created: the idle task and the
+  initial task (while it exists), the semaphore that the device management makes
+  when a task first waits, the semaphore of each fast lock, and the pool of
+  `Kmalloc()`, which the first call makes. A subsystem exists while its
+  priority is not 0.
 - The call disables interrupts while it walks the table, so the list is that of
   one moment, and works from the task-independent portion. It changes nothing.
 - Each call is in the file of the objects it lists, so an application that
