@@ -484,7 +484,7 @@ The kernel provides the six task exception APIs `tk_def_tex`, `tk_ena_tex`,
 `TK_SUPPORT_TASKEXCEPTION` is true. `tk_ref_tsk` reports the enabled exceptions
 in `texmask`. A task made with `TA_RNG0` cannot have a handler (`E_OBJ`), and a
 task with a handler needs more stack than one without. The debugger support API
-`td_ref_tex` is not provided. The rules are in
+`td_ref_tex` is provided. The rules are in
 [task exceptions](behavior.md#task-exceptions) and
 [task stacks](behavior.md#task-stacks).
 
@@ -533,10 +533,10 @@ The kernel tick stays 10 ms, so no call has a finer resolution than a tick:
 
 `<tk/tkernel.h>` defines `TSK_SELF` as 0. Only APIs that explicitly support
 the alias can use it to identify the calling task. Only `tk_ref_tsk`,
-`tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai`, `tk_sig_tev` and the
-five task exception calls with a task ID (`tk_def_tex`, `tk_ena_tex`,
-`tk_dis_tex`, `tk_ras_tex` and `tk_ref_tex`) among the APIs provided by
-tsukumo-core accept the alias.
+`tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai`, `tk_sig_tev`,
+`td_ref_tsk`, `td_ref_tex` and the five task exception calls with a task ID
+(`tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ras_tex` and `tk_ref_tex`) among
+the APIs provided by tsukumo-core accept the alias.
 Semaphore, event flag, mailbox, message buffer, mutex and memory pool IDs of 0
 return `E_ID`.
 

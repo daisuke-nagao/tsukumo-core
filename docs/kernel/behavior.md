@@ -1833,7 +1833,11 @@ object ID, the packet from a task, from an ISR and with interrupts off against
 the `tk_ref_` call, and the refusals in order with nothing written (also for a
 deleted object); `td_ref_ssy()` before the first task; `td_ref_sys()` and
 `td_ref_tex()` in each context; and `td_ref_tsk()` for the added fields, for a
-task in every state, and for TSK_SELF.
+task in every state, for a task whose fields all differ (a priority that a mutex
+raised, a wait for a semaphore, a suspension, queued wakeups, an event, a
+disabled wait factor, an enabled exception), and for TSK_SELF. The `regops` QEMU
+suite calls `td_ref_tsk()`, `td_ref_mtx()` and `td_ref_sys()` from an alarm
+handler, where `tk_ref_mtx()` gives `E_CTX`.
 
 ## Device registration
 

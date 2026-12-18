@@ -324,10 +324,15 @@ static void test_td_ref_ssy_works_before_the_first_task(void) {
   setup();
   TEST_ASSERT_EQUAL_INT(1, create_ssy());
   current = NULL;
+  host_snapshot_t before;
+  host_take_snapshot(&before);
   T_RSSY rssy = {0};
   TEST_ASSERT_EQUAL_INT(E_OK, td_ref_ssy(1, &rssy));
   TEST_ASSERT_EQUAL_INT(3, rssy.ssypri);
+  rssy.ssypri = FILL;
   TEST_ASSERT_EQUAL_INT(E_NOEXS, td_ref_ssy(2, &rssy));
+  TEST_ASSERT_EQUAL_INT(FILL, rssy.ssypri);
+  host_assert_unchanged(&before, "before the first task");
 }
 
 // td_ref_sys() gives the state that tk_ref_sys() gives in the same context: a
@@ -453,15 +458,23 @@ static void test_td_ref_tsk_adds_the_start_address_and_the_stack(void) {
 }
 
 // A task that waits for a semaphore, is suspended, has a wakeup queued, has an
-// event, a disabled wait factor and an enabled task exception has a value in
-// every field of the packet, so a field that the call leaves out shows.
+// event, a disabled wait factor, an enabled task exception and a priority that
+// a mutex raised has a value in every field of the packet that differs from the
+// others, so a field that the call leaves out or takes from another shows.
 static void test_td_ref_tsk_copies_every_field_of_a_busy_task(void) {
   host_reset();
   host_use_ring(TA_RNG1);
+  // The semaphore is the third, so its ID is none of the counts below.
+  TEST_ASSERT_GREATER_THAN(0, create_sem());
+  TEST_ASSERT_GREATER_THAN(0, create_sem());
   const ID semid = create_sem();
+  const ID mtxid = tk_cre_mtx(
+      &(T_CMTX){.mtxatr = TA_CEILING, .ceilpri = HOST_HIGH_PRIORITY - 1});
+  TEST_ASSERT_GREATER_THAN(0, mtxid);
   const ID waiter = host_make_task(HOST_HIGH_PRIORITY);
   const ID other = host_make_task(HOST_LOW_PRIORITY);
   host_set_current(waiter);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_loc_mtx(mtxid, TMO_FEVR));
   HOST_EXPECT_WAIT(tk_wai_sem(semid, 3, TMO_FEVR));
   host_set_current(other);
   TEST_ASSERT_EQUAL_INT(
@@ -477,6 +490,8 @@ static void test_td_ref_tsk_copies_every_field_of_a_busy_task(void) {
   T_RTSK expected;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_tsk(waiter, &expected));
   TEST_ASSERT_EQUAL_INT(semid, expected.wid);
+  TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY - 1, expected.tskpri);
+  TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY, expected.tskbpri);
   TEST_ASSERT_EQUAL_UINT(TTW_SEM, expected.tskwait);
   TEST_ASSERT_EQUAL_INT(1, expected.suscnt);
   TEST_ASSERT_EQUAL_INT(2, expected.wupcnt);
@@ -496,6 +511,24 @@ static void test_td_ref_tsk_copies_every_field_of_a_busy_task(void) {
     assert_same_task_state(&expected, &got, contexts[c].name);
   }
   host_check_kernel_state();
+}
+
+// TSK_SELF from a task is the calling task, not the first or the running one
+// by some other rule: the packet is that of the ID of the caller.
+static void test_td_ref_tsk_of_TSK_SELF_is_the_calling_task(void) {
+  host_reset();
+  host_make_task(HOST_LOW_PRIORITY);
+  const ID caller = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(caller);
+  TD_RTSK by_id, by_self;
+  memset(&by_self, FILL, sizeof by_self);
+  TEST_ASSERT_EQUAL_INT(E_OK, td_ref_tsk(caller, &by_id));
+  TEST_ASSERT_EQUAL_INT(E_OK, td_ref_tsk(TSK_SELF, &by_self));
+  TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY, by_self.tskpri);
+  TEST_ASSERT_EQUAL_UINT(TTS_RUN, by_self.tskstat);
+  TEST_ASSERT_EQUAL_PTR(by_id.istack, by_self.istack);
+  TEST_ASSERT_EQUAL_INT(by_id.stksz, by_self.stksz);
+  TEST_ASSERT_TRUE(by_id.task == by_self.task);
 }
 
 // The same fields in every state of a task that the scene holds, which the
@@ -583,5 +616,6 @@ void run_dbgspt_ref_tests(void) {
   RUN_TEST(test_td_ref_tsk_adds_the_start_address_and_the_stack);
   RUN_TEST(test_td_ref_tsk_gives_the_tk_state_of_a_task_in_every_state);
   RUN_TEST(test_td_ref_tsk_copies_every_field_of_a_busy_task);
+  RUN_TEST(test_td_ref_tsk_of_TSK_SELF_is_the_calling_task);
   RUN_TEST(test_td_ref_tsk_refuses_a_bad_call_and_writes_nothing);
 }
