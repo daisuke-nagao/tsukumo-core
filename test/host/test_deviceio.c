@@ -1129,6 +1129,82 @@ test_a_close_ends_the_requests_that_were_not_waited_for_with_the_abort_flag(
   host_check_kernel_queues();
 }
 
+// ---- Calls on a descriptor that is being closed
+// ------------------------------------------
+
+enum { PROBES = 5 };
+static ER s_probe[PROBES];
+static ID s_probe_dd;
+
+static INT probing_wait_function(T_DEVREQ *devreq, INT nreq, TMO tmout,
+                                 void *exinf) {
+  if (devreq->abort && s_probe_dd > 0) {
+    char buffer[4];
+    SZ asize;
+    ER ioer;
+    const ID dd = s_probe_dd;
+    s_probe_dd = 0;
+    s_probe[0] = tk_cls_dev(dd, 0);
+    s_probe[1] = tk_rea_dev(dd, 0, buffer, 1, TMO_POL);
+    s_probe[2] = tk_wri_dev(dd, 0, buffer, 1, TMO_POL);
+    s_probe[3] = tk_wai_dev(dd, 0, &asize, &ioer, TMO_POL);
+    s_probe[4] = tk_srea_dev(dd, 0, buffer, 1, &asize);
+  }
+  return wait_function(devreq, nreq, tmout, exinf);
+}
+
+// The descriptor is not valid from the moment the close starts: another call
+// that got in would add a request nobody ends, or close the device twice.
+static void
+test_a_descriptor_that_is_being_closed_is_e_id_for_every_call(void) {
+  start();
+  T_DDEV ddev = driver(3, 0);
+  ddev.waitfn = (FP)probing_wait_function;
+  TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", &ddev, NULL));
+  const ID dd = open_ok("hda", TD_UPDATE);
+  char buffer[4];
+  TEST_ASSERT_GREATER_THAN(0, tk_rea_dev(dd, 0, buffer, 1, TMO_FEVR));
+  for (UINT i = 0; i < PROBES; ++i) {
+    s_probe[i] = UNTOUCHED;
+  }
+  s_probe_dd = dd;
+  m.wait_result = 0;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(1, m.closes, "the device was closed once");
+  TEST_ASSERT_EQUAL_INT_MESSAGE(1, m.waits, "no request joined the close");
+  for (UINT i = 0; i < PROBES; ++i) {
+    TEST_ASSERT_EQUAL_INT(E_ID, s_probe[i]);
+  }
+  TEST_ASSERT_EQUAL_UINT(0, request_count());
+  TEST_ASSERT_EQUAL_UINT(0, open_count());
+  host_check_kernel_queues();
+}
+
+// A driver that has no open, close or abort function is not called there.
+static void
+test_a_driver_without_open_close_and_abort_functions_is_not_called(void) {
+  start();
+  T_DDEV ddev = driver(3, 0);
+  ddev.openfn = NULL;
+  ddev.closefn = NULL;
+  ddev.abortfn = NULL;
+  TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", &ddev, NULL));
+  const ID dd = open_ok("hda", TD_UPDATE);
+  char buffer[4];
+  const ID req = tk_rea_dev(dd, 0, buffer, 1, TMO_FEVR);
+  TEST_ASSERT_GREATER_THAN(0, req);
+  SZ asize;
+  ER ioer;
+  TEST_ASSERT_EQUAL_INT(req, tk_wai_dev(dd, req, &asize, &ioer, TMO_FEVR));
+  TEST_ASSERT_GREATER_THAN(0, tk_wri_dev(dd, 0, buffer, 1, TMO_FEVR));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+  TEST_ASSERT_EQUAL_INT(0, m.opens);
+  TEST_ASSERT_EQUAL_INT(0, m.closes);
+  TEST_ASSERT_EQUAL_INT(0, m.aborts);
+  TEST_ASSERT_EQUAL_UINT(0, open_count());
+  TEST_ASSERT_EQUAL_UINT(0, request_count());
+}
+
 // ---- The context
 // ---------------------------------------------------------------
 
@@ -1449,6 +1525,8 @@ void run_deviceio_tests(void) {
   RUN_TEST(test_a_request_that_is_being_started_cannot_be_waited_for);
   RUN_TEST(
       test_a_close_ends_the_requests_that_were_not_waited_for_with_the_abort_flag);
+  RUN_TEST(test_a_descriptor_that_is_being_closed_is_e_id_for_every_call);
+  RUN_TEST(test_a_driver_without_open_close_and_abort_functions_is_not_called);
   RUN_TEST(test_every_call_is_e_ctx_where_a_task_cannot_wait);
   RUN_TEST(test_before_the_first_task_every_call_is_e_ctx);
   RUN_TEST(

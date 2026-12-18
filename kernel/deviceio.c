@@ -56,12 +56,21 @@ static void enter_driver(TCB *caller) {
   EI(intsts);
 }
 
-static void leave_driver(TCB *caller) {
-  UINT intsts = 0;
-  DI(intsts);
+// Ends the quasi-task part, with interrupts disabled. A task exception that is
+// pending starts here, and its handler may end the task, so a call finishes its
+// bookkeeping first (the request, the wait lists, the count that tk_cls_dev()
+// waits for) and ends the quasi-task part last, in the same critical section.
+static void leave_driver_locked(TCB *caller) {
   if (--caller->qtskcnt == 0 && caller->pendtex != 0) {
     dispatch();
   }
+}
+
+// For a call that has nothing to finish after the driver function.
+static void leave_driver(TCB *caller) {
+  UINT intsts = 0;
+  DI(intsts);
+  leave_driver_locked(caller);
   EI(intsts);
 }
 
@@ -240,30 +249,34 @@ ID tk_opn_dev(CONST UB *devnm, UINT omode) {
   }
   opncb->abort_semid = semid;
 
+  TCB *const caller = current;
   if (call_open) {
-    TCB *const caller = current;
     enter_driver(caller);
     ercd = ((OPEN_FN)ddev.openfn)(devid_of(devcb, unitno), omode, ddev.exinf);
-    leave_driver(caller);
     if (ercd < E_OK) {
       tk_del_sem(semid);
-      DI(intsts);
-      *opncb = (OPNCB){0};
-      EI(intsts);
-      return ercd;
     }
   }
 
   DI(intsts);
-  opncb->state = TKMC_OPN_OPEN;
+  const ID dd = ercd < E_OK ? ercd : dd_of(opncb);
+  if (ercd < E_OK) {
+    *opncb = (OPNCB){0};
+  } else {
+    opncb->state = TKMC_OPN_OPEN;
+  }
+  if (call_open) {
+    leave_driver_locked(caller);
+  }
   EI(intsts);
-  return dd_of(opncb);
+  return dd;
 }
 
-// Called with interrupts disabled for a request of a task that has left a
-// driver function: tells the task in tk_cls_dev() that one call returned.
+// Called with interrupts disabled by a task that has left a driver function:
+// tells the task in tk_cls_dev() that one call returned. abort_cnt is the
+// count of that close, and a descriptor that is not closing has none.
 static void notify_abort_done(OPNCB *opncb) {
-  if (opncb->abort_tskid > 0 && --opncb->abort_cnt == 0) {
+  if (opncb->state == TKMC_OPN_CLOSING && --opncb->abort_cnt == 0) {
     tk_sig_sem(opncb->abort_semid, 1);
   }
 }
@@ -300,36 +313,46 @@ static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
 
 // Aborts what the tasks inside driver functions of the open device are doing,
 // waits for those calls to return, and then finishes the requests that the
-// driver has still to complete (a wait with the abort flag set).
+// driver has still to complete (a wait with the abort flag set). The caller
+// is in the quasi-task part for the whole close, so that a task exception
+// raised for it starts after the close has finished.
 static void abort_all_requests(OPNCB *opncb, TCB *caller) {
   UINT intsts = 0;
   DI(intsts);
   const T_DDEV ddev = opncb->devcb->ddev;
-  opncb->abort_tskid = caller->tskid;
+  // Counts every call that is in a driver function now, before interrupts go
+  // on. The state is CLOSING, so no other call can start: each task that leaves
+  // while the abort functions run is one of those counted, and the count does
+  // not reach 0 before all of them have left.
   opncb->abort_cnt = 1; // The caller itself, so that the count cannot reach 0
                         // before the last call below.
-  if (opncb->nwaireq > 0) {
-    // A task waits for any of several requests: only its wait ends. The
-    // requests go on and keep abort as it is.
-    T_DEVREQ *const list = opncb->waireqlst;
-    const INT nreq = opncb->nwaireq;
-    const ID waiter = reqcb_of(list)->tskid;
-    ++opncb->abort_cnt;
-    EI(intsts);
-    if (ddev.abortfn != NULL) {
-      enter_driver(caller);
-      ((ABORT_FN)ddev.abortfn)(waiter, list, nreq, ddev.exinf);
-      leave_driver(caller);
+  T_DEVREQ *const list = opncb->waireqlst;
+  const INT nreq = opncb->nwaireq;
+  const ID waiter = nreq > 0 ? reqcb_of(list)->tskid : 0;
+  if (nreq > 0) {
+    ++opncb->abort_cnt; // The task in the wait for any request
+  }
+  for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
+    if (r->tskid != 0 && !is_in_wait_list(opncb, r)) {
+      ++opncb->abort_cnt;
     }
-    DI(intsts);
+  }
+  EI(intsts);
+
+  if (nreq > 0 && ddev.abortfn != NULL) {
+    // A task waits for any of several requests: one call ends its wait.
+    ((ABORT_FN)ddev.abortfn)(waiter, list, nreq, ddev.exinf);
   }
   for (;;) {
+    DI(intsts);
     REQCB *next = NULL;
     for (REQCB *r = opncb->first_req; r != NULL && next == NULL; r = r->link) {
       if (r->tskid != 0 && !r->aborted && !is_in_wait_list(opncb, r)) {
         next = r;
       }
     }
+    // Every request gets the abort flag, those of a wait for any request
+    // included: whichever way a wait function ends, it finds the flag set.
     for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
       r->req.abort = TRUE;
     }
@@ -337,33 +360,28 @@ static void abort_all_requests(OPNCB *opncb, TCB *caller) {
       break;
     }
     next->aborted = TRUE;
-    ++opncb->abort_cnt;
     const ID tskid = next->tskid;
     EI(intsts);
     if (ddev.abortfn != NULL) {
-      enter_driver(caller);
       ((ABORT_FN)ddev.abortfn)(tskid, &next->req, 1, ddev.exinf);
-      leave_driver(caller);
     }
-    DI(intsts);
   }
-  const BOOL wait = --opncb->abort_cnt > 0;
-  EI(intsts);
-  if (wait) {
+  --opncb->abort_cnt;
+  // tk_rel_wai() ends the wait without the count being 0: the tasks in driver
+  // functions are still using the requests and this descriptor, so wait again.
+  while (opncb->abort_cnt > 0) {
+    EI(intsts);
     tk_wai_sem(opncb->abort_semid, 1, TMO_FEVR);
+    DI(intsts);
   }
 
   // Requests that the driver accepted and the application never waited for:
   // wait for each to end, with the abort flag set, and free it.
-  DI(intsts);
-  opncb->abort_tskid = 0;
   while (opncb->first_req != NULL) {
     REQCB *const reqcb = opncb->first_req;
     if (!reqcb->done && ddev.waitfn != NULL) {
       EI(intsts);
-      enter_driver(caller);
       call_wait(&ddev, &reqcb->req, 1, TMO_FEVR);
-      leave_driver(caller);
       DI(intsts);
     }
     free_request(reqcb);
@@ -376,7 +394,8 @@ static void abort_all_requests(OPNCB *opncb, TCB *caller) {
  *
  * Aborts the requests of the descriptor that are in a driver function (the
  * abort function of the driver, and the abort flag of every request), waits
- * for those driver functions to return, waits for the requests that the driver
+ * for those driver functions to return (a tk_rel_wai() on the caller does not
+ * end that wait), waits for the requests that the driver
  * accepted to end, calls the close function of the driver in the caller as a
  * quasi-task part, and frees the descriptor. The close function is called for
  * the last descriptor of the unit only, or for every one with TDA_OPENREQ, and
@@ -406,9 +425,10 @@ ER tk_cls_dev(ID dd, UINT option) {
     return E_ID;
   }
   opncb->state = TKMC_OPN_CLOSING;
+  TCB *const caller = current;
+  ++caller->qtskcnt; // Until the descriptor is free: see abort_all_requests()
   EI(intsts);
 
-  TCB *const caller = current;
   abort_all_requests(opncb, caller);
 
   DI(intsts);
@@ -430,18 +450,18 @@ ER tk_cls_dev(ID dd, UINT option) {
   tk_del_sem(semid);
   ER ercd = E_OK;
   if (closefn != NULL) {
-    enter_driver(caller);
     ercd = closefn(devid, option, ddev.exinf);
-    leave_driver(caller);
   }
   DI(intsts);
   *opncb = (OPNCB){0};
+  leave_driver_locked(caller);
   EI(intsts);
   return ercd;
 }
 
-// The numbers of the attribute data are -0x10000 and below; the open mode does
-// not apply to them.
+// The open mode does not apply to the start numbers -0x7fffffff to -0x10000,
+// as in the reference implementation. The specification calls every number
+// below 0 attribute data and has no such exception.
 static BOOL is_attribute_data(W start) {
   return start <= -0x00010000 && start >= -0x7fffffff;
 }
@@ -504,7 +524,6 @@ static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
 
   enter_driver(caller);
   const ER ercd = call_exec(&ddev, &reqcb->req, tmout);
-  leave_driver(caller);
 
   DI(intsts);
   reqcb->tskid = 0;
@@ -518,6 +537,7 @@ static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
     }
   }
   notify_abort_done(opncb);
+  leave_driver_locked(caller);
   EI(intsts);
   return ercd < E_OK ? ercd : reqid;
 }
@@ -527,9 +547,9 @@ static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
  *
  * Starts the request with the start function of the driver, in the caller as a
  * quasi-task part, and returns without waiting for the end: tk_wai_dev() waits
- * for it, and buf must stay until it has. Attribute data (start of -0x10000
- * and below) can be read whatever the open mode is. A task, with interrupts and
- * dispatch enabled, may call it.
+ * for it, and buf must stay until it has. Start numbers from -0x7fffffff to
+ * -0x10000 (attribute data) can be read whatever the open mode is. A task, with
+ * interrupts and dispatch enabled, may call it.
  *
  * @param dd The device descriptor.
  * @param start The first data number, or the number of the attribute data.
@@ -666,7 +686,6 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
 
   enter_driver(caller);
   const INT creqno = call_wait(&ddev, list, nreq, tmout);
-  leave_driver(caller);
 
   DI(intsts);
   ER ercd = E_OK;
@@ -701,6 +720,7 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
     }
   }
   notify_abort_done(opncb);
+  leave_driver_locked(caller);
   EI(intsts);
   return ercd < E_OK ? ercd : done_reqid;
 }
@@ -805,11 +825,11 @@ static void send_event_to_all(INT evttyp, BOOL disks, TCB *caller) {
  * @param mode TD_SUSPEND with or without TD_FORCE, TD_DISSUS, TD_ENASUS or
  *        TD_CHECK.
  * @return The count of the requests that forbid suspending after the call (a
- *         TD_ENASUS with none to undo changes nothing); E_PAR for any other
- *         mode; E_CTX in an ISR, with interrupts or dispatch disabled and
- * before the first task; E_BUSY for TD_SUSPEND while suspending is forbidden;
- *         E_QOVR when 65535 requests forbid it. The checks run in this order.
- *         A refusal changes nothing.
+ *         TD_ENASUS with none to undo changes nothing); E_PAR when the low 4
+ *         bits of mode are none of the four; E_CTX in an ISR, with interrupts
+ * or dispatch disabled and before the first task; E_BUSY for TD_SUSPEND while
+ * suspending is forbidden; E_QOVR when 65535 requests forbid it. The checks run
+ * in this order. A refusal changes nothing.
  */
 INT tk_sus_dev(UINT mode) {
   const UINT action = mode & 0xf;

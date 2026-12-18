@@ -47,9 +47,7 @@ typedef struct OPNCB {
   INT waitone; // The tasks in tk_wai_dev() for one request
   INT nwaireq; // The requests that a task in tk_wai_dev(dd, 0) waits for
   T_DEVREQ *waireqlst; // and their list, or NULL
-  ID abort_tskid; // The task in tk_cls_dev() that waits for the calls of the
-                  // driver functions to return, or 0
-  INT abort_cnt;  // The calls of driver functions it waits for
+  INT abort_cnt;  // The calls of driver functions that tk_cls_dev() waits for
   ID abort_semid; // The semaphore it waits on
 } OPNCB;
 
