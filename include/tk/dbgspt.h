@@ -39,6 +39,64 @@ extern INT td_lst_cyc(ID list[], INT nent);
 extern INT td_lst_alm(ID list[], INT nent);
 extern INT td_lst_ssy(ID list[], INT nent);
 
+// The state of an object, with the packet of the tk_ref_ call of the same
+// object: td_ref_sem() and the others give what tk_ref_sem() and the others
+// give, and unlike some of them (those of the mutex, the message buffer, the
+// fixed-size and variable-size memory pools, the task exception and the
+// subsystem) they do not refuse an ISR. TD_RTSK adds to T_RTSK the start
+// address and the stack of the task.
+typedef T_RTEX TD_RTEX;
+typedef T_RSEM TD_RSEM;
+typedef T_RFLG TD_RFLG;
+typedef T_RMBX TD_RMBX;
+typedef T_RMTX TD_RMTX;
+typedef T_RMBF TD_RMBF;
+typedef T_RMPF TD_RMPF;
+typedef T_RMPL TD_RMPL;
+typedef T_RCYC TD_RCYC;
+typedef T_RCYC_U TD_RCYC_U;
+typedef T_RALM TD_RALM;
+typedef T_RALM_U TD_RALM_U;
+typedef T_RSYS TD_RSYS;
+typedef T_RSSY TD_RSSY;
+
+// The stack of a task is the buffer that tk_cre_tsk() was given: istack is the
+// end of the buffer, and the stack grows down from it by up to stksz bytes. The
+// frame that tk_sta_tsk() starts the task on is the top of the stack, so istack
+// is not the stack pointer of the task: td_get_reg() gives that.
+typedef struct TD_RTSK {
+  void *exinf;   /* Extended information */
+  PRI tskpri;    /* Current priority */
+  PRI tskbpri;   /* Base priority */
+  UINT tskstat;  /* Task state */
+  UW tskwait;    /* Wait factor */
+  ID wid;        /* ID of the object waited for */
+  INT wupcnt;    /* Queued wakeup requests */
+  INT suscnt;    /* Nested suspend requests */
+  UW waitmask;   /* Wait factors that are disabled */
+  UINT texmask;  /* Task exceptions that are enabled */
+  UINT tskevent; /* Task events that occurred */
+  FP task;       /* Start address */
+  SZ stksz;      /* Size of the stack in bytes */
+  void *istack;  /* Initial stack pointer: the end of the stack */
+} TD_RTSK;
+
+extern ER td_ref_tsk(ID tskid, TD_RTSK *pk_rtsk);
+extern ER td_ref_tex(ID tskid, TD_RTEX *pk_rtex);
+extern ER td_ref_sem(ID semid, TD_RSEM *pk_rsem);
+extern ER td_ref_flg(ID flgid, TD_RFLG *pk_rflg);
+extern ER td_ref_mbx(ID mbxid, TD_RMBX *pk_rmbx);
+extern ER td_ref_mtx(ID mtxid, TD_RMTX *pk_rmtx);
+extern ER td_ref_mbf(ID mbfid, TD_RMBF *pk_rmbf);
+extern ER td_ref_mpf(ID mpfid, TD_RMPF *pk_rmpf);
+extern ER td_ref_mpl(ID mplid, TD_RMPL *pk_rmpl);
+extern ER td_ref_cyc(ID cycid, TD_RCYC *pk_rcyc);
+extern ER td_ref_cyc_u(ID cycid, TD_RCYC_U *pk_rcyc_u);
+extern ER td_ref_alm(ID almid, TD_RALM *pk_ralm);
+extern ER td_ref_alm_u(ID almid, TD_RALM_U *pk_ralm_u);
+extern ER td_ref_sys(TD_RSYS *pk_rsys);
+extern ER td_ref_ssy(ID ssid, TD_RSSY *pk_rssy);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

@@ -100,6 +100,9 @@ typedef struct TCB {
   BOOL nodiswai;
   void *sp;
   void *initial_sp;
+  void *
+      stack_end; // The end of the buffer tk_cre_tsk() was given (td_ref_tsk()).
+  SZ stksz;      // The size of that buffer.
   FP task;
   void *exinf;
   UINT delay_ticks;

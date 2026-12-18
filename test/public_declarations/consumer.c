@@ -303,6 +303,33 @@ TD_LST_SIGNATURE(td_lst_cyc);
 TD_LST_SIGNATURE(td_lst_alm);
 TD_LST_SIGNATURE(td_lst_ssy);
 #undef TD_LST_SIGNATURE
+#define TD_REF_SIGNATURE(name, packet)                                         \
+  _Static_assert(_Generic(&name, ER (*)(ID, packet *): 1, default: 0),         \
+                 #name "() signature changed")
+TD_REF_SIGNATURE(td_ref_tsk, TD_RTSK);
+TD_REF_SIGNATURE(td_ref_tex, TD_RTEX);
+TD_REF_SIGNATURE(td_ref_sem, TD_RSEM);
+TD_REF_SIGNATURE(td_ref_flg, TD_RFLG);
+TD_REF_SIGNATURE(td_ref_mbx, TD_RMBX);
+TD_REF_SIGNATURE(td_ref_mtx, TD_RMTX);
+TD_REF_SIGNATURE(td_ref_mbf, TD_RMBF);
+TD_REF_SIGNATURE(td_ref_mpf, TD_RMPF);
+TD_REF_SIGNATURE(td_ref_mpl, TD_RMPL);
+TD_REF_SIGNATURE(td_ref_cyc, TD_RCYC);
+TD_REF_SIGNATURE(td_ref_cyc_u, TD_RCYC_U);
+TD_REF_SIGNATURE(td_ref_alm, TD_RALM);
+TD_REF_SIGNATURE(td_ref_alm_u, TD_RALM_U);
+TD_REF_SIGNATURE(td_ref_ssy, TD_RSSY);
+#undef TD_REF_SIGNATURE
+_Static_assert(_Generic(&td_ref_sys, ER (*)(TD_RSYS *): 1, default: 0),
+               "td_ref_sys() signature changed");
+// The task's start address and stack, which td_ref_tsk() adds to T_RTSK.
+_Static_assert(_Generic(((TD_RTSK *)0)->task, FP: 1, default: 0),
+               "TD_RTSK.task must be a function pointer");
+_Static_assert(_Generic(((TD_RTSK *)0)->stksz, SZ: 1, default: 0),
+               "TD_RTSK.stksz must be a SZ");
+_Static_assert(_Generic(((TD_RTSK *)0)->istack, void *: 1, default: 0),
+               "TD_RTSK.istack must be a void *");
 _Static_assert(_Generic(&td_get_reg,
                    ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
                    default: 0),

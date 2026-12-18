@@ -122,6 +122,8 @@ ID tk_cre_mpl(CONST T_CMPL *pk_cmpl) {
   return mplid;
 }
 
+static ER ref_mpl(ID mplid, T_RMPL *pk_rmpl, BOOL isr_ok);
+
 /**
  * @brief Refers to the state of a variable-size memory pool.
  *
@@ -138,13 +140,19 @@ ID tk_cre_mpl(CONST T_CMPL *pk_cmpl) {
  * writes nothing into pk_rmpl.
  */
 ER tk_ref_mpl(ID mplid, T_RMPL *pk_rmpl) {
+  return ref_mpl(mplid, pk_rmpl, FALSE);
+}
+
+// The work of tk_ref_mpl(), and of td_ref_mpl() when isr_ok: an ISR is
+// refused only when it is not.
+static ER ref_mpl(ID mplid, T_RMPL *pk_rmpl, BOOL isr_ok) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
     return E_ID;
   }
   if (pk_rmpl == NULL) {
     return E_PAR;
   }
-  if (tkmc_in_isr()) {
+  if (!isr_ok && tkmc_in_isr()) {
     return E_CTX;
   }
 
@@ -174,6 +182,12 @@ ER tk_ref_mpl(ID mplid, T_RMPL *pk_rmpl) {
   pk_rmpl->maxsz = maxsz;
   EI(intsts);
   return E_OK;
+}
+
+// Refers to the state of the object as tk_ref_mpl() does, and an ISR may call
+// it. See docs/kernel/behavior.md#debugger-support.
+ER td_ref_mpl(ID mplid, TD_RMPL *pk_rmpl) {
+  return ref_mpl(mplid, pk_rmpl, TRUE);
 }
 
 /**

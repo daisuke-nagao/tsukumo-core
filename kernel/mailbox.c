@@ -462,3 +462,7 @@ INT td_lst_mbx(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the state of the object as tk_ref_mbx() does. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_mbx(ID mbxid, TD_RMBX *pk_rmbx) { return tk_ref_mbx(mbxid, pk_rmbx); }

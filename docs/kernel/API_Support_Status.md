@@ -8,7 +8,7 @@ not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-185 provided APIs against the official
+200 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,9 +39,9 @@ when reserved-attribute checking is enabled.
 | Part | Provided | Listed |
 | --- | --- | --- |
 | μT-Kernel/OS | 111 | 113 |
-| μT-Kernel/DS | 13 | 48 |
+| μT-Kernel/DS | 28 | 48 |
 | μT-Kernel/SM | 61 | 75 |
-| Total | 185 | 236 |
+| Total | 200 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -193,22 +193,22 @@ specification supports each call only when the profile item is true (see the
 * [ ] `td_mpl_que` - Reference variable-size memory pool wait queue
 * [ ] `td_mtx_que` - Reference mutex wait queue
 * [ ] `td_rdy_que` - Reference task priority queue
-* [ ] `td_ref_alm` - Reference alarm handler state
-* [ ] `td_ref_alm_u` - Reference alarm handler state (microsecond unit)
-* [ ] `td_ref_cyc` - Reference cyclic handler state
-* [ ] `td_ref_cyc_u` - Reference cyclic handler state (microsecond unit)
+* [x] `td_ref_alm` - Reference alarm handler state
+* [x] `td_ref_alm_u` - Reference alarm handler state (microsecond unit)
+* [x] `td_ref_cyc` - Reference cyclic handler state
+* [x] `td_ref_cyc_u` - Reference cyclic handler state (microsecond unit)
 * [ ] `td_ref_dsname` - Reference DS object name
-* [ ] `td_ref_flg` - Reference event flag state
-* [ ] `td_ref_mbf` - Reference message buffer state
-* [ ] `td_ref_mbx` - Reference mailbox state
-* [ ] `td_ref_mpf` - Reference fixed-size memory pool state
-* [ ] `td_ref_mpl` - Reference variable-size memory pool state
-* [ ] `td_ref_mtx` - Reference mutex state
-* [ ] `td_ref_sem` - Reference semaphore state
-* [ ] `td_ref_ssy` - Reference subsystem definition information
-* [ ] `td_ref_sys` - Reference system state
-* [ ] `td_ref_tex` - Reference task exception state
-* [ ] `td_ref_tsk` - Reference task state
+* [x] `td_ref_flg` - Reference event flag state
+* [x] `td_ref_mbf` - Reference message buffer state
+* [x] `td_ref_mbx` - Reference mailbox state
+* [x] `td_ref_mpf` - Reference fixed-size memory pool state
+* [x] `td_ref_mpl` - Reference variable-size memory pool state
+* [x] `td_ref_mtx` - Reference mutex state
+* [x] `td_ref_sem` - Reference semaphore state
+* [x] `td_ref_ssy` - Reference subsystem definition information
+* [x] `td_ref_sys` - Reference system state
+* [x] `td_ref_tex` - Reference task exception state
+* [x] `td_ref_tsk` - Reference task state
 * [ ] `td_rmbf_que` - Reference message buffer receive wait queue
 * [ ] `td_sem_que` - Reference semaphore wait queue
 * [ ] `td_set_dsname` - Set DS object name
@@ -495,7 +495,7 @@ The kernel provides the three subsystem APIs `tk_def_ssy`, `tk_ref_ssy` and
 A subsystem ID is 1 to `CFN_MAX_SSYID` (16) and a subsystem priority is 1 to
 `CFN_MAX_SSYPRI` (16). The kernel has no extended SVC entry, so it keeps the
 `svchdr` and `breakfn` of a definition and never calls them. The debugger
-support API `td_lst_ssy` is provided and `td_ref_ssy` is not. The rules are in
+support APIs `td_lst_ssy` and `td_ref_ssy` are provided. The rules are in
 [subsystems](behavior.md#subsystems).
 
 ## Microsecond calls
@@ -544,6 +544,7 @@ return `E_ID`.
 | --- | --- | --- |
 | `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai`, `tk_sig_tev` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. `tk_can_wup`, `tk_dis_wai` and `tk_ena_wai` return `E_ID` and `E_CTX` the same way, and `tk_dis_wai` returns `E_PAR` for a `waitmask` with a bit that is no wait factor before it returns `E_CTX`. `tk_sig_tev` takes a real ID from an ISR as it does from a task, and returns `E_PAR` for an event number outside 1 to 8 after the ID check. |
 | `tk_get_reg`, `tk_set_reg` | yes | The specification does not define `TSK_SELF` for them. From a task, 0 names the calling task and returns `E_OBJ`. From an ISR both calls return `E_CTX` first, whatever the ID; before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in any case. |
+| `td_ref_tsk`, `td_ref_tex` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`, before the packet is checked. Unlike `tk_ref_tex`, `td_ref_tex` returns no `E_CTX` to an ISR. |
 | `td_get_reg`, `td_set_reg` | yes | The specification does not allow `TSK_SELF`. From a task, 0 names the calling task and returns `E_OBJ`. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`: these calls do not return `E_CTX` to an ISR. Nothing changes in any case. |
 | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` | yes | Accepted from a task: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. From an ISR, a real ID returns `E_CTX` after the checks of `texatr`, the packet and the code that come first in each call. `tk_ras_tex` also returns `E_CTX` for a real ID before the first task, and for a task with interrupts or dispatch disabled. |
 | `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |

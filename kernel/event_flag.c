@@ -416,3 +416,7 @@ INT td_lst_flg(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the state of the object as tk_ref_flg() does. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_flg(ID flgid, TD_RFLG *pk_rflg) { return tk_ref_flg(flgid, pk_rflg); }

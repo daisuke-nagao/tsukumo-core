@@ -93,6 +93,8 @@ static void reset_tcb(TCB *tcb) {
   tcb->wid = 0;
   tcb->sp = NULL;
   tcb->initial_sp = NULL;
+  tcb->stack_end = NULL;
+  tcb->stksz = 0;
   tcb->task = NULL;
   tcb->exinf = NULL;
   tcb->delay_ticks = 0;
@@ -260,6 +262,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
   }
   /* Calculate stack boundaries */
   UB *stack_end = (UB *)(stack_begin + stack_size);
+  UB *const buffer_end = stack_end;
 
   ID new_id = E_LIMIT; // Stays so when no TCB is free
   UINT intsts = 0;
@@ -281,8 +284,10 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     new_tcb->tskatr = tskatr;        // Kept for tk_def_tex()
     new_tcb->sp = stack_end;         // Set stack pointer
     new_tcb->initial_sp = stack_end; // Store initial stack pointer
-    new_tcb->task = task;            // Assign task function
-    new_tcb->tskpri = itskpri;       // Assign task priority
+    new_tcb->stack_end = buffer_end;
+    new_tcb->stksz = stksz;
+    new_tcb->task = task;      // Assign task function
+    new_tcb->tskpri = itskpri; // Assign task priority
     new_tcb->bpri = itskpri;
     new_tcb->itskpri = itskpri;
     new_tcb->exinf = exinf; // Store user-defined extended information
@@ -1068,6 +1073,15 @@ ER tk_rsm_tsk(ID tskid) { return resume_task(tskid, FALSE); }
  */
 ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
 
+// What td_ref_tsk() reads of a task besides the packet of tk_ref_tsk().
+typedef struct {
+  FP task;
+  SZ stksz;
+  void *istack;
+} TaskLayout;
+
+static ER ref_tsk(ID tskid, T_RTSK *pk_rtsk, TaskLayout *layout);
+
 /**
  * @brief Refer to the state of a task.
  *
@@ -1095,6 +1109,13 @@ ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
  *         that does not exist. A refusal writes nothing into pk_rtsk.
  */
 ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
+  return ref_tsk(tskid, pk_rtsk, NULL);
+}
+
+// The work of tk_ref_tsk(), and of td_ref_tsk() when layout is not NULL. The
+// two are one read under one DI() so that the layout is that of the task whose
+// state is given.
+static ER ref_tsk(ID tskid, T_RTSK *pk_rtsk, TaskLayout *layout) {
   const ER idcheck = tkmc_check_tskid_or_self(tskid);
   if (idcheck != E_OK) {
     return idcheck;
@@ -1127,7 +1148,47 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->waitmask = tcb->waitmask;
   pk_rtsk->texmask = tcb->texmask;
   pk_rtsk->tskevent = tskstat == TTS_DMT ? 0 : tcb->tskevent;
+  if (layout != NULL) {
+    layout->task = tcb->task;
+    layout->stksz = tcb->stksz;
+    layout->istack = tcb->stack_end;
+  }
   EI(intsts);
+  return E_OK;
+}
+
+// Refers to a task as tk_ref_tsk() does, and gives its start address and stack
+// too. See docs/kernel/behavior.md#debugger-support.
+ER td_ref_tsk(ID tskid, TD_RTSK *pk_rtsk) {
+  const ER idcheck = tkmc_check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (pk_rtsk == NULL) {
+    return E_PAR;
+  }
+  T_RTSK base;
+  TaskLayout layout;
+  const ER ercd = ref_tsk(tskid, &base, &layout);
+  if (ercd != E_OK) {
+    return ercd;
+  }
+  // Field by field: a struct copy may call memcpy(), which the kernel has no
+  // other use for here.
+  pk_rtsk->exinf = base.exinf;
+  pk_rtsk->tskpri = base.tskpri;
+  pk_rtsk->tskbpri = base.tskbpri;
+  pk_rtsk->tskstat = base.tskstat;
+  pk_rtsk->tskwait = base.tskwait;
+  pk_rtsk->wid = base.wid;
+  pk_rtsk->wupcnt = base.wupcnt;
+  pk_rtsk->suscnt = base.suscnt;
+  pk_rtsk->waitmask = base.waitmask;
+  pk_rtsk->texmask = base.texmask;
+  pk_rtsk->tskevent = base.tskevent;
+  pk_rtsk->task = layout.task;
+  pk_rtsk->stksz = layout.stksz;
+  pk_rtsk->istack = layout.istack;
   return E_OK;
 }
 

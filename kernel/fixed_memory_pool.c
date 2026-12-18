@@ -122,6 +122,8 @@ ID tk_cre_mpf(CONST T_CMPF *pk_cmpf) {
   return mpfid;
 }
 
+static ER ref_mpf(ID mpfid, T_RMPF *pk_rmpf, BOOL isr_ok);
+
 /**
  * @brief Refers to the state of a fixed-size memory pool.
  *
@@ -135,13 +137,19 @@ ID tk_cre_mpf(CONST T_CMPF *pk_cmpf) {
  * writes nothing into pk_rmpf.
  */
 ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf) {
+  return ref_mpf(mpfid, pk_rmpf, FALSE);
+}
+
+// The work of tk_ref_mpf(), and of td_ref_mpf() when isr_ok: an ISR is
+// refused only when it is not.
+static ER ref_mpf(ID mpfid, T_RMPF *pk_rmpf, BOOL isr_ok) {
   if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
     return E_ID;
   }
   if (pk_rmpf == NULL) {
     return E_PAR;
   }
-  if (tkmc_in_isr()) {
+  if (!isr_ok && tkmc_in_isr()) {
     return E_CTX;
   }
 
@@ -158,6 +166,12 @@ ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf) {
   pk_rmpf->frbcnt = mpfcb->frbcnt;
   EI(intsts);
   return E_OK;
+}
+
+// Refers to the state of the object as tk_ref_mpf() does, and an ISR may call
+// it. See docs/kernel/behavior.md#debugger-support.
+ER td_ref_mpf(ID mpfid, TD_RMPF *pk_rmpf) {
+  return ref_mpf(mpfid, pk_rmpf, TRUE);
 }
 
 /**

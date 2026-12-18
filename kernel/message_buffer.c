@@ -436,6 +436,8 @@ static INT ring_peek_size(CONST MBFCB *mbfcb) {
   return (INT)msgsz;
 }
 
+static ER ref_mbf(ID mbfid, T_RMBF *pk_rmbf, BOOL isr_ok);
+
 /**
  * @brief Refer to the state of a message buffer.
  *
@@ -452,13 +454,19 @@ static INT ring_peek_size(CONST MBFCB *mbfcb) {
  *         refusal writes nothing into pk_rmbf.
  */
 ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf) {
+  return ref_mbf(mbfid, pk_rmbf, FALSE);
+}
+
+// The work of tk_ref_mbf(), and of td_ref_mbf() when isr_ok: an ISR is
+// refused only when it is not.
+static ER ref_mbf(ID mbfid, T_RMBF *pk_rmbf, BOOL isr_ok) {
   if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
     return E_ID;
   }
   if (pk_rmbf == NULL) {
     return E_PAR;
   }
-  if (tkmc_in_isr()) {
+  if (!isr_ok && tkmc_in_isr()) {
     return E_CTX;
   }
 
@@ -486,6 +494,12 @@ ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf) {
   pk_rmbf->maxmsz = mbfcb->maxmsz;
   EI(intsts);
   return E_OK;
+}
+
+// Refers to the state of the object as tk_ref_mbf() does, and an ISR may call
+// it. See docs/kernel/behavior.md#debugger-support.
+ER td_ref_mbf(ID mbfid, TD_RMBF *pk_rmbf) {
+  return ref_mbf(mbfid, pk_rmbf, TRUE);
 }
 
 /** @brief tk_snd_mbf() with a time limit in microseconds; see

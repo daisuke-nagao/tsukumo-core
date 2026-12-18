@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 
 #include "context.h"
@@ -152,6 +153,8 @@ ER tk_dis_tex(ID tskid, UINT texptn) {
   return change_enabled_codes(tskid, texptn, FALSE);
 }
 
+static ER ref_tex(ID tskid, T_RTEX *pk_rtex, BOOL isr_ok);
+
 /**
  * @brief Refer to the task exceptions of a task.
  *
@@ -171,6 +174,12 @@ ER tk_dis_tex(ID tskid, UINT texptn) {
  *         order. A refusal writes nothing into pk_rtex.
  */
 ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex) {
+  return ref_tex(tskid, pk_rtex, FALSE);
+}
+
+// The work of tk_ref_tex(), and of td_ref_tex() when isr_ok: an ISR is refused
+// only when it is not.
+static ER ref_tex(ID tskid, T_RTEX *pk_rtex, BOOL isr_ok) {
   const ER idcheck = tkmc_check_tskid_or_self(tskid);
   if (idcheck != E_OK) {
     return idcheck;
@@ -178,7 +187,7 @@ ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex) {
   if (pk_rtex == NULL) {
     return E_PAR;
   }
-  if (tkmc_in_isr()) {
+  if (!isr_ok && tkmc_in_isr()) {
     return E_CTX;
   }
 
@@ -194,6 +203,13 @@ ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex) {
   }
   EI(intsts);
   return ercd;
+}
+
+// Refers to the task exceptions of a task as tk_ref_tex() does, and an ISR may
+// call it (TSK_SELF is still an error there). See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_tex(ID tskid, TD_RTEX *pk_rtex) {
+  return ref_tex(tskid, pk_rtex, TRUE);
 }
 
 // The codes whose handler may start in the task now. When no handler has

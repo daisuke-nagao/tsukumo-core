@@ -368,6 +368,8 @@ ER tk_unl_mtx(ID mtxid) {
   return E_OK;
 }
 
+static ER ref_mtx(ID mtxid, T_RMTX *pk_rmtx, BOOL isr_ok);
+
 /**
  * @brief Refer to the state of a mutex.
  *
@@ -380,13 +382,19 @@ ER tk_unl_mtx(ID mtxid) {
  *         refusal writes nothing into pk_rmtx.
  */
 ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx) {
+  return ref_mtx(mtxid, pk_rmtx, FALSE);
+}
+
+// The work of tk_ref_mtx(), and of td_ref_mtx() when isr_ok: an ISR is
+// refused only when it is not.
+static ER ref_mtx(ID mtxid, T_RMTX *pk_rmtx, BOOL isr_ok) {
   if (!tkmc_id_in_range(mtxid, CFN_MAX_MTXID)) {
     return E_ID;
   }
   if (pk_rmtx == NULL) {
     return E_PAR;
   }
-  if (tkmc_in_isr()) {
+  if (!isr_ok && tkmc_in_isr()) {
     return E_CTX;
   }
 
@@ -403,6 +411,12 @@ ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx) {
   pk_rmtx->wtsk = tkmc_first_waiter_id(&mtxcb->wait_queue);
   EI(intsts);
   return E_OK;
+}
+
+// Refers to the state of the object as tk_ref_mtx() does, and an ISR may call
+// it. See docs/kernel/behavior.md#debugger-support.
+ER td_ref_mtx(ID mtxid, TD_RMTX *pk_rmtx) {
+  return ref_mtx(mtxid, pk_rmtx, TRUE);
 }
 
 /** @brief tk_loc_mtx() with a time limit in microseconds; see
