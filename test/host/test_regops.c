@@ -414,6 +414,7 @@ test_td_calls_give_and_take_what_the_tk_calls_do_in_any_context(void) {
             E_OK, host_call_in_context(td_set_all, id, off, in_isr), where);
         memset(&s_regs, 0, sizeof s_regs);
         memset(&s_eit, 0, sizeof s_eit);
+        memset(&s_cregs, 0, sizeof s_cregs);
         TEST_ASSERT_EQUAL_MESSAGE(E_OK, get_all(id), where);
         TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&set, &s_regs, sizeof set, where);
         TEST_ASSERT_EQUAL_HEX32_MESSAGE(set_eit.pc, s_eit.pc, where);
@@ -424,10 +425,12 @@ test_td_calls_give_and_take_what_the_tk_calls_do_in_any_context(void) {
   }
 }
 
-// td_set_reg() refuses the values that tk_set_reg() does, also from an ISR,
-// and writes none of the packets.
+// td_set_reg() refuses the values that tk_set_reg() does, also from an ISR and
+// with interrupts off, and writes none of the packets.
 static void test_td_set_refuses_an_odd_pc_and_another_sp_from_an_isr(void) {
-  for (UINT row = 0; row < 2; ++row) {
+  for (UINT i = 0; i < 4; ++i) {
+    const UINT row = i % 2;
+    const BOOL off = i >= 2;
     host_reset();
     const host_scene_t scene = host_build_scene(HOST_CALLER_ISR);
     TEST_ASSERT_EQUAL(E_OK, get_all(scene.ready));
@@ -437,8 +440,8 @@ static void test_td_set_refuses_an_odd_pc_and_another_sp_from_an_isr(void) {
     UW frame_before[32];
     TEST_ASSERT_TRUE(read_frame(scene.ready, frame_before));
 
-    TEST_ASSERT_EQUAL(
-        E_PAR, host_call_in_context(td_set_all, scene.ready, FALSE, TRUE));
+    TEST_ASSERT_EQUAL(E_PAR,
+                      host_call_in_context(td_set_all, scene.ready, off, TRUE));
 
     UW frame_after[32];
     TEST_ASSERT_TRUE(read_frame(scene.ready, frame_after));
