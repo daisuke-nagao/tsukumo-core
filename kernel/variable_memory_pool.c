@@ -292,39 +292,7 @@ BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb) {
   return served;
 }
 
-/**
- * @brief Takes a block from a variable-size memory pool.
- *
- * Writes the start address of a block of at least blksz bytes to *p_blk. The
- * address is a multiple of 8. The block is not cleared, so it holds whatever it
- * held. The call is for a task that may wait, so it is refused even when
- * memory is free if the caller could not wait (see tk_slp_tsk()). When no free
- * area is large enough, a poll (TMO_POL) returns E_TMOUT, and any other call
- * waits for tmout ms, counted as in tk_slp_tsk(), or for ever (TMO_FEVR). The
- * waiting tasks queue in the order they came, or under TA_TPRI by priority,
- * behind the waiters of their own priority.
- *
- * The first waiter has the first claim on memory, as the specification
- * requires, so a task that finds tasks waiting does not take a block ahead of
- * them, even one that a free area could hold: it waits, and a poll returns
- * E_TMOUT. It takes a block at once only if it would be the first waiter,
- * which under TA_TPRI is a task of a higher priority than the first waiter's.
- *
- * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blk, a
- * blksz below 1 or a tmout below TMO_FEVR, then E_CTX in an ISR, with
- * interrupts or dispatch disabled, or with no current task, then E_NOEXS if the
- * pool does not exist, then E_PAR if blksz is more than the pool can ever
- * hold, its size less the 8 bytes of a header (the specification names E_PAR
- * for tmout only: a task would wait for ever otherwise), then E_DISWAI if the
- * caller disabled TTW_MPL with tk_dis_wai() and the pool was not made with
- * TA_NODISWAI. E_DISWAI is checked before the free areas are looked at, so a
- * call that could succeed at once, or a poll, is refused too. A wait ends with
- * E_OK when tk_rel_mpl() gave the task its block, with E_TMOUT when tmout has
- * run out, with E_RLWAI when tk_rel_wai() ended it, with E_DISWAI when
- * tk_dis_wai() ended it, or with E_DLT when tk_del_mpl() deleted the pool. Only
- * E_OK writes *p_blk, and a refusal changes nothing.
- */
-ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
+static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
     return E_ID;
   }
@@ -379,6 +347,42 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
 
   EI(intsts);
   return E_OK;
+}
+
+/**
+ * @brief Takes a block from a variable-size memory pool.
+ *
+ * Writes the start address of a block of at least blksz bytes to *p_blk. The
+ * address is a multiple of 8. The block is not cleared, so it holds whatever it
+ * held. The call is for a task that may wait, so it is refused even when
+ * memory is free if the caller could not wait (see tk_slp_tsk()). When no free
+ * area is large enough, a poll (TMO_POL) returns E_TMOUT, and any other call
+ * waits for tmout ms, counted as in tk_slp_tsk(), or for ever (TMO_FEVR). The
+ * waiting tasks queue in the order they came, or under TA_TPRI by priority,
+ * behind the waiters of their own priority.
+ *
+ * The first waiter has the first claim on memory, as the specification
+ * requires, so a task that finds tasks waiting does not take a block ahead of
+ * them, even one that a free area could hold: it waits, and a poll returns
+ * E_TMOUT. It takes a block at once only if it would be the first waiter,
+ * which under TA_TPRI is a task of a higher priority than the first waiter's.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blk, a
+ * blksz below 1 or a tmout below TMO_FEVR, then E_CTX in an ISR, with
+ * interrupts or dispatch disabled, or with no current task, then E_NOEXS if the
+ * pool does not exist, then E_PAR if blksz is more than the pool can ever
+ * hold, its size less the 8 bytes of a header (the specification names E_PAR
+ * for tmout only: a task would wait for ever otherwise), then E_DISWAI if the
+ * caller disabled TTW_MPL with tk_dis_wai() and the pool was not made with
+ * TA_NODISWAI. E_DISWAI is checked before the free areas are looked at, so a
+ * call that could succeed at once, or a poll, is refused too. A wait ends with
+ * E_OK when tk_rel_mpl() gave the task its block, with E_TMOUT when tmout has
+ * run out, with E_RLWAI when tk_rel_wai() ended it, with E_DISWAI when
+ * tk_dis_wai() ended it, or with E_DLT when tk_del_mpl() deleted the pool. Only
+ * E_OK writes *p_blk, and a refusal changes nothing.
+ */
+ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
+  return get_mpl_ticks(mplid, blksz, p_blk, tkmc_timeout_ticks(tmout));
 }
 
 /**
@@ -453,9 +457,9 @@ ER tk_rel_mpl(ID mplid, void *blk) {
 }
 
 /** @brief tk_get_mpl() with a time limit in microseconds; see
- * tkmc_tmo_u_to_ms() for how the limit is counted. */
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_get_mpl_u(ID mplid, SZ blksz, void **p_blk, TMO_U tmout_u) {
-  return tk_get_mpl(mplid, blksz, p_blk, tkmc_tmo_u_to_ms(tmout_u));
+  return get_mpl_ticks(mplid, blksz, p_blk, tkmc_timeout_ticks_u(tmout_u));
 }
 
 // Refers to the variable-size memory pool IDs in use, in ascending order. See

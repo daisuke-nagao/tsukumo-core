@@ -369,37 +369,27 @@ test_the_start_number_is_checked_after_the_descriptor_and_before_the_open_mode(
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
 }
 
-// The open mode does not apply to the attribute data from -0x7fffffff to
-// -0x10000 (a rule of the reference implementation, kept for 64 bits); every
-// other start number needs the mode, also a negative one below that range.
-static void
-test_the_open_mode_applies_to_a_64_bit_start_number_outside_the_attribute_range(
-    void) {
+static void test_the_open_mode_applies_to_every_64_bit_start_number(void) {
   start();
   define("hda", TDA_DEV_D);
   const ID reader = open_ok("hda", TD_READ);
-  static const struct {
-    D start;
-    BOOL exempt;
-  } rows[] = {{0, FALSE},
-              {-1, FALSE},
-              {-0xffff, FALSE},
-              {-0x10000, TRUE},
-              {-0x7fffffff, TRUE},
-              {-0x80000000LL, FALSE},
-              {-(1LL << 40), FALSE},
-              {1LL << 40, FALSE},
-              // Their low 32 bits are -0x10000, a number in the exempt range.
-              {-(1LL << 40) - 0x10000, FALSE},
-              {0xffff0000LL, FALSE}};
-  for (UINT i = 0; i < sizeof rows / sizeof rows[0]; ++i) {
-    char buffer[4];
-    const ID ercd = tk_wri_dev_du(reader, rows[i].start, buffer, 1, TMO_FEVR);
-    if (rows[i].exempt) {
-      TEST_ASSERT_GREATER_THAN_MESSAGE(0, ercd, "an exempt number was refused");
-    } else {
-      TEST_ASSERT_EQUAL_INT_MESSAGE(E_OACV, ercd, "the open mode was skipped");
-    }
+  static const D starts[] = {0,
+                             -1,
+                             -0xffff,
+                             -0x10000,
+                             -0x7fffffff,
+                             -0x80000000LL,
+                             -(1LL << 40),
+                             1LL << 40,
+                             -(1LL << 40) - 0x10000,
+                             0xffff0000LL};
+  char buffer[4];
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  for (UINT i = 0; i < sizeof starts / sizeof starts[0]; ++i) {
+    const ID ercd = tk_wri_dev_du(reader, starts[i], buffer, 1, TMO_FEVR);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OACV, ercd, "the open mode was skipped");
+    host_assert_unchanged(&before, "refused write");
   }
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(reader, 0));
 }
@@ -852,8 +842,7 @@ void run_devicelarge_tests(void) {
   RUN_TEST(test_the_same_start_numbers_are_accepted_by_a_64_bit_driver);
   RUN_TEST(
       test_the_start_number_is_checked_after_the_descriptor_and_before_the_open_mode);
-  RUN_TEST(
-      test_the_open_mode_applies_to_a_64_bit_start_number_outside_the_attribute_range);
+  RUN_TEST(test_the_open_mode_applies_to_every_64_bit_start_number);
   RUN_TEST(test_the_wait_reads_the_result_from_the_64_bit_packet);
   RUN_TEST(test_a_wait_for_any_request_links_the_64_bit_packets);
   RUN_TEST(test_two_drivers_get_packets_of_their_own_layout);
