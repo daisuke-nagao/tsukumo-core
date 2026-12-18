@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number that fits a W (`E_PAR` otherwise), and one without `TDA_TMO_U` gets the limit in whole ms, rounded up. An
   update that adds or removes `TDA_DEV_D` while the device is open is `E_BUSY`. See
   [device I/O](docs/kernel/behavior.md#device-io)
+- Add the task register calls `tk_get_reg` and `tk_set_reg`, the packets `T_REGS`, `T_EIT` and `T_CREGS`, and declare
+  `TK_SUPPORT_REGOPS` true. They read and write the registers that a task that is not running has saved: the general
+  registers, the pc and the sp. A dormant task, a pc with bit 0 set and a sp other than the task's are refused.
+  `tk_get_cpr` and `tk_set_cpr` are not provided: the target has no coprocessor. See
+  [task registers](docs/kernel/behavior.md#task-registers)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
   See [object names](docs/kernel/behavior.md#object-names)

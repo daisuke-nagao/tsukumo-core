@@ -1688,6 +1688,55 @@ variable between guard bytes and on the `exinf` of a `T_CTSK`, for names of
 four, fewer and more characters, the bytes of a larger variable, the evaluation
 of `name`, and the use as one statement. `test/public_declarations/consumer.c` compiles the macro for RV32.
 
+## Task registers
+
+`tk_get_reg()` reads and `tk_set_reg()` writes the registers that a task has
+saved when it stopped running. The task is not the caller, and the calls work in
+every state of a task but dormant: ready, waiting, suspended and
+waiting-suspended. The registers go in three packets, and a NULL pointer leaves
+a packet out:
+
+- `T_REGS` holds ra, t0 to t2, s0, s1, a0 to a7, s2 to s11 and t3 to t6, in the
+  order of the saved frame. The zero register is not in it, and neither are gp
+  and tp, which the kernel never changes.
+- `T_EIT` holds `pc`, the address the task resumes at (mepc).
+- `T_CREGS` holds `sp`, the stack pointer the task resumes with. It is the end of
+  the stack for a task that was started and has not run, and a task that has
+  run gives the stack pointer it had when it stopped.
+
+A task that was started and has not run has the registers of its start: a0 holds
+the start code, a1 the extended information, `pc` the function, ra
+`tk_ext_tsk()` (so the task ends when its function returns), and the other
+registers have no defined value. `tk_set_reg()` before the task runs changes
+where and with what it starts; after the task has stopped in a call, it changes
+the registers that the task finds when the call returns.
+
+- The checks run in this order: the context (`E_CTX` for a task-independent
+  portion, also for a bad ID), the ID (`E_ID`; 0 from a task is `E_OBJ`, as the
+  task is the caller), the task (`E_NOEXS`, `E_OBJ` for the calling task and for
+  a dormant task), and for `tk_set_reg()` the values (`E_PAR`). A call that
+  fails changes nothing: `tk_get_reg()` writes none of the packets and
+  `tk_set_reg()` none of the registers.
+- A dormant task has no registers: `tk_sta_tsk()` makes them. The specification
+  gives `E_OBJ` only for the calling task; this is a defined choice.
+- `tk_set_reg()` refuses with `E_PAR` a `pc` with bit 0 set (a program counter
+  has none) and a `sp` other than the one `tk_get_reg()` returns. The frame of the
+  registers lies at that stack pointer and cannot move, so a stack pointer can
+  be written back but not changed.
+- The calls disable interrupts while they copy, so the registers are those of
+  one moment. The calls do not look at what a change does to the task: a
+  register that holds a value the task does not expect, such as a changed s0 or
+  ra, is the caller's concern.
+- `TK_SUPPORT_REGOPS` is true. `tk_get_cpr()` and `tk_set_cpr()` are not provided,
+  as the target has no coprocessor (see the
+  [conformance review](spec-conformance-review.md#task-registers)).
+
+Tests: `test/host/test_regops.c` checks the registers of the start of a task,
+that what is set is what is read in each state, the NULL packets, every refusal
+in order with nothing changed, and the values of `E_PAR`. The `regops` QEMU suite
+starts a task at another pc with other arguments, wakes a task with a register
+that `tk_set_reg()` changed, and checks the refusal in an alarm handler.
+
 ## Device registration
 
 `tk_def_dev()` registers, updates or deletes a device driver by the physical

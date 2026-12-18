@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-170 provided APIs against the official
+172 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 109 | 113 |
+| μT-Kernel/OS | 111 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 61 | 75 |
-| Total | 170 | 236 |
+| Total | 172 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -91,7 +91,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_get_mpl_u` - Acquire variable-size memory block (microsecond unit)
 * [x] `tk_get_otm` - Refer system operating time
 * [x] `tk_get_otm_u` - Refer system operating time (microsecond unit)
-* [ ] `tk_get_reg` - Get task register
+* [x] `tk_get_reg` - Get task register
 * [x] `tk_get_tid` - Refer task ID of running task
 * [x] `tk_get_tim` - Refer system time (TRON expression)
 * [x] `tk_get_tim_u` - Refer system time (TRON expression, microsecond unit)
@@ -129,7 +129,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_set_cpr` - Set coprocessor register
 * [x] `tk_set_flg` - Set event flag
 * [x] `tk_set_pow` - Set power-saving mode
-* [ ] `tk_set_reg` - Set task register
+* [x] `tk_set_reg` - Set task register
 * [x] `tk_set_tim` - Set system time (TRON expression)
 * [x] `tk_set_tim_u` - Set system time (TRON expression, microsecond unit)
 * [x] `tk_set_utc` - Set system time
@@ -538,7 +538,7 @@ return `E_ID`.
 | --- | --- | --- |
 | `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai`, `tk_sig_tev` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. `tk_can_wup`, `tk_dis_wai` and `tk_ena_wai` return `E_ID` and `E_CTX` the same way, and `tk_dis_wai` returns `E_PAR` for a `waitmask` with a bit that is no wait factor before it returns `E_CTX`. `tk_sig_tev` takes a real ID from an ISR as it does from a task, and returns `E_PAR` for an event number outside 1 to 8 after the ID check. |
 | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` | yes | Accepted from a task: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. From an ISR, a real ID returns `E_CTX` after the checks of `texatr`, the packet and the code that come first in each call. `tk_ras_tex` also returns `E_CTX` for a real ID before the first task, and for a task with interrupts or dispatch disabled. |
-| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
+| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_get_reg`, `tk_set_reg` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 
 When a running task calls `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`,
 `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk` or `tk_frsm_tsk` with its own real ID,

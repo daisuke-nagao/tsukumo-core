@@ -135,6 +135,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Fast multi-locks (`fastmlock.c`) | `CreateMLock`, `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u` or `MUnlock` |
 | Device registration (`device.c`) | `tk_def_dev`, `tk_ref_idv`, `tk_get_dev`, `tk_ref_dev`, `tk_oref_dev` or `tk_lst_dev`; also the table of `CFN_MAX_REGDEV` devices and the table of `CFN_MAX_OPNDEV` open devices |
 | Device I/O (`deviceio.c`) | `tk_opn_dev`, `tk_cls_dev`, `tk_rea_dev`, `tk_srea_dev`, `tk_wri_dev`, `tk_swri_dev`, `tk_wai_dev`, `tk_rea_dev_du`, `tk_srea_dev_d`, `tk_wri_dev_du`, `tk_swri_dev_d`, `tk_wai_dev_u`, `tk_sus_dev` or `tk_evt_dev`; also the table of `CFN_MAX_REQDEV` requests |
+| Task registers (`regops.c`) | `tk_get_reg` or `tk_set_reg` |
 | System memory allocation (`kmalloc.c`) | `Kmalloc`, `Kcalloc`, `Krealloc` or `Kfree`; also the area of `TKM_KMALLOC_SIZE` bytes and `variable_memory_pool.c` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u` or `tk_ref_cyc_u` |
 | Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u` or `tk_ref_alm_u` |
