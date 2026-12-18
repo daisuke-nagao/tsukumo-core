@@ -515,10 +515,8 @@ the specification in the
 
 The kernel tick stays 10 ms, so no call has a finer resolution than a tick:
 
-* A wait call turns the limit into milliseconds, rounding up, and waits as the
-  millisecond call does, so it ends no sooner than the limit. A limit above
-  `INT_MAX` ms (about 24.9 days), or above `UINT_MAX` ms (about 49.7 days) for
-  `tk_dly_tsk_u`, is cut to that. A `tmout_u` below `TMO_FEVR` is `E_PAR`.
+* Wait calls round positive limits up to ticks and add one tick, preserving
+  the full microsecond range. A `tmout_u` below `TMO_FEVR` is `E_PAR`.
 * `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return the clock in
   microseconds as of the last tick, and write the nanoseconds since that tick
   to `ofs`, which may be NULL. `tk_set_utc_u` and `tk_set_tim_u` keep the part
