@@ -109,7 +109,8 @@ When you add an API that accepts `TSK_SELF`, the alias for the calling task:
 refuse 0 from a task with `E_OBJ`, as a request on the calling task, and with
 `E_ID` from an ISR or before the first task, as the reference implementation
 does. `tk_get_reg` and `tk_set_reg` refuse 0 from a task with `E_OBJ` too, but
-return `E_CTX` from an ISR before they look at the ID.
+return `E_CTX` from an ISR before they look at the ID. `td_get_reg` and
+`td_set_reg` give `E_OBJ` from a task and `E_ID` from an ISR.
 
 ## License headers
 

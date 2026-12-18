@@ -7,6 +7,7 @@
 #include <tk/asm/rv32/interrupt.h>
 
 #if defined(PUBLIC_DECLARATIONS_UMBRELLA)
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 
 _Static_assert(TK_SUPPORT_USEC == TRUE, "microsecond profile changed");
@@ -133,6 +134,11 @@ _Static_assert(_Generic(&tk_set_reg,
                           const T_CREGS *): 1,
                    default: 0),
                "CONST must make the tk_set_reg() parameters const");
+_Static_assert(_Generic(&td_set_reg,
+                   ER (*)(ID, const T_REGS *, const T_EIT *,
+                          const T_CREGS *): 1,
+                   default: 0),
+               "CONST must make the td_set_reg() parameters const");
 _Static_assert(_Generic(&tk_def_ssy, ER (*)(ID, const T_DSSY *): 1, default: 0),
                "CONST must make the tk_def_ssy() parameter const");
 _Static_assert(_Generic(&tk_def_dev,
@@ -185,6 +191,10 @@ _Static_assert(_Generic(&tk_set_reg,
                    ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
                    default: 0),
                "disabled CONST must leave the tk_set_reg() parameters mutable");
+_Static_assert(_Generic(&td_set_reg,
+                   ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
+                   default: 0),
+               "disabled CONST must leave the td_set_reg() parameters mutable");
 _Static_assert(_Generic(&tk_def_ssy, ER (*)(ID, T_DSSY *): 1, default: 0),
                "disabled CONST must leave the tk_def_ssy() parameter mutable");
 _Static_assert(_Generic(&tk_def_dev,
@@ -278,6 +288,10 @@ _Static_assert(_Generic(&tk_get_reg,
                    ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
                    default: 0),
                "tk_get_reg() signature changed");
+_Static_assert(_Generic(&td_get_reg,
+                   ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
+                   default: 0),
+               "td_get_reg() signature changed");
 _Static_assert(_Generic(&tk_dis_wai, INT (*)(ID, UW): 1, default: 0),
                "tk_dis_wai() must return INT and take an ID and a wait mask");
 _Static_assert(_Generic(&tk_ena_wai, ER (*)(ID): 1, default: 0),

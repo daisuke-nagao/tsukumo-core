@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registers, the pc and the sp. A dormant task, a pc with bit 0 set and a sp other than the task's are refused.
   `tk_get_cpr` and `tk_set_cpr` are not provided: the target has no coprocessor. See
   [task registers](docs/kernel/behavior.md#task-registers)
+- Add the debugger calls `td_get_reg` and `td_set_reg`, declared in the new header `<tk/dbgspt.h>`. They work as
+  `tk_get_reg` and `tk_set_reg` do and are also callable from an ISR, where TSK_SELF is `E_ID` and the interrupted
+  task is `E_OBJ`. `TK_SUPPORT_DBGSPT` stays false until all of the μT-Kernel/DS calls exist. See
+  [debugger support](docs/kernel/behavior.md#debugger-support)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
   See [object names](docs/kernel/behavior.md#object-names)
