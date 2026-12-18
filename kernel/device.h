@@ -60,7 +60,7 @@ typedef struct OPNCB {
   struct tkmc_reqcb *last_req;
   INT waitone; // The tasks in tk_wai_dev() for one request
   INT nwaireq; // The requests that a task in tk_wai_dev(dd, 0) waits for
-  T_DEVREQ *waireqlst; // and their list, or NULL
+  struct tkmc_reqcb *waireqlst; // and their list, or NULL
   INT abort_cnt;  // The calls of driver functions that tk_cls_dev() waits for
   ID abort_semid; // The semaphore it waits on
 } OPNCB;
@@ -69,6 +69,12 @@ extern OPNCB tkmc_opncbs[CFN_MAX_OPNDEV];
 
 // A request that tk_rea_dev() or tk_wri_dev() started and tk_wai_dev() has not
 // yet waited for to the end (reqid = index + 1). All zero is "free".
+//
+// The packet is a T_DEVREQ, or a T_DEVREQ_D when the driver has TDA_DEV_D. The
+// two have the same fields up to and including abort, so the kernel reads and
+// writes only those through req and goes through the layout of the driver for
+// the others. A driver cannot change TDA_DEV_D while a descriptor is open (see
+// tk_def_dev()), so a packet and its driver always agree.
 typedef struct tkmc_reqcb {
   OPNCB *opncb;            // The open device of the request, NULL while free
   struct tkmc_reqcb *link; // The next request of the same open device
@@ -77,7 +83,10 @@ typedef struct tkmc_reqcb {
   BOOL aborted;            // The abort function was called for it
   BOOL done;               // The driver finished with it while its descriptor
                            // was closing, so tk_cls_dev() frees it unwaited
-  T_DEVREQ req;            // The packet that the driver functions get
+  union {
+    T_DEVREQ req;     // The packet that the driver functions get
+    T_DEVREQ_D req_d; // and its 64-bit form
+  };
 } REQCB;
 
 extern REQCB tkmc_reqcbs[CFN_MAX_REQDEV];

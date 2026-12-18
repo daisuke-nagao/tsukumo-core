@@ -294,7 +294,7 @@ static void test_a_driver_attribute_that_is_not_defined_is_e_rsatr(void) {
   expect_refused("hda", &ddev, E_RSATR, "bit 3");
   ddev.drvatr = 0x00010000;
   expect_refused("hda", &ddev, E_RSATR, "bit 16");
-  // An undefined bit wins over TDA_DEV_D, which is E_NOSPT on its own.
+  // An undefined bit is E_RSATR also with TDA_DEV_D.
   ddev.drvatr = TDA_DEV_D | 0x0008;
   expect_refused("hda", &ddev, E_RSATR, "TDA_DEV_D and bit 3");
   ddev.drvatr = TDA_OPENREQ | TDA_TMO_U;

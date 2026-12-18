@@ -954,6 +954,154 @@ static void a_handler_of_the_task_independent_portion_is_refused(void) {
   teardown();
 }
 
+// ---- A driver with TDA_DEV_D and TDA_TMO_U
+// ------------------------------------------------
+
+// The 64-bit start number and the 64-bit limit cross the target's calling
+// convention (two registers each on RV32) and the packet has the 64-bit layout
+// (an 8-byte aligned start_d), which the PC tests, built for a 64-bit host,
+// cannot show.
+static volatile D s_large_start;
+static volatile TMO_U s_large_exec_limit;
+static volatile TMO_U s_large_wait_limit;
+static volatile BOOL s_large_wait_abort;
+static volatile BOOL s_large_abort_pending;
+static volatile D s_large_abort_start;
+static volatile INT s_large_abort_nreq;
+static volatile ID s_large_abort_tskid;
+
+// A start number that the driver does not complete, above 32 bits so that a
+// start_d cut to a W would complete it.
+#define NEVER_DONE 0x100000001LL
+
+static ER large_exec(T_DEVREQ_D *devreq, TMO_U tmout_u, void *exinf) {
+  (void)exinf;
+  s_large_start = devreq->start_d;
+  s_large_exec_limit = tmout_u;
+  if (devreq->start_d != NEVER_DONE) {
+    devreq->asize = devreq->size;
+    devreq->error = E_OK;
+    devreq->exinf = (void *)1;
+  }
+  return E_OK;
+}
+
+static INT large_wait(T_DEVREQ_D *devreq, INT nreq, TMO_U tmout_u,
+                      void *exinf) {
+  (void)nreq;
+  (void)exinf;
+  s_large_wait_limit = tmout_u;
+  s_large_wait_abort = devreq->abort;
+  if (devreq->abort) {
+    return E_ABORT;
+  }
+  if (devreq->exinf != NULL) {
+    return 0;
+  }
+  if (tmout_u == TMO_POL) {
+    return E_TMOUT;
+  }
+  tk_wai_sem_u(s_sem, 1, tmout_u); // The abort function wakes it
+  return s_large_abort_pending ? E_ABORT : E_TMOUT;
+}
+
+static ER large_abort(ID tskid, T_DEVREQ_D *devreq, INT nreq, void *exinf) {
+  (void)exinf;
+  s_large_abort_start = devreq->start_d;
+  s_large_abort_nreq = nreq;
+  s_large_abort_tskid = tskid;
+  s_large_abort_pending = TRUE;
+  tk_sig_sem(s_sem, 1);
+  return E_OK;
+}
+
+static void large_waiter(void *arg) {
+  (void)arg;
+  SZ asize = 0;
+  ER ioer = 0;
+  s_child_result = tk_wai_dev_u(s_dd, s_req, &asize, &ioer, 123456789012LL);
+  s_child_returned = TRUE;
+  test_checkpoint();
+}
+
+static void
+the_64_bit_and_microsecond_calls_reach_a_driver_with_both_attributes(void) {
+  setup();
+  T_DDEV ddev = driver(TDK_DISK_RAM);
+  ddev.drvatr = TDA_DEV_D | TDA_TMO_U;
+  ddev.openfn = NULL;
+  ddev.closefn = NULL;
+  ddev.execfn = (FP)large_exec;
+  ddev.waitfn = (FP)large_wait;
+  ddev.abortfn = (FP)large_abort;
+  ddev.eventfn = NULL;
+  s_large_abort_pending = FALSE;
+  s_large_abort_start = 0;
+  s_large_abort_nreq = 0;
+  s_large_abort_tskid = 0;
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qdl", &ddev, NULL));
+  const ID dd = tk_opn_dev((UB *)"qdl", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, dd);
+
+  SZ asize = 0;
+  s_large_start = 0;
+  s_large_exec_limit = 0;
+  s_large_wait_limit = 0;
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_srea_dev_d(dd, 0x123456789LL, s_buffer, 8, &asize));
+  TEST_ASSERT_TRUE_MESSAGE(s_large_start == 0x123456789LL, "start_d of a read");
+  TEST_ASSERT_EQUAL_INT(8, asize);
+  TEST_ASSERT_TRUE_MESSAGE(s_large_exec_limit == TMO_FEVR,
+                           "the limit of the start function");
+  TEST_ASSERT_TRUE_MESSAGE(s_large_wait_limit == TMO_FEVR,
+                           "the limit of the wait function");
+  asize = 0;
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_swri_dev_d(dd, -0x123456789LL, s_buffer, 4, &asize));
+  TEST_ASSERT_TRUE_MESSAGE(s_large_start == -0x123456789LL,
+                           "start_d of a write");
+  TEST_ASSERT_EQUAL_INT(4, asize);
+
+  // A request that is started and waited for in two calls.
+  ER ioer = 0;
+  asize = 0;
+  const ID wreq = tk_wri_dev_du(dd, 0x7fffffffffLL, s_buffer, 2, 1500000);
+  TEST_ASSERT_GREATER_THAN(0, wreq);
+  TEST_ASSERT_TRUE_MESSAGE(s_large_start == 0x7fffffffffLL, "start_d, started");
+  TEST_ASSERT_TRUE_MESSAGE(s_large_exec_limit == 1500000, "limit, started");
+  TEST_ASSERT_EQUAL_INT(wreq, tk_wai_dev_u(dd, wreq, &asize, &ioer, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(2, asize);
+  TEST_ASSERT_EQUAL_INT(E_OK, ioer);
+
+  // A limit above 32 bits reaches the start and the wait function whole.
+  s_dd = dd;
+  s_req = tk_rea_dev_du(dd, NEVER_DONE, s_buffer, 2, 7000000000LL);
+  TEST_ASSERT_GREATER_THAN(0, s_req);
+  TEST_ASSERT_TRUE_MESSAGE(s_large_exec_limit == 7000000000LL,
+                           "a limit above 32 bits at start");
+  TEST_ASSERT_EQUAL_INT(E_TMOUT,
+                        tk_wai_dev_u(dd, s_req, &asize, &ioer, TMO_POL));
+  const ID child = test_spawn(large_waiter, LATE_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
+  TEST_ASSERT_TRUE_MESSAGE(s_large_wait_limit == 123456789012LL,
+                           "a limit above 32 bits at wait");
+
+  // The close aborts the task in the wait function, through the abort function
+  // of the driver and its 64-bit packet, and ends the request with the abort
+  // flag.
+  s_large_wait_abort = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(dd, 0));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(E_ABORT, s_child_result);
+  TEST_ASSERT_EQUAL_INT(1, s_large_abort_nreq);
+  TEST_ASSERT_EQUAL_INT(child, s_large_abort_tskid);
+  TEST_ASSERT_TRUE_MESSAGE(s_large_abort_start == NEVER_DONE,
+                           "start_d in the packet of the abort function");
+  TEST_ASSERT_TRUE(s_large_wait_abort);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qdl", NULL, NULL));
+  teardown();
+}
+
 static const test_case_t s_cases[] = {
     CASE(a_task_blocked_in_the_wait_function_is_woken_by_the_completion),
     CASE(the_synchronous_calls_return_when_the_completion_comes),
@@ -968,6 +1116,7 @@ static const test_case_t s_cases[] = {
     CASE(a_close_without_an_abort_function_waits_for_a_wait_for_any),
     CASE(a_code_raised_for_the_closing_task_runs_after_the_close),
     CASE(tk_oref_dev_names_the_open_device_until_it_is_closed),
+    CASE(the_64_bit_and_microsecond_calls_reach_a_driver_with_both_attributes),
     CASE(a_request_that_the_driver_completes_instead_of_aborting_is_kept),
     CASE(
         a_start_function_that_accepts_the_request_during_the_close_is_waited_for),
