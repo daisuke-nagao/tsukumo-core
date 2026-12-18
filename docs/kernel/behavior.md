@@ -1861,9 +1861,12 @@ an object, and `td_rdy_que()` the tasks of one priority that can run. Each takes
   mutex and memory pool queues follow their attribute). `td_smbf_que()` and
   `td_rmbf_que()` give the two queues of one buffer.
 - `td_rdy_que()` lists the running task and the ready tasks of the priority, in
-  the order in which they run: the first task of the queue is the running one
-  unless a task of a higher priority is ready. A task that waits, is suspended
-  or is dormant is not in it.
+  the order of the ready queue, which `tk_rot_rdq()` rotates. The first task is
+  the running one only while no task of a higher priority is ready and no
+  rotation is waiting for the dispatch to be enabled. A task that waits, is
+  suspended or is dormant is not in it. The idle task is in the queue of
+  `CFN_MAX_PRI` unless `tk_chg_pri()` moved it; its ID is one the application did
+  not create.
 - The call disables interrupts while it walks the queue, so the list is that of
   one moment, and works from the task-independent portion. It changes nothing.
 - Each call is in the file of its object (`td_rdy_que()` in `task.c`), so an

@@ -21,11 +21,19 @@
 #include "context.h"
 #include "fakes.h"
 
-enum { MAX_LIST = 40, SENTINEL = 0x7777, WAITERS = 3 };
+enum {
+  MAX_LIST = 40,
+  SENTINEL = 0x7777,
+  WAITERS = 3,
+  DECOY_PRIORITY = 8,
+  BUFFERS = 3
+};
 
-static _Alignas(16) unsigned char s_mbf[64];
-static _Alignas(16) unsigned char s_mpf[64];
-static _Alignas(16) unsigned char s_mpl[256];
+// A scene makes three objects of a kind, each with its own buffer.
+static _Alignas(16) unsigned char s_mbf[BUFFERS][64];
+static _Alignas(16) unsigned char s_mpf[BUFFERS][64];
+static _Alignas(16) unsigned char s_mpl[BUFFERS][256];
+static UINT s_buffer;
 static unsigned char s_text[16];
 static unsigned char s_received[16];
 static UINT s_flgptn;
@@ -50,6 +58,7 @@ typedef struct {
 } kind_t;
 
 static ATR order(BOOL by_priority) { return by_priority ? TA_TPRI : TA_TFIFO; }
+static UINT next_buffer(void) { return s_buffer++ % BUFFERS; }
 
 static ID create_sem(BOOL by_priority) {
   return tk_cre_sem(
@@ -66,20 +75,20 @@ static ID create_mtx(BOOL by_priority) {
 }
 static ID create_mbf(BOOL by_priority) {
   return tk_cre_mbf(&(T_CMBF){.mbfatr = TA_USERBUF | order(by_priority),
-                              .bufsz = sizeof s_mbf,
+                              .bufsz = sizeof s_mbf[0],
                               .maxmsz = sizeof s_text,
-                              .bufptr = s_mbf});
+                              .bufptr = s_mbf[next_buffer()]});
 }
 static ID create_mpf(BOOL by_priority) {
   return tk_cre_mpf(&(T_CMPF){.mpfatr = TA_USERBUF | order(by_priority),
                               .mpfcnt = 2,
                               .blfsz = 16,
-                              .bufptr = s_mpf});
+                              .bufptr = s_mpf[next_buffer()]});
 }
 static ID create_mpl(BOOL by_priority) {
   return tk_cre_mpl(&(T_CMPL){.mplatr = TA_USERBUF | order(by_priority),
-                              .mplsz = sizeof s_mpl,
-                              .bufptr = s_mpl});
+                              .mplsz = sizeof s_mpl[0],
+                              .bufptr = s_mpl[next_buffer()]});
 }
 
 static void prepare_nothing(ID id) { (void)id; }
@@ -150,21 +159,38 @@ typedef struct {
   ID object;
   ID holder;
   ID waiter[WAITERS]; // In the order of arrival.
+  ID decoy[2];        // Objects of the kind with an ID below and above object.
+  ID decoy_waiter[2]; // The one task that waits for each decoy.
 } scene_t;
 
-// An object of the kind with WAITERS tasks waiting for it, and a task of the
-// highest priority, the holder, running.
+// An object of the kind with WAITERS tasks waiting for it, two more objects of
+// the kind that one task waits for each, and a task of the highest priority,
+// the holder, running.
 static scene_t make_scene(const kind_t *kind, BOOL by_priority) {
   host_reset();
-  scene_t scene = {.object = kind->create(by_priority)};
-  TEST_ASSERT_GREATER_THAN_MESSAGE(0, scene.object, kind->name);
+  s_buffer = 0;
+  scene_t scene;
+  memset(&scene, 0, sizeof scene);
+  scene.decoy[0] = kind->create(by_priority);
+  scene.object = kind->create(by_priority);
+  scene.decoy[1] = kind->create(by_priority);
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, scene.decoy[0], kind->name);
+  TEST_ASSERT_GREATER_THAN_MESSAGE(scene.decoy[0], scene.object, kind->name);
+  TEST_ASSERT_GREATER_THAN_MESSAGE(scene.object, scene.decoy[1], kind->name);
   scene.holder = host_make_task(2);
   host_set_current(scene.holder);
+  kind->prepare(scene.decoy[0]);
   kind->prepare(scene.object);
+  kind->prepare(scene.decoy[1]);
   for (UINT i = 0; i < WAITERS; ++i) {
     scene.waiter[i] = host_make_task(waiter_priority[i]);
     host_set_current(scene.waiter[i]);
     kind->wait(scene.object);
+  }
+  for (UINT d = 0; d < 2; ++d) {
+    scene.decoy_waiter[d] = host_make_task(DECOY_PRIORITY);
+    host_set_current(scene.decoy_waiter[d]);
+    kind->wait(scene.decoy[d]);
   }
   host_set_current(scene.holder);
   return scene;
@@ -205,6 +231,13 @@ test_a_queue_lists_the_waiting_tasks_in_the_order_of_the_queue(void) {
       if (kind->other_que != NULL) {
         TEST_ASSERT_EQUAL_INT_MESSAGE(
             0, kind->other_que(scene.object, got, MAX_LIST), where);
+      }
+      // The call lists the object it is given: another object of the kind
+      // has one waiter of its own.
+      for (UINT d = 0; d < 2; ++d) {
+        TEST_ASSERT_EQUAL_INT_MESSAGE(
+            1, kind->que(scene.decoy[d], got, MAX_LIST), where);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(scene.decoy_waiter[d], got[0], where);
       }
       host_check_kernel_state();
     }
@@ -257,13 +290,38 @@ static void test_a_short_list_gets_the_first_tasks_and_the_full_count(void) {
 }
 
 // A task that leaves the queue is not listed any more: another one's call
-// ended its wait, or its time ran out.
+// ended its wait.
 static void test_a_task_that_leaves_the_queue_is_not_listed(void) {
   for (UINT k = 0; k < HOST_COUNT(kinds); ++k) {
     const kind_t *kind = &kinds[k];
     const scene_t scene = make_scene(kind, FALSE);
     TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_rel_wai(scene.waiter[1]),
                                   kind->name);
+    ID got[MAX_LIST];
+    TEST_ASSERT_EQUAL_INT_MESSAGE(2, kind->que(scene.object, got, MAX_LIST),
+                                  kind->name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(scene.waiter[0], got[0], kind->name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(scene.waiter[2], got[1], kind->name);
+    host_check_kernel_state();
+  }
+}
+
+static ID s_leaving_task;
+static void the_task_leaves(void) {
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_rel_wai(s_leaving_task));
+}
+static void the_task_is_suspended(void) {
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_sus_tsk(s_leaving_task));
+}
+
+// The queue is read with interrupts disabled: a task that leaves it just before
+// the call disables them is not listed, and the count agrees with the list.
+static void test_a_queue_is_read_after_the_interrupts_are_disabled(void) {
+  for (UINT k = 0; k < HOST_COUNT(kinds); ++k) {
+    const kind_t *kind = &kinds[k];
+    const scene_t scene = make_scene(kind, FALSE);
+    s_leaving_task = scene.waiter[1];
+    host_run_before_next_di(the_task_leaves);
     ID got[MAX_LIST];
     TEST_ASSERT_EQUAL_INT_MESSAGE(2, kind->que(scene.object, got, MAX_LIST),
                                   kind->name);
@@ -464,6 +522,23 @@ test_td_rdy_que_refuses_a_bad_priority_and_counts_for_a_short_list(void) {
   host_check_kernel_state();
 }
 
+// The queue is read with interrupts disabled: a task that is suspended just
+// before the call disables them is not listed.
+static void test_td_rdy_que_reads_the_queue_after_disabling_interrupts(void) {
+  host_reset();
+  const ID a = host_make_task(READY_PRIORITY);
+  const ID b = host_make_task(READY_PRIORITY);
+  const ID c = host_make_task(READY_PRIORITY);
+  host_set_current(a);
+  s_leaving_task = b;
+  host_run_before_next_di(the_task_is_suspended);
+  ID got[MAX_LIST];
+  TEST_ASSERT_EQUAL_INT(2, ready_list(READY_PRIORITY, got));
+  TEST_ASSERT_EQUAL_INT(a, got[0]);
+  TEST_ASSERT_EQUAL_INT(c, got[1]);
+  host_check_kernel_state();
+}
+
 // The same list from a task, from an ISR and with interrupts disabled.
 static void test_td_rdy_que_is_the_same_from_every_context(void) {
   host_reset();
@@ -497,10 +572,12 @@ void run_dbgspt_que_tests(void) {
   RUN_TEST(test_a_queue_without_waiters_is_empty);
   RUN_TEST(test_a_short_list_gets_the_first_tasks_and_the_full_count);
   RUN_TEST(test_a_task_that_leaves_the_queue_is_not_listed);
+  RUN_TEST(test_a_queue_is_read_after_the_interrupts_are_disabled);
   RUN_TEST(test_a_bad_call_is_refused_in_order_and_changes_nothing);
   RUN_TEST(test_a_queue_is_the_same_from_every_context_and_changes_nothing);
   RUN_TEST(test_td_rdy_que_lists_the_tasks_that_can_run_at_one_priority);
   RUN_TEST(test_td_rdy_que_follows_the_rotation_of_the_queue);
   RUN_TEST(test_td_rdy_que_refuses_a_bad_priority_and_counts_for_a_short_list);
+  RUN_TEST(test_td_rdy_que_reads_the_queue_after_disabling_interrupts);
   RUN_TEST(test_td_rdy_que_is_the_same_from_every_context);
 }

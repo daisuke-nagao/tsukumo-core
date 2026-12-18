@@ -421,8 +421,8 @@ INT td_lst_flg(ID list[], INT nent) {
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_flg(ID flgid, TD_RFLG *pk_rflg) { return tk_ref_flg(flgid, pk_rflg); }
 
-// Refers to the tasks that wait to wait for the event flag, from the head of
-// the wait queue. See docs/kernel/behavior.md#debugger-support.
+// Refers to the tasks that wait for the event flag, from the head of the
+// wait queue. See docs/kernel/behavior.md#debugger-support.
 INT td_flg_que(ID flgid, ID list[], INT nent) {
   if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
     return E_ID;
