@@ -257,7 +257,7 @@ and the
 | `tk_sta_alm` | Checked / Defined choice | `kernel/alarm.c`, `test/host/test_alarm.c`, `alarm`. `E_ID`, then `E_NOEXS`, with nothing changed, also in an ISR; the call due `almtim` ms after the next tick edge, pending ticks included, once, also when the timer interrupt is late; a start of a started handler replaces its time; an `almtim` of 0 calls the handler before the return, as task-independent, with the switch it asks for delayed until it returns; every `almtim` up to `UINT_MAX` ms, also a time that is due after the low word of the operating time wraps. |
 | `tk_stp_alm` | Checked | `kernel/alarm.c`, `test/host/test_alarm.c`, `alarm`. `E_ID`, then `E_NOEXS`, with nothing changed, also in an ISR; a stopped handler is not called, a second stop changes nothing, and a handler stops another alarm from the timer trap, also one that is due at the same tick. |
 | `tk_ref_alm` | Checked / Defined choice | `kernel/alarm.c`, `test/host/test_alarm.c`, `alarm`. `E_ID`, then `E_PAR` for a NULL packet, then `E_NOEXS`, with nothing written, also in an ISR; `exinf` as created, `almstat` `TALM_STA` or `TALM_STP` after starts, restarts, stops and the call; `lfttim` counted from the next tick edge, a pending tick included, to the due time, and 0 once that edge is at or after it; 0 for a stopped handler; a handler that refers to itself sees `TALM_STP`. |
-| `tk_slp_tsk_u`, `tk_dly_tsk_u`, `tk_wai_sem_u`, `tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`, `tk_rcv_mbf_u`, `tk_loc_mtx_u`, `tk_get_mpf_u`, `tk_get_mpl_u` | Checked / Difference / Defined choice | `kernel/timer.c` and the files of the millisecond forms, `test/host/test_usec_wait.c`, `usec`. The limit turned into milliseconds, rounded up, and the millisecond call made with it, so the argument, context and object checks and the results are those of the millisecond form; `TMO_POL` and `TMO_FEVR` unchanged, `E_PAR` below `TMO_FEVR`, a limit cut to `INT_MAX` ms (`UINT_MAX` ms for `tk_dly_tsk_u`), and a wait that ends no sooner than its limit. |
+| `tk_slp_tsk_u`, `tk_dly_tsk_u`, `tk_wai_sem_u`, `tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`, `tk_rcv_mbf_u`, `tk_loc_mtx_u`, `tk_get_mpf_u`, `tk_get_mpl_u` | Checked / Defined choice | `kernel/timer.c` and the files of the millisecond forms, `test/host/test_usec_wait.c`, `usec`. Positive limits rounded up to ticks plus one over the full 64-bit range, the same checks as the millisecond forms, `TMO_POL` and `TMO_FEVR` unchanged, `E_PAR` below `TMO_FEVR`. |
 | `tk_set_utc_u`, `tk_set_tim_u` | Checked / Defined choice | `kernel/timer.c`, `test/host/test_usec_clock.c`, `usec`. Times of 0 to 2^63 − 1 µs (less the 1985 offset for `tk_set_tim_u`), `E_PAR` for a negative time or one past the range, `E_CTX` in an ISR or without a current task with nothing changed; the part below one millisecond kept until a set in milliseconds or the start of the timer clears it. |
 | `tk_get_utc_u`, `tk_get_tim_u`, `tk_get_otm_u` | Checked / Defined choice | `kernel/timer.c`, `test/host/test_usec_clock.c`, `usec`. The clocks of the millisecond calls in microseconds, pending ticks counted once, the UTC clock and the operating time stopping at 2^63 − 1 µs while the millisecond clock goes on, and the TRON time with the UTC clock, `ofs` (or NULL) the nanoseconds since the last tick edge from the machine timer and below one tick, `E_PAR` for a NULL `tim_u` before `E_CTX`, and no write when a call refuses. |
 | `tk_cre_cyc_u`, `tk_ref_cyc_u` | Checked / Defined choice | `kernel/cyclic.c`, `test/host/test_usec_timers.c`, `usec`. The checks of `tk_cre_cyc` in the same order, with `E_PAR` for a `cyctim_u` below 1000 or above 2^63 − 1 and for a `cycphs_u` above 2^63 − 1; times kept in microseconds; `lfttim_u` the time left in microseconds, counted as `lfttim` is. |
@@ -424,13 +424,6 @@ function is called, by `tk_evt_ssy`. See
 `tk_sus_dev`. The kernel provides no device management yet, so `tk_sus_dev` is
 missing. See [kernel behavior](behavior.md#power-saving) and
 [the power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html).
-
-The microsecond wait calls cut a time limit to `INT_MAX` ms (about 24.9 days;
-`UINT_MAX` ms, about 49.7 days, for `tk_dly_tsk_u`), because they call the
-millisecond forms. The specification allows a limit up to 2^63 − 1 µs for
-`TMO_U` and 2^64 − 1 µs for the `RELTIM_U` of `tk_dly_tsk_u`, so a wait with a
-longer limit ends early, at the cut. See
-[kernel behavior](behavior.md#microsecond-calls).
 
 ## Defined choices
 
