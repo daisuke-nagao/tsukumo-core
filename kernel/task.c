@@ -382,8 +382,7 @@ static BOOL leaves_unserved(ER cause) {
  * find it there and make it ready a second time.
  *
  * Whether the task is on the timer queue is told by its head being on a queue,
- * not by delay_ticks: a wait for ever has none, and the timer handler sets the
- * count of a wait that is over to 0 before it ends the wait.
+ * not by delay_ticks: a wait for ever has no timer entry.
  */
 void tkmc_complete_wait(TCB *tcb, ER cause) {
   const UINT tskwait = tcb->tskwait;

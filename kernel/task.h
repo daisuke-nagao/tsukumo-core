@@ -102,7 +102,7 @@ typedef struct TCB {
   void *initial_sp;
   FP task;
   void *exinf;
-  UINT delay_ticks;
+  UD delay_ticks;
   ER wupcause;
   UINT wupcnt;
   UINT suscnt; // The tk_sus_tsk() calls that no tk_rsm_tsk() has undone: not 0
