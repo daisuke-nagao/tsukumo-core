@@ -335,6 +335,18 @@ TD_QUE_SIGNATURE(td_mpl_que);
 #undef TD_QUE_SIGNATURE
 _Static_assert(_Generic(&td_rdy_que, INT (*)(PRI, ID *, INT): 1, default: 0),
                "td_rdy_que() signature changed");
+_Static_assert(_Generic(&td_get_utc, ER (*)(SYSTIM *, UW *): 1, default: 0),
+               "td_get_utc() signature changed");
+_Static_assert(_Generic(&td_get_tim, ER (*)(SYSTIM *, UW *): 1, default: 0),
+               "td_get_tim() signature changed");
+_Static_assert(_Generic(&td_get_otm, ER (*)(SYSTIM *, UW *): 1, default: 0),
+               "td_get_otm() signature changed");
+_Static_assert(_Generic(&td_get_utc_u, ER (*)(SYSTIM_U *, UW *): 1, default: 0),
+               "td_get_utc_u() signature changed");
+_Static_assert(_Generic(&td_get_tim_u, ER (*)(SYSTIM_U *, UW *): 1, default: 0),
+               "td_get_tim_u() signature changed");
+_Static_assert(_Generic(&td_get_otm_u, ER (*)(SYSTIM_U *, UW *): 1, default: 0),
+               "td_get_otm_u() signature changed");
 _Static_assert(_Generic(&td_ref_sys, ER (*)(TD_RSYS *): 1, default: 0),
                "td_ref_sys() signature changed");
 // The task's start address and stack, which td_ref_tsk() adds to T_RTSK.

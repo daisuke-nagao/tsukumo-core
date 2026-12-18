@@ -1879,6 +1879,35 @@ delete, and a call from a task, from an ISR and with interrupts disabled. For
 `td_rdy_que()` it checks the states that are listed and not, the rotation of the
 queue, a priority out of range, a short list and the contexts.
 
+### td_get_utc and the five calls like it
+
+`td_get_utc()`, `td_get_tim()` and `td_get_otm()` give the time of `tk_get_utc()`,
+`tk_get_tim()` and `tk_get_otm()` in milliseconds, and the `_u` calls give the
+time of `tk_get_utc_u()`, `tk_get_tim_u()` and `tk_get_otm_u()` in microseconds.
+Each also gives `*ofs`, the nanoseconds from the last tick edge to the call, as
+the `_u` calls of the time management do (see "Clock calls" under
+[Microsecond calls](#microsecond-calls)).
+
+- Unlike the `tk_get_` calls, they work from the task-independent portion and
+  before the first task: they never return `E_CTX`. They also work with
+  interrupts disabled, and restore the interrupt state they found.
+- A NULL `tim` or `tim_u` is `E_PAR` and nothing is written. A NULL `ofs` is not
+  an error: the time is written and the offset is left out. The specification
+  lists only `E_OK`, and the reference implementation writes through the pointers
+  without a check.
+- A tick whose timer interrupt has not run is counted, as in the `tk_get_` calls,
+  so `ofs` is below one tick (10,000,000 ns) and the time and the offset belong
+  to one moment. A read does not use up that tick: the timer interrupt counts it
+  once.
+- Setting the time with `tk_set_utc()` moves the UTC and the TRON time, not the
+  operating time.
+
+Tests: `test/host/test_dbgspt_time.c` reads the six clocks at boot, between
+edges and after an edge whose interrupt has not run, after a set of the time,
+from a task, from an ISR, with interrupts disabled and before the first task,
+with a NULL `tim` and a NULL `ofs`, and checks that a read leaves a pending tick
+to the timer interrupt.
+
 ## Device registration
 
 `tk_def_dev()` registers, updates or deletes a device driver by the physical
