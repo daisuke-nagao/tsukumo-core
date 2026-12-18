@@ -97,6 +97,23 @@ extern ER td_ref_alm_u(ID almid, TD_RALM_U *pk_ralm_u);
 extern ER td_ref_sys(TD_RSYS *pk_rsys);
 extern ER td_ref_ssy(ID ssid, TD_RSSY *pk_rssy);
 
+// Lists the tasks that wait for an object, from the head of its wait queue, in
+// list[0] to list[nent - 1]. The result is the number of tasks that wait: when
+// it is more than nent, the list is incomplete. E_ID for an ID out of range,
+// E_PAR for a NULL list with nent above 0, E_NOEXS for an object that does not
+// exist, in that order. td_rdy_que() lists the tasks of priority pri that can
+// run (the running task and the ready ones), and gives E_PAR for a pri outside
+// 1 to CFN_MAX_PRI.
+extern INT td_rdy_que(PRI pri, ID list[], INT nent);
+extern INT td_sem_que(ID semid, ID list[], INT nent);
+extern INT td_flg_que(ID flgid, ID list[], INT nent);
+extern INT td_mbx_que(ID mbxid, ID list[], INT nent);
+extern INT td_mtx_que(ID mtxid, ID list[], INT nent);
+extern INT td_smbf_que(ID mbfid, ID list[], INT nent);
+extern INT td_rmbf_que(ID mbfid, ID list[], INT nent);
+extern INT td_mpf_que(ID mpfid, ID list[], INT nent);
+extern INT td_mpl_que(ID mplid, ID list[], INT nent);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

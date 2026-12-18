@@ -1364,3 +1364,24 @@ INT td_lst_tsk(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the tasks that can run at one priority, from the first of the ready
+// queue: the running task and the ready ones. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_rdy_que(PRI pri, ID list[], INT nent) {
+  if (pri < 1 || pri > CFN_MAX_PRI) {
+    return E_PAR;
+  }
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  const TCB *tcb;
+  UINT intsts = 0;
+  DI(intsts);
+  tkmc_list_for_each_entry(tcb, &tkmc_ready_queue[pri - 1], head) {
+    tkmc_id_list_add(list, nent, &count, tcb->tskid);
+  }
+  EI(intsts);
+  return count;
+}

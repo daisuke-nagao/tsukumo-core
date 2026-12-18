@@ -489,3 +489,24 @@ INT td_lst_mpl(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the tasks that wait to get a block of the variable-size memory
+// pool, from the head of the wait queue. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_mpl_que(ID mplid, ID list[], INT nent) {
+  if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
+    return E_ID;
+  }
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  const MPLCB *cb = &tkmc_mplcbs[mplid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  INT count = E_NOEXS;
+  if ((cb->mplid & TKMC_NOEXS_MASK) == 0) {
+    count = tkmc_waiter_ids(&cb->wait_queue, list, nent);
+  }
+  EI(intsts);
+  return count;
+}

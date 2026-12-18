@@ -10,6 +10,7 @@
 #include <tk/tkernel.h>
 
 #include "list.h"
+#include "object_id.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -163,6 +164,19 @@ static inline ID tkmc_first_waiter_id(const tkmc_list_head *queue) {
   return tkmc_list_empty(queue)
              ? 0
              : tkmc_list_first_entry(queue, TCB, winfo.wait_queue)->tskid;
+}
+
+// For a td_xxx_que() call: the IDs of the tasks on a wait queue, from the head
+// and at most nent of them, and the number of tasks on it. Call it with
+// interrupts disabled; list is valid for nent (tkmc_id_list_valid()).
+static inline INT tkmc_waiter_ids(const tkmc_list_head *queue, ID list[],
+                                  INT nent) {
+  INT count = 0;
+  const TCB *tcb;
+  tkmc_list_for_each_entry(tcb, queue, winfo.wait_queue) {
+    tkmc_id_list_add(list, nent, &count, tcb->tskid);
+  }
+  return count;
 }
 
 extern void tkmc_init_tcb(void);

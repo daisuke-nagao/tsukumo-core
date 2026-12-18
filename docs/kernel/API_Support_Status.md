@@ -8,7 +8,7 @@ not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-200 provided APIs against the official
+209 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,9 +39,9 @@ when reserved-attribute checking is enabled.
 | Part | Provided | Listed |
 | --- | --- | --- |
 | μT-Kernel/OS | 111 | 113 |
-| μT-Kernel/DS | 28 | 48 |
+| μT-Kernel/DS | 37 | 48 |
 | μT-Kernel/SM | 61 | 75 |
-| Total | 200 | 236 |
+| Total | 209 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -166,7 +166,7 @@ The kernel provides these APIs one by one and declares them in `<tk/dbgspt.h>`.
 specification supports each call only when the profile item is true (see the
 [conformance review](spec-conformance-review.md#debugger-support)).
 
-* [ ] `td_flg_que` - Reference event flag wait queue
+* [x] `td_flg_que` - Reference event flag wait queue
 * [ ] `td_get_otm` - Reference system operating time
 * [ ] `td_get_otm_u` - Reference system operating time (microsecond unit)
 * [x] `td_get_reg` - Reference task register
@@ -188,11 +188,11 @@ specification supports each call only when the profile item is true (see the
 * [x] `td_lst_sem` - Reference semaphore ID list
 * [x] `td_lst_ssy` - Reference subsystem ID list
 * [x] `td_lst_tsk` - Reference task ID list
-* [ ] `td_mbx_que` - Reference mailbox wait queue
-* [ ] `td_mpf_que` - Reference fixed-size memory pool wait queue
-* [ ] `td_mpl_que` - Reference variable-size memory pool wait queue
-* [ ] `td_mtx_que` - Reference mutex wait queue
-* [ ] `td_rdy_que` - Reference task priority queue
+* [x] `td_mbx_que` - Reference mailbox wait queue
+* [x] `td_mpf_que` - Reference fixed-size memory pool wait queue
+* [x] `td_mpl_que` - Reference variable-size memory pool wait queue
+* [x] `td_mtx_que` - Reference mutex wait queue
+* [x] `td_rdy_que` - Reference task priority queue
 * [x] `td_ref_alm` - Reference alarm handler state
 * [x] `td_ref_alm_u` - Reference alarm handler state (microsecond unit)
 * [x] `td_ref_cyc` - Reference cyclic handler state
@@ -209,11 +209,11 @@ specification supports each call only when the profile item is true (see the
 * [x] `td_ref_sys` - Reference system state
 * [x] `td_ref_tex` - Reference task exception state
 * [x] `td_ref_tsk` - Reference task state
-* [ ] `td_rmbf_que` - Reference message buffer receive wait queue
-* [ ] `td_sem_que` - Reference semaphore wait queue
+* [x] `td_rmbf_que` - Reference message buffer receive wait queue
+* [x] `td_sem_que` - Reference semaphore wait queue
 * [ ] `td_set_dsname` - Set DS object name
 * [x] `td_set_reg` - Set task register
-* [ ] `td_smbf_que` - Reference message buffer send wait queue
+* [x] `td_smbf_que` - Reference message buffer send wait queue
 
 ## μT-Kernel/SM API
 
