@@ -621,6 +621,34 @@ static void test_a_driver_in_ms_gets_the_limit_rounded_up_to_whole_ms(void) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
 }
 
+// A 64-bit driver in ms gets the 64-bit packet and the same rounded limits as a
+// 32-bit one, at the start and at the wait.
+static void
+test_a_64_bit_driver_in_ms_gets_the_limit_rounded_up_to_whole_ms(void) {
+  start();
+  define("hda", TDA_DEV_D);
+  const ID dd = open_ok("hda", TD_UPDATE);
+  char buffer[4];
+  m.wait_result = 0;
+  for (UINT i = 0; i < sizeof s_limits / sizeof s_limits[0]; ++i) {
+    const TMO_U us = s_limits[i].tmout_u;
+    m.exec_ms = 0x5a5a;
+    const ID req = tk_wri_dev_du(dd, 0x700000000LL, buffer, 1, us);
+    TEST_ASSERT_GREATER_THAN_MESSAGE(0, req, "start");
+    TEST_ASSERT_TRUE_MESSAGE(m.exec_large, "64-bit packet at start");
+    TEST_ASSERT_FALSE_MESSAGE(m.exec_us, "the function in us was called");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(s_limits[i].ms, m.exec_ms, "start limit");
+    SZ asize;
+    ER ioer;
+    m.wait_ms = 0x5a5a;
+    TEST_ASSERT_EQUAL_INT(req, tk_wai_dev_u(dd, req, &asize, &ioer, us));
+    TEST_ASSERT_TRUE_MESSAGE(m.wait_large, "64-bit packet at wait");
+    TEST_ASSERT_FALSE_MESSAGE(m.wait_us, "the function in us was called");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(s_limits[i].ms, m.wait_ms, "wait limit");
+  }
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+}
+
 // The 64-bit device in us and the 64-bit device in ms: both attributes at once
 // change both the packet and the limit.
 static void
@@ -644,6 +672,12 @@ test_a_driver_with_both_attributes_gets_a_64_bit_packet_and_us(void) {
   TEST_ASSERT_TRUE(m.wait_large);
   TEST_ASSERT_TRUE(m.wait_us);
   TEST_ASSERT_TRUE(m.wait_us_value == 123456789012LL);
+  // The older calls give such a driver their limit in ms, multiplied by 1000.
+  const ID old = tk_rea_dev(dd, 0, buffer, 1, 25);
+  TEST_ASSERT_GREATER_THAN(0, old);
+  TEST_ASSERT_TRUE(m.exec_us_value == 25000);
+  TEST_ASSERT_EQUAL_INT(old, tk_wai_dev(dd, old, &asize, &ioer, 40));
+  TEST_ASSERT_TRUE(m.wait_us_value == 40000);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
 }
 
@@ -829,6 +863,7 @@ void run_devicelarge_tests(void) {
       test_a_synchronous_call_with_a_null_asize_is_e_par_and_starts_nothing);
   RUN_TEST(test_a_driver_in_us_gets_the_limit_as_it_is);
   RUN_TEST(test_a_driver_in_ms_gets_the_limit_rounded_up_to_whole_ms);
+  RUN_TEST(test_a_64_bit_driver_in_ms_gets_the_limit_rounded_up_to_whole_ms);
   RUN_TEST(test_a_driver_with_both_attributes_gets_a_64_bit_packet_and_us);
   RUN_TEST(test_a_limit_below_tmo_fevr_is_e_par);
   RUN_TEST(test_the_older_calls_give_the_same_limit_in_either_unit);

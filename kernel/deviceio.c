@@ -512,7 +512,7 @@ static ID start_request(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u,
   }
   const T_DDEV ddev = opncb->devcb->ddev;
   const BOOL large = is_large(&ddev);
-  if (!large && start_d != (W)start_d) {
+  if (!large && (start_d < -__INT_MAX__ - 1 || start_d > __INT_MAX__)) {
     EI(intsts);
     return E_PAR;
   }

@@ -137,9 +137,9 @@ static ER make_registry_semaphore(void) {
  *         E_LIMIT if the table is full, or if the first wait for the lock finds
  *         no semaphore; E_NOEXS for a delete of a name that
  *         is not registered; E_BUSY for a delete of a device that has an open
- *         descriptor, and for an update that adds or removes TDA_DEV_D of such
- * a device (any other update is allowed). The checks run in this order. A
- *         refusal changes nothing and writes nothing.
+ *         descriptor, and for an update of an open device that adds or removes
+ *         TDA_DEV_D (any other update is allowed). The checks run in this
+ *         order. A refusal changes nothing and writes nothing.
  */
 ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   UINT length = 0;
