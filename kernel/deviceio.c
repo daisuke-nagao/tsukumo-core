@@ -346,14 +346,73 @@ static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
   return FALSE;
 }
 
+// Enter and return with interrupts disabled. Pin all active packet lists
+// before the first callback can let the target resume or close its device.
+void tkmc_abort_device_requests(TCB *target, UINT restore_interrupts) {
+  if (target == current || target->qtskcnt == 0) {
+    return;
+  }
+  REQCB *pending = NULL;
+  const ID tskid = target->tskid;
+  for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
+    REQCB *const r = &tkmc_reqcbs[i];
+    OPNCB *const opncb = r->opncb;
+    if (opncb == NULL || opncb->state != TKMC_OPN_OPEN || r->tskid != tskid ||
+        r->aborted) {
+      continue;
+    }
+    REQCB *const head = is_in_wait_list(opncb, r) ? opncb->waireqlst : r;
+    const BOOL callback = opncb->devcb->ddev.abortfn != NULL;
+    // Aborting a wait for several requests ends only the wait.
+    if (head->req.next == NULL) {
+      head->req.abort = TRUE;
+    }
+    for (REQCB *d = head; d != NULL; d = next_request(d)) {
+      d->aborted = TRUE;
+      d->aborting = callback;
+    }
+    if (callback) {
+      head->abort_next = pending;
+      pending = head;
+    }
+  }
+  if (pending == NULL) {
+    return;
+  }
+  TCB *const issuer = current;
+  ++issuer->qtskcnt;
+  while (pending != NULL) {
+    REQCB *const head = pending;
+    pending = head->abort_next;
+    OPNCB *const opncb = head->opncb;
+    const T_DDEV ddev = opncb->devcb->ddev;
+    INT nreq = 0;
+    for (REQCB *d = head; d != NULL; d = next_request(d)) {
+      ++nreq;
+    }
+    EI(restore_interrupts);
+    call_abort(&ddev, tskid, head, nreq);
+    UINT intsts = 0;
+    DI(intsts);
+    for (REQCB *d = head; d != NULL;) {
+      REQCB *const r = d;
+      d = next_request(d);
+      r->aborting = FALSE;
+      if (r->done && opncb->state == TKMC_OPN_OPEN) {
+        free_request(r);
+      }
+      notify_abort_done(opncb);
+    }
+  }
+  leave_driver_locked(issuer);
+}
+
 // Aborts what the tasks inside driver functions of the open device are doing,
 // waits for those calls to return, and then finishes the requests that the
 // driver has still to complete (a wait with the abort flag set). The caller
 // is in the quasi-task part for the whole close, so that a task exception
 // raised for it starts after the close has finished.
-static void abort_all_requests(OPNCB *opncb, TCB *caller) {
-  UINT intsts = 0;
-  DI(intsts);
+static void abort_all_requests(OPNCB *opncb, UINT intsts) {
   const T_DDEV ddev = opncb->devcb->ddev;
   // Counts every call that is in a driver function now, before interrupts go
   // on. The state is CLOSING, so no other call can start: each task that leaves
@@ -361,20 +420,29 @@ static void abort_all_requests(OPNCB *opncb, TCB *caller) {
   // not reach 0 before all of them have left.
   opncb->abort_cnt = 1; // The caller itself, so that the count cannot reach 0
                         // before the last call below.
+  BOOL abort_any_wait = FALSE;
   REQCB *const list = opncb->waireqlst;
   const INT nreq = opncb->nwaireq;
   const ID waiter = nreq > 0 ? list->tskid : 0;
   if (nreq > 0) {
     ++opncb->abort_cnt; // The task in the wait for any request
+    if (nreq == 1) {
+      list->req.abort = TRUE;
+    }
+    for (REQCB *reqcb = list; reqcb != NULL; reqcb = next_request(reqcb)) {
+      abort_any_wait |= !reqcb->aborted;
+      reqcb->aborted = TRUE;
+    }
   }
   for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
+    opncb->abort_cnt += r->aborting;
     if (r->tskid != 0 && !is_in_wait_list(opncb, r)) {
       ++opncb->abort_cnt;
     }
   }
   EI(intsts);
 
-  if (nreq > 0 && ddev.abortfn != NULL) {
+  if (nreq > 0 && abort_any_wait && ddev.abortfn != NULL) {
     // A task waits for any of several requests: one call ends its wait.
     call_abort(&ddev, waiter, list, nreq);
   }
@@ -462,9 +530,7 @@ ER tk_cls_dev(ID dd, UINT option) {
   opncb->state = TKMC_OPN_CLOSING;
   TCB *const caller = current;
   ++caller->qtskcnt; // Until the descriptor is free: see abort_all_requests()
-  EI(intsts);
-
-  abort_all_requests(opncb, caller);
+  abort_all_requests(opncb, intsts);
 
   DI(intsts);
   const DEVCB *const devcb = opncb->devcb;
@@ -559,9 +625,9 @@ static ID start_request(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u,
     opncb->last_req->link = reqcb;
   }
   opncb->last_req = reqcb;
+  ++caller->qtskcnt;
   EI(intsts);
 
-  enter_driver(caller);
   const ER ercd = call_exec(&ddev, reqcb, tmout_u);
 
   DI(intsts);
@@ -569,7 +635,7 @@ static ID start_request(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u,
   const ID reqid = reqid_of(reqcb);
   if (ercd < E_OK) {
     // The driver did not take the request.
-    if (opncb->state == TKMC_OPN_OPEN) {
+    if (opncb->state == TKMC_OPN_OPEN && !reqcb->aborting) {
       free_request(reqcb);
     } else {
       reqcb->done = TRUE;
@@ -742,7 +808,7 @@ static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
     }
     REQCB *last = NULL;
     for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
-      if (r->tskid != 0 || r->done) {
+      if (r->tskid != 0 || r->done || r->aborting) {
         continue;
       }
       if (last == NULL) {
@@ -760,11 +826,11 @@ static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
     last->req.next = NULL;
   } else {
     REQCB *const r = &tkmc_reqcbs[reqid - 1];
-    if (r->opncb != opncb) {
+    if (r->opncb != opncb || r->done) {
       EI(intsts);
       return E_ID;
     }
-    if (opncb->nwaireq > 0 || r->tskid != 0) {
+    if (opncb->nwaireq > 0 || r->tskid != 0 || r->aborting) {
       EI(intsts);
       return E_OBJ;
     }
@@ -778,6 +844,7 @@ static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
   }
   for (REQCB *r = list; r != NULL; r = next_request(r)) {
     r->tskid = caller->tskid;
+    r->aborted = FALSE;
   }
   if (reqid == 0) {
     opncb->waireqlst = list;
@@ -785,9 +852,9 @@ static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
   } else {
     ++opncb->waitone;
   }
+  ++caller->qtskcnt;
   EI(intsts);
 
-  enter_driver(caller);
   const INT creqno = call_wait(&ddev, list, nreq, tmout_u);
 
   DI(intsts);
@@ -815,7 +882,7 @@ static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
   }
   const ID done_reqid = completed != NULL ? reqid_of(completed) : 0;
   if (completed != NULL) {
-    if (opncb->state == TKMC_OPN_OPEN) {
+    if (opncb->state == TKMC_OPN_OPEN && !completed->aborting) {
       free_request(completed);
     } else {
       completed->done = TRUE;
@@ -1052,9 +1119,9 @@ INT tk_evt_dev(ID devid, INT evttyp, void *evtinf) {
     return E_NOSPT;
   }
   TCB *const caller = current;
+  ++caller->qtskcnt;
   EI(intsts);
 
-  enter_driver(caller);
   const INT retcode = ((EVENT_FN)ddev.eventfn)(evttyp, evtinf, ddev.exinf);
   leave_driver(caller);
   return retcode;
