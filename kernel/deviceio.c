@@ -356,8 +356,8 @@ void tkmc_detach_device_calls(ID tskid) {
     }
     OPNCB *const opncb = r->opncb;
     if (is_in_wait_list(opncb, r)) {
-      for (T_DEVREQ *d = opncb->waireqlst; d != NULL; d = d->next) {
-        reqcb_of(d)->tskid = 0;
+      for (REQCB *d = opncb->waireqlst; d != NULL; d = next_request(d)) {
+        d->tskid = 0;
       }
       opncb->waireqlst = NULL;
       opncb->nwaireq = 0;
@@ -874,7 +874,7 @@ static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
     opncb->waireqlst = list;
     opncb->nwaireq = nreq;
   } else {
-    reqcb_of(list)->waiting_one = TRUE;
+    list->waiting_one = TRUE;
     ++opncb->waitone;
   }
   ++caller->qtskcnt;
@@ -893,7 +893,7 @@ static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
     opncb->nwaireq = 0;
     opncb->waireqlst = NULL;
   } else {
-    reqcb_of(list)->waiting_one = FALSE;
+    list->waiting_one = FALSE;
     --opncb->waitone;
   }
   REQCB *completed = NULL;
