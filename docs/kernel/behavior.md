@@ -1553,7 +1553,10 @@ and `CFN_MAX_FLGID` bound the locks, and a full table is `E_LIMIT`. The caller
 owns the control block (`FastLock` or `FastMLock`) and must not touch its
 members. A lock is free after it is created. The kernel links the calls only
 when a program uses them. Both kinds of lock have `TA_NODISWAI`: a task that
-banned waits with `tk_dis_wai()` still waits for a lock.
+banned waits with `tk_dis_wai()` still waits for a lock. Deleting and creating
+a lock again starts a new lifetime even if the semaphore or event flag ID is
+reused. A released waiter from the old lifetime cannot join the new queue or
+change its waiter count.
 
 - `Lock()` adds 1 to a count and enters the kernel only if the lock was held.
   It then waits on the semaphore, with no time limit and in the order of task
@@ -1912,10 +1915,15 @@ numbers and limits in microseconds" below says what differs.
   ones that `tk_sus_dev()` sends; a `devid` that is not a registered device or
   one of its subunits is `E_NOEXS`. The call returns what the event function
   returns, with `evtinf` and the `exinf` of the registration.
-- **Task exceptions.** A task exception does not end the requests of the task, as
-  the specification says it should: the kernel never calls `breakfn` of a
-  subsystem (see [Subsystems](#subsystems)), and the specification ties the
-  abort to the same mechanism.
+- **Task exceptions.** When an enabled task exception is raised for a task
+  inside a device driver's `execfn` or `waitfn`, the kernel sets the
+  active request's abort flag and calls the driver's `abortfn` from the raising
+  task as a quasi-task part. A wait for several requests calls `abortfn` once
+  with the whole list and leaves their abort flags clear. The task exception
+  handler waits until the active driver function returns. A request outside an
+  active driver function is not affected. The separate extended-SVC
+  `breakfn` mechanism for subsystems is not implemented (see
+  [Subsystems](#subsystems)).
 
 Tests: `test/host/test_deviceio.c` checks every table of the descriptors,
 Table 1 of the open modes, the order of the checks, the contexts, the packets,

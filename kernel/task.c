@@ -78,6 +78,12 @@ __attribute__((weak)) BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
 
 __attribute__((weak)) void tkmc_mtx_unlock_all(TCB *tcb) { (void)tcb; }
 
+__attribute__((weak)) void tkmc_abort_device_requests(TCB *tcb,
+                                                      UINT restore_interrupts) {
+  (void)tcb;
+  (void)restore_interrupts;
+}
+
 __attribute__((weak)) void *tkmc_resume_frame(TCB *tcb, void *sp) {
   (void)tcb;
   return sp;
