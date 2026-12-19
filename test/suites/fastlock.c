@@ -139,6 +139,37 @@ static void delete_lock_releases_the_tasks_that_wait(void) {
   TEST_ASSERT_TRUE(g_delete_released);
 }
 
+// Use every other semaphore so recreating the lock must reuse its ID.
+static void a_released_locker_does_not_wait_on_a_recreated_lock(void) {
+  static ID others[CFN_MAX_SEMID];
+  UINT n = 0;
+  g_delete_released = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_delete_lock, NULL));
+  while (n < CFN_MAX_SEMID) {
+    const ID id = tk_cre_sem(&(T_CSEM){.maxsem = 1});
+    if (id == E_LIMIT) {
+      break;
+    }
+    TEST_ASSERT_GREATER_THAN(0, id);
+    others[n++] = id;
+  }
+  Lock(&g_delete_lock);
+  const ID child = test_spawn(blocked_locker, LATE_PRIORITY, NULL);
+  tk_dly_tsk(PAUSE_MS);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(child));
+  DeleteLock(&g_delete_lock);
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_delete_lock, NULL));
+  while (n != 0) {
+    TEST_ASSERT_EQUAL(E_OK, tk_del_sem(others[--n]));
+  }
+  Lock(&g_delete_lock);
+  tk_dly_tsk(PAUSE_MS);
+  const BOOL returned = g_delete_released;
+  DeleteLock(&g_delete_lock);
+  test_join_expect(1);
+  TEST_ASSERT_TRUE_MESSAGE(returned, "the old waiter joined the new lock");
+}
+
 static FastLock g_release_lock;
 static volatile BOOL g_released_returned;
 static volatile BOOL g_next_got;
@@ -341,9 +372,19 @@ static void waiter_of_the_new_lock(void *arg) {
 static void recreate_while_a_released_waiter_has_not_run(void (*waiter)(void *),
                                                          BOOL release_first,
                                                          ER expected) {
+  static ID others[CFN_MAX_FLGID];
+  UINT n = 0;
   g_deleted_wait_result = E_SYS;
   TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_recreated_mlock, NULL));
   TEST_ASSERT_EQUAL(E_OK, MLock(&g_recreated_mlock, 1));
+  while (n < CFN_MAX_FLGID) {
+    const ID id = tk_cre_flg(&(T_CFLG){0});
+    if (id == E_LIMIT) {
+      break;
+    }
+    TEST_ASSERT_GREATER_THAN(0, id);
+    others[n++] = id;
+  }
   const ID child = test_spawn(waiter, LATE_PRIORITY, NULL);
   tk_dly_tsk(PAUSE_MS); // The child runs and waits for number 1.
   if (release_first) {
@@ -351,6 +392,9 @@ static void recreate_while_a_released_waiter_has_not_run(void (*waiter)(void *),
   }
   TEST_ASSERT_EQUAL(E_OK, DeleteMLock(&g_recreated_mlock));
   TEST_ASSERT_EQUAL(E_OK, CreateMLock(&g_recreated_mlock, NULL));
+  while (n != 0) {
+    TEST_ASSERT_EQUAL(E_OK, tk_del_flg(others[--n]));
+  }
   TEST_ASSERT_EQUAL(E_OK, MLock(&g_recreated_mlock, 1));
   tk_dly_tsk(PAUSE_MS); // The child runs.
   TEST_ASSERT_EQUAL(expected, g_deleted_wait_result);
@@ -443,6 +487,7 @@ static const test_case_t s_cases[] = {
     CASE(unlock_serves_the_waiter_of_the_highest_priority_first),
     CASE(unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet),
     CASE(delete_lock_releases_the_tasks_that_wait),
+    CASE(a_released_locker_does_not_wait_on_a_recreated_lock),
     CASE(a_released_waiter_retries_before_entering_the_critical_section),
     CASE(any_task_may_unlock),
     CASE(a_number_of_a_multi_lock_keeps_two_tasks_out_together),
