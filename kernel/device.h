@@ -74,6 +74,7 @@ typedef struct tkmc_reqcb {
   struct tkmc_reqcb *link; // The next request of the same open device
   ID tskid;                // The task that is in a driver function for it (the
                            // start function or the wait function), or 0
+  BOOL waiting_one;        // In tk_wai_dev with a specific request ID
   BOOL aborted;            // The abort function was called for it
   BOOL aborting;           // The abort function still uses the packet
   struct tkmc_reqcb *abort_next; // Next driver call to abort

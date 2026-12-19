@@ -78,6 +78,8 @@ __attribute__((weak)) BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
 
 __attribute__((weak)) void tkmc_mtx_unlock_all(TCB *tcb) { (void)tcb; }
 
+__attribute__((weak)) void tkmc_detach_device_calls(ID tskid) { (void)tskid; }
+
 __attribute__((weak)) void tkmc_abort_device_requests(TCB *tcb,
                                                       UINT restore_interrupts) {
   (void)tcb;
@@ -118,6 +120,13 @@ static void reset_tcb(TCB *tcb) {
   tkmc_init_list_head(&tcb->head);
   tkmc_init_list_head(&tcb->winfo.wait_queue);
   tkmc_init_list_head(&tcb->held_mtx);
+}
+
+static void release_task_resources(TCB *tcb) {
+  tkmc_mtx_unlock_all(tcb);
+  if (tcb->qtskcnt != 0) {
+    tkmc_detach_device_calls(tcb->tskid);
+  }
 }
 
 // What a task gives up when it becomes dormant: the handler of its task
@@ -651,7 +660,7 @@ void tk_ext_tsk(void) {
 
   // The mutexes it holds go to the tasks waiting for them, which may outrank
   // the next task chosen below.
-  tkmc_mtx_unlock_all(tmp);
+  release_task_resources(tmp);
 
   /* Remove the current task from the ready queue */
   tkmc_list_del(&tmp->head);
@@ -689,7 +698,7 @@ void tk_exd_tsk(void) {
   }
   TCB *tmp = current;
 
-  tkmc_mtx_unlock_all(tmp);
+  release_task_resources(tmp);
 
   /* Remove the current task from the ready queue */
   tkmc_list_del(&tmp->head);
@@ -756,7 +765,7 @@ ER tk_ter_tsk(ID tskid) {
     tkmc_list_del(&tcb->head);
     // The mutexes it holds go to the tasks waiting for them, which may outrank
     // the caller.
-    tkmc_mtx_unlock_all(tcb);
+    release_task_resources(tcb);
     tcb->tskstat = TTS_DMT;
     tcb->tskpri = tcb->bpri = tcb->itskpri;
     tcb->waitmask = 0;
