@@ -505,11 +505,13 @@ function is called, by `tk_evt_ssy`. See
 [kernel behavior](behavior.md#power-saving) and
 [the power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html).
 
-The specification says that a task exception ends the requests of the task that
-a device driver has in progress. The kernel never calls the `breakfn` of a
-subsystem (see the difference above), and the device I/O calls do not call the
-abort function of a driver for a task exception either. A request ends by its
-wait, by the driver, or by the close of its descriptor. See
+For a task in a device driver's `execfn` or `waitfn`, an enabled task exception
+sets the abort flag of its active request and calls the driver's `abortfn` in
+the issuing task's quasi-task part; a wait for several requests passes the
+whole list without setting its abort flags. The task exception handler starts
+after the driver function returns. This implements the device-management
+abort rule. The separate extended-SVC `breakfn` rule for subsystems remains
+unimplemented (see the difference above). See
 [kernel behavior](behavior.md#device-io) and
 [the device management chapter](https://tron-forum.github.io/mtk3_spec_jp/device_management_functions.html).
 

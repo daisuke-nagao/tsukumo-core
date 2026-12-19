@@ -62,7 +62,14 @@ static struct {
   SZ wait_asize;   // What the wait function stores in the packet it completes
   ER wait_error;
 
+  ID raiser;
   INT aborts;
+  ID abort_tskid;
+  INT abort_nreq;
+  T_DEVREQ *abort_ptr;
+  BOOL abort_flag;
+  BOOL abort_interrupts_enabled;
+  UINT abort_qtskcnt;
   INT events;
   INT event_evttyp;
   void *event_evtinf;
@@ -126,6 +133,12 @@ static INT wait_function(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
     m.wait_start[index] = d->start;
   }
   m.wait_walked = index;
+  if (m.raiser != 0) {
+    const ID target = current->tskid;
+    host_set_current(m.raiser);
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(target, 2));
+    host_set_current(target);
+  }
   if (m.wait_result >= 0 && m.wait_result < nreq) {
     INT i = 0;
     T_DEVREQ *done = devreq;
@@ -147,11 +160,14 @@ static INT wait_function_u(T_DEVREQ *devreq, INT nreq, TMO_U tmout_u,
 }
 
 static ER abort_function(ID tskid, T_DEVREQ *devreq, INT nreq, void *exinf) {
-  (void)tskid;
-  (void)devreq;
-  (void)nreq;
   (void)exinf;
   m.aborts += 1;
+  m.abort_tskid = tskid;
+  m.abort_nreq = nreq;
+  m.abort_ptr = devreq;
+  m.abort_flag = devreq->abort;
+  m.abort_interrupts_enabled = host_interrupts_enabled();
+  m.abort_qtskcnt = current->qtskcnt;
   return E_OK;
 }
 
@@ -270,6 +286,74 @@ test_a_driver_function_runs_with_interrupts_on_as_a_quasi_task(void) {
   TEST_ASSERT_EQUAL_INT(req, tk_wai_dev(dd, req, &asize, &ioer, TMO_FEVR));
   TEST_ASSERT_EQUAL_UINT(1, m.wait_qtskcnt);
   TEST_ASSERT_EQUAL_UINT(0, tkmc_tcbs[0].qtskcnt);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+  host_check_kernel_state();
+}
+
+static void no_task_exception_handler(INT texcd) { (void)texcd; }
+
+static void
+test_an_enabled_task_exception_aborts_the_target_driver_request(void) {
+  start();
+  host_use_ring(TA_RNG1);
+  const ID target = host_make_task(HOST_LOW_PRIORITY);
+  const T_DTEX dtex = {.texatr = TA_HLNG,
+                       .texhdr = (FP)no_task_exception_handler};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(target, &dtex));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(target, 1U << 2));
+
+  const ID dd = open_ok("hda", TD_UPDATE);
+  const ID reqid = tk_rea_dev(dd, 0, &s_exinf, 1, TMO_FEVR);
+  TEST_ASSERT_GREATER_THAN(0, reqid);
+  REQCB *const reqcb = &tkmc_reqcbs[reqid - 1];
+  reqcb->tskid = target;
+  host_tcb(target)->qtskcnt = 1;
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(target, 3));
+  TEST_ASSERT_EQUAL_INT(0, m.aborts);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(target, 2));
+  TEST_ASSERT_EQUAL_INT(1, m.aborts);
+  TEST_ASSERT_EQUAL_INT(target, m.abort_tskid);
+  TEST_ASSERT_EQUAL_INT(1, m.abort_nreq);
+  TEST_ASSERT_EQUAL_PTR(m.exec_ptr, m.abort_ptr);
+  TEST_ASSERT_TRUE(m.abort_flag);
+  TEST_ASSERT_TRUE(m.abort_interrupts_enabled);
+  TEST_ASSERT_EQUAL_UINT(1, m.abort_qtskcnt);
+  TEST_ASSERT_EQUAL_UINT(1U << 2, host_tcb(target)->pendtex);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(target, 2));
+  TEST_ASSERT_EQUAL_INT(1, m.aborts);
+
+  reqcb->tskid = 0;
+  host_tcb(target)->qtskcnt = 0;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+  host_check_kernel_state();
+}
+
+static void test_a_repeated_wait_for_any_request_can_be_aborted_again(void) {
+  start();
+  const ID issuer = current->tskid;
+  host_use_ring(TA_RNG1);
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  const T_DTEX dtex = {.texatr = TA_HLNG,
+                       .texhdr = (FP)no_task_exception_handler};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(current->tskid, &dtex));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(current->tskid, 1U << 2));
+  const ID dd = open_ok("hda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, tk_rea_dev(dd, 0, &s_exinf, 1, 0));
+  TEST_ASSERT_GREATER_THAN(0, tk_rea_dev(dd, 1, &s_exinf, 1, 0));
+  m.raiser = issuer;
+  m.wait_result = E_ABORT;
+  for (INT i = 1; i <= 2; ++i) {
+    TEST_ASSERT_EQUAL_INT(E_ABORT,
+                          tk_wai_dev(dd, 0, &(SZ){0}, &(ER){0}, TMO_FEVR));
+    TEST_ASSERT_EQUAL_INT(i, m.aborts);
+    TEST_ASSERT_EQUAL_INT(2, m.abort_nreq);
+    TEST_ASSERT_EQUAL_PTR(m.wait_list[0], m.abort_ptr);
+    TEST_ASSERT_FALSE(m.abort_flag);
+    TEST_ASSERT_FALSE(m.wait_list[1]->abort);
+  }
+  m.raiser = 0;
+  m.wait_result = 0;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
   host_check_kernel_state();
 }
@@ -670,12 +754,16 @@ static void test_the_open_mode_applies_to_attribute_data(void) {
   const ID reader = open_ok("hda", TD_READ);
   const ID writer = open_ok("hda", TD_WRITE);
   char buffer[4];
+  host_snapshot_t before;
+  host_take_snapshot(&before);
   TEST_ASSERT_EQUAL_INT(E_OACV, tk_wri_dev(reader, -0x10000, buffer, 1, 0));
   TEST_ASSERT_EQUAL_INT(E_OACV, tk_rea_dev(writer, -0x7fffffff, buffer, 1, 0));
   TEST_ASSERT_EQUAL_INT(E_OACV, tk_wri_dev(reader, -0xffff, buffer, 1, 0));
   TEST_ASSERT_EQUAL_INT(E_OACV, tk_wri_dev(reader, 0x7fffffff, buffer, 1, 0));
   TEST_ASSERT_EQUAL_INT(E_OACV,
                         tk_rea_dev(writer, -0x80000000LL, buffer, 1, 0));
+  host_assert_unchanged(&before, "a refused attribute request");
+  TEST_ASSERT_EQUAL_INT(0, m.execs);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(reader, 0));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(writer, 0));
 }
@@ -1502,6 +1590,8 @@ void run_deviceio_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_opening_calls_the_open_function_and_returns_a_descriptor);
   RUN_TEST(test_a_driver_function_runs_with_interrupts_on_as_a_quasi_task);
+  RUN_TEST(test_an_enabled_task_exception_aborts_the_target_driver_request);
+  RUN_TEST(test_a_repeated_wait_for_any_request_can_be_aborted_again);
   RUN_TEST(test_a_logical_name_opens_a_subunit_with_the_device_id_plus_unit);
   RUN_TEST(test_a_name_that_names_no_unit_is_e_noexs);
   RUN_TEST(test_a_null_name_or_a_mode_without_read_and_write_is_e_par);
