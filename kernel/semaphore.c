@@ -108,6 +108,7 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
     // Remove the TKMC_NOEXS_MASK to mark the semaphore as allocated.
     new_semid = new_semcb->semid & ~TKMC_NOEXS_MASK;
     new_semcb->semid = new_semid;
+    ++new_semcb->generation;
 
     // Initialize semaphore control block with parameters provided.
     new_semcb->exinf = pk_csem->exinf;
@@ -123,21 +124,7 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
   return new_semid;
 }
 
-static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
-  // Validate parameters: semid must be within valid range, cnt positive,
-  // timeout valid.
-  if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
-    return E_ID;
-  }
-  if (cnt <= 0 || tmout < TMO_FEVR) {
-    return E_PAR;
-  }
-
-  // Retrieve semaphore control block corresponding to semid.
-  SEMCB *semcb = &tkmc_semcbs[semid - 1];
-
-  UINT intsts = 0;
-  DI(intsts);
+static ER wait_sem_locked(SEMCB *semcb, INT cnt, D tmout, UINT intsts) {
   if (!tkmc_can_block(intsts)) {
     EI(intsts);
     return E_CTX;
@@ -191,7 +178,7 @@ static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
 
   tkmc_insert_waiter(&semcb->wait_queue, tcb, (semcb->sematr & TA_TPRI) != 0);
 
-  tkmc_start_wait(tmout, TTW_SEM, semid, semcb->sematr);
+  tkmc_start_wait(tmout, TTW_SEM, semcb->semid, semcb->sematr);
 
   EI(intsts);
 
@@ -201,6 +188,40 @@ static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
   EI(intsts);
 
   return ercd;
+}
+
+static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
+  // Validate parameters: semid must be within valid range, cnt positive,
+  // timeout valid.
+  if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
+    return E_ID;
+  }
+  if (cnt <= 0 || tmout < TMO_FEVR) {
+    return E_PAR;
+  }
+
+  // Retrieve semaphore control block corresponding to semid.
+  SEMCB *semcb = &tkmc_semcbs[semid - 1];
+
+  UINT intsts = 0;
+  DI(intsts);
+  return wait_sem_locked(semcb, cnt, tmout, intsts);
+}
+
+void tkmc_wait_lock(ID semid, UINT intsts) {
+  if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
+    EI(intsts);
+    return;
+  }
+  SEMCB *const cb = &tkmc_semcbs[semid - 1];
+  const UD generation = cb->generation;
+  while (wait_sem_locked(cb, 1, TMO_FEVR, intsts) == E_RLWAI) {
+    DI(intsts);
+    if (cb->generation != generation) {
+      EI(intsts);
+      return;
+    }
+  }
 }
 
 /**

@@ -87,7 +87,9 @@ Instructions per ended wait, counting the other one (2, 9 and 30 waits):
 
 From 9 to 30 waits, the cost per wait rises by about 1.8 times in `debug` and
 2.0 times in `minsizerel`. A cost that was only linear would not rise. This
-fits the two scans per wait. Three points do not prove a square law, because a
+fits the two scans per wait in this measurement. The
+[current handler](timer-delay-budget.md#aging-the-queue) ages surviving waits
+once. Three points do not prove a square law, because a
 quadratic curve passes through any three points.
 
 A tick is 10 ms and holds 312500 instructions at shift 5. The handler with 29
