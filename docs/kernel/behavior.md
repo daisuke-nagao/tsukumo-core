@@ -2197,6 +2197,9 @@ numbers and limits in microseconds" below says what differs.
   active driver function is not affected. The separate extended-SVC
   `breakfn` mechanism for subsystems is not implemented (see
   [Subsystems](#subsystems)).
+  Termination detaches a task from its active requests before its ID can be
+  reused. It cannot unwind arbitrary driver code. Avoid terminating a task
+  inside a driver, especially during open, abort or close.
 
 Tests: `test/host/test_deviceio.c` checks every table of the descriptors,
 Table 1 of the open modes, the order of the checks, the contexts, the packets,
