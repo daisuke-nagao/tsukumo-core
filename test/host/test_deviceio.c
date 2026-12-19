@@ -329,6 +329,33 @@ test_an_enabled_task_exception_aborts_the_target_driver_request(void) {
   host_check_kernel_state();
 }
 
+static void test_restarting_a_task_does_not_inherit_its_old_driver_wait(void) {
+  start();
+  host_use_ring(TA_RNG1);
+  const ID target = host_make_task(HOST_LOW_PRIORITY);
+  const ID dd = open_ok("hda", TD_UPDATE);
+  const ID reqid = tk_rea_dev(dd, 0, &s_exinf, 1, 0);
+  TEST_ASSERT_GREATER_THAN(0, reqid);
+  REQCB *const r = &tkmc_reqcbs[reqid - 1];
+  r->tskid = target;
+  r->opncb->waireqlst = r;
+  r->opncb->nwaireq = 1;
+  host_tcb(target)->qtskcnt = 1;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(target));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_sta_tsk(target, 0));
+  const T_DTEX dtex = {.texatr = TA_HLNG,
+                       .texhdr = (FP)no_task_exception_handler};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(target, &dtex));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(target, 1U << 2));
+  host_tcb(target)->qtskcnt = 1;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(target, 2));
+  TEST_ASSERT_EQUAL_INT(0, m.aborts);
+  host_tcb(target)->qtskcnt = 0;
+  TEST_ASSERT_EQUAL_INT(reqid, tk_wai_dev(dd, reqid, &(SZ){0}, &(ER){0}, 0));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+  host_check_kernel_state();
+}
+
 static void test_a_repeated_wait_for_any_request_can_be_aborted_again(void) {
   start();
   const ID issuer = current->tskid;
@@ -1591,6 +1618,7 @@ void run_deviceio_tests(void) {
   RUN_TEST(test_opening_calls_the_open_function_and_returns_a_descriptor);
   RUN_TEST(test_a_driver_function_runs_with_interrupts_on_as_a_quasi_task);
   RUN_TEST(test_an_enabled_task_exception_aborts_the_target_driver_request);
+  RUN_TEST(test_restarting_a_task_does_not_inherit_its_old_driver_wait);
   RUN_TEST(test_a_repeated_wait_for_any_request_can_be_aborted_again);
   RUN_TEST(test_a_logical_name_opens_a_subunit_with_the_device_id_plus_unit);
   RUN_TEST(test_a_name_that_names_no_unit_is_e_noexs);
