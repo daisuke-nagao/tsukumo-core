@@ -6,12 +6,11 @@
 
 // Device I/O between real tasks: a driver whose start and wait functions block
 // on a semaphore, as a driver that waits for an interrupt does. What the PC
-// tests (test_deviceio.c) cannot show is checked here: a task that blocks in a
-// driver function is aborted by tk_cls_dev() and the close waits until it has
-// left the function, a code raised for a task in a driver function runs after
-// the function returns, tk_sus_dev() runs the suspend in the order of the
-// specification with the board's off_pow(), and a handler of the
-// task-independent portion is refused.
+// tests (test_deviceio.c) cannot show is checked here: a task exception aborts
+// an active driver function and its handler waits until the function returns,
+// tk_cls_dev() waits for aborted calls to leave, tk_sus_dev() runs the suspend
+// in the order of the specification with the board's off_pow(), and a handler
+// of the task-independent portion is refused.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -40,6 +39,8 @@ static volatile BOOL s_abort_pending;
 static volatile UINT s_abort_calls;
 static volatile INT s_abort_nreq;
 static volatile ID s_abort_tskid;
+static T_DEVREQ *volatile s_abort_req;
+static volatile BOOL s_abort_flag;
 static volatile UINT s_abort_waits; // Waits that began with the abort flag set
 static volatile UINT s_closes;
 static volatile BOOL s_left_driver; // A task came out of a driver function
@@ -118,11 +119,12 @@ static INT qda_wait(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
 }
 
 static ER qda_abort(ID tskid, T_DEVREQ *devreq, INT nreq, void *exinf) {
-  (void)devreq;
   (void)exinf;
   s_abort_calls = s_abort_calls + 1;
   s_abort_nreq = nreq;
   s_abort_tskid = tskid;
+  s_abort_req = devreq;
+  s_abort_flag = devreq->abort;
   s_abort_pending = TRUE;
   tk_sig_sem(s_sem, 1);
   return E_OK;
@@ -150,6 +152,8 @@ static void setup(void) {
   s_abort_calls = 0;
   s_abort_nreq = 0;
   s_abort_tskid = 0;
+  s_abort_req = NULL;
+  s_abort_flag = FALSE;
   s_abort_waits = 0;
   s_closes = 0;
   s_child_returned = FALSE;
@@ -180,6 +184,7 @@ static volatile ID s_req;
 static volatile ER s_child_result;
 static volatile SZ s_child_asize;
 static volatile ER s_child_ioer;
+static volatile BOOL s_wait_any;
 static char s_buffer[8];
 
 static void waiter_for_one_request(void *arg) {
@@ -675,7 +680,8 @@ static void handler_child(INT stacd, void *exinf) {
   TEST_ASSERT_EQUAL(E_OK, tk_ena_tex(TSK_SELF, 1U << 2));
   SZ asize = 0;
   ER ioer = 0;
-  s_child_result = tk_wai_dev(s_dd, s_req, &asize, &ioer, TMO_FEVR);
+  s_child_result =
+      tk_wai_dev(s_dd, s_wait_any ? 0 : s_req, &asize, &ioer, TMO_FEVR);
   log_event(s_child_result);
   s_child_returned = TRUE;
 }
@@ -694,6 +700,9 @@ a_code_raised_in_the_wait_function_runs_after_the_function_returns(void) {
   s_req = tk_rea_dev(s_dd, 0, s_buffer, 8, TMO_FEVR);
   TEST_ASSERT_GREATER_THAN(0, s_req);
   T_DEVREQ *const packet = s_last_req;
+  const ID other_req = tk_rea_dev(s_dd, 1, s_buffer, 8, TMO_FEVR);
+  TEST_ASSERT_GREATER_THAN(0, other_req);
+  s_wait_any = TRUE;
   const ID child =
       tk_cre_tsk(&(T_CTSK){.exinf = NULL,
                            .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
@@ -705,17 +714,22 @@ a_code_raised_in_the_wait_function_runs_after_the_function_returns(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(child, 0));
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_ras_tex(child, 2));
-  // The code is pending: the task is still in the wait function.
-  TEST_ASSERT_EQUAL_UINT(1, s_log_count);
-  complete(packet, 1);
+  // The abort wakes the wait, and the handler starts only after it returns.
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_DMT, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(child));
+  s_wait_any = FALSE;
+  TEST_ASSERT_EQUAL_UINT(1, s_abort_calls);
+  TEST_ASSERT_EQUAL_INT(2, s_abort_nreq);
+  TEST_ASSERT_EQUAL_INT(child, s_abort_tskid);
+  TEST_ASSERT_EQUAL_PTR(packet, s_abort_req);
+  TEST_ASSERT_FALSE(s_abort_flag);
   TEST_ASSERT_EQUAL_UINT(4, s_log_count);
   TEST_ASSERT_EQUAL(LOG_WAIT_ENTER, s_log[0]);
   TEST_ASSERT_EQUAL(LOG_WAIT_EXIT, s_log[1]);
   TEST_ASSERT_EQUAL(LOG_HANDLER, s_log[2]);
-  TEST_ASSERT_EQUAL(s_req, s_log[3]);
+  TEST_ASSERT_EQUAL(E_ABORT, s_log[3]);
   TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  TEST_ASSERT_EQUAL_UINT(2, s_abort_waits);
   teardown();
 }
 
@@ -743,15 +757,17 @@ static void ending_child(INT stacd, void *exinf) {
   tk_wai_dev(s_dd, s_req, &asize, &ioer, TMO_FEVR);
 }
 
+static ER completing_abort(ID tskid, T_DEVREQ *devreq, INT nreq, void *exinf);
+
 static void
 a_handler_that_ends_the_task_after_a_wait_leaves_nothing_behind(void) {
   setup();
+  redefine_driver(NULL, (FP)completing_abort);
   s_ending_in_start = FALSE;
   s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
   TEST_ASSERT_GREATER_THAN(0, s_dd);
   s_req = tk_rea_dev(s_dd, 0, s_buffer, 8, TMO_FEVR);
   TEST_ASSERT_GREATER_THAN(0, s_req);
-  T_DEVREQ *const packet = s_last_req;
   const ID child =
       tk_cre_tsk(&(T_CTSK){.exinf = NULL,
                            .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
@@ -763,14 +779,13 @@ a_handler_that_ends_the_task_after_a_wait_leaves_nothing_behind(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(child, 0));
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_ras_tex(child, 2));
-  complete(packet, 1);
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_DMT, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(child));
   // Nothing of the finished wait is left: the request is gone, and the close
   // has no task to wait for.
   TEST_ASSERT_EQUAL_INT(E_ID, tk_wai_dev(s_dd, s_req, &(SZ){0}, &(ER){0}, 0));
   TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
-  TEST_ASSERT_EQUAL_UINT(0, s_abort_calls);
+  TEST_ASSERT_EQUAL_UINT(1, s_abort_calls);
   teardown();
 }
 
@@ -792,16 +807,17 @@ a_handler_that_ends_the_task_after_a_start_leaves_nothing_behind(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(child, 0));
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_ras_tex(child, 2));
-  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_sem, 1)); // The start function accepts
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_DMT, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(child));
   s_block_exec = FALSE;
   s_ending_in_start = FALSE;
-  // The request stays for the close to end, and no task is in a driver
-  // function: the close calls no abort function and does not wait.
+  TEST_ASSERT_EQUAL_UINT(1, s_abort_calls);
+  TEST_ASSERT_EQUAL_INT(child, s_abort_tskid);
+  TEST_ASSERT_TRUE(s_abort_flag);
+  // The start function refused the aborted request, so the close has nothing
+  // to wait for.
   TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
-  TEST_ASSERT_EQUAL_UINT(0, s_abort_calls);
-  TEST_ASSERT_EQUAL_UINT(1, s_abort_waits);
+  TEST_ASSERT_EQUAL_UINT(0, s_abort_waits);
   teardown();
 }
 

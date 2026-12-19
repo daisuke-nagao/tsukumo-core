@@ -1808,10 +1808,15 @@ or a microsecond time limit are not provided yet.
   ones that `tk_sus_dev()` sends; a `devid` that is not a registered device or
   one of its subunits is `E_NOEXS`. The call returns what the event function
   returns, with `evtinf` and the `exinf` of the registration.
-- **Task exceptions.** A task exception does not end the requests of the task, as
-  the specification says it should: the kernel never calls `breakfn` of a
-  subsystem (see [Subsystems](#subsystems)), and the specification ties the
-  abort to the same mechanism.
+- **Task exceptions.** When an enabled task exception is raised for a task
+  inside a device driver's `execfn` or `waitfn`, the kernel sets the
+  active request's abort flag and calls the driver's `abortfn` from the raising
+  task as a quasi-task part. A wait for several requests calls `abortfn` once
+  with the whole list and leaves their abort flags clear. The task exception
+  handler waits until the active driver function returns. A request outside an
+  active driver function is not affected. The separate extended-SVC
+  `breakfn` mechanism for subsystems is not implemented (see
+  [Subsystems](#subsystems)).
 
 Tests: `test/host/test_deviceio.c` checks every table of the descriptors,
 Table 1 of the open modes, the order of the checks, the contexts, the packets,

@@ -61,9 +61,11 @@ typedef struct tkmc_reqcb {
   ID tskid;                // The task that is in a driver function for it (the
                            // start function or the wait function), or 0
   BOOL aborted;            // The abort function was called for it
-  BOOL done;               // The driver finished with it while its descriptor
-                           // was closing, so tk_cls_dev() frees it unwaited
-  T_DEVREQ req;            // The packet that the driver functions get
+  BOOL aborting;           // The abort function still uses the packet
+  struct tkmc_reqcb *abort_next; // Next driver call to abort
+  BOOL done;    // The driver finished with it; close frees it, or
+                // an abort function still has the packet
+  T_DEVREQ req; // The packet that the driver functions get
 } REQCB;
 
 extern REQCB tkmc_reqcbs[CFN_MAX_REQDEV];
