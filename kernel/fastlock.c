@@ -7,6 +7,8 @@
 #include <sys/interrupt.h>
 #include <tk/tkernel.h>
 
+#include "semaphore.h"
+
 // The fast lock: a count in the control block of the caller and a binary
 // semaphore. cnt is -1 while the lock is free, and each Lock() adds 1, so a
 // Lock() that makes it positive finds the lock held and waits on the
@@ -17,23 +19,6 @@
 // has TA_NODISWAI, so a task that banned waits with tk_dis_wai() still waits
 // for the lock: the refusal could not be reported either, and Lock() would
 // return at once into the critical section of the holder.
-
-static INT increment(FastLock *lock) {
-  UINT intsts;
-  DI(intsts);
-  const INT count = ++lock->cnt;
-  EI(intsts);
-  return count;
-}
-
-// Returns the count before the decrement.
-static INT decrement(FastLock *lock) {
-  UINT intsts;
-  DI(intsts);
-  const INT count = lock->cnt--;
-  EI(intsts);
-  return count;
-}
 
 /**
  * @brief Create a fast lock, free. It takes a semaphore of the system.
@@ -59,10 +44,14 @@ ER CreateLock(FastLock *lock, CONST UB *name) {
  * which Lock() does not report. Nothing is checked.
  */
 void DeleteLock(FastLock *lock) {
-  if (lock->id > 0) {
-    tk_del_sem(lock->id);
-  }
+  UINT intsts;
+  DI(intsts);
+  const ID id = lock->id;
   lock->id = 0;
+  if (id > 0) {
+    tk_del_sem(id);
+  }
+  EI(intsts);
 }
 
 /**
@@ -73,10 +62,12 @@ void DeleteLock(FastLock *lock) {
  * behind.
  */
 void Lock(FastLock *lock) {
-  if (increment(lock) > 0) {
-    const ID id = lock->id;
-    while (tk_wai_sem(id, 1, TMO_FEVR) == E_RLWAI && lock->id == id) {
-    }
+  UINT intsts;
+  DI(intsts);
+  if (++lock->cnt > 0) {
+    tkmc_wait_lock(lock->id, intsts);
+  } else {
+    EI(intsts);
   }
 }
 
@@ -85,7 +76,10 @@ void Lock(FastLock *lock) {
  * Any task may give it back. Nothing is checked.
  */
 void Unlock(FastLock *lock) {
-  if (decrement(lock) > 0) {
+  UINT intsts;
+  DI(intsts);
+  if (lock->cnt-- > 0) {
     tk_sig_sem(lock->id, 1);
   }
+  EI(intsts);
 }

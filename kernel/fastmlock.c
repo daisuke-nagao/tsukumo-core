@@ -7,6 +7,9 @@
 #include <sys/interrupt.h>
 #include <tk/tkernel.h>
 
+#include "event_flag.h"
+#include "timer.h"
+
 // The fast multi-lock: one lock for each bit of UINT, held in flg, and an event
 // flag that a task waits on while its bit is held. wai counts the tasks in
 // MLock*(), so that MUnlock() sets the event flag only if one may be waiting.
@@ -26,65 +29,20 @@ static BOOL usable(const FastMLock *lock, INT no) {
   return lock != NULL && lock->id > 0 && no >= 0 && no < LOCK_NUMBERS;
 }
 
-// Sets the bit and returns whether it was set before.
-static BOOL test_and_set(FastMLock *lock, INT no) {
-  const UINT mask = (UINT)1 << no;
+static ER lock_number(FastMLock *lock, INT no, D ticks) {
   UINT intsts;
   DI(intsts);
-  const BOOL was_set = (lock->flg & mask) != 0;
+  if (!usable(lock, no) || ticks < TMO_FEVR) {
+    EI(intsts);
+    return E_PAR;
+  }
+  const UINT mask = (UINT)1 << no;
+  if ((lock->flg & mask) != 0) {
+    return tkmc_wait_mlock(lock, mask, ticks, intsts);
+  }
   lock->flg |= mask;
   EI(intsts);
-  return was_set;
-}
-
-// Counts the caller as a waiter and returns the ID of the event flag it will
-// wait on, or 0 if the lock was deleted since the caller checked it.
-static ID enter_waiter(FastMLock *lock) {
-  UINT intsts;
-  DI(intsts);
-  const ID id = lock->id;
-  if (id > 0) {
-    lock->wai++;
-  }
-  EI(intsts);
-  return id;
-}
-
-// Takes the caller off the waiter count, unless the lock it counted itself in
-// was deleted: the control block may belong to a lock created again, which a
-// task that was released or timed out before the delete must not touch.
-static void leave_waiter(FastMLock *lock, ID id) {
-  UINT intsts;
-  DI(intsts);
-  if (lock->id == id) {
-    lock->wai--;
-  }
-  EI(intsts);
-}
-
-// tmout_u is used instead of tmout when micro is TRUE.
-static ER lock_number(FastMLock *lock, INT no, BOOL micro, TMO tmout,
-                      TMO_U tmout_u) {
-  if (!usable(lock, no) || (micro ? tmout_u < TMO_FEVR : tmout < TMO_FEVR)) {
-    return E_PAR;
-  }
-  const ID id = enter_waiter(lock);
-  if (id <= 0) {
-    return E_PAR;
-  }
-  ER ercd = E_OK;
-  if (test_and_set(lock, no)) {
-    const UINT ptn = (UINT)1 << no;
-    UINT flgptn;
-    ercd = micro ? tk_wai_flg_u(id, ptn, TWF_ORW | TWF_BITCLR, &flgptn, tmout_u)
-                 : tk_wai_flg(id, ptn, TWF_ORW | TWF_BITCLR, &flgptn, tmout);
-  }
-  // The lock was deleted before the wait began: its event flag is gone.
-  if (ercd == E_NOEXS) {
-    ercd = E_DLT;
-  }
-  leave_waiter(lock, id);
-  return ercd;
+  return E_OK;
 }
 
 /**
@@ -119,12 +77,14 @@ ER DeleteMLock(FastMLock *lock) {
   if (lock == NULL || lock->id <= 0) {
     return E_PAR;
   }
+  UINT intsts;
+  DI(intsts);
   const ER ercd = tk_del_flg(lock->id);
-  if (ercd < E_OK) {
-    return ercd;
+  if (ercd == E_OK) {
+    lock->id = 0;
   }
-  lock->id = 0;
-  return E_OK;
+  EI(intsts);
+  return ercd;
 }
 
 /**
@@ -138,9 +98,7 @@ ER DeleteMLock(FastMLock *lock) {
  *   the wait is released; and what the wait returns when it cannot happen, such
  *   as E_CTX in the task-independent portion.
  */
-ER MLock(FastMLock *lock, INT no) {
-  return lock_number(lock, no, FALSE, TMO_FEVR, 0);
-}
+ER MLock(FastMLock *lock, INT no) { return lock_number(lock, no, TMO_FEVR); }
 
 /**
  * @brief MLock() that gives up after tmout ms, with E_TMOUT.
@@ -148,12 +106,12 @@ ER MLock(FastMLock *lock, INT no) {
  * @param tmout TMO_POL, TMO_FEVR or a number of ms; E_PAR for a smaller value.
  */
 ER MLockTmo(FastMLock *lock, INT no, TMO tmout) {
-  return lock_number(lock, no, FALSE, tmout, 0);
+  return lock_number(lock, no, tkmc_timeout_ticks(tmout));
 }
 
 /** @brief MLockTmo() with the time limit in us. */
 ER MLockTmo_u(FastMLock *lock, INT no, TMO_U tmout_u) {
-  return lock_number(lock, no, TRUE, 0, tmout_u);
+  return lock_number(lock, no, tkmc_timeout_ticks_u(tmout_u));
 }
 
 /**
@@ -170,10 +128,12 @@ ER MUnlock(FastMLock *lock, INT no) {
   const UINT mask = (UINT)1 << no;
   UINT intsts;
   DI(intsts);
-  const BOOL contended = lock->wai != 0;
-  if (!contended) {
+  ER result = E_OK;
+  if (lock->wai != 0) {
+    result = tk_set_flg(lock->id, mask);
+  } else {
     lock->flg &= ~mask;
   }
   EI(intsts);
-  return contended ? tk_set_flg(lock->id, mask) : E_OK;
+  return result;
 }
