@@ -21,9 +21,9 @@
 // A raised code waits in pendtex until the dispatcher is about to run the task:
 // tkmc_resume_frame() then starts the handler, in the task. A handler that has
 // started and not ended (TCB.texrun) holds the codes back, as startable_codes()
-// tells, until tk_end_tex() ends it. So does a task in the quasi-task part (the
-// event function of tk_evt_ssy()): tk_evt_ssy() asks for the start when its
-// outermost call returns.
+// tells, until tk_end_tex() ends it. So does a task in the quasi-task part,
+// including a subsystem event or device driver function, until its outermost
+// call returns.
 
 /**
  * @brief Define the task exception handler of a task, replace it, or remove it.
@@ -288,7 +288,11 @@ ER tk_ras_tex(ID tskid, INT texcd) {
     ercd = E_NOEXS;
   } else {
     if (texcd != 0 || tcb->texrun != 0) {
-      tcb->pendtex |= tcb->texmask & (1U << texcd);
+      const UINT texbit = 1U << texcd;
+      if ((tcb->texmask & texbit) != 0) {
+        tcb->pendtex |= texbit;
+        tkmc_abort_device_requests(tcb, intsts);
+      }
     }
     if (tcb == current && startable_codes(tcb) != 0) {
       // The trap that EI() takes serves this request, and the handler starts

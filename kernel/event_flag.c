@@ -83,6 +83,7 @@ ID tk_cre_flg(CONST T_CFLG *pk_cflg) {
     new_flgid = new_flgcb->flgid & ~TKMC_NOEXS_MASK;
 
     new_flgcb->flgid = new_flgid;
+    ++new_flgcb->generation;
     new_flgcb->exinf = pk_cflg->exinf;
     new_flgcb->flgatr = flgatr; // The checked value, not a second read.
     new_flgcb->flgptn = pk_cflg->iflgptn;
@@ -162,30 +163,9 @@ static BOOL check_ptn(UINT flgptn, UINT waiptn, UINT wfmode) {
   return cond ? TRUE : FALSE;
 }
 
-static ER wai_flg_ticks(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
-                        D tmout) {
-  // Basic validation
-  if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
-    return E_ID;
-  }
-  if (p_flgptn == NULL || waiptn == 0) {
-    return E_PAR;
-  }
-
-  static const UINT VALID_WFMODE = TWF_ANDW | TWF_ORW | TWF_CLR | TWF_BITCLR;
-  if ((wfmode & ~VALID_WFMODE) != 0 ||
-      (wfmode & (TWF_CLR | TWF_BITCLR)) == (TWF_CLR | TWF_BITCLR)) {
-    return E_PAR;
-  }
-  if (tmout < TMO_FEVR) {
-    return E_PAR;
-  }
-
+static ER wait_flg_locked(FLGCB *flgcb, UINT waiptn, UINT wfmode,
+                          UINT *p_flgptn, D tmout, UINT intsts) {
   ER ercd = E_OK;
-  FLGCB *flgcb = &tkmc_flgcbs[flgid - 1];
-
-  UINT intsts = 0;
-  DI(intsts);
   if (!tkmc_can_block(intsts)) {
     EI(intsts);
     return E_CTX;
@@ -242,7 +222,7 @@ static ER wai_flg_ticks(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
 
   tkmc_insert_waiter(&flgcb->wait_queue, tcb, (flgcb->flgatr & TA_TPRI) != 0);
 
-  tkmc_start_wait(tmout, TTW_FLG, flgid, flgcb->flgatr);
+  tkmc_start_wait(tmout, TTW_FLG, flgcb->flgid, flgcb->flgatr);
 
   EI(intsts);
 
@@ -256,6 +236,52 @@ static ER wai_flg_ticks(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
   EI(intsts);
 
   return ercd;
+}
+
+static ER wai_flg_ticks(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
+                        D tmout) {
+  // Basic validation
+  if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
+    return E_ID;
+  }
+  if (p_flgptn == NULL || waiptn == 0) {
+    return E_PAR;
+  }
+
+  static const UINT VALID_WFMODE = TWF_ANDW | TWF_ORW | TWF_CLR | TWF_BITCLR;
+  if ((wfmode & ~VALID_WFMODE) != 0 ||
+      (wfmode & (TWF_CLR | TWF_BITCLR)) == (TWF_CLR | TWF_BITCLR)) {
+    return E_PAR;
+  }
+  if (tmout < TMO_FEVR) {
+    return E_PAR;
+  }
+
+  FLGCB *flgcb = &tkmc_flgcbs[flgid - 1];
+
+  UINT intsts = 0;
+  DI(intsts);
+  return wait_flg_locked(flgcb, waiptn, wfmode, p_flgptn, tmout, intsts);
+}
+
+ER tkmc_wait_mlock(FastMLock *lock, UINT mask, D ticks, UINT intsts) {
+  const ID id = lock->id;
+  if (!tkmc_id_in_range(id, CFN_MAX_FLGID)) {
+    EI(intsts);
+    return E_PAR;
+  }
+  FLGCB *const cb = &tkmc_flgcbs[id - 1];
+  const UD generation = cb->generation;
+  ++lock->wai;
+  UINT pattern;
+  const ER result =
+      wait_flg_locked(cb, mask, TWF_ORW | TWF_BITCLR, &pattern, ticks, intsts);
+  DI(intsts);
+  if (cb->generation == generation && cb->flgid == id && lock->id == id) {
+    --lock->wai;
+  }
+  EI(intsts);
+  return result == E_NOEXS ? E_DLT : result;
 }
 
 /**
