@@ -10,6 +10,8 @@ suites count instructions, for this note and the other measurement notes.
 ## Summary
 
 - The [instruction budget](#the-budget) applies to each handler call.
+- For the 64-bit wait counters, see [aging the queue](#aging-the-queue).
+  The earlier measurements below used two scans per expiration.
 - The handler normally reads one coherent `mtime` sample, then counts all
   edges up to that sample. The
   [single-sample measurements](#single-sample-measurements) compare the cost
@@ -234,21 +236,20 @@ The worst of all is `debug`, the semaphore case, 29223 (94%). The kernel's
 limit is inside the budget in all six presets, with 2027 instructions to spare
 in `debug`.
 
-### Why the handler keeps two scans per wait
+### Aging the queue
 
-For every wait it ends, the handler scans the timer queue for the earliest
-deadline, and again to take the ticks off, whatever the limits are. When all
-the waits end in one call, distinct limits therefore cost a little more than
-one limit: 25731 against 21439 in `debug`. The 29 extra edges the call counts
-account for about 2640 of the 4292 extra instructions, at 91 each. On time,
-with the waits spread over 29 calls, each call is cheap.
+The timer keeps the full 64-bit tick count for microsecond waits. It finds
+the earliest deadline, breaking ties in queue order, and completes that wait
+if it is due. Each completion may remove other entries, so the next search
+starts at the head. The remaining deadlines still refer to the same tick.
+One final pass subtracts the elapsed ticks from each surviving wait.
 
-The two scans stay because every case is inside the budget with them. The
-exception is the `qemu-mutex-cost` case with every task timed, which is over
-the budget in `debug` (see above). A merge
-of them would have to keep two rules: ties in the queue go in queue order, and
-the queue is scanned again after each wait ends, because ending a wait can
-take other entries off the timer queue.
+In RV32 `debug` with Clang 21.1.8 and QEMU virt at shift 5, the largest of
+the seven `qemu-timer-cost-max` cases took 26204 of 31250 instructions
+(31 `TA_FIRST` timeouts one tick apart, longest first). The 31 delays took
+23088. The separate `qemu-mutex-cost` case with every task timed took 34561,
+above the budget in this unoptimized build. That case enforces the budget
+only in optimized builds.
 
 ## How late the timer interrupt can be
 
@@ -593,7 +594,7 @@ departing head may have held back the waiters behind it.
 
 The case dropped to 27471 in `debug` and 7666 in `minsizerel`. The deadline
 order, the count of the ticks that passed and the wake-up requests are not
-touched, and the two scans of the handler stay as they are.
+touched by this semaphore change.
 
 Two checks hold the change:
 
