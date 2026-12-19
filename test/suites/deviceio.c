@@ -41,6 +41,7 @@ static volatile INT s_abort_nreq;
 static volatile ID s_abort_tskid;
 static T_DEVREQ *volatile s_abort_req;
 static volatile BOOL s_abort_flag;
+static volatile BOOL s_aborted_in_wait;
 static volatile UINT s_abort_waits; // Waits that began with the abort flag set
 static volatile UINT s_closes;
 static volatile BOOL s_left_driver; // A task came out of a driver function
@@ -112,6 +113,9 @@ static INT qda_wait(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
     }
     if (s_abort_pending) {
       s_abort_pending = FALSE;
+      for (T_DEVREQ *d = devreq; d != NULL; d = d->next) {
+        s_aborted_in_wait |= d->abort;
+      }
       s_left_driver = TRUE;
       return E_ABORT;
     }
@@ -154,6 +158,7 @@ static void setup(void) {
   s_abort_tskid = 0;
   s_abort_req = NULL;
   s_abort_flag = FALSE;
+  s_aborted_in_wait = FALSE;
   s_abort_waits = 0;
   s_closes = 0;
   s_child_returned = FALSE;
@@ -316,6 +321,7 @@ static void closing_aborts_a_task_that_waits_for_any_request(void) {
   TEST_ASSERT_EQUAL_UINT_MESSAGE(1, s_abort_calls,
                                  "one abort for the whole wait");
   TEST_ASSERT_EQUAL_INT(2, s_abort_nreq);
+  TEST_ASSERT_FALSE(s_aborted_in_wait);
   TEST_ASSERT_EQUAL_INT(child, s_abort_tskid);
   TEST_ASSERT_TRUE(s_left_driver_at_close);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(2, s_abort_waits,
@@ -737,6 +743,7 @@ a_code_raised_in_the_wait_function_runs_after_the_function_returns(void) {
   s_wait_any = FALSE;
   TEST_ASSERT_EQUAL_UINT(1, s_abort_calls);
   TEST_ASSERT_EQUAL_INT(2, s_abort_nreq);
+  TEST_ASSERT_FALSE(s_aborted_in_wait);
   TEST_ASSERT_EQUAL_INT(child, s_abort_tskid);
   TEST_ASSERT_EQUAL_PTR(packet, s_abort_req);
   TEST_ASSERT_FALSE(s_abort_flag);
