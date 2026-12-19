@@ -1550,7 +1550,10 @@ and `CFN_MAX_FLGID` bound the locks, and a full table is `E_LIMIT`. The caller
 owns the control block (`FastLock` or `FastMLock`) and must not touch its
 members. A lock is free after it is created. The kernel links the calls only
 when a program uses them. Both kinds of lock have `TA_NODISWAI`: a task that
-banned waits with `tk_dis_wai()` still waits for a lock.
+banned waits with `tk_dis_wai()` still waits for a lock. Deleting and creating
+a lock again starts a new lifetime even if the semaphore or event flag ID is
+reused. A released waiter from the old lifetime cannot join the new queue or
+change its waiter count.
 
 - `Lock()` adds 1 to a count and enters the kernel only if the lock was held.
   It then waits on the semaphore, with no time limit and in the order of task
