@@ -127,7 +127,7 @@ typedef struct TCB {
   INT texrun;    // The code of the handler that has started and not ended, or
                  // -1 for none. A handler that returned without tk_end_tex()
                  // has not ended. A task that becomes dormant loses it.
-  UINT qtskcnt;  // The tk_evt_ssy() calls of the task that have not returned
+  UINT qtskcnt;  // Quasi-task calls that have not returned
                  // (they nest). The task runs in a quasi-task part while it is
                  // not 0. A task that becomes dormant loses it.
   WaitInfo winfo;
@@ -180,6 +180,7 @@ static inline INT tkmc_waiter_ids(const tkmc_list_head *queue, ID list[],
 }
 
 extern void tkmc_init_tcb(void);
+extern void tkmc_abort_device_requests(TCB *tcb, UINT restore_interrupts);
 
 // Checks the task ID of a system call that accepts TSK_SELF: from a task, 0
 // names the calling task (current). An ISR and the code before the first task
