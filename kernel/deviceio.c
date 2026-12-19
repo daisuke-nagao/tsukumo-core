@@ -318,6 +318,32 @@ static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
   return FALSE;
 }
 
+// A terminated task cannot return from the driver. Drop its wait ownership
+// before the ID can be reused, but keep driver-owned packets until completion.
+void tkmc_detach_device_calls(ID tskid) {
+  for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
+    REQCB *const r = &tkmc_reqcbs[i];
+    if (r->tskid != tskid) {
+      continue;
+    }
+    OPNCB *const opncb = r->opncb;
+    if (is_in_wait_list(opncb, r)) {
+      for (T_DEVREQ *d = opncb->waireqlst; d != NULL; d = d->next) {
+        reqcb_of(d)->tskid = 0;
+      }
+      opncb->waireqlst = NULL;
+      opncb->nwaireq = 0;
+    } else {
+      if (r->waiting_one) {
+        --opncb->waitone;
+        r->waiting_one = FALSE;
+      }
+      r->tskid = 0;
+    }
+    notify_abort_done(opncb);
+  }
+}
+
 // Enter and return with interrupts disabled. Pin all active packet lists
 // before the first callback can let the target resume or close its device.
 void tkmc_abort_device_requests(TCB *target, UINT restore_interrupts) {
@@ -428,14 +454,10 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
         next = r;
       }
     }
-    // Every request gets the abort flag, those of a wait for any request
-    // included: whichever way a wait function ends, it finds the flag set.
-    for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
-      r->req.abort = TRUE;
-    }
     if (next == NULL) {
       break;
     }
+    next->req.abort = TRUE;
     next->aborted = TRUE;
     const ID tskid = next->tskid;
     EI(intsts);
@@ -457,6 +479,8 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
   while (opncb->first_req != NULL) {
     REQCB *const reqcb = opncb->first_req;
     if (!reqcb->done && ddev.waitfn != NULL) {
+      reqcb->req.abort = TRUE;
+      reqcb->req.next = NULL;
       EI(intsts);
       call_wait(&ddev, &reqcb->req, 1, TMO_FEVR);
       DI(intsts);
@@ -747,6 +771,7 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
     opncb->waireqlst = list;
     opncb->nwaireq = nreq;
   } else {
+    reqcb_of(list)->waiting_one = TRUE;
     ++opncb->waitone;
   }
   ++caller->qtskcnt;
@@ -765,6 +790,7 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
     opncb->nwaireq = 0;
     opncb->waireqlst = NULL;
   } else {
+    reqcb_of(list)->waiting_one = FALSE;
     --opncb->waitone;
   }
   REQCB *completed = NULL;
