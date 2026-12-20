@@ -21,9 +21,9 @@
 // A raised code waits in pendtex until the dispatcher is about to run the task:
 // tkmc_resume_frame() then starts the handler, in the task. A handler that has
 // started and not ended (TCB.texrun) holds the codes back, as startable_codes()
-// tells, until tk_end_tex() ends it. So does a task in the quasi-task part,
-// including a subsystem event or device driver function, until its outermost
-// call returns.
+// tells, until tk_end_tex() ends it. So does a task in a quasi-task part (a
+// subsystem event, device driver, or SVC hook): the outermost callback asks for
+// the start when it returns.
 
 /**
  * @brief Define the task exception handler of a task, replace it, or remove it.
@@ -216,7 +216,7 @@ ER td_ref_tex(ID tskid, TD_RTEX *pk_rtex) {
 // started, or the last one has ended, every raised code may. Otherwise only
 // code 0 may, over the handler of another code. It never waits while the
 // handler of code 0 runs: tk_ras_tex() ignores that raise. None may while the
-// task is in the quasi-task part, code 0 included.
+// task is in a quasi-task part, code 0 included.
 static UINT startable_codes(const TCB *tcb) {
   if (tcb->qtskcnt != 0) {
     return 0;
@@ -404,3 +404,6 @@ void tkmc_tex_run(INT texcd, FP texhdr, TexSavedWait *saved) {
   tkmc_tex_restore(saved);
   __launch_task(&current->sp);
 }
+
+#define TKMC_SVC_WRAP_TASK_EXCEPTION
+#include "svc_trace_wrappers.h"

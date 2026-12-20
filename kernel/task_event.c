@@ -152,3 +152,6 @@ INT tk_wai_tev(UINT waiptn, TMO tmout) {
 INT tk_wai_tev_u(UINT waiptn, TMO_U tmout_u) {
   return wai_tev_ticks(waiptn, tkmc_timeout_ticks_u(tmout_u));
 }
+
+#define TKMC_SVC_WRAP_TASK_EVENT
+#include "svc_trace_wrappers.h"

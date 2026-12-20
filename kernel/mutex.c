@@ -466,3 +466,6 @@ INT td_mtx_que(ID mtxid, ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+#define TKMC_SVC_WRAP_MUTEX
+#include "svc_trace_wrappers.h"

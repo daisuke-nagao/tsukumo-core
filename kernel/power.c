@@ -54,3 +54,6 @@ ER tk_set_pow(UINT powmode) {
   EI(intsts);
   return ercd;
 }
+
+#define TKMC_SVC_WRAP_POWER
+#include "svc_trace_wrappers.h"

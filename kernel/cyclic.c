@@ -386,3 +386,6 @@ ER td_ref_cyc(ID cycid, TD_RCYC *pk_rcyc) { return tk_ref_cyc(cycid, pk_rcyc); }
 ER td_ref_cyc_u(ID cycid, TD_RCYC_U *pk_rcyc_u) {
   return tk_ref_cyc_u(cycid, pk_rcyc_u);
 }
+
+#define TKMC_SVC_WRAP_CYCLIC
+#include "svc_trace_wrappers.h"

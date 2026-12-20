@@ -490,3 +490,6 @@ INT td_mbx_que(ID mbxid, ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+#define TKMC_SVC_WRAP_MAILBOX
+#include "svc_trace_wrappers.h"

@@ -62,12 +62,12 @@ ER tk_ref_ver(T_RVER *pk_rver) {
  * Writes into pk_rsys the packet T_RSYS describes. sysstat is TSS_INDP alone in
  * an ISR and before the first task starts; in a task it is TSS_TSK, with
  * TSS_DDSP added while dispatch is disabled, TSS_DINT while interrupts are
- * disabled and TSS_QTSK while the task is in an event function that
- * tk_evt_ssy() called. runtskid is the running task (for an ISR, the task it
- * interrupted). schedtskid is the task that should be running: the first one of
- * the ready queue of the best priority. It differs from runtskid while a task
- * that outranks the running one is ready and the switch to it has not happened
- * yet, as it does not while dispatch is disabled. Each is 0 when there is no
+ * disabled and TSS_QTSK while the task is in a subsystem event function, a
+ * device driver, or an SVC hook. runtskid is the running task (for an ISR, the
+ * task it interrupted). schedtskid is the task that should be running: the
+ * first one of the ready queue of the best priority. It differs from runtskid
+ * while a higher-priority task is ready and the switch to it is still
+ * pending, for example while dispatch is disabled. Each is 0 when there is no
  * such task.
  *
  * Not a wait call: any context may call it, with interrupts disabled too; it
@@ -212,11 +212,5 @@ ER td_set_dsname(UINT type, ID id, CONST UB *dsname) {
   return E_NOSPT;
 }
 
-// The kernel has no system call entry or extended SVC handler to hook: a
-// tk_ call is a plain C call. The call gives E_NOSPT and sets nothing, so the
-// application knows that no enter() or leave() will run. See
-// docs/kernel/behavior.md#debugger-support.
-ER td_hok_svc(CONST TD_HSVC *hsvc) {
-  (void)hsvc;
-  return E_NOSPT;
-}
+#define TKMC_SVC_WRAP_SYSTEM
+#include "svc_trace_wrappers.h"

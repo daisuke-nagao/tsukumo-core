@@ -433,3 +433,6 @@ ER td_hok_int(CONST TD_HINT *hint) {
   EI(intsts);
   return E_OK;
 }
+
+#define TKMC_SVC_WRAP_INTCTL
+#include "svc_trace_wrappers.h"

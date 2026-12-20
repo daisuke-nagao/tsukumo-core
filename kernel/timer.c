@@ -811,3 +811,6 @@ ER tk_set_utc_u(SYSTIM_U tim_u) { return set_utc_clock_us(tim_u, 0); }
 ER tk_set_tim_u(SYSTIM_U tim_u) {
   return set_utc_clock_us(tim_u, TRON_EPOCH_US);
 }
+
+#define TKMC_SVC_WRAP_TIMER
+#include "svc_trace_wrappers.h"

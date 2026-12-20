@@ -132,6 +132,7 @@ typedef struct TCB {
                  // not 0. A task that becomes dormant loses it.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
+  UINT svc_hook_depth; // A blocked hook must not suppress another task's calls.
 } TCB;
 
 // Whether the task waits for something, a time or an object. TTS_WAS is TTS_WAI

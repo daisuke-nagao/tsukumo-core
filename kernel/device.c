@@ -514,3 +514,6 @@ INT tk_lst_dev(T_LDEV *ldev, INT start, INT ndev) {
   EI(intsts);
   return start >= registered ? E_NOEXS : registered - start;
 }
+
+#define TKMC_SVC_WRAP_DEVICE
+#include "svc_trace_wrappers.h"

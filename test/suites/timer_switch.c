@@ -329,8 +329,50 @@ static void dispatch_hook_reports_each_switch(void) {
   TEST_ASSERT_EQUAL_UINT_MESSAGE(4, seen, "child: hook calls");
 }
 
+// Other tasks can issue calls between the two callbacks of this delay.
+static volatile UINT s_delay_enters;
+static volatile UINT s_delay_leaves;
+static volatile ER s_delay_result;
+static int s_delay_cookie;
+
+static void *delay_enter(FN code, TD_CALINF *info, ...) {
+  if (code != TFN_DLY_TSK_U) {
+    return NULL;
+  }
+  __builtin_va_list args;
+  __builtin_va_start(args, info);
+  const RELTIM_U delay = __builtin_va_arg(args, RELTIM_U);
+  __builtin_va_end(args);
+  if (delay == 10001 && info != NULL && info->sp != NULL && info->pc != NULL) {
+    ++s_delay_enters;
+    return &s_delay_cookie;
+  }
+  return NULL;
+}
+
+static void delay_leave(FN code, INT result, void *cookie) {
+  if (code == TFN_DLY_TSK_U && cookie == &s_delay_cookie) {
+    ++s_delay_leaves;
+    s_delay_result = result;
+  }
+}
+
+static void svc_hook_keeps_the_cookie_across_a_task_switch(void) {
+  s_delay_enters = s_delay_leaves = 0;
+  s_delay_result = E_SYS;
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(&(TD_HSVC){.enter = (FP)delay_enter,
+                                                .leave = (FP)delay_leave}));
+  const ER result = tk_dly_tsk_u(10001);
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(NULL));
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL_UINT(1, s_delay_enters);
+  TEST_ASSERT_EQUAL_UINT(1, s_delay_leaves);
+  TEST_ASSERT_EQUAL(result, s_delay_result);
+}
+
 static const test_case_t s_cases[] = {
     CASE(dispatch_hook_reports_each_switch),
+    CASE(svc_hook_keeps_the_cookie_across_a_task_switch),
     CASE(timer_wake_switches_inside_timer_trap),
     CASE(tk_wup_tsk_dispatch_still_switches_in_software_interrupt),
     CASE(timer_preempted_task_resumes_intact),

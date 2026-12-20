@@ -123,6 +123,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->pendtex = 0;
   tcb->texrun = -1;
   tcb->qtskcnt = 0;
+  tcb->svc_hook_depth = 0;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
@@ -189,6 +190,7 @@ void tkmc_init_tcb(void) {
   s_hook_exec = NULL;
   s_hook_stop = NULL;
   tkmc_idle_id = 0;
+  tkmc_svc_hook_init();
 
   /* Initialize the free TCB list */
   tkmc_init_list_head(&tkmc_free_tcb);
@@ -556,7 +558,8 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   for (UINT i = 0; i < sizeof(regs->array) / sizeof(regs->array[0]); ++i) {
     regs->array[i] = 0xdeadbeef;
   }
-  regs->registers.ra = (UINT)tk_ext_tsk;
+  // Returning tasks enter the public wrapper at the saved return address.
+  regs->registers.ra = (UINT)tkmc_svc_public_tk_ext_tsk;
   regs->registers.mepc = (UINT)tcb->task;
   regs->registers.a0 = (UINT)stacd;      // Set a0 register
   regs->registers.a1 = (UINT)tcb->exinf; // Set a1 register
@@ -691,6 +694,7 @@ void tk_ext_tsk(void) {
   tmp->tskpri = tmp->bpri = tmp->itskpri;
   tmp->waitmask = 0;
   clear_task_exception(tmp);
+  tmp->svc_hook_depth = 0;
 
   next = tkmc_get_highest_priority_task();
   tkmc_force_dispatch();
@@ -789,6 +793,7 @@ ER tk_ter_tsk(ID tskid) {
     tcb->waitmask = 0;
     tcb->suscnt = 0;
     clear_task_exception(tcb);
+    tcb->svc_hook_depth = 0;
     // The task may have been the one chosen for a switch that is pending.
     tkmc_dispatch_if_needed();
   }
@@ -1438,3 +1443,6 @@ void tkmc_run_dispatch_hooks(const TCB *from, const TCB *to) {
     ((void (*)(ID))exec)(to->tskid);
   }
 }
+
+#define TKMC_SVC_WRAP_TASK
+#include "svc_trace_wrappers.h"

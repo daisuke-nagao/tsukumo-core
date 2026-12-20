@@ -579,3 +579,6 @@ INT td_rmbf_que(ID mbfid, ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+#define TKMC_SVC_WRAP_MESSAGE_BUFFER
+#include "svc_trace_wrappers.h"

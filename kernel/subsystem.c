@@ -261,3 +261,6 @@ INT td_lst_ssy(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+#define TKMC_SVC_WRAP_SUBSYSTEM
+#include "svc_trace_wrappers.h"

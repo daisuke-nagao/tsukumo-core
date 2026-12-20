@@ -6,13 +6,14 @@
 
 // The trace hooks of the debugger: td_hok_int() sets the routines that run
 // before and after a TA_HLNG interrupt handler, td_hok_dsp() those that run
-// when a task stops and another starts, and td_hok_svc() reports that the
-// kernel has no system call entry to hook. schedule(), which calls the dispatch
+// when a task stops and another starts, and td_hok_svc() those around
+// a system call. schedule(), which calls the dispatch
 // hook, is replaced in the PC tests, so they call the hook as schedule() does,
 // with the tasks it switches between; the QEMU suite timer_switch tests the
 // call from schedule().
 
 #include <limits.h>
+#include <stdarg.h>
 
 #include <tk/dbgspt.h>
 #include <tk/tkernel.h>
@@ -149,9 +150,90 @@ static void test_a_hooked_interrupt_ends_as_a_plain_one_does(void) {
   host_check_kernel_state();
 }
 
+static struct {
+  UINT enters, leaves;
+  FN entered, left;
+  BOOL caller_info;
+  UINT state;
+  ID id;
+  INT count;
+  TMO_U timeout;
+  INT result;
+  void *cookie;
+} s_svc;
+
+static void *svc_enter(FN code, TD_CALINF *info, ...) {
+  ++s_svc.enters;
+  s_svc.entered = code;
+  s_svc.caller_info = info != NULL && info->pc != NULL && info->sp != NULL;
+  TD_RSYS sys;
+  if (td_ref_sys(&sys) == E_OK) {
+    s_svc.state = sys.sysstat;
+  }
+  if (code == TFN_WAI_SEM_U) {
+    va_list args;
+    va_start(args, info);
+    s_svc.id = va_arg(args, ID);
+    s_svc.count = va_arg(args, INT);
+    s_svc.timeout = va_arg(args, TMO_U);
+    va_end(args);
+  }
+  return &s_svc;
+}
+
+static void svc_leave(FN code, INT result, void *cookie) {
+  ++s_svc.leaves;
+  s_svc.left = code;
+  s_svc.result = result;
+  s_svc.cookie = cookie;
+}
+
+static void test_the_svc_hook_sees_the_public_call_and_its_result_once(void) {
+  const ID caller = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(caller);
+  const TMO_U limit = ((TMO_U)1 << 35) + 7;
+  TD_HSVC pair = {.enter = (FP)svc_enter, .leave = (FP)svc_leave};
+  s_svc.enters = s_svc.leaves = 0;
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(&pair));
+  pair = (TD_HSVC){0};
+  const ER result = tk_wai_sem_u(-3, 5, limit);
+  TD_RSYS sys;
+  TEST_ASSERT_EQUAL_INT(E_OK, td_ref_sys(&sys));
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(NULL));
+  TEST_ASSERT_EQUAL_INT(caller, tk_get_tid());
+  TEST_ASSERT_EQUAL_INT(E_ID, result);
+  TEST_ASSERT_EQUAL_UINT(1, s_svc.enters);
+  TEST_ASSERT_EQUAL_UINT(1, s_svc.leaves);
+  TEST_ASSERT_TRUE(s_svc.caller_info);
+  TEST_ASSERT_BITS_HIGH(TSS_QTSK, s_svc.state);
+  TEST_ASSERT_BITS_LOW(TSS_QTSK, sys.sysstat);
+  TEST_ASSERT_LESS_THAN_INT(0, s_svc.entered);
+  TEST_ASSERT_EQUAL_INT(TFN_WAI_SEM_U, s_svc.entered);
+  TEST_ASSERT_EQUAL_INT(-3, s_svc.id);
+  TEST_ASSERT_EQUAL_INT(5, s_svc.count);
+  TEST_ASSERT_EQUAL_INT64(limit, s_svc.timeout);
+  TEST_ASSERT_EQUAL_INT(TFN_WAI_SEM_U, s_svc.left);
+  TEST_ASSERT_EQUAL_INT(result, s_svc.result);
+  TEST_ASSERT_EQUAL_PTR(&s_svc, s_svc.cookie);
+}
+
+static void test_leave_without_enter_gets_a_null_cookie(void) {
+  const ID caller = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(caller);
+  s_svc.cookie = &s_svc;
+  s_svc.leaves = 0;
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(&(TD_HSVC){.leave = (FP)svc_leave}));
+  const ID id = tk_get_tid();
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(NULL));
+  TEST_ASSERT_EQUAL_INT(caller, id);
+  TEST_ASSERT_EQUAL_UINT(1, s_svc.leaves);
+  TEST_ASSERT_EQUAL_INT(TFN_GET_TID, s_svc.left);
+  TEST_ASSERT_EQUAL_INT(id, s_svc.result);
+  TEST_ASSERT_NULL(s_svc.cookie);
+}
+
 // The hook calls work from a task, an ISR and with interrupts disabled, and
-// leave the interrupt state as they found it. td_hok_svc() has nothing to
-// hook, so it is E_NOSPT for every argument and sets nothing.
+// leave the interrupt state as they found it.
 static void test_the_hook_calls_work_in_every_context(void) {
   start_with(SRC_A);
   for (UINT c = 0; c < 4; ++c) {
@@ -164,10 +246,8 @@ static void test_the_hook_calls_work_in_every_context(void) {
     TEST_ASSERT_EQUAL_INT(E_OK,
                           td_hok_dsp(&(TD_HDSP){.exec = NULL, .stop = NULL}));
     TEST_ASSERT_EQUAL_INT(E_OK, td_hok_dsp(NULL));
-    TEST_ASSERT_EQUAL_INT(E_NOSPT, td_hok_svc(NULL));
-    TEST_ASSERT_EQUAL_INT(
-        E_NOSPT,
-        td_hok_svc(&(TD_HSVC){.enter = (FP)hook_enter, .leave = NULL}));
+    TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(&(TD_HSVC){0}));
+    TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(NULL));
     const BOOL enabled = host_interrupts_enabled();
     const BOOL still_in_isr = tkmc_in_isr();
     host_leave(entered);
@@ -280,7 +360,11 @@ static void test_the_hooks_do_not_survive_kernel_initialization(void) {
                                                     .leave = (FP)hook_leave}));
   TEST_ASSERT_EQUAL_INT(
       E_OK, td_hok_dsp(&(TD_HDSP){.exec = (FP)dsp_exec, .stop = (FP)dsp_stop}));
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(&(TD_HSVC){.leave = (FP)svc_leave}));
   host_reset();
+  s_svc.leaves = 0;
+  (void)tk_get_tid();
+  TEST_ASSERT_EQUAL_UINT(0, s_svc.leaves);
 
   start_with(SRC_A);
   interrupt(SRC_A);
@@ -305,4 +389,6 @@ void run_dbgspt_hook_tests(void) {
   RUN_TEST(test_a_hooked_handler_that_clears_the_hook_still_gets_leave);
   RUN_TEST(test_the_hooks_do_not_survive_kernel_initialization);
   RUN_TEST(test_the_hook_calls_work_in_every_context);
+  RUN_TEST(test_the_svc_hook_sees_the_public_call_and_its_result_once);
+  RUN_TEST(test_leave_without_enter_gets_a_null_cookie);
 }

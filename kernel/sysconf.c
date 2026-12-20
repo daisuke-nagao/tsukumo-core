@@ -113,3 +113,9 @@ INT tk_get_cfs(CONST UB *name, UB *buf, INT max) {
   }
   return length;
 }
+
+// The standalone configuration-limits test links this file by itself.
+#ifdef tk_get_cfn
+#define TKMC_SVC_WRAP_SYSCONF
+#include "svc_trace_wrappers.h"
+#endif

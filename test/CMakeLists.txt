@@ -943,7 +943,7 @@ if(QEMU_EXECUTABLE)
     td_mpf_que
     td_mpl_que)
 
-  # The DS object name calls and td_hok_svc() are in kernel/system.c, likewise.
+  # DS object names live in system.c and td_hok_svc() in svc_hook_api.c.
   # td_hok_dsp() is in task.c, which is always linked; td_hok_int() is listed
   # with the interrupt management module below.
   list(APPEND unused_module_symbols td_ref_dsname td_set_dsname td_hok_svc)

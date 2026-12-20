@@ -473,3 +473,6 @@ INT td_flg_que(ID flgid, ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+#define TKMC_SVC_WRAP_EVENT_FLAG
+#include "svc_trace_wrappers.h"

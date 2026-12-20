@@ -1749,7 +1749,7 @@ from a task exception handler and with interrupts or dispatching disabled. They
 restore the interrupt state they found and never enable dispatching.
 
 `TK_SUPPORT_DBGSPT` is true: the kernel provides all 48 calls of the
-specification, three of them as calls that return `E_NOSPT` (see the
+specification, two of them as calls that return `E_NOSPT` (see the
 [conformance review](spec-conformance-review.md#defined-choices)).
 
 ### td_get_reg and td_set_reg
@@ -1925,13 +1925,23 @@ context.
 
 ### td_hok_svc, td_hok_dsp and td_hok_int
 
-The three calls set the routines of the trace functions. A NULL pointer clears
-the hook, a routine that is NULL is not called, and `td_hok_dsp` and `td_hok_int`
-copy the routines, so the packet need not outlive the call. All three work from a
-task, an ISR and with interrupts disabled.
+All three calls copy the routine pointers, so the packet need not outlive
+the call. A NULL packet clears the hook and a NULL routine is skipped. All
+three calls work from a task, an ISR and with interrupts disabled.
 
-- `td_hok_svc` returns `E_NOSPT` and sets nothing: the kernel has no system call
-  entry or extended SVC handler, so no `enter()` or `leave()` could run.
+- `td_hok_svc` returns `E_OK`. A public `tk_` call except `tk_ret_int` passes
+  its negative `TFN_*` code, caller information (`TD_CALINF`) and original
+  arguments to `enter`. When the call returns, `leave` gets the same code,
+  the result and the pointer returned by `enter` (NULL if it did not run).
+  A task can block between these callbacks. A call that never returns has
+  no `leave`. Clearing the hook during the call suppresses its exit callback.
+  If both callbacks are NULL on entry, the wrapper tail-calls the implementation.
+  Installing a hook later does not trace the return of that call.
+  Callbacks run on the caller's stack. A task runs them in its quasi-task
+  portion. Allow room for the wrapper and callback frames when sizing stacks.
+  Debugger calls (`td_`), internal delegation and calls from the
+  callbacks themselves do not generate additional pairs. This port has
+  no extended SVC entry.
 - `td_hok_dsp` returns `E_OK`. Every task switch calls `stop(tskid, tskstat)`
   for the task that leaves and then `exec(tskid)` for the one that starts,
   with dispatching disabled and interrupts off, and no switch to the task that
@@ -1950,14 +1960,44 @@ task, an ISR and with interrupts disabled.
   timer interrupt, which is not an external one, are not hooked.
 
 The routines run on the stack that is in use: the interrupt stack for a switch
-that `schedule()` makes at the end of an interrupt and for `enter()` and
-`leave()`, with one more kernel frame per interrupt level, and the stack of the
+that `schedule()` makes at the end of an interrupt and for interrupt hooks,
+with one more kernel frame per interrupt level, and the stack of the
 ending task for the switch at the end of a task. As the specification says, the
 routines of `td_hok_dsp` call `td_` calls only and no `tk_` call: at the end of a
 task, a call such as `tk_sta_tsk` or `tk_cre_tsk` would reuse the stack or the
 control block that the routine runs on, and one such as `tk_dis_dsp` would leave
 the next task with dispatching disabled. The routines of `td_hok_int` run as
 part of the interrupt handler and call what an interrupt handler may call.
+
+Even with no callbacks registered, the dispatch and interrupt hooks add
+instructions while interrupts are disabled. The system call hook checks
+run in the caller's interrupt state. The table shows RV32 `minstret` samples on
+QEMU virt 9.2.50 with Clang 21.1.8 and `-icount shift=5,sleep=off`.
+
+| Interval | Debug without checks | Debug with checks | Release without checks | Release with checks |
+| --- | ---: | ---: | ---: | ---: |
+| Task switch in `schedule()` | 26 | 58 | 15 | 32 |
+| UART interrupt preparation | 160 | 178 | 38 | 44 |
+| `tk_get_tid()` call | 23 | 44 | 7 | 28 |
+
+To repeat, use `handler_runs_with_its_interrupt_number` in the `interrupt`
+suite. Compare builds with and without the dispatch and interrupt hook checks.
+Read `minstret` with a compiler memory barrier at entry to
+`tkmc_prepare_external_interrupt()` and just before its final `EI`. After the
+second UART interrupt and cleanup, call `tk_dly_tsk(1)` and read the last
+switch sample, taken from entry to `schedule()` until just before
+`tkmc_resume_frame()`. Store each difference in a volatile word and print it
+outside the measured interval. For the system call sample, use three consecutive
+`minstret` reads with compiler memory barriers after the delay. Call
+`tkmc_impl_tk_get_tid()` between the first two and `tk_get_tid()` between
+the last two. The direct call measures the implementation without the public
+wrapper. These samples exclude trap entry, register
+restoration and callback execution. They measure instructions on these paths,
+not elapsed time or a worst-case bound.
+
+The host tests check the arguments and result of a traced call, the caller's
+state and clearing the service hook. The `timer-switch` suite checks that a
+microsecond delay preserves the callback pointer across a task switch.
 
 Tests: `test/host/test_dbgspt_hook.c` (the interrupt hook around a handler,
 for every source, replacement and clearing, a NULL routine, the end of the

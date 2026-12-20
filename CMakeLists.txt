@@ -89,6 +89,8 @@ if(CMAKE_CROSSCOMPILING)
     kernel/task_event.c
     kernel/task_exception.c
     kernel/system.c
+    kernel/svc_hook_api.c
+    kernel/svc_trace.c
     kernel/ini_tsk.c
     kernel/memcpy.c
     kernel/memset.c
@@ -130,8 +132,13 @@ if(CMAKE_CROSSCOMPILING)
   # Set compile options for the kernel library
   target_compile_options(
     tsukumo-core-kernel
-    PRIVATE $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS} -fstack-usage>
-            $<$<COMPILE_LANGUAGE:ASM>:-x assembler-with-cpp>)
+    PRIVATE
+      $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS}
+      -fstack-usage>
+      $<$<COMPILE_LANGUAGE:C>:-include>
+      $<$<COMPILE_LANGUAGE:C>:${CMAKE_CURRENT_SOURCE_DIR}/kernel/svc_trace_rename.h>
+      $<$<COMPILE_LANGUAGE:ASM>:-x
+      assembler-with-cpp>)
 
   # Set required language standard for the kernel library
   target_compile_features(tsukumo-core-kernel PRIVATE c_std_11)
@@ -148,6 +155,9 @@ if(CMAKE_CROSSCOMPILING)
   if(TKERNEL_CHECK_CONST)
     target_compile_definitions(tsukumo-core-kernel PUBLIC TKERNEL_CHECK_CONST)
   endif()
+
+  set_source_files_properties(kernel/start.c PROPERTIES COMPILE_DEFINITIONS
+                                                        TKMC_SVC_NO_RENAME)
 
   # With TKERNEL_CHECK_ISR_STACK the start code fills the guard below the
   # interrupt stack, and every trap exit through the kernel that goes back to a

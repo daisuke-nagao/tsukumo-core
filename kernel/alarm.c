@@ -314,3 +314,6 @@ ER td_ref_alm(ID almid, TD_RALM *pk_ralm) { return tk_ref_alm(almid, pk_ralm); }
 ER td_ref_alm_u(ID almid, TD_RALM_U *pk_ralm_u) {
   return tk_ref_alm_u(almid, pk_ralm_u);
 }
+
+#define TKMC_SVC_WRAP_ALARM
+#include "svc_trace_wrappers.h"
