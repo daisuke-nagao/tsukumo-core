@@ -370,10 +370,13 @@ static void svc_hook_keeps_the_cookie_across_a_task_switch(void) {
   TEST_ASSERT_EQUAL(result, s_delay_result);
 }
 
-// A hook that replaces the pair during a call is the one that gets its leave,
-// and it never saw that call's enter, so its cookie is NULL.
+// A hook that replaces the pair during a call is the one that gets its leave.
+// The cookie belongs to the enter that made it: a pair with another enter never
+// saw that call's enter and gets NULL, and a pair installed again with the same
+// enter keeps the cookie.
 static volatile UINT s_replacement_leaves;
 static void *volatile s_replacement_cookie;
+static TD_HSVC s_replacement;
 
 static void replacement_leave(FN code, INT result, void *cookie) {
   (void)result;
@@ -383,19 +386,29 @@ static void replacement_leave(FN code, INT result, void *cookie) {
   }
 }
 
+static void *other_enter(FN code, TD_CALINF *info, ...) {
+  (void)code;
+  (void)info;
+  return NULL;
+}
+
 enum { REPLACER_PRIORITY = TEST_CASE_PRIORITY + 1 };
 
 static void replace_hook_while_the_case_delays(void *arg) {
   (void)arg;
-  TEST_ASSERT_EQUAL(E_OK,
-                    td_hok_svc(&(TD_HSVC){.leave = (FP)replacement_leave}));
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(&s_replacement));
   test_checkpoint();
 }
 
-static void svc_hook_replaced_during_a_call_gets_no_cookie(void) {
+// Runs a delay under delay_enter and delay_leave, which a task of lower
+// priority replaces with replacement_leave and replacement_enter, and checks
+// what the delay itself shows of that.
+static void delay_while_the_hook_is_replaced(FP replacement_enter) {
   s_delay_enters = s_delay_leaves = 0;
   s_replacement_leaves = 0;
   s_replacement_cookie = &s_delay_cookie;
+  s_replacement =
+      (TD_HSVC){.enter = replacement_enter, .leave = (FP)replacement_leave};
   test_spawn(replace_hook_while_the_case_delays, REPLACER_PRIORITY, NULL);
   TEST_ASSERT_EQUAL(E_OK, td_hok_svc(&(TD_HSVC){.enter = (FP)delay_enter,
                                                 .leave = (FP)delay_leave}));
@@ -407,14 +420,27 @@ static void svc_hook_replaced_during_a_call_gets_no_cookie(void) {
   TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_delay_leaves,
                                  "the replaced leave was called");
   TEST_ASSERT_EQUAL_UINT(1, s_replacement_leaves);
+}
+
+static void
+svc_hook_replaced_with_another_enter_during_a_call_gets_no_cookie(void) {
+  delay_while_the_hook_is_replaced((FP)other_enter);
   TEST_ASSERT_NULL_MESSAGE(s_replacement_cookie,
                            "the new leave got the old enter's cookie");
+}
+
+static void
+svc_hook_replaced_with_the_same_enter_during_a_call_keeps_the_cookie(void) {
+  delay_while_the_hook_is_replaced((FP)delay_enter);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_delay_cookie, s_replacement_cookie,
+                                "the pair with the same enter lost the cookie");
 }
 
 static const test_case_t s_cases[] = {
     CASE(dispatch_hook_reports_each_switch),
     CASE(svc_hook_keeps_the_cookie_across_a_task_switch),
-    CASE(svc_hook_replaced_during_a_call_gets_no_cookie),
+    CASE(svc_hook_replaced_with_another_enter_during_a_call_gets_no_cookie),
+    CASE(svc_hook_replaced_with_the_same_enter_during_a_call_keeps_the_cookie),
     CASE(timer_wake_switches_inside_timer_trap),
     CASE(tk_wup_tsk_dispatch_still_switches_in_software_interrupt),
     CASE(timer_preempted_task_resumes_intact),
