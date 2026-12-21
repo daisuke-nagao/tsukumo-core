@@ -93,6 +93,12 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
                                      "equal to 16, as the specification "
                                      "requires.");
 
+/* Maximum number of registered devices (physical devices; the subunits of a
+ * device do not count) */
+#ifndef CFN_MAX_REGDEV
+#define CFN_MAX_REGDEV 8
+#endif
+
 /* Size in bytes of the area that Kmalloc, Kcalloc and Krealloc allocate from.
  * A multiple of 8, at least 32. The area is in the kernel's data and is
  * managed by one variable-size memory pool, which takes one of the
@@ -131,8 +137,6 @@ _Static_assert(TKM_VER_PRID >= 0 && TKM_VER_PRID <= 0xFFFF,
  * TICK_COUNTS in timer.c, tkmc_ms_to_ticks in timer.h and TTimPeriod in
  * sysconf.c. */
 // #define CFN_TIMER_PERIOD 10
-/* Maximum number of registered devices */
-// #define CFN_MAX_REGDEV 8
 /* Maximum number of open devices */
 // #define CFN_MAX_OPNDEV 16
 /* Maximum number of device requests */

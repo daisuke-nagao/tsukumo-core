@@ -1545,11 +1545,12 @@ array of numbers or one string, and the kernel defines these:
 | `TSysName` | string | `tsukumo-core` |
 | `TMaxTskId`, `TMaxSemId`, `TMaxFlgId`, `TMaxMbxId`, `TMaxMtxId`, `TMaxMbfId`, `TMaxMpfId`, `TMaxMplId`, `TMaxCycId`, `TMaxAlmId`, `TMaxSsyId` | numbers | the `CFN_MAX_*ID` limit of the build |
 | `TMaxSsyPri` | numbers | `CFN_MAX_SSYPRI` |
+| `TMaxRegDev` | numbers | `CFN_MAX_REGDEV` |
 | `TTimPeriod` | numbers | 10, the tick in milliseconds |
 
-- The specification names `TSysStkSz`, `TSVCLimit` and the device names too.
-  They are not defined: a task brings its own stack, the kernel has no
-  protection levels and it has no device management.
+- The specification names `TSysStkSz`, `TSVCLimit`, `TMaxOpnDev`, `TMaxReqDev`
+  and `TDEvtMbfSz` too. They are not defined: a task brings its own stack, the
+  kernel has no protection levels, and no call opens a device yet.
 - The return value is the number of values, or the length of the string, even
   if it exceeds `max`. A `max` of 0 only counts. Up to `max` values or
   characters are stored, and `tk_get_cfs()` appends a `'\0'` only if the string
@@ -1694,6 +1695,61 @@ back. The `kmalloc` QEMU suite
 checks tasks that hold blocks together, a block that `Krealloc()` moves among
 other tasks, a block that another task frees, and a task with dispatch
 disabled, with real tasks.
+
+## Device registration
+
+`tk_def_dev()` registers, updates or deletes a device driver by the physical
+device name, and `tk_ref_idv()` gives the initial information of the device
+management. No call opens, reads or writes a device yet, so the table of
+registered devices is all that exists of the device management. The driver
+functions of `T_DDEV` are kept and never called.
+
+- A name is 1 to 8 ASCII letters. A NULL name, an empty name, a longer one, or
+  one with a digit or another character is `E_PAR`. `nsub` is 0 to 255 and the
+  logical name of the last subunit (the name followed by the number `nsub - 1`)
+  must not exceed 8 characters; otherwise `E_PAR`. A NULL `ddev` deletes the
+  device.
+- `drvatr` takes `TDA_OPENREQ` and `TDA_TMO_U`; any undefined bit is `E_RSATR`.
+  `TDA_DEV_D`, when it is the only bit beyond those two, is `E_NOSPT` while
+  `TK_SUPPORT_LARGEDEV` is false.
+- The call returns the device ID, also for a delete. The ID is
+  `(index + 1) << 8`, where `index` is the position in the table of
+  `CFN_MAX_REGDEV` entries (8 unless the build sets it). The specification gives
+  subunit `n` the ID `devid + n + 1` and allows up to 255 subunits, so the IDs
+  of two devices are 256 apart. A name that is registered again is an update
+  and keeps its ID, also when the table is full. A new name with no free entry
+  is `E_LIMIT`, and a delete of a name that is not registered is `E_NOEXS`.
+- The checks run in the order parameters, context, table, and a refused call
+  changes nothing. The context is `E_CTX` in the task-independent portion, with
+  dispatch disabled and before the first task starts, as for `tk_evt_ssy()`
+  below; interrupts disabled are allowed.
+- After the table is changed, `tk_def_dev()` calls `tk_evt_ssy()` for every
+  subsystem with `TSEVT_DEVICE_REGIST` (register and update) or
+  `TSEVT_DEVICE_DELETE` and the device ID as `info`. It ignores the result,
+  because the table has changed already. The call comes after the critical
+  section of `tk_def_dev()`, in the interrupt state of the caller, so a task
+  with interrupts disabled gets the event with them disabled.
+  No lock spans the change and its event, because one would deadlock a
+  subsystem whose event function calls `tk_def_dev()`. A task that preempts the
+  caller between the two can change the table and send its own event first, so
+  subsystems can see the events in another order than the changes, and a
+  deleted entry can already hold another device with the same ID. An event
+  function that needs the state reads the table, not the order of the events.
+- The kernel has no event message buffer of its own, so `evtmbfid` of the
+  packet is 0, both from `tk_def_dev()` (written only when the call registers
+  or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
+  NULL packet and `E_CTX` in the task-independent portion and before the first
+  task.
+- Deleting a device that is open is `E_BUSY` in the specification. The kernel
+  cannot open a device yet, so the check is not there; the open call adds it.
+
+Tests: `test/host/test_device.c` checks every rule of the name and `nsub`, the
+attributes, the contexts, the order of the checks, the IDs, update and delete,
+a full table, the events and what they carry, the packet, and a long random run
+against a model of the table. The `device` QEMU suite checks tasks that register
+different devices and the same one, the event reaching a real subsystem, the
+packets of both calls and a refusal in a handler of the task-independent
+portion.
 
 ## Cyclic handlers
 

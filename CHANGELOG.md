@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the device registration calls `tk_def_dev` and `tk_ref_idv`, the device types and constants, and the table of
+  `CFN_MAX_REGDEV` (8) registered devices, and give `TMaxRegDev` a value in `tk_get_cfn`. A registration, an update or a
+  delete sends `TSEVT_DEVICE_REGIST` or `TSEVT_DEVICE_DELETE` to the subsystems. Nothing opens a device yet, so the
+  `E_BUSY` of a delete of an open device is missing. See
+  [device registration](docs/kernel/behavior.md#device-registration)
 - Add the system memory allocation calls `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`, and declare `TK_SUPPORT_MEMLIB`
   true. The memory is one area of `TKM_KMALLOC_SIZE` bytes (8192 by default) that a variable-size memory pool manages,
   so the first call takes one of the `CFN_MAX_MPLID` pools. The calls never wait, `Krealloc` frees the old block when
@@ -22,9 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   released and not yet run, leaves no count behind, so the lock stays usable. See
   [fast locks](docs/kernel/behavior.md#fast-locks)
 - Add `tk_get_cfn` and `tk_get_cfs`, and declare `TK_SUPPORT_SYSCONF` true. They read a constant table: the product
-  name `TSysName`, the number of each kind of object (`TMax*Id`), `TMaxSsyPri` and the tick `TTimPeriod`. `TSysStkSz`,
-  `TSVCLimit` and the device names are not defined and return `E_NOEXS`. The calls work in every context, and the
-  kernel links them only when the application calls them. See
+  name `TSysName`, the number of each kind of object (`TMax*Id`), `TMaxSsyPri`, `TMaxRegDev` and the tick
+  `TTimPeriod`. `TSysStkSz`, `TSVCLimit` and the open and request device names are not defined and return
+  `E_NOEXS`. The calls work in every context, and the kernel links them only when the application calls them. See
   [system configuration information](docs/kernel/behavior.md#system-configuration-information)
 - Add `SetCtrlIntLevel` and `GetCtrlIntLevel`, and declare `TK_SUPPORT_CTRLINTLEVEL` true. The level is the lowest PLIC
   priority that gets through, from `INTLEVEL_EI` to `INTLEVEL_DI`, and is kept in the PLIC threshold. A handler runs
