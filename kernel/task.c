@@ -126,7 +126,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->texrun = -1;
   tcb->qtskcnt = 0;
   tcb->svc_hook_depth = 0;
-  tcb->devlock_waits = 0;
+  tcb->devlock_waiting = FALSE;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
