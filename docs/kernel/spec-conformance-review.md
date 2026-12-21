@@ -313,7 +313,7 @@ The `E_CTX` and the choices of these calls are listed under
 The reference is the
 [subsystem management chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html).
 The kernel has no extended SVC entry, so it keeps `svchdr` and `breakfn` and
-never calls them, and `TK_SUPPORT_SUBSYSTEM` is false (see
+never calls them, and `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are false (see
 [differences](#differences)).
 
 | Entry | Assessment | Source and checked evidence |
@@ -523,10 +523,14 @@ The kernel never calls the extended SVC handler `svchdr` or the break function
 the kernel has no extended SVC entry through which a task could call a
 subsystem, and no call of the kernel breaks a task that executes inside one.
 The specification makes the kernel call both functions. Only the event
-function is called, by `tk_evt_ssy`. Because the service profile makes
-`TK_SUPPORT_SUBSYSTEM` mean that a registered extended SVC can be called, the
-kernel sets it to false; `tk_def_ssy`, `tk_ref_ssy` and `tk_evt_ssy` stay
-declared and work, and `TK_SUPPORT_SSYEVENT` is true. See
+function is called, by `tk_evt_ssy`. The specification describes a subsystem as
+an extended SVC handler that takes the requests of applications directly,
+together with a break function and an event function, so without the handler
+the kernel does not claim the subsystem management functions:
+`TK_SUPPORT_SUBSYSTEM` is false, and `TK_SUPPORT_SSYEVENT`, which the service
+profile list combines with it for `tk_evt_ssy`, is false too, as in the
+specification's own profile example. `tk_def_ssy`, `tk_ref_ssy` and `tk_evt_ssy`
+stay declared and work, outside the service profile. See
 [kernel behavior](behavior.md#subsystems) and
 [the subsystem management chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html).
 
