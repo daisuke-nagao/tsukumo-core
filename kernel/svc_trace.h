@@ -40,9 +40,15 @@ extern void tkmc_svc_public_tk_ext_tsk(void) __asm__("tk_ext_tsk");
     ret tkmc_result = tkmc_impl_##name(__VA_ARGS__);                           \
     const FP tkmc_leave = tkmc_svc_hook_leave;                                 \
     if (tkmc_leave != NULL) {                                                  \
+      /* The cookie belongs to the enter that made it. A leave of another */   \
+      /* pair never saw that enter and gets NULL. A pair installed again */    \
+      /* with the same enter keeps it. leave is read first, so a pair */       \
+      /* that an interrupt installs in between is never given the cookie. */   \
+      void *const tkmc_cookie =                                                \
+          tkmc_enter == tkmc_svc_hook_enter ? tkmc_exinf : NULL;               \
       tkmc_svc_hook_callback_begin();                                          \
       ((void (*)(FN, INT, void *))tkmc_leave)(fncd, (INT)tkmc_result,          \
-                                              tkmc_exinf);                     \
+                                              tkmc_cookie);                    \
       tkmc_svc_hook_callback_end();                                            \
     }                                                                          \
     return tkmc_result;                                                        \

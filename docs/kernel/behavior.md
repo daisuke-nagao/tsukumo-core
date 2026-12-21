@@ -1934,9 +1934,12 @@ three calls work from a task, an ISR and with interrupts disabled.
   arguments to `enter`. When the call returns, `leave` gets the same code,
   the result and the pointer returned by `enter` (NULL if it did not run).
   A task can block between these callbacks. A call that never returns has
-  no `leave`. Clearing the hook during the call suppresses its exit callback.
-  If both callbacks are NULL on entry, the wrapper tail-calls the implementation.
-  Installing a hook later does not trace the return of that call.
+  no `leave`. `leave` is read again when the call returns: clearing the hook (or
+  its `leave`) during the call suppresses the exit callback, and a `leave`
+  installed during the call is called, with a NULL pointer, because it never saw
+  the `enter` of that call. A pair installed again with the same `enter` keeps
+  the pointer. If both callbacks are NULL on entry, the wrapper tail-calls the
+  implementation, so a hook installed during that call does not trace its return.
   Callbacks run on the caller's stack. A task runs them in its quasi-task
   portion. Allow room for the wrapper and callback frames when sizing stacks.
   Debugger calls (`td_`), internal delegation and calls from the

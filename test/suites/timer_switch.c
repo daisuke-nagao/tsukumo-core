@@ -370,9 +370,51 @@ static void svc_hook_keeps_the_cookie_across_a_task_switch(void) {
   TEST_ASSERT_EQUAL(result, s_delay_result);
 }
 
+// A hook that replaces the pair during a call is the one that gets its leave,
+// and it never saw that call's enter, so its cookie is NULL.
+static volatile UINT s_replacement_leaves;
+static void *volatile s_replacement_cookie;
+
+static void replacement_leave(FN code, INT result, void *cookie) {
+  (void)result;
+  if (code == TFN_DLY_TSK_U) {
+    ++s_replacement_leaves;
+    s_replacement_cookie = cookie;
+  }
+}
+
+enum { REPLACER_PRIORITY = TEST_CASE_PRIORITY + 1 };
+
+static void replace_hook_while_the_case_delays(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK,
+                    td_hok_svc(&(TD_HSVC){.leave = (FP)replacement_leave}));
+  test_checkpoint();
+}
+
+static void svc_hook_replaced_during_a_call_gets_no_cookie(void) {
+  s_delay_enters = s_delay_leaves = 0;
+  s_replacement_leaves = 0;
+  s_replacement_cookie = &s_delay_cookie;
+  test_spawn(replace_hook_while_the_case_delays, REPLACER_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(&(TD_HSVC){.enter = (FP)delay_enter,
+                                                .leave = (FP)delay_leave}));
+  const ER result = tk_dly_tsk_u(10001);
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(NULL));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL_UINT(1, s_delay_enters);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_delay_leaves,
+                                 "the replaced leave was called");
+  TEST_ASSERT_EQUAL_UINT(1, s_replacement_leaves);
+  TEST_ASSERT_NULL_MESSAGE(s_replacement_cookie,
+                           "the new leave got the old enter's cookie");
+}
+
 static const test_case_t s_cases[] = {
     CASE(dispatch_hook_reports_each_switch),
     CASE(svc_hook_keeps_the_cookie_across_a_task_switch),
+    CASE(svc_hook_replaced_during_a_call_gets_no_cookie),
     CASE(timer_wake_switches_inside_timer_trap),
     CASE(tk_wup_tsk_dispatch_still_switches_in_software_interrupt),
     CASE(timer_preempted_task_resumes_intact),
