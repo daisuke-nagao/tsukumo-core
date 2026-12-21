@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_sig_tev` and `tk_wai_tev`, and declare `TK_SUPPORT_TASKEVENT` true. Each task has eight events, numbered 1
+  to 8, and the kernel keeps whether each has occurred, not how often. `tk_sig_tev` sets an event of a task, also from
+  an interrupt handler, and ends the wait of a task that waits for it. `tk_wai_tev` waits until one of the events in a
+  pattern has occurred, clears the events it waited for and returns the events as they were before the clear. It
+  returns `E_DISWAI` when the task banned the factor of an awaited event with `tk_dis_wai`, and an interrupt handler
+  gets `E_CTX` from it. `tk_ref_tsk` now reports the events in `tskevent` (see
+  [task events](docs/kernel/behavior.md#task-events))
 - Add `tk_dis_wai`, `tk_ena_wai`, `E_DISWAI` and `TA_NODISWAI`, and declare `TK_SUPPORT_DISWAI` true. `tk_dis_wai`
   stops a task from waiting for the wait factors it names: the wait call of a banned factor returns `E_DISWAI`, also
   with `TMO_POL` and when the call could finish at once, and a task that already waits for the factor leaves the wait

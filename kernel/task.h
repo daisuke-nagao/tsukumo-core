@@ -47,6 +47,11 @@ typedef struct MutexInfo {
   struct MTXCB *mtxcb; // The mutex waited for.
 } MutexInfo;
 
+typedef struct TaskEventInfo {
+  UINT tevptn; // The events that had occurred when the wait ended, before the
+               // ones the task awaited were cleared: what tk_wai_tev() returns.
+} TaskEventInfo;
+
 typedef struct WaitInfo {
   tkmc_list_head wait_queue;
   // The queue wait_queue is linked on and whether it is in the order of
@@ -60,6 +65,7 @@ typedef struct WaitInfo {
     MailboxInfo mailbox;
     MessageBufferInfo message_buffer;
     MutexInfo mutex;
+    TaskEventInfo task_event;
   };
 } WaitInfo;
 
@@ -89,6 +95,9 @@ typedef struct TCB {
                // exactly when the state is TTS_SUS or TTS_WAS.
   UW waitmask; // The wait factors that tk_dis_wai() disabled (TTW_xxx and
                // TTX_SVC).
+  UINT tskevent; // The task events that occurred, bit n - 1 for event n. A
+                 // dormant task has none, whatever this holds: tk_sta_tsk()
+                 // clears it, and tk_ref_tsk() reports 0 until then.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
@@ -126,6 +135,12 @@ static inline ID tkmc_first_waiter_id(const tkmc_list_head *queue) {
 }
 
 extern void tkmc_init_tcb(void);
+
+// Checks the task ID of a system call that accepts TSK_SELF: from a task, 0
+// names the calling task (current). An ISR and the code before the first task
+// have no task of their own, so there 0 is out of range: E_ID. Returns E_OK or
+// E_ID; whether the task exists is for the caller to look at.
+extern ER tkmc_check_tskid_or_self(ID tskid);
 
 // Resumes the task whose saved frame *sp points to, with interrupts on, and
 // saves nothing of the running context. Interrupts must be disabled.

@@ -122,13 +122,15 @@ kernel uses this to leave out the modules that the application does not use:
 | Semaphores (`semaphore.c`) | `tk_cre_sem`, `tk_del_sem`, `tk_sig_sem`, `tk_wai_sem` or `tk_ref_sem` |
 | Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` or `tk_ref_mbf` |
 | Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` or `tk_ref_mtx` |
+| Task events (`task_event.c`) | `tk_sig_tev` or `tk_wai_tev` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc` or `tk_ref_cyc` |
 | Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm` or `tk_ref_alm` |
 | Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` or `EndOfInt` |
 
 The application needs no setting for this, and its CMake stays
 `add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` calls the
-initializer of each of these modules. `kernel/start.c` defines an empty weak
+initializer of each of these modules except task events, which keep their state
+in the task control blocks. `kernel/start.c` defines an empty weak
 version of each initializer, which does not make the linker take the module in;
 when the application uses the module, the module's own definition replaces the
 empty one. The task code calls into the semaphore, message buffer and mutex

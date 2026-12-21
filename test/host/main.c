@@ -33,6 +33,7 @@ void run_object_id_tests(void);
 void run_semaphore_tests(void);
 void run_system_state_tests(void);
 void run_system_time_tests(void);
+void run_task_event_tests(void);
 void run_task_priority_tests(void);
 void run_task_ref_tests(void);
 void run_task_suspend_tests(void);
@@ -66,6 +67,7 @@ int main(void) {
   run_semaphore_tests();
   run_system_state_tests();
   run_system_time_tests();
+  run_task_event_tests();
   run_task_priority_tests();
   run_task_ref_tests();
   run_task_suspend_tests();

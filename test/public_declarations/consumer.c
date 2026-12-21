@@ -14,6 +14,7 @@ _Static_assert(TK_SUPPORT_ASM == TRUE, "assembly support profile changed");
 _Static_assert(TK_SUPPORT_UTC == TRUE, "UNIX time profile changed");
 _Static_assert(TK_SUPPORT_TRONTIME == TRUE, "TRON time profile changed");
 _Static_assert(TK_SUPPORT_DISWAI == TRUE, "wait disabling profile changed");
+_Static_assert(TK_SUPPORT_TASKEVENT == TRUE, "task event profile changed");
 _Static_assert(TSK_SELF == 0,
                "TSK_SELF must be a constant expression with the value 0");
 _Static_assert(TA_SSTKSZ == 0x00000002UL, "TA_SSTKSZ value changed");
@@ -113,6 +114,12 @@ _Static_assert(_Generic(&tk_dis_wai, INT (*)(ID, UW): 1, default: 0),
                "tk_dis_wai() must return INT and take an ID and a wait mask");
 _Static_assert(_Generic(&tk_ena_wai, ER (*)(ID): 1, default: 0),
                "tk_ena_wai() must return ER and take an ID");
+_Static_assert(
+    _Generic(&tk_sig_tev, ER (*)(ID, INT): 1, default: 0),
+    "tk_sig_tev() must return ER and take an ID and an event number");
+_Static_assert(_Generic(&tk_wai_tev, INT (*)(UINT, TMO): 1, default: 0),
+               "tk_wai_tev() must return INT and take an event pattern and a "
+               "time limit");
 _Static_assert(TTX_SVC == 0x80000000U, "TTX_SVC changed");
 _Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 _Static_assert(_Generic(&tk_get_tid, ID (*)(void): 1, default: 0),

@@ -33,10 +33,10 @@ static T_RTSK refer(ID tskid) {
   return packet;
 }
 
-// A task that is not suspended has no forced-wait request, and what the kernel
-// does not provide is 0 in every state.
-static void
-assert_unsuspended_and_unsupported_fields_are_zero(const T_RTSK *packet) {
+// A task that is not suspended has no forced-wait request. One that no call
+// disabled a wait for or sent an event has no wait mask and no event. The
+// kernel has no task exception, so texmask is 0 in every state.
+static void assert_no_suspension_mask_event_or_exception(const T_RTSK *packet) {
   TEST_ASSERT_EQUAL_INT(0, packet->suscnt);
   TEST_ASSERT_EQUAL_UINT32(0, packet->waitmask);
   TEST_ASSERT_EQUAL_UINT(0, packet->texmask);
@@ -55,7 +55,7 @@ static void test_tk_ref_tsk_reports_a_dormant_task(void) {
   TEST_ASSERT_EQUAL_UINT32(0, packet.tskwait);
   TEST_ASSERT_EQUAL_INT(0, packet.wid);
   TEST_ASSERT_EQUAL_INT(0, packet.wupcnt);
-  assert_unsuspended_and_unsupported_fields_are_zero(&packet);
+  assert_no_suspension_mask_event_or_exception(&packet);
 }
 
 static void test_tk_ref_tsk_tells_running_from_ready(void) {
@@ -69,7 +69,7 @@ static void test_tk_ref_tsk_tells_running_from_ready(void) {
   TEST_ASSERT_EQUAL_INT(HOST_HIGH_PRIORITY, packet.tskbpri);
   TEST_ASSERT_EQUAL_UINT32(0, packet.tskwait);
   TEST_ASSERT_EQUAL_INT(0, packet.wid);
-  assert_unsuspended_and_unsupported_fields_are_zero(&packet);
+  assert_no_suspension_mask_event_or_exception(&packet);
 
   packet = refer(ready);
   TEST_ASSERT_EQUAL_UINT(TTS_RDY, packet.tskstat);
@@ -211,7 +211,7 @@ static void test_tk_ref_tsk_reports_the_wait_factor_and_object(void) {
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_waits[i].tskwait, packet.tskwait,
                                      s_waits[i].name);
     TEST_ASSERT_EQUAL_INT_MESSAGE(objid, packet.wid, s_waits[i].name);
-    assert_unsuspended_and_unsupported_fields_are_zero(&packet);
+    assert_no_suspension_mask_event_or_exception(&packet);
     host_check_kernel_state();
   }
 }
