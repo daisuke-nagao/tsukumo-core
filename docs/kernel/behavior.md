@@ -1757,7 +1757,10 @@ those calls only.
   waiters. The event function is not unwound, and the subsystems after it do not
   get the event of that change. A task that ends while it counts as a waiter
   (`tk_ter_tsk()`, `tk_ext_tsk()` or `tk_exd_tsk()`, in the wait or just before
-  or after it) is taken out of the count. A count that stayed too high would
+  or after it) is taken out of the count, once for each wait that has not ended:
+  a task exception handler starts whenever the task is dispatched, also between
+  the count and the end of a wait, and its `tk_def_dev()` can wait again, so the
+  task can count more than once. A count that stayed too high would
   make every later release signal the semaphore too often until a signal that
   would overflow it (`E_QOVR`) changes nothing, and the real waiters would sleep
   for good. A task that ends after a release woke it leaves no token, because the
@@ -1793,8 +1796,9 @@ lock. `test_device.c` also checks that the lock is held, with the task in the
 quasi-task part, while the subsystems are told, that an event function can
 register a device, that a caller with interrupts disabled does not take it, that
 a refused call (an unknown name, a bad parameter, a full table) leaves it free,
-and the `E_LIMIT` of a task that must wait and finds no semaphore, and that a
-task which ends in an event function leaves the lock free (both in `test_device.c`
+and the `E_LIMIT` of a task that must wait and finds no semaphore, that a
+task which ends while a nested wait of its task exception handler is counted
+leaves no count, and that a task which ends in an event function leaves the lock free (both in `test_device.c`
 and in the `device` suite, where the waiting task goes on).
 
 ## Device I/O

@@ -116,10 +116,8 @@ static ER make_registry_semaphore(void) {
 // the task makes.
 void tkmc_release_device_lock(ID tskid) {
   TCB *const tcb = &tkmc_tcbs[tskid - 1];
-  if (tcb->devlock_waiting) {
-    tcb->devlock_waiting = FALSE;
-    --tkmc_devlock.waiters;
-  }
+  tkmc_devlock.waiters -= (INT)tcb->devlock_waits;
+  tcb->devlock_waits = 0;
   if (tkmc_devlock.owner != tskid) {
     return;
   }
@@ -213,13 +211,13 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
       continue;
     }
     ++tkmc_devlock.waiters;
-    caller->devlock_waiting = TRUE;
+    ++caller->devlock_waits;
     EI(intsts);
     // A tk_rel_wai() on the task ends the wait with E_RLWAI, which counts like
     // a wake-up: the task looks at the lock again.
     const ER waited = tk_wai_sem(tkmc_devlock.semid, 1, TMO_FEVR);
     DI(intsts);
-    caller->devlock_waiting = FALSE;
+    --caller->devlock_waits;
     --tkmc_devlock.waiters;
     if (waited != E_OK && waited != E_RLWAI) {
       EI(intsts);
