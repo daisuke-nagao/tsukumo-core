@@ -745,11 +745,10 @@ static void test_a_waiter_that_ends_is_not_counted_and_adds_no_token(void) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
 }
 
-// A task exception handler starts whenever the task is dispatched, also between
-// the count and the end of a wait for the lock (the wait is not a quasi-task
-// part), and it may call tk_def_dev() and wait again. Each wait counts, so a
-// task that ends then must take out every count it holds.
-static void test_a_task_that_ends_in_nested_waits_leaves_no_count(void) {
+// A task that waits for the lock is in a quasi-task part, so that a task
+// exception handler, which may end the task or leave the call with longjmp,
+// cannot start between the count and the end of the wait.
+static void test_a_task_that_waits_for_the_lock_is_in_a_quasi_task_part(void) {
   start();
   const ID user = current->tskid;
   s_block_sem = tk_cre_sem(
@@ -771,26 +770,14 @@ static void test_a_task_that_ends_in_nested_waits_leaves_no_count(void) {
   host_set_current(waiter);
   HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsb", &ddev, NULL));
   TEST_ASSERT_EQUAL_INT(1, tkmc_devlock.waiters);
-
-  // The wait ends and the task is dispatched before its call counts the wait
-  // out: the handler runs on the same task and waits for the lock again.
-  host_set_current(user);
-  TEST_ASSERT_EQUAL_INT(E_OK, tk_rel_wai(waiter));
-  host_set_current(waiter);
-  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsc", &ddev, NULL));
-  TEST_ASSERT_EQUAL_INT(2, tkmc_devlock.waiters);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, tkmc_tcbs[waiter - 1].qtskcnt,
+                                 "a handler could start inside the wait");
 
   host_set_current(user);
   s_block_in_event = FALSE;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(waiter));
-  TEST_ASSERT_EQUAL_INT_MESSAGE(
-      0, tkmc_devlock.waiters,
-      "the ended task still counts for one of its nested waits");
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(owner));
-  T_RSEM rsem;
-  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_sem(tkmc_devlock.semid, &rsem));
-  TEST_ASSERT_EQUAL_INT_MESSAGE(0, rsem.semcnt,
-                                "the release signaled for a count that stayed");
+  TEST_ASSERT_EQUAL_INT(0, tkmc_devlock.waiters);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
 }
 
@@ -912,7 +899,7 @@ void run_device_tests(void) {
   RUN_TEST(test_a_task_that_must_wait_and_finds_no_semaphore_is_e_limit);
   RUN_TEST(test_a_task_that_ends_in_an_event_function_releases_the_lock);
   RUN_TEST(test_a_waiter_that_ends_is_not_counted_and_adds_no_token);
-  RUN_TEST(test_a_task_that_ends_in_nested_waits_leaves_no_count);
+  RUN_TEST(test_a_task_that_waits_for_the_lock_is_in_a_quasi_task_part);
   RUN_TEST(test_no_event_is_sent_for_a_refused_call);
   RUN_TEST(test_an_event_function_that_fails_does_not_undo_the_registration);
   RUN_TEST(test_a_long_random_run_agrees_with_a_model_of_the_table);
