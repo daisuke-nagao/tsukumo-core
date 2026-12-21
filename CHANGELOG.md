@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `tk_set_pow`, `low_pow` and `off_pow`, and declare `TK_SUPPORT_LOWPOWER` true. The idle task calls `low_pow` instead
-  of a bare `wfi` while no `TPW_DISLOWPOW` is pending, and `TPW_DOSUSPEND` calls `off_pow` with the timer interrupt
-  masked. Both functions are weak and execute `wfi`, so a board defines its own. `tk_sus_dev` is not provided yet. The
-  kernel links `tk_set_pow` only when the application calls it. See [power saving](docs/kernel/behavior.md#power-saving)
+- Add `tk_set_pow`, `low_pow` and `off_pow`. The idle task calls `low_pow` instead of a bare `wfi` while no
+  `TPW_DISLOWPOW` is pending, and `TPW_DOSUSPEND` calls `off_pow` with the timer interrupt masked. Both functions are
+  weak and execute `wfi`, so a board defines its own. `TK_SUPPORT_LOWPOWER` stays false until `tk_sus_dev`, which the
+  specification ties to it, exists. The kernel links `tk_set_pow` only when the application calls it. See
+  [power saving](docs/kernel/behavior.md#power-saving)
 - Add `SetCacheMode` and `ControlCache`, and declare `TK_SUPPORT_CACHECTRL` and `TK_SUPPORT_SETCACHEMODE` true.
   The target has no cache: `ControlCache` does nothing and returns the size of the area, and `SetCacheMode` sets
   `CM_OFF` only (`CM_WB` and `CM_WT` return `E_NOSPT`, and `TK_SUPPORT_WBCACHE` and `TK_SUPPORT_WTCACHE` stay false).

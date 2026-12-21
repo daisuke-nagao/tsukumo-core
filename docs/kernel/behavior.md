@@ -1500,8 +1500,9 @@ board with a real low-power or suspend mode defines its own.
 - A `powmode` outside 1 to 3 is `E_PAR` in every context. A call from an ISR or
   before the first task starts is `E_CTX`, because the specification marks the
   task-independent portion as unavailable without an error code.
-- `TK_SUPPORT_LOWPOWER` is TRUE, but `tk_sus_dev`, which the specification ties
-  to it, is not provided.
+- `TK_SUPPORT_LOWPOWER` is FALSE, because `tk_sus_dev`, which the specification
+  ties to it, is not provided. The three power functions are declared and work
+  as described here.
 - The kernel links `tk_set_pow` only when a program calls it.
 
 Tests: `test/host/test_power.c` checks the errors, the count and the suspend

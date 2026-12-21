@@ -416,9 +416,9 @@ function is called, by `tk_evt_ssy`. See
 [kernel behavior](behavior.md#subsystems) and
 [the subsystem management chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html).
 
-`TK_SUPPORT_LOWPOWER` is TRUE, which the specification also ties to
-`tk_sus_dev`. The kernel provides no device management yet, so `tk_sus_dev` is
-missing. See [kernel behavior](behavior.md#power-saving) and
+The specification ties `TK_SUPPORT_LOWPOWER` to `tk_sus_dev` as well as to
+`tk_set_pow`, `low_pow` and `off_pow`. The kernel provides no device management
+yet, so `tk_sus_dev` is missing and `TK_SUPPORT_LOWPOWER` is FALSE. See [kernel behavior](behavior.md#power-saving) and
 [the power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html).
 
 ## Defined choices

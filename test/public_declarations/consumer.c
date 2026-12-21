@@ -20,7 +20,7 @@ _Static_assert(TK_SUPPORT_TASKEXCEPTION == TRUE,
 _Static_assert(TK_SUPPORT_SUBSYSTEM == TRUE, "subsystem profile changed");
 _Static_assert(TK_SUPPORT_SSYEVENT == TRUE, "subsystem event profile changed");
 _Static_assert(TK_SUPPORT_MICROWAIT == TRUE, "micro wait profile changed");
-_Static_assert(TK_SUPPORT_LOWPOWER == TRUE, "power profile changed");
+_Static_assert(TK_SUPPORT_LOWPOWER == FALSE, "power profile changed");
 _Static_assert(TPW_DOSUSPEND == 1 && TPW_DISLOWPOW == 2 && TPW_ENALOWPOW == 3,
                "powmode values changed");
 _Static_assert(_Generic(&tk_set_pow, ER (*)(UINT): 1, default: 0),
