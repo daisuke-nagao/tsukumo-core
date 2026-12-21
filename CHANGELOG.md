@@ -62,9 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kernel has no DS object names (`TK_SUPPORT_DSNAME` is false). See
   [DS object names](docs/kernel/behavior.md#td_ref_dsname-and-td_set_dsname)
 - Add the debugger calls `td_hok_dsp` and `td_hok_int`, which set the routines that run when a task stops and
-  another starts and before and after each `TA_HLNG` interrupt handler, and `td_hok_svc`, which returns `E_NOSPT`
-  because the kernel has no system call entry. With these, all 48 μT-Kernel/DS calls exist and `TK_SUPPORT_DBGSPT` is
-  true. See [trace hooks](docs/kernel/behavior.md#td_hok_svc-td_hok_dsp-and-td_hok_int)
+  another starts and before and after each `TA_HLNG` interrupt handler, and `td_hok_svc`, which sets the routines
+  that run before and after each public `tk_` call except `tk_ret_int`. The kernel has no extended SVC entry. With
+  these, all 48 μT-Kernel/DS calls exist and `TK_SUPPORT_DBGSPT` is true. See
+  [trace hooks](docs/kernel/behavior.md#td_hok_svc-td_hok_dsp-and-td_hok_int)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
   See [object names](docs/kernel/behavior.md#object-names)
