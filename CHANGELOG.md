@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number that fits a W (`E_PAR` otherwise), and one without `TDA_TMO_U` gets the limit in whole ms, rounded up. An
   update that adds or removes `TDA_DEV_D` while the device is open is `E_BUSY`. See
   [device I/O](docs/kernel/behavior.md#device-io)
+- Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
+  fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
+  See [object names](docs/kernel/behavior.md#object-names)
 - Add the system memory allocation calls `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`, and declare `TK_SUPPORT_MEMLIB`
   true. The memory is one area of `TKM_KMALLOC_SIZE` bytes (8192 by default) that a variable-size memory pool manages,
   so the first call takes one of the `CFN_MAX_MPLID` pools. The calls never wait, `Krealloc` frees the old block when
