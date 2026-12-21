@@ -127,9 +127,10 @@ static void reset_tcb(TCB *tcb) {
 static void release_task_resources(TCB *tcb) {
   tkmc_release_device_lock(tcb->tskid);
   tkmc_mtx_unlock_all(tcb);
-  if (tcb->qtskcnt != 0) {
-    tkmc_detach_device_calls(tcb->tskid);
-  }
+  // Not only for a task in a driver function: a task that is between two of
+  // them can own a descriptor that tk_opn_dev() or tk_cls_dev() has not
+  // finished.
+  tkmc_detach_device_calls(tcb->tskid);
 }
 
 // What a task gives up when it becomes dormant: the handler of its task
@@ -724,7 +725,8 @@ void tk_exd_tsk(void) {
  * (tk_ext_tsk() does the same). A waiting task leaves what it waits for and its
  * time limit, as for tk_rel_wai(), and then goes no further. A suspended task
  * loses its forced-wait requests. What the task took (units of a semaphore,
- * memory) stays taken.
+ * memory) stays taken. The count that Lock() or MLock*() added for a task that
+ * waits in them is taken back, as the task cannot do it.
  *
  * The specification's context table marks the task-independent portion ×, and
  * an ISR gets E_CTX after the ID check. The interrupted task could be the
@@ -758,12 +760,26 @@ ER tk_ter_tsk(ID tskid) {
     ercd = E_OBJ;
   } else {
     if (tkmc_is_waiting(tcb)) {
+      // The count that Lock() or MLock*() added for the waiter is not a
+      // resource the task took, and nothing else takes it back: the task never
+      // returns to do it. Read before the wait ends, which reuses the wait
+      // information.
+      FastLock *const fastlock =
+          tcb->tskwait == TTW_SEM ? tcb->winfo.semaphore.fastlock : NULL;
+      FastMLock *const fastmlock =
+          tcb->tskwait == TTW_FLG ? tcb->winfo.event_flag.fastmlock : NULL;
       // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
       // others back (a semaphore request, a message of a message buffer, a
       // request for a block of a variable-size memory pool) lets them go on.
       // The task is ready for a moment, or suspended if it was waiting and
       // suspended, and is taken off its ring below.
       tkmc_complete_wait(tcb, E_RLWAI);
+      if (fastlock != NULL) {
+        --fastlock->cnt;
+      }
+      if (fastmlock != NULL) {
+        --fastmlock->wai;
+      }
     }
     tkmc_list_del(&tcb->head);
     // The mutexes it holds go to the tasks waiting for them, which may outrank

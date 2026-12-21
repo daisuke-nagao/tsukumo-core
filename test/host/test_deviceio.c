@@ -685,6 +685,172 @@ test_a_device_that_is_open_cannot_be_deleted_but_can_be_updated(void) {
   TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", NULL, NULL));
 }
 
+// ---- Ending a task inside a call
+// ---------------------------------------------------
+
+// A task that ends inside a driver function never returns to the call, and the
+// application cannot repair the descriptor it left in OPENING, CLOSING or
+// RETIRED (tk_cls_dev() is E_ID for it): the kernel frees it. The driver
+// functions here block on s_block_sem, and HOST_EXPECT_WAIT abandons the call
+// there as a switch would.
+static ID s_block_sem;
+
+static ER blocking_open_function(ID devid, UINT omode, void *exinf) {
+  (void)devid;
+  (void)omode;
+  (void)exinf;
+  tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  return E_OK;
+}
+
+static ER blocking_close_function(ID devid, UINT option, void *exinf) {
+  (void)devid;
+  (void)option;
+  (void)exinf;
+  tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  return E_OK;
+}
+
+static ER blocking_exec_function(T_DEVREQ *devreq, TMO tmout, void *exinf) {
+  (void)devreq;
+  (void)tmout;
+  (void)exinf;
+  tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  return E_OK;
+}
+
+// Registers hda with the user's driver functions, and creates s_block_sem.
+static void use_blocking_driver(FP openfn, FP closefn, FP execfn) {
+  s_block_sem = tk_cre_sem(
+      &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_block_sem);
+  T_DDEV ddev = driver(3, 0);
+  ddev.openfn = openfn;
+  ddev.closefn = closefn;
+  ddev.execfn = execfn;
+  TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", &ddev, NULL));
+}
+
+// Nothing of the ended task is left: no descriptor, no request, no semaphore,
+// and the device can be opened CFN_MAX_OPNDEV times and then deleted.
+static void assert_nothing_is_left(UINT semaphores) {
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, open_count(), "a descriptor was kept");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, request_count(), "a request was kept");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(semaphores, free_semaphores(),
+                                 "the semaphore of the descriptor was kept");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
+  redefine(0);
+  ID dd[CFN_MAX_OPNDEV];
+  for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
+    dd[i] = open_ok("hda", TD_READ);
+  }
+  for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd[i], 0));
+  }
+  TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", NULL, NULL));
+  host_check_kernel_state();
+}
+
+// The opener can end between two driver calls too, where its quasi-task count
+// is 0 (qtskcnt_cleared stands for that), so the cleanup cannot rely on it.
+static void ends_in_the_open_function(BOOL qtskcnt_cleared) {
+  start();
+  const ID user = current->tskid;
+  use_blocking_driver((FP)blocking_open_function, (FP)close_function,
+                      (FP)exec_function);
+  const UINT semaphores = free_semaphores();
+  const ID opener = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(opener);
+  HOST_EXPECT_WAIT(tk_opn_dev((const UB *)"hda", TD_UPDATE));
+  host_set_current(user);
+  TEST_ASSERT_EQUAL_UINT(1, open_count());
+  if (qtskcnt_cleared) {
+    host_tcb(opener)->qtskcnt = 0;
+  }
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(opener));
+  assert_nothing_is_left(semaphores);
+}
+
+static void
+test_a_task_that_ends_in_the_open_function_leaves_no_descriptor(void) {
+  ends_in_the_open_function(FALSE);
+}
+
+static void
+test_an_opener_that_ends_outside_a_driver_function_leaves_no_descriptor(void) {
+  ends_in_the_open_function(TRUE);
+}
+
+static void
+test_a_task_that_ends_in_the_close_function_leaves_no_descriptor(void) {
+  start();
+  const ID user = current->tskid;
+  use_blocking_driver((FP)open_function, (FP)blocking_close_function,
+                      (FP)exec_function);
+  const UINT semaphores = free_semaphores();
+  const ID dd = open_ok("hda", TD_UPDATE);
+  const ID closer = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(closer);
+  HOST_EXPECT_WAIT(tk_cls_dev(dd, 0));
+  host_set_current(user);
+  TEST_ASSERT_EQUAL_UINT(1, open_count());
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(closer));
+  assert_nothing_is_left(semaphores);
+}
+
+// A task in a driver function of the descriptor still uses it, so the
+// descriptor goes when that call has returned (here: its task ends too).
+static void
+test_a_task_that_ends_in_the_abort_wait_of_a_close_leaves_no_descriptor(void) {
+  start();
+  const ID user = current->tskid;
+  use_blocking_driver((FP)open_function, (FP)close_function,
+                      (FP)blocking_exec_function);
+  const UINT semaphores = free_semaphores();
+  const ID dd = open_ok("hda", TD_UPDATE);
+  const ID starter = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(starter);
+  HOST_EXPECT_WAIT(tk_rea_dev(dd, 0, &s_exinf, 1, TMO_FEVR));
+  const ID closer = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(closer);
+  HOST_EXPECT_WAIT(tk_cls_dev(dd, 0));
+  host_set_current(user);
+  TEST_ASSERT_EQUAL_INT(1, m.aborts);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(closer));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, open_count(),
+                                 "freed under a task in a driver function");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(starter));
+  assert_nothing_is_left(semaphores);
+}
+
+// ---- A device name is at most L_DEVNM characters
+// ----------------------------------
+
+static void
+test_a_name_longer_than_l_devnm_is_e_noexs_though_its_parts_fit(void) {
+  start();
+  const T_DDEV ten_units = driver(10, 0);
+  TEST_ASSERT_GREATER_THAN(
+      0, tk_def_dev((const UB *)"abcdefg", &ten_units, NULL)); // 7 letters
+  TEST_ASSERT_GREATER_THAN(
+      0, tk_def_dev((const UB *)"abcde", &ten_units, NULL)); // 5 letters
+  static const char *const too_long[] = {"abcdefg00", "abcdefg000",
+                                         "abcdefg09"};
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  for (UINT i = 0; i < sizeof too_long / sizeof too_long[0]; ++i) {
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        E_NOEXS, tk_opn_dev((const UB *)too_long[i], TD_UPDATE), too_long[i]);
+  }
+  host_assert_unchanged(&before, "a name longer than L_DEVNM");
+  // Eight characters, and leading zeros that fit, name units.
+  const ID last_fit = open_ok("abcdefg9", TD_UPDATE);
+  const ID zeros = open_ok("abcde003", TD_UPDATE);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(last_fit, 0));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(zeros, 0));
+}
+
 // ---- Starting a request
 // ----------------------------------------------------------
 
@@ -1637,6 +1803,13 @@ void run_deviceio_tests(void) {
       test_the_close_function_error_is_returned_and_the_descriptor_is_freed);
   RUN_TEST(test_a_descriptor_that_is_out_of_range_or_not_open_is_e_id);
   RUN_TEST(test_a_device_that_is_open_cannot_be_deleted_but_can_be_updated);
+  RUN_TEST(test_a_task_that_ends_in_the_open_function_leaves_no_descriptor);
+  RUN_TEST(
+      test_an_opener_that_ends_outside_a_driver_function_leaves_no_descriptor);
+  RUN_TEST(test_a_task_that_ends_in_the_close_function_leaves_no_descriptor);
+  RUN_TEST(
+      test_a_task_that_ends_in_the_abort_wait_of_a_close_leaves_no_descriptor);
+  RUN_TEST(test_a_name_longer_than_l_devnm_is_e_noexs_though_its_parts_fit);
   RUN_TEST(test_a_read_hands_the_driver_a_packet_with_the_call_parameters);
   RUN_TEST(
       test_a_driver_that_counts_in_microseconds_gets_the_time_limit_in_microseconds);
