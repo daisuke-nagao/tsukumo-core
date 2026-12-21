@@ -340,9 +340,9 @@ then waiting and suspended. When a task with interrupts disabled calls
 `tk_sta_alm` with an `almtim` of 0, the alarm handler runs at once and may
 suspend that task, which then goes on running, suspended, until it enables
 interrupts, where the switch is made; the specification leaves calls made with
-interrupts disabled to the implementation. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
-`E_CTX` in a handler and change nothing, as the specification marks the
-task-independent portion × for them.
+interrupts disabled to the implementation. `tk_can_wup`, `tk_rsm_tsk` and
+`tk_frsm_tsk` return `E_CTX` in a handler and change nothing, as the
+specification marks the task-independent portion × for them.
 
 The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk`), whether the task exists
@@ -1762,8 +1762,9 @@ those calls only.
   would overflow it (`E_QOVR`) changes nothing, and the real waiters would sleep
   for good. A task that ends after a release woke it leaves no token, because the
   release hands its tokens to the tasks that wait in the semaphore. A task that
-  counted itself and has not yet begun to wait leaves one token, a spare wake-up
-  that costs a later waiter one more look at the lock, and no more.
+  counted itself and ends before it begins to wait leaves one token for each
+  release that came in between; each is a spare wake-up that costs a later
+  waiter one more look at the lock, and no more.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
@@ -1967,10 +1968,14 @@ or a microsecond time limit are not provided yet.
   marked, also those whose abort function it had not called yet: a request
   that is done on an open descriptor is freed, and the `tk_cls_dev()` that
   counted the call stops waiting for it. The requests that stay count as not
-  aborted, because the call that was running was cut short and its effect is
-  unknown: a later `tk_cls_dev()` or task exception calls the abort function
-  again for a task that is still in the driver. The abort flag of the packet
-  stays set.
+  aborted: the call that was running was cut short and its effect is unknown,
+  and for the requests whose abort function the task had not called yet, the
+  next call is the first. A task exception, a later `tk_cls_dev()` and a
+  `tk_cls_dev()` that is already waiting call the abort function for a task
+  that is still in the driver; the waiting one is woken when the task ends and
+  scans the calls again, so it returns once those calls have returned. The
+  abort flag of the packet stays as the ended task left it (set for a single
+  request; for a wait for several requests it was never set).
   Termination detaches a task from its active requests before its ID can be
   reused. It cannot unwind driver code: the driver sees a function that never
   returns, and the kernel never calls the open or close function for the ended
@@ -1997,7 +2002,7 @@ in the abort wait of a close or in the wait function of a close (the packet
 that the driver holds is never handed out again), a task that ends in the
 abort function that a task exception called (the request can be waited for, the
 close completes, and the abort function is called again for a task still in the
-driver), a name longer than
+driver; a close that was already waiting is woken), a name longer than
 `L_DEVNM`, the calls on a
 descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
@@ -2005,7 +2010,9 @@ checks, between real tasks, a wait that a completion ends, the abort of a task
 in the wait function, in a wait for any request and in the start function and
 that `tk_cls_dev()` waits until it has left (also with two tasks of which one
 leaves during the abort, after a `tk_rel_wai()` on the closing task, and for a
-driver without an abort function), the requests that nobody waited for or that
+driver without an abort function, or when the task that aborted the target's call
+ends in the abort function: the close calls the abort function itself), the
+requests that nobody waited for or that
 the driver completes or accepts during the close, a code raised in a driver
 function or for the closing task, a handler that ends the task, a task that
 ends in the open function, in the close function or in the abort wait of a

@@ -1033,6 +1033,33 @@ test_a_waiting_close_goes_on_when_the_task_that_aborted_a_request_ends_in_the_ab
   host_check_kernel_state();
 }
 
+// A close that began while the raiser was in the abort function skipped the
+// target's calls: the raiser had marked them as aborted. When the raiser ends,
+// the calls count as not aborted again, so the close must wake up and deliver
+// the abort itself. The target stays in the driver, and the wake of the close
+// is all the PC can show; the QEMU suite checks what the close then does.
+static void
+test_a_waiting_close_is_woken_when_the_task_that_aborted_the_target_calls_ends_in_the_abort_function(
+    void) {
+  a_raiser_blocks_in_the_abort_function();
+  const ID user = current->tskid;
+  const ID closer = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(closer);
+  HOST_EXPECT_WAIT(tk_cls_dev(s_aborted_dd, 0));
+  host_set_current(user);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(1, m.aborts,
+                                "the close aborted what the raiser had");
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(closer)->tskstat);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(s_raiser));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(
+      TTS_RDY, host_tcb(closer)->tskstat,
+      "the close sleeps although the target's calls need an abort");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(closer));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(s_target));
+  host_check_kernel_state();
+}
+
 // The abort function of the raiser was cut short by its end, and the one it had
 // still to call never ran: the target is still in the driver (the test does not
 // undo that), so the abort of both calls must be possible again. A driver whose
@@ -2079,6 +2106,8 @@ void run_deviceio_tests(void) {
       test_a_finished_request_is_freed_when_the_task_that_aborted_it_ends_in_the_abort_function);
   RUN_TEST(
       test_a_waiting_close_goes_on_when_the_task_that_aborted_a_request_ends_in_the_abort_function);
+  RUN_TEST(
+      test_a_waiting_close_is_woken_when_the_task_that_aborted_the_target_calls_ends_in_the_abort_function);
   RUN_TEST(
       test_a_close_calls_the_abort_function_for_every_call_that_the_ended_raiser_had_marked);
   RUN_TEST(

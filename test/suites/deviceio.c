@@ -857,6 +857,110 @@ a_handler_that_ends_the_task_after_a_start_leaves_nothing_behind(void) {
   teardown();
 }
 
+// ---- A close that began while another task was aborting
+// -----------------------------------
+
+// The abort function of the task that raises the task exception never returns,
+// as when the driver waits for the hardware there: the task is ended instead.
+// The calls of the target that it had marked are then not aborted, and the
+// close that skipped them must abort them itself.
+static volatile ID s_raiser;
+static volatile ID s_target;
+static volatile ER s_close_result_of_closer;
+
+static ER raiser_blocks_in_the_abort(ID tskid, T_DEVREQ *devreq, INT nreq,
+                                     void *exinf) {
+  if (tk_get_tid() != s_raiser) {
+    return qda_abort(tskid, devreq, nreq, exinf);
+  }
+  s_abort_calls = s_abort_calls + 1;
+  tk_wai_sem(s_hold, 1, TMO_FEVR);
+  return E_OK;
+}
+
+static void raiser_of_the_target(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  tk_ras_tex(s_target, 2);
+}
+
+static void closer_of_the_descriptor(void *arg) {
+  (void)arg;
+  s_close_result_of_closer = tk_cls_dev(s_dd, 0);
+  test_checkpoint();
+}
+
+static _Alignas(16) UW s_raiser_stack[TEST_STACK_WORDS];
+
+static void
+a_close_aborts_the_target_when_the_raiser_ends_in_the_abort(BOOL wait_any) {
+  setup();
+  redefine_driver(NULL, (FP)raiser_blocks_in_the_abort);
+  s_hold = tk_cre_sem(
+      &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_hold);
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  s_req = tk_rea_dev(s_dd, 0, s_buffer, 8, TMO_FEVR);
+  TEST_ASSERT_GREATER_THAN(0, s_req);
+  TEST_ASSERT_GREATER_THAN(0, tk_wri_dev(s_dd, 1, s_buffer, 8, TMO_FEVR));
+  s_wait_any = wait_any;
+  s_log_count = 0;
+  s_close_result_of_closer = E_SYS;
+  s_target = tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                                  .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
+                                  .task = (FP)handler_child,
+                                  .itskpri = LATE_PRIORITY,
+                                  .stksz = sizeof(s_stack),
+                                  .bufptr = s_stack});
+  TEST_ASSERT_GREATER_THAN(0, s_target);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(s_target, 0));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(s_target) == TTS_WAI, 1000));
+  s_raiser = tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                                  .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
+                                  .task = (FP)raiser_of_the_target,
+                                  .itskpri = CHILD_PRIORITY,
+                                  .stksz = sizeof(s_raiser_stack),
+                                  .bufptr = s_raiser_stack});
+  TEST_ASSERT_GREATER_THAN(0, s_raiser);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(s_raiser, 0));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(s_raiser));
+  TEST_ASSERT_EQUAL_UINT(1, s_abort_calls);
+
+  const ID closer = test_spawn(closer_of_the_descriptor, CHILD_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(closer));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, s_abort_calls,
+                                 "the close aborted what the raiser had");
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(s_raiser));
+  TEST_ASSERT_TRUE_MESSAGE(
+      TEST_WAIT_UNTIL(s_close_result_of_closer != E_SYS, 1000),
+      "the close waits for a call that nobody aborts");
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL_INT(E_OK, s_close_result_of_closer);
+  TEST_ASSERT_EQUAL_UINT(2, s_abort_calls);
+  TEST_ASSERT_EQUAL_INT(s_target, s_abort_tskid);
+  TEST_ASSERT_EQUAL_INT(wait_any ? 2 : 1, s_abort_nreq);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(s_target) == TTS_DMT, 1000));
+  TEST_ASSERT_EQUAL_INT(E_ABORT, s_child_result);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(s_target));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(s_raiser));
+  s_wait_any = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_hold));
+  teardown();
+}
+
+static void
+a_close_aborts_a_task_in_a_wait_for_one_when_the_raiser_ends_in_the_abort(
+    void) {
+  a_close_aborts_the_target_when_the_raiser_ends_in_the_abort(FALSE);
+}
+
+static void
+a_close_aborts_a_task_in_a_wait_for_any_when_the_raiser_ends_in_the_abort(
+    void) {
+  a_close_aborts_the_target_when_the_raiser_ends_in_the_abort(TRUE);
+}
+
 // ---- tk_sus_dev()
 // -------------------------------------------------------------
 
@@ -1134,6 +1238,10 @@ static const test_case_t s_cases[] = {
     CASE(a_code_raised_in_the_wait_function_runs_after_the_function_returns),
     CASE(a_handler_that_ends_the_task_after_a_wait_leaves_nothing_behind),
     CASE(a_handler_that_ends_the_task_after_a_start_leaves_nothing_behind),
+    CASE(
+        a_close_aborts_a_task_in_a_wait_for_one_when_the_raiser_ends_in_the_abort),
+    CASE(
+        a_close_aborts_a_task_in_a_wait_for_any_when_the_raiser_ends_in_the_abort),
     CASE(a_task_that_ends_in_the_open_function_leaves_nothing_behind),
     CASE(a_task_that_ends_in_the_close_function_leaves_nothing_behind),
     CASE(a_close_whose_task_ended_is_freed_when_the_last_driver_call_returns),
