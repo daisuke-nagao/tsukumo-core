@@ -454,6 +454,19 @@ test_tk_del_flg_releases_every_waiter_with_e_dlt_and_no_other(void) {
   host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
   TEST_ASSERT_EQUAL(E_DLT, host_tcb(timed)->wupcause);
   host_check_kernel_state();
+
+  // A deleted control block goes to the tail of the free list: create flags
+  // until the same one returns. The time limit of the deleted wait passes
+  // again, and the control block still works.
+  ID again = 0;
+  while (again != flgid) {
+    again = create_flag(TA_TFIFO | TA_WMUL, 0x4);
+  }
+  host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+  TEST_ASSERT_EQUAL(E_DLT, host_tcb(timed)->wupcause);
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_flgcbs[again - 1].wait_queue));
+  TEST_ASSERT_EQUAL_HEX32(0x4, read_pattern(again));
+  host_check_kernel_state();
 }
 
 // Every call that names the flag then finds none, and all the flags the kernel

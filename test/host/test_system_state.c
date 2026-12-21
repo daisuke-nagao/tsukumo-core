@@ -108,7 +108,9 @@ test_tk_get_tid_returns_running_task_in_every_context_and_changes_nothing(
 // has that value, so a field that the call leaves alone fails its check.
 enum { POISON = 0xA5 };
 
-static void test_tk_ref_ver_reports_spec_version_3_00_and_zero_elsewhere(void) {
+static void
+test_tk_ref_ver_reports_spec_version_3_00_configured_ids_and_zero_elsewhere(
+    void) {
   T_RVER ver;
   memset(&ver, POISON, sizeof ver);
 
@@ -116,8 +118,10 @@ static void test_tk_ref_ver_reports_spec_version_3_00_and_zero_elsewhere(void) {
 
   TEST_ASSERT_EQUAL_INT(E_OK, ercd);
   TEST_ASSERT_EQUAL_HEX16(0x6300, ver.spver); // MAGIC 6 (uT-Kernel), Ver 3.00
-  TEST_ASSERT_EQUAL_HEX16(0, ver.maker);
-  TEST_ASSERT_EQUAL_HEX16(0, ver.prid);
+  // The values that test/host/CMakeLists.txt gives TKM_VER_MAKER and
+  // TKM_VER_PRID, written out so that a kernel that ignores them fails.
+  TEST_ASSERT_EQUAL_HEX16(0x1234, ver.maker);
+  TEST_ASSERT_EQUAL_HEX16(0x5678, ver.prid);
   TEST_ASSERT_EQUAL_HEX16(0, ver.prver);
   TEST_ASSERT_EACH_EQUAL_HEX16(0, ver.prno, HOST_COUNT(ver.prno));
 }
@@ -724,7 +728,8 @@ void run_system_state_tests(void) {
   RUN_TEST(test_tk_get_tid_returns_zero_before_first_task);
   RUN_TEST(
       test_tk_get_tid_returns_running_task_in_every_context_and_changes_nothing);
-  RUN_TEST(test_tk_ref_ver_reports_spec_version_3_00_and_zero_elsewhere);
+  RUN_TEST(
+      test_tk_ref_ver_reports_spec_version_3_00_configured_ids_and_zero_elsewhere);
   RUN_TEST(test_tk_ref_ver_returns_version_in_task_and_refuses_isr_with_e_ctx);
   RUN_TEST(
       test_tk_ref_ver_refuses_null_packet_with_e_par_before_checking_context);
