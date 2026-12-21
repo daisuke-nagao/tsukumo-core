@@ -262,6 +262,34 @@ extern ER tk_ref_ver(T_RVER *pk_rver);
 extern INT tk_get_cfn(CONST UB *name, W *val, INT max);
 extern INT tk_get_cfs(CONST UB *name, UB *buf, INT max);
 
+// The fast lock and the fast multi-lock: exclusion for tasks that rarely wait
+// (see docs/kernel/behavior.md#fast-locks). The caller owns the control blocks
+// and must not touch their members.
+typedef struct FastLock {
+  INT cnt;
+  ID id;
+  CONST UB *name;
+} FastLock;
+
+typedef struct FastMLock {
+  UINT flg;
+  INT wai;
+  ID id;
+  CONST UB *name;
+} FastMLock;
+
+extern ER CreateLock(FastLock *lock, CONST UB *name);
+extern void DeleteLock(FastLock *lock);
+extern void Lock(FastLock *lock);
+extern void Unlock(FastLock *lock);
+
+extern ER CreateMLock(FastMLock *lock, CONST UB *name);
+extern ER DeleteMLock(FastMLock *lock);
+extern ER MLock(FastMLock *lock, INT no);
+extern ER MLockTmo(FastMLock *lock, INT no, TMO tmout);
+extern ER MLockTmo_u(FastMLock *lock, INT no, TMO_U tmout_u);
+extern ER MUnlock(FastMLock *lock, INT no);
+
 // sysstat of tk_ref_sys. The kernel reports TSS_QTSK only for the event
 // function of tk_evt_ssy(), the one quasi-task part it has.
 #define TSS_TSK 0  /* A task part is running */

@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-135 provided APIs against the official
+145 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 26 | 75 |
-| Total | 135 | 236 |
+| μT-Kernel/SM | 36 | 75 |
+| Total | 145 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -216,11 +216,11 @@ when reserved-attribute checking is enabled.
 * [x] `ClearInt` - Clear interrupt occurrence
 * [ ] `closefn` - Close function
 * [x] `ControlCache` - Control cache
-* [ ] `CreateLock` - Create fast lock
-* [ ] `CreateMLock` - Create fast multi-lock
+* [x] `CreateLock` - Create fast lock
+* [x] `CreateMLock` - Create fast multi-lock
 * [ ] `DefinePhysicalTimerHandler` - Define physical timer handler
-* [ ] `DeleteLock` - Delete fast lock
-* [ ] `DeleteMLock` - Delete fast multi-lock
+* [x] `DeleteLock` - Delete fast lock
+* [x] `DeleteMLock` - Delete fast multi-lock
 * [x] `DI` - Disable external interrupt
 * [x] `DisableInt` - Disable interrupt
 * [x] `EI` - Enable external interrupt
@@ -241,12 +241,12 @@ when reserved-attribute checking is enabled.
 * [ ] `Kfree` - Free memory
 * [ ] `Kmalloc` - Allocate memory
 * [ ] `Krealloc` - Reallocate memory
-* [ ] `Lock` - Lock fast lock
+* [x] `Lock` - Lock fast lock
 * [x] `low_pow` - Transition system to low power mode
-* [ ] `MLock` - Lock fast multi-lock
-* [ ] `MLockTmo` - Lock fast multi-lock (with timeout)
-* [ ] `MLockTmo_u` - Lock fast multi-lock (with timeout, microsecond unit)
-* [ ] `MUnlock` - Unlock fast multi-lock
+* [x] `MLock` - Lock fast multi-lock
+* [x] `MLockTmo` - Lock fast multi-lock (with timeout)
+* [x] `MLockTmo_u` - Lock fast multi-lock (with timeout, microsecond unit)
+* [x] `MUnlock` - Unlock fast multi-lock
 * [x] `off_pow` - Transition system to suspend state
 * [ ] `openfn` - Open function
 * [x] `out_b` - Write I/O port (byte)
@@ -282,7 +282,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_wai_dev_u` - Wait for device request completion (microsecond unit)
 * [ ] `tk_wri_dev` - Start writing device
 * [ ] `tk_wri_dev_du` - Start writing device (64-bit microsecond unit)
-* [ ] `Unlock` - Unlock fast lock
+* [x] `Unlock` - Unlock fast lock
 * [ ] `waitfn` - Wait for completion function
 * [x] `WaitNsec` - Micro wait (nanoseconds)
 * [x] `WaitUsec` - Micro wait (microseconds)

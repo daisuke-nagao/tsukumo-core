@@ -1569,6 +1569,79 @@ four times, 4 three times), so `test/host/test_sysconf_limits.c` builds
 QEMU suite checks the values on the target, the tick and a call in an alarm
 handler.
 
+## Fast locks
+
+A fast lock excludes tasks that rarely wait. `CreateLock()` and `CreateMLock()`
+take a semaphore or an event flag of the system, so the limits `CFN_MAX_SEMID`
+and `CFN_MAX_FLGID` bound the locks, and a full table is `E_LIMIT`. The caller
+owns the control block (`FastLock` or `FastMLock`) and must not touch its
+members. A lock is free after it is created. The kernel links the calls only
+when a program uses them. Both kinds of lock have `TA_NODISWAI`: a task that
+banned waits with `tk_dis_wai()` still waits for a lock. Deleting and creating
+a lock again starts a new lifetime even if the semaphore or event flag ID is
+reused. A released waiter from the old lifetime cannot join the new queue or
+change its waiter count.
+
+- `Lock()` adds 1 to a count and enters the kernel only if the lock was held.
+  It then waits on the semaphore, with no time limit and in the order of task
+  priority. `Unlock()` signals the semaphore if a task waits, so the task that
+  was woken has the lock. Any task may call `Unlock()`.
+- `Lock()` has no error return. A wait that ends without the lock
+  (`tk_rel_wai()`, `DeleteLock()`, `tk_ter_tsk()`) takes the task's 1 off the
+  count as the wait ends. A task that `tk_rel_wai()` released adds it again
+  and waits again when it runs, or takes the lock at once if the holder gave
+  it back meanwhile; if the lock was deleted meanwhile, it returns without the
+  lock and leaves the control block alone. A task that `DeleteLock()` released
+  returns without the lock. If the task cannot wait because dispatch or
+  interrupts are disabled, or the lock is deleted already, `Lock()` returns
+  without the lock, and its count stays in the control block. A `Lock()` that
+  finds the lock free calls no wait and works in every context.
+- A multi-lock has one lock for each bit of `UINT`, the numbers 0 to 31. The
+  numbers are independent, and the tasks that wait for one number queue in the
+  order of task priority. `MLock()` returns `E_OK` when it holds the number.
+  `MLockTmo()` and `MLockTmo_u()` return `E_TMOUT` no earlier than the time
+  limit; the limit is in ms or in µs, and `TMO_POL` does not wait.
+- `MUnlock()` gives the number to the task at the head of the queue for it:
+  that task holds the number from then on, before it runs, so a task that locks
+  the number next waits for it, as it does for a fast lock. A timed wait that
+  has the number handed over returns `E_OK`, and the time limit never restarts.
+  `MUnlock()` frees the number only if no task waits in a multi-lock call of
+  that lock; the count of those tasks goes up as a wait begins and down as it
+  ends, however it ends. Otherwise `MUnlock()` keeps the number held for a task
+  that waits for it or, if none does (the tasks wait for other numbers), for
+  the next task that finds it held.
+- `DeleteMLock()` releases the waiting tasks with `E_DLT`, and `tk_rel_wai()`
+  releases one with `E_RLWAI`; a wait that fails leaves the number with its
+  holder. A task that `DeleteMLock()` released leaves the control block alone,
+  so the block can be created again at once, and so does a task whose wait
+  ended before the delete. A wait in the task-independent portion, or in a task
+  that cannot wait (dispatch or interrupts disabled), gets the `E_CTX` of the
+  event flag wait, even for a number that `MUnlock()` kept for a waiter. Such a
+  call takes a number that nobody holds and that `MUnlock()` freed.
+- `tk_ter_tsk()` on a task in `Lock()` or a multi-lock call that does not hold
+  the lock leaves no count behind, whether the task waits, is suspended as
+  well, or is ready after `tk_rel_wai()` or a time limit ended its wait and has
+  not run yet: the kernel took the count back as the wait ended. A count left
+  behind would keep the lock on the slow path, where a `Lock()` that cannot
+  wait (dispatch disabled) returns without the lock and a multi-lock number
+  stays held for a token that nobody takes. The count is bookkeeping of the
+  kernel, not a resource that the task took. A task that `Unlock()` or
+  `MUnlock()` served holds the lock or the number, though it has not run, and
+  keeps it like any resource of a terminated task.
+- The multi-lock calls return `E_PAR` for a NULL lock, a lock that is not
+  created or is deleted, a number outside 0 to 31 and a time limit below
+  `TMO_FEVR`. `MUnlock()` returns it for the first three, though the
+  specification lists only `E_OK` for it. `Lock()`, `Unlock()` and
+  `DeleteLock()` check nothing.
+
+Tests: `test/host/test_fastlock.c` checks the calls that do not wait, every
+refusal, the state and the end cause of a waiting task, the order of the
+waiters, the context rules, the ban of waits, the use of the semaphores and
+event flags of the system and the counts that `tk_ter_tsk()` leaves. The
+`fastlock` QEMU suite checks contest, hand-over
+of a lock and of a number, the time limit, the end of a wait and a lock that is
+created again, with real tasks.
+
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and

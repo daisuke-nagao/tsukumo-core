@@ -108,6 +108,8 @@ if(CMAKE_CROSSCOMPILING)
     kernel/power.c
     kernel/low_pow.c
     kernel/sysconf.c
+    kernel/fastlock.c
+    kernel/fastmlock.c
     kernel/intctl.c
     kernel/panic.c)
 

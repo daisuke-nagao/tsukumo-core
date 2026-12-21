@@ -107,6 +107,7 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
     // Remove the TKMC_NOEXS_MASK to mark the semaphore as allocated.
     new_semid = new_semcb->semid & ~TKMC_NOEXS_MASK;
     new_semcb->semid = new_semid;
+    ++new_semcb->generation;
 
     // Initialize semaphore control block with parameters provided.
     new_semcb->exinf = pk_csem->exinf;
@@ -122,21 +123,24 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
   return new_semid;
 }
 
-static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
-  // Validate parameters: semid must be within valid range, cnt positive,
-  // timeout valid.
-  if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
-    return E_ID;
-  }
-  if (cnt <= 0 || tmout < TMO_FEVR) {
-    return E_PAR;
-  }
-
-  // Retrieve semaphore control block corresponding to semid.
-  SEMCB *semcb = &tkmc_semcbs[semid - 1];
-
+// FastLock passes its saved status to keep the generation check and wait
+// atomic, and itself, so that the end of the wait takes back its count. Public
+// calls validate their arguments before disabling interrupts.
+static ER wai_sem_ticks(ID semid, INT cnt, D tmout, const UINT *saved,
+                        FastLock *fastlock) {
   UINT intsts = 0;
-  DI(intsts);
+  if (saved != NULL) {
+    intsts = *saved;
+  } else {
+    if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
+      return E_ID;
+    }
+    if (cnt <= 0 || tmout < TMO_FEVR) {
+      return E_PAR;
+    }
+    DI(intsts);
+  }
+  SEMCB *const semcb = &tkmc_semcbs[semid - 1];
   if (!tkmc_can_block(intsts)) {
     EI(intsts);
     return E_CTX;
@@ -184,13 +188,14 @@ static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
   // Configure the waiting parameters for the task.
   tcb->winfo.semaphore.semcnt = cnt;
   tcb->winfo.semaphore.semcb = semcb;
+  tcb->winfo.semaphore.fastlock = fastlock;
 
   // Reset the task's wait queue link for safety.
   tkmc_init_list_head(&tcb->winfo.wait_queue); // safety
 
   tkmc_insert_waiter(&semcb->wait_queue, tcb, (semcb->sematr & TA_TPRI) != 0);
 
-  tkmc_start_wait(tmout, TTW_SEM, semid, semcb->sematr);
+  tkmc_start_wait(tmout, TTW_SEM, semcb->semid, semcb->sematr);
 
   EI(intsts);
 
@@ -200,6 +205,28 @@ static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
   EI(intsts);
 
   return ercd;
+}
+
+void tkmc_wait_lock(FastLock *lock, UINT intsts) {
+  const ID semid = lock->id;
+  if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
+    EI(intsts);
+    return;
+  }
+  SEMCB *const cb = &tkmc_semcbs[semid - 1];
+  const UD generation = cb->generation;
+  // The end of a released wait took the count of the task back; the retry adds
+  // it again, and finds the lock free if the holder gave it back meanwhile. A
+  // lock deleted meanwhile has id 0 or the ID of a new lock in the same control
+  // block, and a new lock that got the same ID has a new generation: the count
+  // then belongs to another lock, and the retry must not touch it.
+  while (wai_sem_ticks(semid, 1, TMO_FEVR, &intsts, lock) == E_RLWAI) {
+    DI(intsts);
+    if (cb->generation != generation || lock->id != semid || ++lock->cnt <= 0) {
+      EI(intsts);
+      return;
+    }
+  }
 }
 
 /**
@@ -235,7 +262,7 @@ static ER wai_sem_ticks(ID semid, INT cnt, D tmout) {
  * changed. A wait that tk_dis_wai() ends returns E_DISWAI too.
  */
 ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
-  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks(tmout));
+  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks(tmout), NULL, NULL);
 }
 
 /**
@@ -434,5 +461,5 @@ ER tk_ref_sem(ID semid, T_RSEM *pk_rsem) {
 /** @brief tk_wai_sem() with a time limit in microseconds; see
  * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_wai_sem_u(ID semid, INT cnt, TMO_U tmout_u) {
-  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks_u(tmout_u));
+  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks_u(tmout_u), NULL, NULL);
 }

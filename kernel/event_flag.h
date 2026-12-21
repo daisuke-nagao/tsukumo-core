@@ -25,6 +25,9 @@ typedef struct FLGCB {
 
 extern void tkmc_init_flgcb(void);
 
+// Enter with interrupts disabled. Restores the state saved by the caller.
+extern ER tkmc_wait_mlock(FastMLock *lock, UINT mask, D ticks, UINT intsts);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

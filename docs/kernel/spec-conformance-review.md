@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 135 APIs that tsukumo-core implements with the official
+This review compares the 145 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 135 entries checked in [API support status](API_Support_Status.md)
+- The 145 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 135 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 145 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender, the task
   exception calls have one for where a handler starts, and the subsystem calls
   have one for the functions that the kernel never calls. The microsecond wait
@@ -307,6 +307,20 @@ never calls them, and `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are false
 The `E_CTX` and the choices of these calls are listed under
 [defined choices](#defined-choices).
 
+### Fast locks
+
+The reference is the
+[utility function chapter](https://tron-forum.github.io/mtk3_spec_jp/utility_functions.html).
+The calls are library functions with no service profile entry.
+
+| Entry | Assessment | Source and checked evidence |
+| --- | --- | --- |
+| `CreateLock`, `DeleteLock`, `Lock`, `Unlock` | Checked / Defined choice | `kernel/fastlock.c`, `include/tk/tkernel.h`, `test/host/test_fastlock.c`, `fastlock`. A count and a binary semaphore of the system: a `Lock` that finds the lock free enters no kernel call, and one that finds it held waits on the semaphore in the order of task priority. `Unlock` hands the lock to the first waiter, also to one that has not run yet. A lock takes one semaphore, so a full semaphore table is `E_LIMIT`. The calls check nothing, as the specification says. `Lock` retries after a forced release. It returns without the lock if the lock is deleted or the task cannot wait. The semaphore has `TA_NODISWAI`, so `tk_dis_wai` neither refuses nor ends the wait. |
+| `CreateMLock`, `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u`, `MUnlock` | Checked / Defined choice | `kernel/fastmlock.c`, `include/tk/tkernel.h`, `test/host/test_fastlock.c`, `fastlock`. A word of held bits, a count of waiting tasks and an event flag of the system. The numbers are independent and each has its own queue by task priority. `MUnlock` gives the number to the head of that queue before the waiter runs, so no task that runs first can take it, and a waiter cannot starve. The event flag has `TA_NODISWAI`. `E_TMOUT` comes no earlier than the time limit, in ms and in µs; `E_DLT` and `E_RLWAI` end a wait. `E_PAR` for a NULL lock, a lock that is not created or is deleted, a number outside 0 to 31 and a time limit below `TMO_FEVR`. |
+
+The choices of these calls are listed under
+[defined choices](#defined-choices).
+
 ### Interrupts and I/O
 
 The references are the
@@ -474,6 +488,8 @@ the review found the kernel's choice permitted.
 | `SetCtrlIntLevel`, `GetCtrlIntLevel` | The specification leaves the range of the level, the value of `INTLEVEL_DI` and the order of the levels to the implementation. Here the level runs from `INTLEVEL_EI` (1) to `INTLEVEL_DI` (the highest PLIC priority of the board plus 1), a higher level lets fewer sources through, and a level outside that range is cut to the nearest one, because the PLIC takes no threshold above its highest priority. A handler runs with the threshold at the priority of its source, so `GetCtrlIntLevel` in a handler is that priority plus 1 (or the level in force at the trap if that is higher), and the kernel puts back the threshold it found when the handler returns, so a level set in a handler ends then. A handler cannot lower the level below the priority of its own source, which keeps the nesting within the 7 priorities that the interrupt stack is sized for. | [Interrupt management chapter (SM)](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html) |
 | `tk_set_pow`, `low_pow`, `off_pow` | The kernel has no dispatcher that runs when no task is ready, so the idle task calls `low_pow` where the specification has the dispatcher call it. The specification marks the task-independent portion as unavailable for `tk_set_pow` but lists no error code, so the kernel returns `E_CTX` there and before the first task starts, after the `E_PAR` check. The specification asks for at least 255 pending `TPW_DISLOWPOW` requests; the kernel counts up to 65535 and returns `E_QOVR` after that. `TPW_DOSUSPEND` does not stop the system time: the ticks that fall due while `off_pow` runs are counted when the timer interrupt is taken again, in a loop with interrupts disabled whose length grows with the time suspended. The default `low_pow` and `off_pow` execute `wfi`. | [Power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html), [system management chapter](https://tron-forum.github.io/mtk3_spec_jp/system_management_functions.html) |
 | `tk_get_cfn`, `tk_get_cfs` | The kernel defines the names that apply to it. `TSysStkSz`, `TSVCLimit` and the device names are not defined: a task brings its own stack (`TA_USERBUF` is required), there are no protection levels and there is no device management. The specification leaves a call with the other kind of data undefined; the kernel returns `E_NOEXS`, as for a name that is not defined. A negative `max` or a NULL array stores nothing, as a `max` of 0 does, and the count or the length is still returned. The specification marks the task-independent portion as unavailable without an error code; the data is constant, so both calls work there and in every other context. `TTimPeriod` has one value, the tick in milliseconds (10), with no microsecond part. | [System configuration information management functions](https://tron-forum.github.io/mtk3_spec_jp/system_configuration_information_management_functions.html) |
+| `CreateLock`, `DeleteLock`, `Lock`, `Unlock` | A lock takes a semaphore of the system, as the specification describes, so `CreateLock` returns `E_LIMIT` when the semaphore table is full (`CFN_MAX_SEMID`) and `E_NOMEM` never. `Lock`, `Unlock` and `DeleteLock` check nothing, as the specification says. A wait that ends without the lock (`tk_rel_wai`, `DeleteLock`, `tk_ter_tsk`) takes the task's count back. After `tk_rel_wai`, `Lock` adds the count again and retries, unless the lock was deleted meanwhile. It has no error return, so after `DeleteLock` it returns without the lock. A task that cannot wait because dispatch or interrupts are disabled also returns without the lock, and its count stays in the control block. The semaphore has `TA_NODISWAI`: with the ban of `tk_dis_wai` the wait would end at once and `Lock` would return into the critical section of the holder. `tk_ter_tsk` of a task that waits, or that a release made ready and that has not run, leaves no count behind. A `Lock` that does not wait works in every context. See [kernel behavior](behavior.md#fast-locks). | [Utility function chapter](https://tron-forum.github.io/mtk3_spec_jp/utility_functions.html) lists `E_OK`, `E_NOMEM` and `E_LIMIT` for `CreateLock`, gives the other three no error code, and marks the task-independent portion × for all four without an error code. |
+| `CreateMLock`, `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u`, `MUnlock` | A multi-lock takes an event flag of the system, so `CreateMLock` returns `E_LIMIT` when the event flag table is full (`CFN_MAX_FLGID`). The calls return `E_PAR` for a NULL lock, a lock that is not created or is deleted and a number outside 0 to 31; `MUnlock` too, though the specification lists only `E_OK` for it, because with a NULL lock it would write through NULL, with a number outside the range it would shift by an undefined amount, and with a lock that is not created or is deleted it would set an event flag that does not exist or belongs to another object. `MLockTmo` and `MLockTmo_u` return `E_PAR` for a time limit below `TMO_FEVR`. The event flag has `TA_NODISWAI`, so `tk_dis_wai` neither refuses nor ends a wait. A task that a delete released leaves the control block alone, so the block can be created again. The count of waiting tasks drops as each wait ends, however it ends, so `tk_ter_tsk` of a task that waits, or whose wait ended and that has not run, leaves no count behind. A call that takes a number that `MUnlock` freed works in the task-independent portion too; a wait there, also for a number that `MUnlock` kept for a waiter, returns the `E_CTX` of the wait. See [kernel behavior](behavior.md#fast-locks). | [Utility function chapter](https://tron-forum.github.io/mtk3_spec_jp/utility_functions.html) lists `E_PAR` for `DeleteMLock` and the lock calls and only `E_OK` for `MUnlock`, says the head of the queue acquires the lock at `MUnlock`, and marks the task-independent portion ×. |
 | `WaitUsec`, `WaitNsec` | The specification gives only an approximate accuracy, so the kernel promises that a wait ends no sooner than the time asked and goes on for at most a few timer counts (100 ns each) more when nothing interrupts it. An interrupt that runs during the wait makes it longer. Under QEMU the cost of a read of the timer adds to this. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `in_d`, `out_d` | A 64-bit access is split into two 32-bit volatile accesses, lower half first. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm` | A call from an ISR, or before the first task starts, returns `E_CTX` after the argument checks and changes nothing. `tk_set_utc` and `tk_set_tim` return `E_PAR` for a negative time, `tk_set_tim` also for a time past 2^63 − 1 − 473385600000 ms, and the clock stops at 2^63 − 1 ms; `tk_get_tim` is negative before 1985. The reference implementation also refuses a negative time in `tk_set_tim`, but adds the origin without checking the end of the range (see [kernel behavior](behavior.md#system-time-utc)). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); see [The system time calls](#the-system-time-calls) below. |

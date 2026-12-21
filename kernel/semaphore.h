@@ -22,9 +22,13 @@ typedef struct SEMCB {
   ATR sematr;                // Semaphore attributes
   INT semcnt;                // Current semaphore count
   INT maxsem;                // Maximum semaphore count
+  UD generation; // A released lock waiter may outlive the object ID.
 } SEMCB;
 
 extern void tkmc_init_semcb(void);
+
+// Enter with interrupts disabled. Restores the state saved by the caller.
+extern void tkmc_wait_lock(FastLock *lock, UINT intsts);
 
 // Gives the units of the semaphore to the tasks that wait for them, from the
 // head of the queue, as far as the units go: under TA_FIRST the first request
