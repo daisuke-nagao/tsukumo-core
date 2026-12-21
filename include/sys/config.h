@@ -68,6 +68,10 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 #ifndef CFN_MAX_MPFID
 #define CFN_MAX_MPFID 8
 #endif
+/* Maximum number of variable-size memory pools */
+#ifndef CFN_MAX_MPLID
+#define CFN_MAX_MPLID 4
+#endif
 /* Maximum number of cyclic handlers */
 #ifndef CFN_MAX_CYCID
 #define CFN_MAX_CYCID 4
@@ -104,8 +108,6 @@ _Static_assert(TKM_VER_PRID >= 0 && TKM_VER_PRID <= 0xFFFF,
 /* System timer interrupt period (milliseconds). Ticks are fixed at 10 ms in
  * TICK_COUNTS in timer.c and tkmc_ms_to_ticks in timer.h. */
 // #define CFN_TIMER_PERIOD 10
-/* Maximum number of variable-size memory pools */
-// #define CFN_MAX_MPLID 4
 /* Maximum number of subsystems */
 // #define CFN_MAX_SSYID      // Undefined
 /* Maximum number of subsystem priorities */

@@ -56,6 +56,14 @@ typedef struct FixedMemoryPoolInfo {
   void **p_blf; // Where tk_rel_mpf() puts the block it gives to the waiter.
 } FixedMemoryPoolInfo;
 
+struct MPLCB;
+typedef struct VariableMemoryPoolInfo {
+  void **p_blk; // Where tk_rel_mpl() puts the block it gives to the waiter.
+  SZ blksz;     // The size of the block the waiter asks for.
+  struct MPLCB *mplcb; // The pool waited for; a first waiter that leaves it
+                       // unserved hands its claim on to the next one.
+} VariableMemoryPoolInfo;
+
 typedef struct WaitInfo {
   tkmc_list_head wait_queue;
   // The queue wait_queue is linked on and whether it is in the order of
@@ -71,6 +79,7 @@ typedef struct WaitInfo {
     MutexInfo mutex;
     TaskEventInfo task_event;
     FixedMemoryPoolInfo fixed_memory_pool;
+    VariableMemoryPoolInfo variable_memory_pool;
   };
 } WaitInfo;
 
@@ -186,9 +195,9 @@ extern void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb,
  *
  * A wait queue that has a new first task may serve it (a semaphore waiter under
  * TA_FIRST whose request now fits, a message buffer sender whose message now
- * fits), which can end the wait of tasks. The caller owns the rest: the base
- * priority, and the scheduling (tkmc_dispatch_if_needed()). Interrupts must be
- * disabled.
+ * fits, a variable-size memory pool waiter whose request now fits), which can
+ * end the wait of tasks. The caller owns the rest: the base priority, and the
+ * scheduling (tkmc_dispatch_if_needed()). Interrupts must be disabled.
  *
  * @param tcb A task that exists.
  * @param tskpri The new current priority, 1 to CFN_MAX_PRI.
@@ -202,13 +211,15 @@ extern void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end);
 // ready queue once. A task that is also suspended (TTS_WAS) becomes suspended
 // (TTS_SUS) instead, on no queue, and is not ready until it is resumed. The
 // caller owns the rest: what the wait was for (units of a semaphore, a flag
-// pattern, a message), and the scheduling. Three exceptions, for a task that
+// pattern, a message), and the scheduling. Four exceptions, for a task that
 // leaves with E_TMOUT, E_RLWAI or E_DISWAI: a semaphore waiter took no units,
 // so the waiters behind it are served here (tkmc_sem_serve_waiters()), a
 // message buffer sender sent nothing, so the messages of the senders behind it
-// are sent here (tkmc_mbf_send_waiting_messages()), and a mutex waiter no
-// longer lifts the holder (tkmc_mtx_wait_left()). The first two may end the
-// wait of more tasks. Interrupts must be disabled.
+// are sent here (tkmc_mbf_send_waiting_messages()), the first waiter of a
+// variable-size memory pool took no block, so the waiters behind it are served
+// here (tkmc_mpl_serve_waiters()), and a mutex waiter no longer lifts the
+// holder (tkmc_mtx_wait_left()). The first three may end the wait of more
+// tasks. Interrupts must be disabled.
 extern void tkmc_complete_wait(TCB *tcb, ER cause);
 // Called only by idle, with interrupts disabled until after the possible WFI.
 extern BOOL tkmc_idle_can_halt(void);

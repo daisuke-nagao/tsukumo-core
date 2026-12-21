@@ -168,9 +168,9 @@ void tkmc_timer_handler(void) {
   write_mtimecmp(mtimecmp);
 
   /* Advance only to the next deadline before completing a wait: an earlier
-   * timeout can hand semaphore units, or the room of a message buffer, to a
-   * waiter with a later deadline. Re-scan after each completion, which can
-   * remove other timer entries too.
+   * timeout can hand semaphore units, the room of a message buffer or the free
+   * memory of a variable-size pool to a waiter with a later deadline. Re-scan
+   * after each completion, which can remove other timer entries too.
    * shortcut: these scans are O(n^2) in the waits one call ends, bounded by
    * CFN_MAX_TSKID, and not merged or replaced by a sorted queue: the
    * qemu-timer-cost suites hold the handler to its instruction budget, up to
@@ -182,7 +182,10 @@ void tkmc_timer_handler(void) {
    * timed, in the unoptimized presets, where it is not held to the budget.
    * A time-out of the first sender of a message buffer also copies the
    * messages behind it into the ring, so the call grows with those bytes too,
-   * which only the ring bounds. */
+   * which only the ring bounds. A time-out of the first waiter of a
+   * variable-size memory pool walks the areas of the pool for each waiter it
+   * serves, which only the size of the pool bounds, and no suite measures it.
+   */
   BOOL ended = FALSE;
   TCB *first;
   while ((first = first_deadline()) != NULL) {

@@ -126,8 +126,9 @@ ID create_worker(void) {
 ## Context rules for wait calls
 
 The wait calls are `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`,
-`tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_wai_tev` and
-`tk_get_mpf`. Each needs all of the following when it is called:
+`tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_wai_tev`,
+`tk_get_mpf` and `tk_get_mpl`. Each needs all of the following when it is
+called:
 
 - a current task,
 - interrupts enabled,
@@ -162,18 +163,24 @@ call in a context that cannot wait returns `E_CTX`. The other `E_PAR` cases
 (`msgsz <= 0`, a NULL `msg`, `tmout <= -2`) need no buffer and come before the
 context check.
 
+`tk_get_mpl` checks `blksz` against the pool at that point too: a `blksz` above
+`mplsz - 8`, the most a pool of `mplsz` bytes can hold, is `E_PAR` after the
+context check and `E_NOEXS`. The other `E_PAR` cases (a NULL `p_blk`,
+`blksz < 1`, `tmout <= -2`) need no pool and come before the context check.
+
 Tests: the `wait-context` QEMU suite calls each wait call with interrupts
 disabled. The `task-context-*` QEMU suites call them from a real timer
 interrupt and before the first task starts, when there is no current task. In
 the timer handler they also clear every enable bit in `mie`, turn `MIE` on, and
 check that each wait call still returns `E_CTX` and changes nothing. These
-suites do not call `tk_loc_mtx` or `tk_get_mpf`. `test/host/test_mutex.c` and
-`test/host/test_fixed_memory_pool.c` call them on the PC in the same contexts
-as the others, and with dispatch disabled, and the `mutex` and
-`fixed-memory-pool` QEMU suites cover the waits. The `system-state` QEMU suite
-calls `tk_dly_tsk` and `tk_slp_tsk` while dispatch is disabled, and
-`test/host/test_wait_context.c` calls every wait call except `tk_loc_mtx` and
-`tk_get_mpf` then.
+suites do not call `tk_loc_mtx`, `tk_get_mpf` or `tk_get_mpl`.
+`test/host/test_mutex.c`, `test/host/test_fixed_memory_pool.c` and
+`test/host/test_variable_memory_pool.c` call them on the PC in the same contexts
+as the others, and with dispatch disabled, and the `mutex`, `fixed-memory-pool`
+and `variable-memory-pool` QEMU suites cover the waits. The `system-state` QEMU
+suite calls `tk_dly_tsk` and `tk_slp_tsk` while dispatch is disabled, and
+`test/host/test_wait_context.c` calls every wait call except `tk_loc_mtx`,
+`tk_get_mpf` and `tk_get_mpl` then.
 
 ## Waiting for event flags
 
@@ -379,6 +386,7 @@ event it waits for:
 | `tk_snd_mbf` | `TTW_SMBF` |
 | `tk_rcv_mbf` | `TTW_RMBF` |
 | `tk_get_mpf` | `TTW_MPF` |
+| `tk_get_mpl` | `TTW_MPL` |
 | `tk_wai_tev` | `TTW_EV1` to `TTW_EV8`: event n has `TTW_EVn` (see [task events](#task-events)) |
 
 A ban has two effects:
@@ -387,36 +395,38 @@ A ban has two effects:
   `TMO_POL` and when the request could be met at once, as the specification
   says: a `tk_snd_mbf` into a buffer with room sends nothing, a `tk_wai_sem` on
   a semaphore with enough units takes none, a `tk_get_mpf` on a pool with a
-  free block takes none, a `tk_slp_tsk` leaves its queued wake-up request, a
+  free block takes none, a `tk_get_mpl` on a pool with a free area that holds
+  the block takes none, a `tk_slp_tsk` leaves its queued wake-up request, a
   `tk_wai_tev` leaves the events that have occurred, and `tk_dly_tsk(0)`
   returns `E_DISWAI` too. The call changes nothing and writes no output
-  parameter. The kernel checks the ban after the
-  arguments (`E_ID` and `E_PAR`, which includes `cnt` above `maxsem` and
-  `msgsz` above `maxmsz`), the context (`E_CTX`) and the object (`E_NOEXS`),
-  and before the state of the object: the `E_OBJ` of a second task at a
-  `TA_WSGL` flag and the `E_ILUSE` of a mutex that the caller holds already
-  come after it.
+  parameter. The kernel checks the ban after the arguments (`E_ID` and `E_PAR`,
+  which includes `cnt` above `maxsem`, `msgsz` above `maxmsz` and `blksz` above
+  `mplsz - 8`), the context (`E_CTX`) and the object (`E_NOEXS`), and before the
+  state of the object: the `E_OBJ` of a second task at a `TA_WSGL` flag and the
+  `E_ILUSE` of a mutex that the caller holds already come after it.
 - A task that waits for a banned factor leaves the wait when `tk_dis_wai` runs,
   and its wait call returns `E_DISWAI` without a write to an output parameter.
   The end is that of `tk_rel_wai`: the task leaves the queue of its object and
   the timer queue, and the tasks that it held back go on. Under `TA_FIRST`, a
   semaphore waiter behind it whose request now fits takes its units; when it
   was the first sender of a message buffer, the messages behind it go into the
-  ring; and the holder of a `TA_INHERIT` mutex loses the priority that the task
-  lent. This happens in the call, so the time with interrupts disabled grows
-  with the bytes sent (see
-  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)). The task becomes
-  ready, and runs before the call returns if it outranks the caller. A task
-  that waits and is also suspended (`TTS_WAS`) becomes suspended (`TTS_SUS`),
-  and gets `E_DISWAI` when `tk_rsm_tsk` lets it run. A task that waits for
-  another factor goes on waiting.
+  ring; when it was the first waiter of a variable-size memory pool, the
+  waiters behind it take the free memory, as far as their requests fit; and the
+  holder of a `TA_INHERIT` mutex loses the priority that the task lent. This
+  happens in the call, so the time with interrupts disabled grows with the bytes
+  sent (see [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)) and with
+  the number of areas of the pool. The task becomes ready, and runs before the
+  call returns if it outranks the caller. A task that waits and is also
+  suspended (`TTS_WAS`) becomes suspended (`TTS_SUS`), and gets `E_DISWAI` when
+  `tk_rsm_tsk` lets it run. A task that waits for another factor goes on
+  waiting.
 
 `TA_NODISWAI` exempts an object. `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`,
-`tk_cre_mtx`, `tk_cre_mbf` and `tk_cre_mpf` accept it, and a wait for an object
-made with it is neither refused nor ended, whatever the ban says. `tk_ref_tsk`
-adds `TTS_NODISWAI` to the `tskstat` of a task that waits for such an object (in
-`TTS_WAI` or `TTS_WAS`). `tk_slp_tsk` and `tk_dly_tsk` have no object, so a ban
-of `TTW_SLP` or `TTW_DLY` always applies.
+`tk_cre_mtx`, `tk_cre_mbf`, `tk_cre_mpf` and `tk_cre_mpl` accept it, and a wait
+for an object made with it is neither refused nor ended, whatever the ban says.
+`tk_ref_tsk` adds `TTS_NODISWAI` to the `tskstat` of a task that waits for such
+an object (in `TTS_WAI` or `TTS_WAS`). `tk_slp_tsk` and `tk_dly_tsk` have no
+object, so a ban of `TTW_SLP` or `TTW_DLY` always applies.
 
 `tk_dis_wai` returns what the task waits for after the call, in the bits of
 `tskwait` of `tk_ref_tsk`. That is 0 for a task that does not wait and for a
@@ -436,7 +446,7 @@ the start by `tk_sta_tsk`, as the specification says.
 
 Tests: `test/host/test_wait_disable.c` on the PC (the factors accepted, the
 order of the checks in each context, `TSK_SELF`, the end of a ban with its task,
-the refusal by each of the ten wait calls, the exemption of `TA_NODISWAI`
+the refusal by each of the eleven wait calls, the exemption of `TA_NODISWAI`
 objects, the value that `tk_dis_wai` returns for a task in each state, and the
 queues after a release), and the `wait-disable` QEMU suite (how long a ban
 lasts, what a released task gets back from each wait call, and that a task that
@@ -544,16 +554,18 @@ means the priority given to `tk_cre_tsk`.
   if that priority stays, and, if it changes, the task goes where a mutex puts
   it (see "Locking and unlocking mutexes").
 - A task that waits on a queue in the order of priority (`TA_TPRI` semaphores,
-  event flags and mailboxes, the send queue of a `TA_TPRI` message buffer, and
-  mutexes other than `TA_TFIFO`)
+  event flags and mailboxes, the send queue of a `TA_TPRI` message buffer,
+  `TA_TPRI` memory pools, and mutexes other than `TA_TFIFO`)
   goes behind the tasks of its new priority on that queue. A queue under
   `TA_TFIFO` keeps its order.
 - A new first task can go on where the old one held the others back: under
   `TA_FIRST`, a semaphore waiter whose request now fits takes its units at
-  once, and a message buffer sender whose message now fits sends it. This
-  happens in the call, so the time with interrupts disabled grows with the
-  bytes sent, as for a time-out (see
-  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)).
+  once, a message buffer sender whose message now fits sends it, and the first
+  waiter of a variable-size memory pool takes the free memory if its request
+  fits. This happens in the call, so the time with interrupts disabled grows
+  with the bytes sent, as for a time-out (see
+  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)), and with the number
+  of areas of a pool.
 - An ISR may not call it: the specification's context table marks the
   task-independent portion ×. From there an ID out of range and `TSK_SELF` are
   `E_ID`, as the specification's text says, a priority out of range is `E_PAR`,
@@ -587,15 +599,18 @@ dormant:
 - A waiting task leaves the wait queue of its object and the timer queue. The
   wait ends as it does for `tk_rel_wai`, so that the tasks this one held back go
   on: under `TA_FIRST`, a semaphore waiter behind it whose request now fits
-  takes its units, and when it was the first sender of a message buffer, the
-  messages behind it go into the ring. This happens in the call, so the time
-  with interrupts disabled grows with the bytes sent (see
-  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)).
+  takes its units, when it was the first sender of a message buffer, the
+  messages behind it go into the ring, and when it was the first waiter of a
+  variable-size memory pool, the waiters behind it take the free memory as far
+  as their requests fit. This happens in the call, so the time with interrupts
+  disabled grows with the bytes sent (see
+  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)) and with the number
+  of areas of the pool.
 - The mutexes it holds go to the tasks that wait for them, as when a task ends
   with `tk_ext_tsk`. A waiter that outranks the caller runs before the call
   returns.
-- What the task took stays taken: the units of a semaphore that it had acquired
-  are not given back.
+- What the task took stays taken: the units of a semaphore and the blocks of a
+  memory pool that it had acquired are not given back.
 - A task that the scheduler had chosen for a switch that is still pending, for
   example one started with interrupts disabled, does not run: the call chooses
   the next task again.
@@ -824,6 +839,159 @@ and the `fixed-memory-pool` QEMU suite (the block, `E_TMOUT`, `E_RLWAI` and
 `E_DLT` that a woken task gets back, with `*p_blf` left alone when no block
 comes, and the refusal with interrupts disabled). The `wait-disable` QEMU suite
 checks the `E_DISWAI`.
+
+## Creating, deleting and referring to variable-size memory pools
+
+`tk_cre_mpl` makes a pool of `mplsz` bytes in the buffer at `bufptr`, which the
+caller owns. It checks, in this order: the packet (`E_PAR` for NULL), the
+attributes (`E_RSATR`), `TA_USERBUF` (`E_NOSPT`), the size and address of the
+pool (`E_PAR`), the context (`E_CTX` in an ISR) and the number of pools
+(`E_LIMIT`). The kernel cannot allocate a buffer, so the call needs
+`TA_USERBUF`. It accepts `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` (see
+[disabling waits](#disabling-waits-with-tk_dis_wai)) and `TA_RNG0` to
+`TA_RNG3`, which it treats alike because the kernel has one protection level.
+`TA_DSNAME` is `E_RSATR`, since the service profile does not support it.
+
+The call returns `E_PAR` unless the pool meets all of these rules:
+
+- `mplsz` is at least 16 and a multiple of 8.
+- `bufptr` is not NULL and is a multiple of 8.
+- Its end, `bufptr + mplsz`, is not above the highest address (0xFFFFFFFF on
+  the target).
+
+The pool keeps its books in the buffer. The buffer is a run of areas, and each
+area starts with a header of 8 bytes that holds the size of the area and whether
+a block uses it. A block takes the header and its `blksz` rounded up to a
+multiple of 8, and starts at a multiple of 8. A pool of `mplsz` bytes therefore
+holds one block of at most `mplsz - 8` bytes, or several blocks that take
+`mplsz` bytes together with their headers. Creation writes the header of the one
+free area that spans the buffer, in its first 8 bytes, and touches nothing else.
+
+`tk_ref_mpl` writes `exinf` as given to `tk_cre_mpl`, `wtsk` (the first task in
+the wait queue, which the next `tk_rel_mpl` serves first, or 0), `frsz` and
+`maxsz` into a `T_RMPL`. `frsz` is the sum of the free areas and `maxsz` the
+largest of them, each less its header: the bytes that blocks can use, so a block
+of `maxsz` bytes fits in a free area. The areas in use and their headers are not
+counted. Unlike a fixed-size pool, a pool can have free memory and a waiting
+task at once: the first waiter may ask for more than the largest free area
+holds. `tk_ref_mpl` checks the ID (`E_ID`), the packet (`E_PAR` for NULL), the
+context (`E_CTX` in an ISR) and whether the pool exists (`E_NOEXS`), and a
+refusal writes nothing into the packet.
+
+`tk_del_mpl` checks the ID (`E_ID`), then the context (`E_CTX` in an ISR), then
+whether the pool exists (`E_NOEXS`). Every task that waits for a block ends its
+wait with `E_DLT`, and the call asks for a task switch when a released task
+outranks the caller. The buffer is the application's again. The pool does not
+track the blocks that tasks hold, so they need not be returned first. The time
+with interrupts disabled grows with the number of waiting tasks, at most
+`CFN_MAX_TSKID`. The control block goes back to the free list, so a later
+`tk_cre_mpl` can return the same ID; until then a call that names it returns
+`E_NOEXS`. The kernel does not promise the order in which IDs come back.
+
+None of these three calls waits. A task may call them with interrupts
+disabled, which stay as they were, and the start-up code before the first task
+may call `tk_ref_mpl`. The specification marks the task-independent portion ×
+for all five pool calls, and this kernel returns `E_CTX` to an ISR after the
+argument checks, as it does for the fixed-size pool, message buffer and mutex
+calls.
+
+Tests: `test/host/test_variable_memory_pool.c` on the PC (the order of the checks
+of each call in each context, the attributes, the sizes and addresses that the
+pool takes or refuses, the control blocks and their IDs, and what `tk_ref_mpl`
+reports), and the `variable-memory-pool` QEMU suite (the sizes and addresses in
+32 bits, and the calls of a task with interrupts disabled).
+
+## Getting and releasing variable-size memory blocks
+
+`tk_get_mpl` checks, in this order: the ID (`E_ID`), the arguments (`E_PAR` for
+a NULL `p_blk`, a `blksz` below 1 and a time limit below `TMO_FEVR`), the
+context (`E_CTX` in an ISR, with interrupts or dispatch disabled, or before the
+first task), and whether the pool exists (`E_NOEXS`). Then `E_PAR` for a
+`blksz` above `mplsz - 8`, and `E_DISWAI` for a ban of `TTW_MPL`, unless the
+pool was made with `TA_NODISWAI` (see
+[disabling waits](#disabling-waits-with-tk_dis_wai)). The specification lists
+`E_PAR` only for the time limit. The kernel refuses a NULL `p_blk` too, which
+the call would write through, and a request that no free area can ever hold,
+which would wait for ever or until the time limit. A refusal changes nothing and
+writes nothing into `*p_blk`.
+
+The call takes the smallest free area that holds the request, and the one at the
+lowest address among equals. The request needs a header of 8 bytes and `blksz`
+rounded up to a multiple of 8. The block starts after the header, so its address
+is a multiple of 8. The rest of the area stays free if it can hold a header and
+8 bytes of block, and goes to the block if it cannot. The call writes the start
+address into `*p_blk` and returns `E_OK`. The block is not cleared.
+
+When no free area holds the request, `TMO_POL` returns `E_TMOUT`. Any other
+limit makes the task wait in the queue of the pool (by arrival for `TA_TFIFO`,
+by priority for `TA_TPRI`, behind the tasks of its own priority) until memory is
+free for it (`E_OK`), the limit passes (`E_TMOUT`), `tk_rel_wai` ends the wait
+(`E_RLWAI`), `tk_dis_wai` ends it (`E_DISWAI`) or `tk_del_mpl` deletes the pool
+(`E_DLT`). The call writes `*p_blk` only when it returns `E_OK`. While the task
+waits, `tk_ref_tsk` reports `TTW_MPL` in `tskwait` and the ID of the pool in
+`wid`.
+
+The first task of the queue has the first claim on memory, as the specification
+says. A task that finds others waiting does not take a block ahead of them, even
+one that a free area could hold: it waits, and a poll returns `E_TMOUT`. It
+takes a block at once only if it would be the first of the queue: nobody waits,
+or the pool is `TA_TPRI` and the task outranks the first waiter.
+
+`tk_rel_mpl` checks, in this order: the ID (`E_ID`), the block address (`E_PAR`
+for NULL), the context (`E_CTX` in an ISR), whether the pool exists (`E_NOEXS`)
+and whether `blk` is the start of a block that the pool has handed out and that
+is still out (`E_PAR`). A refusal changes nothing. The specification leaves it
+to the implementation whether to detect a block of another pool; this pool
+refuses any address that starts no block of its own. A block that a task returns
+twice is refused too, until the pool hands out the same address again: then the
+second call frees the block of its new holder. A task must not use a block after
+it returns it, and must write only inside its own block. The headers lie between
+the blocks and the pool does not check them, so a header that a stray write has
+spoiled can make a call hand out memory that is in use, refuse a good block, or
+never end.
+
+The returned area joins the free areas next to it, before and after, so the pool
+offers their sizes together as one block. The free memory then goes to the tasks
+that wait for a block, first waiter first, for as long as the request of the
+first waiter fits: each gets its block, written into its `*p_blk`, and its wait
+ends with `E_OK`. A task behind a first waiter whose request does not fit waits
+on, though its own request would fit. The tasks become ready, and run before the
+call returns if one of them outranks the caller. A task that waits and is also
+suspended (`TTS_WAS`) becomes suspended (`TTS_SUS`) and keeps the block.
+
+The same happens without a `tk_rel_mpl` when another task becomes the first of
+the queue, as the specification says: the first waiter leaves by its time limit,
+by `tk_rel_wai`, `tk_dis_wai` or `tk_ter_tsk`, or `tk_chg_pri` moves a waiter of
+a `TA_TPRI` pool to the front. The new first waiter takes the free memory at
+once if its request fits, and the waiters behind it follow. `tk_del_mpl` does
+not: it ends every wait with `E_DLT`.
+
+`tk_ref_mpl`, `tk_get_mpl` and `tk_rel_mpl` walk the areas of the pool with
+interrupts disabled. The time grows with the number of areas, which `mplsz / 16`
+bounds, and a call that serves waiters walks once for each task that it serves
+and once more for the first waiter that stays. When a first waiter leaves, the
+waiters behind it are served in the call that ended its wait: in the timer
+interrupt for a time limit. The kernel does not bound the number of areas, so it
+promises no limit on the time (see the
+[timer note](../developer/notes/timer-delay-budget.md#variable-size-memory-pool-waiters)).
+`tk_rel_mpl` does not wait, so a task may call it with interrupts disabled,
+which stay as they were.
+
+Tests: `test/host/test_variable_memory_pool.c` on the PC (the order of the
+checks, the placement of blocks against a model of the areas, the merging of
+areas that touch, a refused block, the poll, the end of a wait by time-out,
+`tk_rel_wai` and `tk_del_mpl`, the queue order under each attribute, the serving
+of waiters in queue order while the first one fits, the hand-over to a waiter
+that is suspended, a first waiter that leaves, a change of priority, and the
+queue checks of `host_check_kernel_queues`), `test/host/test_object_id.c` (the
+range of the IDs), `test/host/test_wait_disable.c` (the ban of `TTW_MPL`) and
+`test/host/test_task_terminate.c` (the end of a waiting task by `tk_ter_tsk`),
+and the `variable-memory-pool` QEMU suite (the blocks and their addresses, the
+merging of areas, the block that a woken task gets from the area that
+`tk_rel_mpl` frees, the block that the next waiter gets when the first one
+times out, `E_TMOUT`, `E_RLWAI` and `E_DLT`, with `*p_blk` left alone
+when no block comes, and the refusal with interrupts disabled). The
+`wait-disable` QEMU suite checks the `E_DISWAI`.
 
 ## System state and dispatch
 

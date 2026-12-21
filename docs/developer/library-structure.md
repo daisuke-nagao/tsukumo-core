@@ -123,6 +123,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` or `tk_ref_mbf` |
 | Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` or `tk_ref_mtx` |
 | Fixed-size memory pools (`fixed_memory_pool.c`) | `tk_cre_mpf`, `tk_del_mpf`, `tk_get_mpf`, `tk_rel_mpf` or `tk_ref_mpf` |
+| Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_rel_mpl` or `tk_ref_mpl` |
 | Task events (`task_event.c`) | `tk_sig_tev` or `tk_wai_tev` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc` or `tk_ref_cyc` |
 | Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm` or `tk_ref_alm` |
@@ -134,11 +135,12 @@ initializer of each of these modules except task events, which keep their state
 in the task control blocks. `kernel/start.c` defines an empty weak
 version of each initializer, which does not make the linker take the module in;
 when the application uses the module, the module's own definition replaces the
-empty one. The task code calls into the semaphore, message buffer and mutex
-modules too (to serve the waiters after a time-out, to release the mutexes of an
-ending task, and to change a priority); `kernel/task.c` defines a weak default
-of each call, which does nothing, or answers for a task that holds no mutex, so
-that task.c does not link the modules. The timer handler calls into the cyclic
+empty one. The task code calls into the semaphore, message buffer,
+variable-size memory pool and mutex modules too (to serve the waiters after a
+time-out, to release the mutexes of an ending task, and to change a priority);
+`kernel/task.c` defines a weak default of each call, which does nothing, or
+answers for a task that holds no mutex, so that task.c does not link the
+modules. The timer handler calls into the cyclic
 and alarm handler modules on every tick; `kernel/timer.c` defines a weak default
 of each call, which does nothing, so that timer.c does not link the modules. The
 external-interrupt entry in `kernel/asm/rv32/start.S` calls into the interrupt

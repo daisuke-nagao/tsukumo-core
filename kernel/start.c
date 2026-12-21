@@ -22,6 +22,7 @@
 #include "semaphore.h"
 #include "task.h"
 #include "timer.h"
+#include "variable_memory_pool.h"
 
 /*
  * Empty weak definitions of the initializers of the optional modules. The
@@ -41,6 +42,7 @@ __attribute__((weak)) void tkmc_init_semcb(void) {}
 __attribute__((weak)) void tkmc_init_mbfcb(void) {}
 __attribute__((weak)) void tkmc_init_mtxcb(void) {}
 __attribute__((weak)) void tkmc_init_mpfcb(void) {}
+__attribute__((weak)) void tkmc_init_mplcb(void) {}
 __attribute__((weak)) void tkmc_init_cyccb(void) {}
 __attribute__((weak)) void tkmc_init_almcb(void) {}
 __attribute__((weak)) void tkmc_init_intctl(void) {}
@@ -87,6 +89,7 @@ void tkmc_start(int a0, const void *dtb) {
   tkmc_init_mbfcb();
   tkmc_init_mtxcb();
   tkmc_init_mpfcb();
+  tkmc_init_mplcb();
   tkmc_init_cyccb();
   tkmc_init_almcb();
   tkmc_init_intctl();

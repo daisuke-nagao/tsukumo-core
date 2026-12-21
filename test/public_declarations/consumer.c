@@ -30,6 +30,8 @@ _Static_assert(_Generic(&tk_cre_mbf, ID (*)(const T_CMBF *): 1, default: 0),
                "CONST must make the tk_cre_mbf() parameter const");
 _Static_assert(_Generic(&tk_cre_mpf, ID (*)(const T_CMPF *): 1, default: 0),
                "CONST must make the tk_cre_mpf() parameter const");
+_Static_assert(_Generic(&tk_cre_mpl, ID (*)(const T_CMPL *): 1, default: 0),
+               "CONST must make the tk_cre_mpl() parameter const");
 _Static_assert(_Generic(&tk_cre_mtx, ID (*)(const T_CMTX *): 1, default: 0),
                "CONST must make the tk_cre_mtx() parameter const");
 _Static_assert(_Generic(&tk_snd_mbf,
@@ -51,6 +53,8 @@ _Static_assert(_Generic(&tk_cre_mbf, ID (*)(T_CMBF *): 1, default: 0),
                "disabled CONST must leave the tk_cre_mbf() parameter mutable");
 _Static_assert(_Generic(&tk_cre_mpf, ID (*)(T_CMPF *): 1, default: 0),
                "disabled CONST must leave the tk_cre_mpf() parameter mutable");
+_Static_assert(_Generic(&tk_cre_mpl, ID (*)(T_CMPL *): 1, default: 0),
+               "disabled CONST must leave the tk_cre_mpl() parameter mutable");
 _Static_assert(_Generic(&tk_cre_mtx, ID (*)(T_CMTX *): 1, default: 0),
                "disabled CONST must leave the tk_cre_mtx() parameter mutable");
 _Static_assert(_Generic(&tk_snd_mbf,
@@ -106,6 +110,16 @@ _Static_assert(_Generic(&tk_rel_mpf, ER (*)(ID, void *): 1, default: 0),
                "tk_rel_mpf() must return ER and take a mutable block");
 _Static_assert(_Generic(&tk_ref_mpf, ER (*)(ID, T_RMPF *): 1, default: 0),
                "tk_ref_mpf() must return ER and take a mutable packet");
+_Static_assert(_Generic(&tk_del_mpl, ER (*)(ID): 1, default: 0),
+               "tk_del_mpl() must return ER and take an ID");
+_Static_assert(_Generic(&tk_get_mpl,
+                   ER (*)(ID, SZ, void **, TMO): 1,
+                   default: 0),
+               "tk_get_mpl() must return ER and take a block pointer to fill");
+_Static_assert(_Generic(&tk_rel_mpl, ER (*)(ID, void *): 1, default: 0),
+               "tk_rel_mpl() must return ER and take a mutable block");
+_Static_assert(_Generic(&tk_ref_mpl, ER (*)(ID, T_RMPL *): 1, default: 0),
+               "tk_ref_mpl() must return ER and take a mutable packet");
 _Static_assert(_Generic(&tk_ref_tsk, ER (*)(ID, T_RTSK *): 1, default: 0),
                "tk_ref_tsk() must return ER and take a mutable packet");
 _Static_assert(_Generic(&tk_chg_pri, ER (*)(ID, PRI): 1, default: 0),
@@ -200,6 +214,15 @@ _Static_assert(sizeof(T_CMPF) == 20 && offsetof(T_CMPF, exinf) == 0 &&
 _Static_assert(sizeof(T_RMPF) == 12 && offsetof(T_RMPF, exinf) == 0 &&
                    offsetof(T_RMPF, wtsk) == 4 && offsetof(T_RMPF, frbcnt) == 8,
                "RV32 T_RMPF layout changed");
+_Static_assert(sizeof(T_CMPL) == 16 && offsetof(T_CMPL, exinf) == 0 &&
+                   offsetof(T_CMPL, mplatr) == 4 &&
+                   offsetof(T_CMPL, mplsz) == 8 &&
+                   offsetof(T_CMPL, bufptr) == 12,
+               "RV32 T_CMPL layout changed");
+_Static_assert(sizeof(T_RMPL) == 16 && offsetof(T_RMPL, exinf) == 0 &&
+                   offsetof(T_RMPL, wtsk) == 4 && offsetof(T_RMPL, frsz) == 8 &&
+                   offsetof(T_RMPL, maxsz) == 12,
+               "RV32 T_RMPL layout changed");
 _Static_assert(sizeof(T_CMTX) == 12 && offsetof(T_CMTX, exinf) == 0 &&
                    offsetof(T_CMTX, mtxatr) == 4 &&
                    offsetof(T_CMTX, ceilpri) == 8,

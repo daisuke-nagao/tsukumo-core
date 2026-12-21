@@ -13,6 +13,7 @@
 #include "object_id.h"
 #include "panic.h"
 #include "semaphore.h"
+#include "variable_memory_pool.h"
 
 /* Array of Task Control Blocks (TCBs) for managing tasks */
 TCB tkmc_tcbs[CFN_MAX_TSKID];
@@ -32,10 +33,11 @@ TCB *next = NULL;
 
 /*
  * Defaults of the calls that the task code makes into the semaphore, message
- * buffer and mutex modules. The modules are linked only when the application
- * calls one of their APIs (see tkmc_init_flgcb() in start.c), and these weak
- * definitions let task.c refer to them without linking them: when a module is
- * linked, its strong definition replaces the default here.
+ * buffer, variable-size memory pool and mutex modules. The modules are linked
+ * only when the application calls one of their APIs (see tkmc_init_flgcb() in
+ * start.c), and these weak definitions let task.c refer to them without
+ * linking them: when a module is linked, its strong definition replaces the
+ * default here.
  *
  * Without a module, no task waits for its objects and no task holds a mutex,
  * so the calls that follow a wait or a release have nothing to do, and the
@@ -49,6 +51,11 @@ __attribute__((weak)) void tkmc_sem_serve_waiters(SEMCB *semcb) { (void)semcb; }
 
 __attribute__((weak)) BOOL tkmc_mbf_send_waiting_messages(MBFCB *mbfcb) {
   (void)mbfcb;
+  return FALSE;
+}
+
+__attribute__((weak)) BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb) {
+  (void)mplcb;
   return FALSE;
 }
 
@@ -355,6 +362,8 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
     }
   } else if (tcb->tskwait == TTW_SMBF) {
     (void)tkmc_mbf_send_waiting_messages(tcb->winfo.message_buffer.mbfcb);
+  } else if (tcb->tskwait == TTW_MPL) {
+    (void)tkmc_mpl_serve_waiters(tcb->winfo.variable_memory_pool.mplcb);
   }
 }
 
@@ -391,6 +400,15 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
     MBFCB *mbfcb = tcb->winfo.message_buffer.mbfcb;
     if (mbfcb->send_queue.next == &tcb->winfo.wait_queue) {
       first_of = mbfcb;
+    }
+  }
+  // The same for the variable-size memory pool of which the task is the first
+  // waiter.
+  MPLCB *first_of_pool = NULL;
+  if (tskwait == TTW_MPL && unserved) {
+    MPLCB *mplcb = tcb->winfo.variable_memory_pool.mplcb;
+    if (mplcb->wait_queue.next == &tcb->winfo.wait_queue) {
+      first_of_pool = mplcb;
     }
   }
   if (!tkmc_list_empty(&tcb->head)) {
@@ -440,6 +458,18 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   // docs/developer/notes/timer-delay-budget.md).
   if (first_of != NULL) {
     (void)tkmc_mbf_send_waiting_messages(first_of);
+  }
+
+  // The first waiter of a variable-size memory pool that leaves without a
+  // block held back the waiters behind it: the first waiter has the first claim
+  // on memory. The next one has its turn now. Not after E_OK: the call that
+  // served the task serves the rest. Not after E_DLT: the pool is being deleted
+  // with every waiter, and none may get a block. Not for a waiter behind the
+  // first: the first stays, and its request still does not fit, so the call
+  // would only cost time in the timer interrupt (see
+  // docs/developer/notes/timer-delay-budget.md).
+  if (first_of_pool != NULL) {
+    (void)tkmc_mpl_serve_waiters(first_of_pool);
   }
 
   // A mutex waiter that leaves without the mutex no longer lifts the holder.
@@ -710,9 +740,10 @@ ER tk_ter_tsk(ID tskid) {
   } else {
     if (tkmc_is_waiting(tcb)) {
       // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
-      // others back (a semaphore request, a message of a message buffer) lets
-      // them go on. The task is ready for a moment, or suspended if it was
-      // waiting and suspended, and is taken off its ring below.
+      // others back (a semaphore request, a message of a message buffer, a
+      // request for a block of a variable-size memory pool) lets them go on.
+      // The task is ready for a moment, or suspended if it was waiting and
+      // suspended, and is taken off its ring below.
       tkmc_complete_wait(tcb, E_RLWAI);
     }
     tkmc_list_del(&tcb->head);
@@ -740,6 +771,8 @@ ER tk_ter_tsk(ID tskid) {
  * - Leaves the task's queued wakeup requests for its next tk_slp_tsk().
  * - Releasing the first sender of a message buffer sends the messages behind
  *   it that fit, with interrupts disabled (see tkmc_complete_wait()).
+ * - Releasing the first waiter of a variable-size memory pool gives the
+ *   waiters behind it the blocks that the free memory holds, in the same way.
  *
  * Parameters:
  * - tskid: Task ID of the task to be released.

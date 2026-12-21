@@ -438,6 +438,34 @@ extern ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout);
 extern ER tk_rel_mpf(ID mpfid, void *blf);
 extern ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf);
 
+// The pool is the caller's buffer, which TA_USERBUF in mplatr says (without it
+// E_NOSPT; TA_DSNAME is refused with E_RSATR, and TA_RNG0 to TA_RNG3 are
+// accepted): mplsz bytes at bufptr. The caller leaves it to the pool until
+// tk_del_mpl(), apart from the blocks it holds, as the kernel keeps a header of
+// 8 bytes in front of every block and every free area. For that, mplsz and
+// bufptr must be multiples of 8, and mplsz at least 16. E_PAR also for a NULL
+// bufptr and a pool that runs past the end of the address space; an ISR gets
+// E_CTX.
+typedef struct T_CMPL {
+  void *exinf;  // Extended information
+  ATR mplatr;   // Memory pool attributes
+  SZ mplsz;     // Size of the pool in bytes
+  void *bufptr; // User buffer pointer: the pool
+} T_CMPL;
+
+typedef struct T_RMPL {
+  void *exinf; // Extended information
+  ID wtsk;     // First task waiting for a block, or 0
+  SZ frsz;     // Total size of the free areas in bytes
+  SZ maxsz;    // Size of the largest free area in bytes
+} T_RMPL;
+
+extern ID tk_cre_mpl(CONST T_CMPL *pk_cmpl);
+extern ER tk_del_mpl(ID mplid);
+extern ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout);
+extern ER tk_rel_mpl(ID mplid, void *blk);
+extern ER tk_ref_mpl(ID mplid, T_RMPL *pk_rmpl);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

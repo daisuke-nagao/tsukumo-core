@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-90 provided APIs against the official
+95 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 74 | 113 |
+| μT-Kernel/OS | 79 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 90 | 236 |
+| Total | 95 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -54,7 +54,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_cre_mbf` - Create message buffer
 * [x] `tk_cre_mbx` - Create mailbox
 * [x] `tk_cre_mpf` - Create fixed-size memory pool
-* [ ] `tk_cre_mpl` - Create variable-size memory pool
+* [x] `tk_cre_mpl` - Create variable-size memory pool
 * [x] `tk_cre_mtx` - Create mutex
 * [x] `tk_cre_sem` - Create semaphore
 * [x] `tk_cre_tsk` - Create task
@@ -67,7 +67,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_del_mbf` - Delete message buffer
 * [x] `tk_del_mbx` - Delete mailbox
 * [x] `tk_del_mpf` - Delete fixed-size memory pool
-* [ ] `tk_del_mpl` - Delete variable-size memory pool
+* [x] `tk_del_mpl` - Delete variable-size memory pool
 * [x] `tk_del_mtx` - Delete mutex
 * [x] `tk_del_sem` - Delete semaphore
 * [x] `tk_del_tsk` - Delete task
@@ -87,7 +87,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_get_cpr` - Get coprocessor register
 * [x] `tk_get_mpf` - Acquire fixed-size memory block
 * [ ] `tk_get_mpf_u` - Acquire fixed-size memory block (microsecond unit)
-* [ ] `tk_get_mpl` - Acquire variable-size memory block
+* [x] `tk_get_mpl` - Acquire variable-size memory block
 * [ ] `tk_get_mpl_u` - Acquire variable-size memory block (microsecond unit)
 * [x] `tk_get_otm` - Refer system operating time
 * [ ] `tk_get_otm_u` - Refer system operating time (microsecond unit)
@@ -112,7 +112,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_ref_mbf` - Refer message buffer state
 * [x] `tk_ref_mbx` - Refer mailbox state
 * [x] `tk_ref_mpf` - Refer fixed-size memory pool state
-* [ ] `tk_ref_mpl` - Refer variable-size memory pool state
+* [x] `tk_ref_mpl` - Refer variable-size memory pool state
 * [x] `tk_ref_mtx` - Refer mutex state
 * [x] `tk_ref_sem` - Refer semaphore state
 * [ ] `tk_ref_ssy` - Refer subsystem definition information
@@ -121,7 +121,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_ref_tsk` - Refer task state
 * [x] `tk_ref_ver` - Refer version
 * [x] `tk_rel_mpf` - Return fixed-size memory block
-* [ ] `tk_rel_mpl` - Return variable-size memory block
+* [x] `tk_rel_mpl` - Return variable-size memory block
 * [x] `tk_rel_wai` - Release other task from wait state
 * [x] `tk_ret_int` - Return from interrupt handler
 * [x] `tk_rot_rdq` - Rotate task priority
@@ -426,16 +426,37 @@ and in
 [getting and releasing blocks](behavior.md#getting-and-releasing-fixed-size-memory-blocks).
 The kernel has `CFN_MAX_MPFID` (8) pools.
 
+## Variable-size memory pools
+
+The kernel provides all five variable-size memory pool APIs, `tk_cre_mpl`,
+`tk_del_mpl`, `tk_get_mpl`, `tk_rel_mpl` and `tk_ref_mpl`; the microsecond form
+`tk_get_mpl_u` is not provided. `tk_cre_mpl` requires `TA_USERBUF` and returns
+`E_NOSPT` without it, because automatic buffer allocation is unavailable. It
+accepts `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` (see
+[disabling waits](#disabling-waits)) and `TA_RNG0` to `TA_RNG3`, and returns
+`E_RSATR` for `TA_DSNAME`. The caller owns the buffer and must keep it valid
+until `tk_del_mpl` succeeds. `mplsz` and `bufptr` must be multiples of 8, and
+the pool keeps a header of 8 bytes in the buffer in front of each block, so a
+pool of `mplsz` bytes holds a block of `mplsz - 8` bytes at most. `tk_get_mpl`
+is a wait call (see
+[context rules for wait calls](behavior.md#context-rules-for-wait-calls)), and
+the first waiter has the first claim on memory. The rules are in
+[creating, deleting and referring to pools](behavior.md#creating-deleting-and-referring-to-variable-size-memory-pools)
+and in
+[getting and releasing blocks](behavior.md#getting-and-releasing-variable-size-memory-blocks).
+The calls walk the areas of the pool with interrupts disabled. The kernel has
+`CFN_MAX_MPLID` (4) pools.
+
 ## Disabling waits
 
 The kernel provides both wait-disabling APIs, `tk_dis_wai` and `tk_ena_wai`,
 and `TK_SUPPORT_DISWAI` is true. A task that banned a wait factor gets
 `E_DISWAI` from the wait call of that factor, and a task that already waits for
 it leaves the wait with `E_DISWAI`. `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`,
-`tk_cre_mtx`, `tk_cre_mbf` and `tk_cre_mpf` accept `TA_NODISWAI`, which exempts
-the object, and `tk_ref_tsk` reports `TTS_NODISWAI` for a task that waits for
-such an object. The kernel has no extended SVC, so `TTX_SVC` is kept in
-`waitmask` and does nothing else. The rules are in
+`tk_cre_mtx`, `tk_cre_mbf`, `tk_cre_mpf` and `tk_cre_mpl` accept `TA_NODISWAI`,
+which exempts the object, and `tk_ref_tsk` reports `TTS_NODISWAI` for a task
+that waits for such an object. The kernel has no extended SVC, so `TTX_SVC` is
+kept in `waitmask` and does nothing else. The rules are in
 [disabling waits](behavior.md#disabling-waits-with-tk_dis_wai).
 
 ## Task events

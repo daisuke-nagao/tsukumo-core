@@ -398,13 +398,18 @@ _Alignas(16) static UB s_mpf_pool[MPF_BLOCK_BYTES];
 static UB s_unset_block;
 static void *s_block;
 static ID s_mpfid;
+// The one block of the variable-size pool: the least tk_cre_mpl() takes is a
+// header and a block of the smallest size.
+enum { MPL_BLOCK_BYTES = TKMC_MPL_UNIT };
+_Alignas(16) static UB s_mpl_pool[TKMC_MPL_UNIT + MPL_BLOCK_BYTES];
+static ID s_mplid;
 
 // Two tasks of one priority, the first one running: a call that wrongly yields
 // would change a snapshot. Every call has what it needs to succeed at once: a
 // wake-up request is queued for the running task, the semaphore has its one
 // unit, bit 0 of the flag is set, the mailbox holds a message, the mutex is
 // free, the message buffer holds one message and has room for another, the
-// memory pool has its one block free, and task event 1 has occurred for the
+// memory pools have their one block free, and task event 1 has occurred for the
 // running task. The objects are made with objatr besides their own attributes.
 static void fresh(ATR objatr) {
   host_reset();
@@ -440,6 +445,10 @@ static void fresh(ATR objatr) {
                                  .blfsz = MPF_BLOCK_BYTES,
                                  .bufptr = s_mpf_pool});
   TEST_ASSERT_GREATER_THAN(0, s_mpfid);
+  s_mplid = tk_cre_mpl(&(T_CMPL){.mplatr = TA_TFIFO | TA_USERBUF | objatr,
+                                 .mplsz = sizeof(s_mpl_pool),
+                                 .bufptr = s_mpl_pool});
+  TEST_ASSERT_GREATER_THAN(0, s_mplid);
 }
 
 typedef struct {
@@ -513,6 +522,14 @@ static ER call_mpf(BOOL missing, TMO tmo) {
 static ER call_mpf_without_block_pointer(TMO tmo) {
   return tk_get_mpf(s_mpfid, NULL, tmo);
 }
+static ER call_mpl(BOOL missing, TMO tmo) {
+  return tk_get_mpl(missing ? UNUSED_ID : s_mplid, MPL_BLOCK_BYTES, &s_block,
+                    tmo);
+}
+// A block that no wait could ever give: more than the pool holds.
+static ER call_mpl_too_large(TMO tmo) {
+  return tk_get_mpl(s_mplid, MPL_BLOCK_BYTES + 1, &s_block, tmo);
+}
 // tk_wai_tev() returns the events that had occurred: E_OK stands for event 1,
 // which the fixture gives the running task.
 static ER call_tev(BOOL missing, TMO tmo) {
@@ -547,6 +564,11 @@ static void take_block(void) {
   void *block;
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(s_mpfid, &block, TMO_POL));
 }
+static void take_variable_block(void) {
+  void *block;
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_get_mpl(s_mplid, MPL_BLOCK_BYTES, &block, TMO_POL));
+}
 
 static const wait_api_t APIS[] = {
     {"tk_slp_tsk", TTW_SLP, call_slp, FALSE, TRUE, NULL, NULL},
@@ -564,6 +586,8 @@ static const wait_api_t APIS[] = {
      empty_message_buffer},
     {"tk_get_mpf", TTW_MPF, call_mpf, TRUE, TRUE,
      call_mpf_without_block_pointer, take_block},
+    {"tk_get_mpl", TTW_MPL, call_mpl, TRUE, TRUE, call_mpl_too_large,
+     take_variable_block},
     {"tk_wai_tev", TTW_EV1, call_tev, FALSE, TRUE, call_tev_without_event,
      NULL},
 };

@@ -109,12 +109,17 @@ static ID s_mbxid;
 static ID s_mtxid;
 static ID s_mbfid;
 static ID s_mpfid;
+static ID s_mplid;
 static UINT s_pattern;
 static T_MSG *s_message;
 static T_MSG s_sentinel;
 static void *s_block;
 static UB s_no_block;
 static _Alignas(16) UB s_mpf_buffer[sizeof(void *)];
+// The least tk_cre_mpl() takes: a header and a block of the smallest size, 8
+// bytes each.
+enum { MPL_BLOCK_BYTES = 8 };
+static _Alignas(16) UB s_mpl_buffer[2 * MPL_BLOCK_BYTES];
 static CONST UB s_mbf_message[MBF_MESSAGE_BYTES] = {1, 2, 3, 4};
 static UB s_mbf_received[MBF_MESSAGE_BYTES];
 
@@ -136,6 +141,9 @@ static ER call_rmbf(void) {
 }
 static ER call_mpf(void) {
   return tk_get_mpf(s_mpfid, &s_block, WAIT_LIMIT_MS);
+}
+static ER call_mpl(void) {
+  return tk_get_mpl(s_mplid, MPL_BLOCK_BYTES, &s_block, WAIT_LIMIT_MS);
 }
 static ER call_tev(void) { return tk_wai_tev(0x1, WAIT_LIMIT_MS); }
 
@@ -184,10 +192,22 @@ static void make_mpf(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(s_mpfid, &taken, TMO_POL));
 }
 static void destroy_mpf(void) { TEST_ASSERT_EQUAL(E_OK, tk_del_mpf(s_mpfid)); }
+static void make_mpl(void) {
+  s_block = &s_no_block;
+  s_mplid = tk_cre_mpl(&(T_CMPL){.mplatr = TA_TFIFO | TA_USERBUF,
+                                 .mplsz = sizeof(s_mpl_buffer),
+                                 .bufptr = s_mpl_buffer});
+  TEST_ASSERT_GREATER_THAN(0, s_mplid);
+  // The case takes the one block.
+  void *taken;
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_get_mpl(s_mplid, MPL_BLOCK_BYTES, &taken, TMO_POL));
+}
+static void destroy_mpl(void) { TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_mplid)); }
 
 static BOOL flg_untouched(void) { return s_pattern == PATTERN_SENTINEL; }
 static BOOL mbx_untouched(void) { return s_message == &s_sentinel; }
-static BOOL mpf_untouched(void) { return s_block == &s_no_block; }
+static BOOL block_untouched(void) { return s_block == &s_no_block; }
 
 typedef struct {
   const char *name;
@@ -210,6 +230,7 @@ enum {
   ROW_SMBF,
   ROW_RMBF,
   ROW_MPF,
+  ROW_MPL,
   ROW_TEV
 };
 
@@ -228,7 +249,9 @@ static wait_row_t s_rows[] = {
     [ROW_RMBF] = {"tk_rcv_mbf", TTW_RMBF, call_rmbf, make_mbf, destroy_mbf,
                   NULL},
     [ROW_MPF] = {"tk_get_mpf", TTW_MPF, call_mpf, make_mpf, destroy_mpf,
-                 mpf_untouched},
+                 block_untouched},
+    [ROW_MPL] = {"tk_get_mpl", TTW_MPL, call_mpl, make_mpl, destroy_mpl,
+                 block_untouched},
     [ROW_TEV] = {"tk_wai_tev", TTW_EV1, call_tev, NULL, NULL, NULL},
 };
 

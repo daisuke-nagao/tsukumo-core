@@ -42,6 +42,7 @@ void run_task_terminate_tests(void);
 void run_task_tests(void);
 void run_timeout_ticks_tests(void);
 void run_timer_tests(void);
+void run_variable_memory_pool_tests(void);
 void run_wait_tests(void);
 void run_wait_context_tests(void);
 void run_wait_disable_tests(void);
@@ -77,6 +78,7 @@ int main(void) {
   run_task_tests();
   run_timeout_ticks_tests();
   run_timer_tests();
+  run_variable_memory_pool_tests();
   run_wait_tests();
   run_wait_context_tests();
   run_wait_disable_tests();
