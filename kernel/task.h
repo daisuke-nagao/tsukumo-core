@@ -19,6 +19,8 @@ typedef struct EventFlagInfo {
   UINT waiptn;
   UINT wfmode;
   UINT flgptn;
+  FastMLock *fastmlock; // The multi-lock that MLock*() waits on, else NULL.
+                        // tk_ter_tsk() takes back the count of the waiter.
 } EventFlagInfo;
 
 struct SEMCB;
@@ -26,6 +28,8 @@ typedef struct SemaphoreInfo {
   INT semcnt;
   struct SEMCB *semcb; // The semaphore waited for; a waiter that leaves it
                        // unserved must hand its place on to the next one.
+  FastLock *fastlock;  // The fast lock that Lock() waits on, else NULL.
+                       // tk_ter_tsk() takes back the count of the waiter.
 } SemaphoreInfo;
 
 struct T_MSG;
@@ -164,6 +168,7 @@ static inline ID tkmc_first_waiter_id(const tkmc_list_head *queue) {
 
 extern void tkmc_init_tcb(void);
 extern void tkmc_detach_device_calls(ID tskid);
+extern void tkmc_release_device_lock(ID tskid);
 extern void tkmc_abort_device_requests(TCB *tcb, UINT restore_interrupts);
 
 // Checks the task ID of a system call that accepts TSK_SELF: from a task, 0
