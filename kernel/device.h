@@ -88,7 +88,8 @@ typedef struct tkmc_reqcb {
                            // start function or the wait function), or 0
   BOOL waiting_one;        // In tk_wai_dev with a specific request ID
   BOOL aborted; // The abort function was called for it. FALSE again when its
-                // raiser ended before the call returned: it was cut short
+                // raiser ended before the call returned (it was cut short) or
+                // before it was made
   ID aborting;  // The task that raised the abort: its abort call still uses the
                 // packet. 0 if none. The kernel finishes the call when it ends.
   struct tkmc_reqcb *abort_next; // Next driver call to abort
