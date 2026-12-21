@@ -1622,10 +1622,13 @@ kernel objects do not take their memory from this area.
 - `Krealloc()` of NULL is `Kmalloc()`. A size of 0, or a block that cannot be
   made, frees the old block and returns NULL, as the specification says; this
   differs from `realloc()` of the C library, which keeps the old block.
-  A size that fits what the block was allocated with returns the block as it is,
-  so a shrink never gives memory back before `Kfree()`. A bigger size takes a
-  new block, copies the contents and frees the old one, so both blocks must fit
-  in the area at once.
+  A size no bigger than the block has returns the block at the same address. A
+  smaller size also gives the end of the block back to the area at once, as the
+  specification says, so it works when the area is full; the block keeps only
+  what it was shrunk to, and a later growth takes a new block. In the
+  task-independent portion the end is not given back, as for `Kfree()`, and the
+  block stays as it was. A bigger size takes a new block, copies the contents
+  and frees the old one, so both blocks must fit in the area at once.
 - The specification allows the calls in tasks and quasi-tasks only and leaves
   the task-independent portion and the states with dispatch or interrupts
   disabled undefined. `Kmalloc()`, `Kcalloc()` and a `Krealloc()` that needs a
@@ -1640,9 +1643,10 @@ kernel objects do not take their memory from this area.
   is a pool that the application did not create and deletes.
 
 Tests: `test/host/test_kmalloc.c` checks the sizes and addresses of the blocks,
-every NULL result, the contents that `Krealloc()` keeps, the pool that the
-library takes, the contexts, and a long random run that checks that no two
-blocks overlap and that all the memory comes back. The `kmalloc` QEMU suite
+every NULL result, the contents that `Krealloc()` keeps, the memory that a
+shrink gives back, the pool that the library takes, the contexts, and a long
+random run that checks that no two blocks overlap and that all the memory comes
+back. The `kmalloc` QEMU suite
 checks tasks that hold blocks together, a block that `Krealloc()` moves among
 other tasks, a block that another task frees, and a task with dispatch
 disabled, with real tasks.

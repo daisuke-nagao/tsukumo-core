@@ -61,6 +61,12 @@ extern void tkmc_init_mplcb(void);
 // be disabled. The caller schedules.
 extern BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb);
 
+// Cuts the block blk of the pool down to blksz bytes in place and frees the
+// rest of its area, as tk_rel_mpl() frees a block: waiters are served and a
+// switch is requested. E_OK also when too little is left over to free. See
+// variable_memory_pool.c.
+extern ER tkmc_mpl_shrink(ID mplid, void *blk, SZ blksz);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

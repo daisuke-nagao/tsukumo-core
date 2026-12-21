@@ -157,10 +157,48 @@ static void test_krealloc_to_a_smaller_size_keeps_the_contents(void) {
   UB *shrunk = Krealloc(block, 10);
   TEST_ASSERT_NOT_NULL(shrunk);
   expect_filled(shrunk, 0x2B, 10, "the contents were not kept");
-  // A block of the size that it was allocated with is still available.
   UB *regrown = Krealloc(shrunk, 100);
   TEST_ASSERT_NOT_NULL(regrown);
   expect_filled(regrown, 0x2B, 10, "the contents were not kept");
+}
+
+// The specification: memory that a reallocation makes unnecessary is freed. A
+// shrink works where nothing else could be allocated, so it cannot move the
+// block.
+static void test_krealloc_to_a_smaller_size_frees_the_rest_in_place(void) {
+  start();
+  UB *block = Kmalloc(LARGEST);
+  TEST_ASSERT_NOT_NULL(block);
+  fill(block, 0x5A, 8);
+  UB *shrunk = Krealloc(block, 8);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(block, shrunk, "a shrink moved the block");
+  expect_filled(shrunk, 0x5A, 8, "the contents were not kept");
+  TEST_ASSERT_NOT_NULL_MESSAGE(Kmalloc(1024), "the rest was not freed");
+}
+
+// The freed tail belongs to others, so the block may not grow into it again
+// without asking: the size that it was shrunk to is all that it owns.
+static void
+test_a_block_that_was_shrunk_does_not_grow_into_the_freed_tail(void) {
+  start();
+  UB *block = Kmalloc(LARGEST);
+  TEST_ASSERT_NOT_NULL(block);
+  fill(block, 0x5A, 8);
+  UB *shrunk = Krealloc(block, 8);
+  TEST_ASSERT_NOT_NULL(shrunk);
+  UB *other = Kmalloc(1024);
+  TEST_ASSERT_NOT_NULL(other);
+  fill(other, 0xA5, 1024);
+
+  UB *grown = Krealloc(shrunk, 64);
+  TEST_ASSERT_NOT_NULL(grown);
+  fill(grown, 0x11, 64);
+  expect_filled(other, 0xA5, 1024, "the grown block overran another block");
+  TEST_ASSERT_TRUE_MESSAGE(grown + 64 <= other || other + 1024 <= grown,
+                           "two blocks overlap");
+  Kfree(grown);
+  Kfree(other);
+  TEST_ASSERT_NOT_NULL_MESSAGE(Kmalloc(LARGEST), "memory was lost");
 }
 
 static void test_krealloc_to_zero_frees_the_block_and_returns_null(void) {
@@ -433,6 +471,8 @@ void run_kmalloc_tests(void) {
   RUN_TEST(test_krealloc_of_null_allocates_like_kmalloc);
   RUN_TEST(test_krealloc_to_a_bigger_size_keeps_the_contents);
   RUN_TEST(test_krealloc_to_a_smaller_size_keeps_the_contents);
+  RUN_TEST(test_krealloc_to_a_smaller_size_frees_the_rest_in_place);
+  RUN_TEST(test_a_block_that_was_shrunk_does_not_grow_into_the_freed_tail);
   RUN_TEST(test_krealloc_to_zero_frees_the_block_and_returns_null);
   RUN_TEST(test_krealloc_that_cannot_make_the_block_frees_the_old_one);
   RUN_TEST(test_a_handler_gets_no_block_and_frees_none);

@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the system memory allocation calls `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`, and declare `TK_SUPPORT_MEMLIB`
   true. The memory is one area of `TKM_KMALLOC_SIZE` bytes (8192 by default) that a variable-size memory pool manages,
   so the first call takes one of the `CFN_MAX_MPLID` pools. The calls never wait, `Krealloc` frees the old block when
-  it cannot make the new one, and the kernel links the library only when the application calls it. See
+  it cannot make the new one, a smaller size gives the rest of the block back in place, and the kernel links the
+  library only when the application calls it. See
   [system memory allocation](docs/kernel/behavior.md#system-memory-allocation)
 - Add the fast lock and fast multi-lock calls `CreateLock`, `DeleteLock`, `Lock`, `Unlock`, `CreateMLock`,
   `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u` and `MUnlock`. A lock that is free costs no kernel call. Each lock
