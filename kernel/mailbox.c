@@ -470,3 +470,23 @@ INT td_lst_mbx(ID list[], INT nent) {
 // Refers to the state of the object as tk_ref_mbx() does. See
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_mbx(ID mbxid, TD_RMBX *pk_rmbx) { return tk_ref_mbx(mbxid, pk_rmbx); }
+
+// Refers to the tasks that wait to receive from the mailbox, from the head of
+// the wait queue. See docs/kernel/behavior.md#debugger-support.
+INT td_mbx_que(ID mbxid, ID list[], INT nent) {
+  if (!tkmc_id_in_range(mbxid, CFN_MAX_MBXID)) {
+    return E_ID;
+  }
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  const MBXCB *cb = &tkmc_mbxcbs[mbxid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  INT count = E_NOEXS;
+  if ((cb->mbxid & TKMC_NOEXS_MASK) == 0) {
+    count = tkmc_waiter_ids(&cb->wait_queue, list, nent);
+  }
+  EI(intsts);
+  return count;
+}

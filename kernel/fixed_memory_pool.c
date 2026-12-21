@@ -391,3 +391,24 @@ INT td_lst_mpf(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the tasks that wait to get a block of the fixed-size memory pool,
+// from the head of the wait queue. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_mpf_que(ID mpfid, ID list[], INT nent) {
+  if (!tkmc_id_in_range(mpfid, CFN_MAX_MPFID)) {
+    return E_ID;
+  }
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  const MPFCB *cb = &tkmc_mpfcbs[mpfid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  INT count = E_NOEXS;
+  if ((cb->mpfid & TKMC_NOEXS_MASK) == 0) {
+    count = tkmc_waiter_ids(&cb->wait_queue, list, nent);
+  }
+  EI(intsts);
+  return count;
+}

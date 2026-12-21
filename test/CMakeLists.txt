@@ -929,6 +929,20 @@ if(QEMU_EXECUTABLE)
     td_ref_sys
     td_ref_ssy)
 
+  # The queue calls of the debugger support, td_*_que(), likewise. td_rdy_que is
+  # not listed for the same reason as td_lst_tsk.
+  list(
+    APPEND
+    unused_module_symbols
+    td_sem_que
+    td_flg_que
+    td_mbx_que
+    td_mtx_que
+    td_smbf_que
+    td_rmbf_que
+    td_mpf_que
+    td_mpl_que)
+
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
       tk_cre_mpf

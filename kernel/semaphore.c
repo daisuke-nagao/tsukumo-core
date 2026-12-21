@@ -486,3 +486,23 @@ INT td_lst_sem(ID list[], INT nent) {
 // Refers to the state of the object as tk_ref_sem() does. See
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_sem(ID semid, TD_RSEM *pk_rsem) { return tk_ref_sem(semid, pk_rsem); }
+
+// Refers to the tasks that wait to get units of the semaphore, from the head of
+// the wait queue. See docs/kernel/behavior.md#debugger-support.
+INT td_sem_que(ID semid, ID list[], INT nent) {
+  if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
+    return E_ID;
+  }
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  const SEMCB *cb = &tkmc_semcbs[semid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  INT count = E_NOEXS;
+  if ((cb->semid & TKMC_NOEXS_MASK) == 0) {
+    count = tkmc_waiter_ids(&cb->wait_queue, list, nent);
+  }
+  EI(intsts);
+  return count;
+}

@@ -450,3 +450,23 @@ INT td_lst_flg(ID list[], INT nent) {
 // Refers to the state of the object as tk_ref_flg() does. See
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_flg(ID flgid, TD_RFLG *pk_rflg) { return tk_ref_flg(flgid, pk_rflg); }
+
+// Refers to the tasks that wait for the event flag, from the head of the
+// wait queue. See docs/kernel/behavior.md#debugger-support.
+INT td_flg_que(ID flgid, ID list[], INT nent) {
+  if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
+    return E_ID;
+  }
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  const FLGCB *cb = &tkmc_flgcbs[flgid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  INT count = E_NOEXS;
+  if ((cb->flgid & TKMC_NOEXS_MASK) == 0) {
+    count = tkmc_waiter_ids(&cb->wait_queue, list, nent);
+  }
+  EI(intsts);
+  return count;
+}

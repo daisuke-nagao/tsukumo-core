@@ -321,6 +321,20 @@ TD_REF_SIGNATURE(td_ref_alm, TD_RALM);
 TD_REF_SIGNATURE(td_ref_alm_u, TD_RALM_U);
 TD_REF_SIGNATURE(td_ref_ssy, TD_RSSY);
 #undef TD_REF_SIGNATURE
+#define TD_QUE_SIGNATURE(name)                                                 \
+  _Static_assert(_Generic(&name, INT (*)(ID, ID *, INT): 1, default: 0),       \
+                 #name "() signature changed")
+TD_QUE_SIGNATURE(td_sem_que);
+TD_QUE_SIGNATURE(td_flg_que);
+TD_QUE_SIGNATURE(td_mbx_que);
+TD_QUE_SIGNATURE(td_mtx_que);
+TD_QUE_SIGNATURE(td_smbf_que);
+TD_QUE_SIGNATURE(td_rmbf_que);
+TD_QUE_SIGNATURE(td_mpf_que);
+TD_QUE_SIGNATURE(td_mpl_que);
+#undef TD_QUE_SIGNATURE
+_Static_assert(_Generic(&td_rdy_que, INT (*)(PRI, ID *, INT): 1, default: 0),
+               "td_rdy_que() signature changed");
 _Static_assert(_Generic(&td_ref_sys, ER (*)(TD_RSYS *): 1, default: 0),
                "td_ref_sys() signature changed");
 // The task's start address and stack, which td_ref_tsk() adds to T_RTSK.

@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which `tk_ref_tex`, `tk_ref_mtx`, `tk_ref_mbf`, `tk_ref_mpf`, `tk_ref_mpl` and `tk_ref_ssy` refuse. `td_ref_tsk` adds
   the start address, the stack size and the end of the stack. See
   [debugger support](docs/kernel/behavior.md#debugger-support)
+- Add the debugger calls `td_rdy_que`, `td_sem_que`, `td_flg_que`, `td_mbx_que`, `td_mtx_que`, `td_smbf_que`,
+  `td_rmbf_que`, `td_mpf_que` and `td_mpl_que`, which list the tasks that wait for an object, from the head of its wait
+  queue, and the tasks of one priority that can run. A NULL list with room for entries is `E_PAR`. See
+  [debugger support](docs/kernel/behavior.md#debugger-support)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
   See [object names](docs/kernel/behavior.md#object-names)

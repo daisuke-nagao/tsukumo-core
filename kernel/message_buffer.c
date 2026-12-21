@@ -539,3 +539,43 @@ INT td_lst_mbf(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the tasks that wait to send to the message buffer, from the head of
+// the wait queue. See docs/kernel/behavior.md#debugger-support.
+INT td_smbf_que(ID mbfid, ID list[], INT nent) {
+  if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
+    return E_ID;
+  }
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  const MBFCB *cb = &tkmc_mbfcbs[mbfid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  INT count = E_NOEXS;
+  if ((cb->mbfid & TKMC_NOEXS_MASK) == 0) {
+    count = tkmc_waiter_ids(&cb->send_queue, list, nent);
+  }
+  EI(intsts);
+  return count;
+}
+
+// Refers to the tasks that wait to receive from the message buffer, from the
+// head of the wait queue. See docs/kernel/behavior.md#debugger-support.
+INT td_rmbf_que(ID mbfid, ID list[], INT nent) {
+  if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
+    return E_ID;
+  }
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  const MBFCB *cb = &tkmc_mbfcbs[mbfid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  INT count = E_NOEXS;
+  if ((cb->mbfid & TKMC_NOEXS_MASK) == 0) {
+    count = tkmc_waiter_ids(&cb->recv_queue, list, nent);
+  }
+  EI(intsts);
+  return count;
+}

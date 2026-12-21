@@ -1886,6 +1886,46 @@ disabled wait factor, an enabled exception), and for TSK_SELF. The `regops` QEMU
 suite calls `td_ref_tsk()`, `td_ref_mtx()` and `td_ref_sys()` from an alarm
 handler, where `tk_ref_mtx()` gives `E_CTX`.
 
+### td_rdy_que and the eight queue calls
+
+`td_sem_que()`, `td_flg_que()`, `td_mbx_que()`, `td_mtx_que()`, `td_smbf_que()`,
+`td_rmbf_que()`, `td_mpf_que()` and `td_mpl_que()` list the tasks that wait for
+an object, and `td_rdy_que()` the tasks of one priority that can run. Each takes
+`ID list[]` and `INT nent` after the object ID (or the priority):
+
+- The IDs go into `list[0]` and on, from the head of the queue, at most `nent` of
+  them. The result is the number of tasks in the queue, so a result above `nent`
+  means that the list is incomplete. Nothing is written after `list[nent - 1]`,
+  and a `nent` of 0 or less writes nothing and gives the count, whatever `list`
+  is. A NULL `list` with a `nent` above 0 is `E_PAR`.
+- The checks run in the order ID (`E_ID`), list (`E_PAR`), object that exists
+  (`E_NOEXS`). `td_rdy_que()` has no ID: a priority outside 1 to `CFN_MAX_PRI`
+  is `E_PAR`, and 0 (`TPRI_RUN`) too.
+- A wait queue is in the order of arrival, or in the order of priority for an
+  object made with `TA_TPRI`; tasks of one priority are in the order of arrival.
+  The receive queue of a message buffer is always in the order of arrival, as
+  `TA_TPRI` is for the send queue only (the semaphore, event flag, mailbox,
+  mutex and memory pool queues follow their attribute). `td_smbf_que()` and
+  `td_rmbf_que()` give the two queues of one buffer.
+- `td_rdy_que()` lists the running task and the ready tasks of the priority, in
+  the order of the ready queue. The running task is first in the queue of its
+  own priority, unless `tk_rot_rdq()` or `tk_chg_pri()` moved it to the end
+  while the dispatch was disabled. A task that waits, is suspended or is dormant
+  is not in it. The idle task is in the queue of `CFN_MAX_PRI` unless
+  `tk_chg_pri()` moved it; its ID is one the application did not create.
+- The call disables interrupts while it walks the queue, so the list is that of
+  one moment, and works from the task-independent portion. It changes nothing.
+- Each call is in the file of its object (`td_rdy_que()` in `task.c`), so an
+  application that calls `td_sem_que()` links `semaphore.c`.
+
+Tests: `test/host/test_dbgspt_que.c` checks, for the eight wait queues, the
+order after tasks of different priorities wait (by arrival and by priority), the
+other queue of a message buffer, an empty queue, a short list, a task that
+leaves the queue, the refusals in order with nothing changed, also after a
+delete, and a call from a task, from an ISR and with interrupts disabled. For
+`td_rdy_que()` it checks the states that are listed and not, the rotation of the
+queue, a priority out of range, a short list and the contexts.
+
 ## Device registration
 
 `tk_def_dev()` registers, updates or deletes a device driver by the physical
