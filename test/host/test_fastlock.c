@@ -18,6 +18,7 @@
 #include <unity.h>
 
 #include "fakes.h"
+#include "timer.h"
 
 // What the lock calls take of the specification's UINT width.
 enum { LOCK_NUMBERS = sizeof(UINT) * CHAR_BIT };
@@ -225,11 +226,9 @@ static void test_a_deleted_fast_lock_can_be_created_again(void) {
 // --------------------------------
 
 // The waiter's place in the lock is kernel bookkeeping, not something the task
-// took, so tk_ter_tsk() undoes it: the lock is free again after the holder
-// gives it back, and takes the next contender even where it cannot wait.
-static void expect_free_lock_is_taken_where_waiting_is_impossible(ID holder) {
-  host_set_current(holder);
-  Unlock(&s_lock);
+// took, so it goes with the wait: the lock, once free, is taken even where a
+// wait is impossible, and holds off the next contender.
+static void expect_free_lock_is_taken_where_waiting_is_impossible(void) {
   T_RSEM rsem;
   TEST_ASSERT_EQUAL(E_OK, tk_ref_sem(s_lock.id, &rsem));
   TEST_ASSERT_EQUAL_MESSAGE(0, rsem.semcnt, "a unit is left for a dead waiter");
@@ -256,7 +255,8 @@ static void test_a_lock_stays_usable_after_its_waiter_is_terminated(void) {
 
   host_set_current(holder);
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(other));
-  expect_free_lock_is_taken_where_waiting_is_impossible(holder);
+  Unlock(&s_lock);
+  expect_free_lock_is_taken_where_waiting_is_impossible();
   host_check_kernel_state();
 }
 
@@ -274,8 +274,38 @@ test_a_lock_stays_usable_after_a_suspended_waiter_is_terminated(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(other));
   TEST_ASSERT_EQUAL_UINT(TTS_WAS, host_tcb(other)->tskstat);
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(other));
-  expect_free_lock_is_taken_where_waiting_is_impossible(holder);
+  Unlock(&s_lock);
+  expect_free_lock_is_taken_where_waiting_is_impossible();
   host_check_kernel_state();
+}
+
+// A waiter that tk_rel_wai() ended is ready to retry the wait. Terminated
+// before it runs, it has no place in the lock left, whether the holder gives
+// the lock back afterwards or before.
+static void
+test_a_lock_stays_usable_after_a_released_waiter_is_terminated(void) {
+  for (UINT unlock_first = 0; unlock_first < 2; ++unlock_first) {
+    host_reset();
+    const ID holder = host_make_task(HOST_HIGH_PRIORITY);
+    const ID other = host_make_task(HOST_LOW_PRIORITY);
+    TEST_ASSERT_EQUAL(E_OK, CreateLock(&s_lock, NAME));
+    host_set_current(holder);
+    Lock(&s_lock);
+    host_set_current(other);
+    HOST_EXPECT_WAIT(Lock(&s_lock));
+
+    host_set_current(holder);
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(other));
+    if (unlock_first) {
+      Unlock(&s_lock);
+    }
+    TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(other));
+    if (!unlock_first) {
+      Unlock(&s_lock);
+    }
+    expect_free_lock_is_taken_where_waiting_is_impossible();
+    host_check_kernel_state();
+  }
 }
 
 // The terminated waiter's place goes, and only that one: the other waiter is
@@ -301,32 +331,11 @@ test_unlock_serves_the_waiter_left_after_another_is_terminated(void) {
   host_check_kernel_state();
 }
 
-// A waiter that tk_rel_wai() ends retries the wait, so it stays counted.
+// A waiter that is handed the lock holds it, though it has not run. Terminated
+// later, while it waits on a semaphore of its own, it keeps the lock as any
+// holder does: the next contender waits.
 static void
-test_a_waiter_that_tk_rel_wai_ends_keeps_its_place_in_the_lock(void) {
-  const ID holder = host_make_task(HOST_HIGH_PRIORITY);
-  const ID other = host_make_task(HOST_LOW_PRIORITY);
-  TEST_ASSERT_EQUAL(E_OK, CreateLock(&s_lock, NAME));
-  host_set_current(holder);
-  Lock(&s_lock);
-  host_set_current(other);
-  HOST_EXPECT_WAIT(Lock(&s_lock));
-
-  host_set_current(holder);
-  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(other));
-  TEST_ASSERT_EQUAL(E_RLWAI, host_tcb(other)->wupcause);
-  Unlock(&s_lock);
-  // The unit stays in the semaphore for the retry of the released waiter.
-  T_RSEM rsem;
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_sem(s_lock.id, &rsem));
-  TEST_ASSERT_EQUAL(1, rsem.semcnt);
-  host_check_kernel_state();
-}
-
-// A task that once waited for a lock and now waits on a semaphore or an event
-// flag of its own has no lock to take a count back from.
-static void
-test_a_plain_semaphore_waiter_that_is_terminated_leaves_a_lock_alone(void) {
+test_a_holder_that_waits_on_a_semaphore_and_is_terminated_keeps_the_lock(void) {
   const ID holder = host_make_task(HOST_HIGH_PRIORITY);
   const ID other = host_make_task(HOST_LOW_PRIORITY);
   TEST_ASSERT_EQUAL(E_OK, CreateLock(&s_lock, NAME));
@@ -337,17 +346,14 @@ test_a_plain_semaphore_waiter_that_is_terminated_leaves_a_lock_alone(void) {
   host_set_current(other);
   HOST_EXPECT_WAIT(Lock(&s_lock));
   host_set_current(holder);
-  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(other));
+  Unlock(&s_lock);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(other)->wupcause);
   host_set_current(other);
   HOST_EXPECT_WAIT(tk_wai_sem(semid, 1, TMO_FEVR));
 
   host_set_current(holder);
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(other));
-  Unlock(&s_lock);
-  T_RSEM rsem;
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_sem(s_lock.id, &rsem));
-  TEST_ASSERT_EQUAL_MESSAGE(1, rsem.semcnt,
-                            "the lock lost a count of a plain waiter");
+  HOST_EXPECT_WAIT(Lock(&s_lock));
   host_check_kernel_state();
 }
 
@@ -706,8 +712,32 @@ test_munlock_serves_the_waiter_left_after_another_is_terminated(void) {
   host_check_kernel_state();
 }
 
+// A waiter whose time limit ran out is ready to return E_TMOUT. Terminated
+// before it runs, it is no longer counted as a waiter.
 static void
-test_a_plain_flag_waiter_that_is_terminated_leaves_a_multi_lock_alone(void) {
+test_a_multi_lock_stays_usable_after_a_timed_out_waiter_is_terminated(void) {
+  const ID holder = host_make_task(HOST_HIGH_PRIORITY);
+  const ID other = host_make_task(HOST_LOW_PRIORITY);
+  TEST_ASSERT_EQUAL(E_OK, CreateMLock(&s_mlock, NAME));
+  host_set_current(holder);
+  TEST_ASSERT_EQUAL(E_OK, MLock(&s_mlock, 7));
+  host_set_current(other);
+  HOST_EXPECT_WAIT(MLockTmo(&s_mlock, 7, HOST_WAIT_MS));
+
+  host_set_current(holder);
+  host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+  TEST_ASSERT_EQUAL(E_TMOUT, host_tcb(other)->wupcause);
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(other));
+  expect_free_number_is_taken_where_waiting_is_impossible(holder);
+  host_check_kernel_state();
+}
+
+// A waiter that is handed a number holds it, though it has not run. Terminated
+// later, while it waits on an event flag of its own, it keeps the number as any
+// holder does, and is no longer counted as a waiter: the number is free once it
+// is given back.
+static void
+test_a_holder_that_waits_on_a_flag_and_is_terminated_keeps_the_number(void) {
   const ID holder = host_make_task(HOST_HIGH_PRIORITY);
   const ID other = host_make_task(HOST_LOW_PRIORITY);
   TEST_ASSERT_EQUAL(E_OK, CreateMLock(&s_mlock, NAME));
@@ -718,17 +748,17 @@ test_a_plain_flag_waiter_that_is_terminated_leaves_a_multi_lock_alone(void) {
   host_set_current(other);
   HOST_EXPECT_WAIT(MLock(&s_mlock, 7));
   host_set_current(holder);
-  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(other));
+  TEST_ASSERT_EQUAL(E_OK, MUnlock(&s_mlock, 7));
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(other)->wupcause);
   host_set_current(other);
   UINT flgptn;
   HOST_EXPECT_WAIT(tk_wai_flg(flgid, 1, TWF_ORW, &flgptn, TMO_FEVR));
 
   host_set_current(holder);
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(other));
-  TEST_ASSERT_EQUAL(E_OK, MUnlock(&s_mlock, 7));
-  // The released waiter's count stays, so the number is kept held for a token.
-  TEST_ASSERT_EQUAL_MESSAGE(1, s_mlock.wai,
-                            "the multi-lock lost a count of a plain waiter");
+  TEST_ASSERT_EQUAL_MESSAGE(E_TMOUT, MLockTmo(&s_mlock, 7, TMO_POL),
+                            "the terminated holder lost its number");
+  expect_free_number_is_taken_where_waiting_is_impossible(holder);
   host_check_kernel_state();
 }
 
@@ -749,9 +779,9 @@ void run_fastlock_tests(void) {
   RUN_TEST(test_a_lock_stays_usable_after_its_waiter_is_terminated);
   RUN_TEST(test_a_lock_stays_usable_after_a_suspended_waiter_is_terminated);
   RUN_TEST(test_unlock_serves_the_waiter_left_after_another_is_terminated);
-  RUN_TEST(test_a_waiter_that_tk_rel_wai_ends_keeps_its_place_in_the_lock);
+  RUN_TEST(test_a_lock_stays_usable_after_a_released_waiter_is_terminated);
   RUN_TEST(
-      test_a_plain_semaphore_waiter_that_is_terminated_leaves_a_lock_alone);
+      test_a_holder_that_waits_on_a_semaphore_and_is_terminated_keeps_the_lock);
   RUN_TEST(test_every_lock_number_of_a_multi_lock_is_independent);
   RUN_TEST(test_a_handler_takes_a_free_number_and_gets_e_ctx_for_a_held_one);
   RUN_TEST(test_a_free_multi_lock_is_taken_without_waiting);
@@ -772,5 +802,7 @@ void run_fastlock_tests(void) {
       test_a_multi_lock_stays_usable_after_a_suspended_waiter_is_terminated);
   RUN_TEST(test_munlock_serves_the_waiter_left_after_another_is_terminated);
   RUN_TEST(
-      test_a_plain_flag_waiter_that_is_terminated_leaves_a_multi_lock_alone);
+      test_a_multi_lock_stays_usable_after_a_timed_out_waiter_is_terminated);
+  RUN_TEST(
+      test_a_holder_that_waits_on_a_flag_and_is_terminated_keeps_the_number);
 }
