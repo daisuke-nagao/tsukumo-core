@@ -160,6 +160,12 @@ extern void host_reset(void);
 // Creates a task at priority prio and starts it (READY), and returns its ID.
 extern ID host_make_task(PRI prio);
 
+// Gives the tasks that host_make_task(), host_create_dormant_task() and
+// host_build_scene() create from now on the protection level ring, TA_RNG0 to
+// TA_RNG3, until host_reset() sets TA_RNG0 back. The kernel runs all four
+// alike, but tk_def_tex() refuses a task made with TA_RNG0.
+extern void host_use_ring(ATR ring);
+
 // Makes the task the running one, as the scheduler would have.
 extern void host_set_current(ID tskid);
 

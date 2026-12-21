@@ -114,6 +114,7 @@ jobs:
               "minimal-app-symbols-control-cyclic",
               "minimal-app-symbols-control-alarm",
               "minimal-app-symbols-control-task-event",
+              "minimal-app-symbols-control-task-exception",
               "minimal-app-symbols-control-fixed-memory-pool",
               "minimal-app-symbols-control-variable-memory-pool",
               "minimal-app-symbols-control-interrupt",

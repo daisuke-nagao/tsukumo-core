@@ -33,15 +33,17 @@ TCB *next = NULL;
 
 /*
  * Defaults of the calls that the task code makes into the semaphore, message
- * buffer, variable-size memory pool and mutex modules. The modules are linked
- * only when the application calls one of their APIs (see tkmc_init_flgcb() in
- * start.c), and these weak definitions let task.c refer to them without
- * linking them: when a module is linked, its strong definition replaces the
- * default here.
+ * buffer, variable-size memory pool and mutex modules, and that the dispatcher
+ * makes into the task exception module. The modules are linked only when the
+ * application calls one of their APIs (see tkmc_init_flgcb() in start.c), and
+ * these weak definitions let task.c refer to them without linking them: when a
+ * module is linked, its strong definition replaces the default here.
  *
  * Without a module, no task waits for its objects and no task holds a mutex,
  * so the calls that follow a wait or a release have nothing to do, and the
- * mutex calls that tk_chg_pri() makes answer for a task with no mutex.
+ * mutex calls that tk_chg_pri() makes answer for a task with no mutex. Without
+ * the task exception module, no task has a handler to start, so a task
+ * resumes from its own frame.
  *
  * Do not make these definitions strong, or move them out of this file: a
  * default in another object file is itself taken out of the library, in an
@@ -75,6 +77,11 @@ __attribute__((weak)) BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
 
 __attribute__((weak)) void tkmc_mtx_unlock_all(TCB *tcb) { (void)tcb; }
 
+__attribute__((weak)) void *tkmc_resume_frame(TCB *tcb, void *sp) {
+  (void)tcb;
+  return sp;
+}
+
 // Clears everything but tskid, which a TCB keeps for its whole life.
 static void reset_tcb(TCB *tcb) {
   tcb->tskpri = 0;
@@ -93,11 +100,26 @@ static void reset_tcb(TCB *tcb) {
   tcb->suscnt = 0;
   tcb->waitmask = 0;
   tcb->tskevent = 0;
+  tcb->tskatr = 0;
+  tcb->texhdr = NULL;
+  tcb->texmask = 0;
+  tcb->pendtex = 0;
+  tcb->texrun = -1;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
   tkmc_init_list_head(&tcb->winfo.wait_queue);
   tkmc_init_list_head(&tcb->held_mtx);
+}
+
+// What a task gives up when it becomes dormant: the handler of its task
+// exceptions, the codes it enabled, the codes raised for the handler, and the
+// handler that had started and not ended.
+static void clear_task_exception(TCB *tcb) {
+  tcb->texhdr = NULL;
+  tcb->texmask = 0;
+  tcb->pendtex = 0;
+  tcb->texrun = -1;
 }
 
 // Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk(),
@@ -119,39 +141,6 @@ ER tkmc_check_tskid_or_self(ID tskid) {
   }
   return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
 }
-
-/// @brief Represents the full set of general-purpose registers to be saved
-/// during a trap.
-///
-/// This structure corresponds to the 32 general-purpose registers in RISC-V,
-/// including `mepc` (Machine Exception Program Counter), and is used to save
-/// the context when entering a trap handler.
-///
-/// The padding ensures the structure is exactly 32 words (128 bytes),
-/// matching the register save area expectations in the trap handling mechanism.
-/// The outermost external trap borrows the first padding word (word 29) to keep
-/// the `mie` bits it masked, until it leaves.
-typedef union StashedRegisters {
-  struct {
-    UINT ra;                             ///< Return address (x1)
-    UINT t0, t1, t2;                     ///< Temporary registers (x5-x7)
-    UINT s0, s1;                         ///< Saved registers (x8-x9)
-    UINT a0, a1, a2, a3, a4, a5, a6, a7; ///< Argument registers (x10-x17)
-    UINT s2, s3, s4, s5, s6, s7, s8, s9, s10,
-        s11;             ///< Saved registers (x18-x27)
-    UINT t3, t4, t5, t6; ///< Temporary registers (x28-x31)
-    UINT mepc;           ///< Machine Exception Program Counter
-
-    UINT padding[3];
-  } __attribute__((
-      packed)) registers; ///< Padding to ensure the structure is 32 words
-  UINT array[32];
-} StashedRegisters;
-
-// Ensure that the structure occupies exactly 32 words (128 bytes),
-// matching the size of a full register context save
-_Static_assert(sizeof(StashedRegisters) == sizeof(UINT[32]),
-               "StashedRegisters must be exactly 32 UINTs in size (128 bytes)");
 
 // The RISC-V ABI keeps sp 16 byte aligned. tk_cre_tsk() refuses a stack whose
 // end is not, and does not round the end down instead: the stack the caller
@@ -216,7 +205,10 @@ void tkmc_init_tcb(void) {
  * below it is up to the caller, who must also leave room for the kernel: an
  * interrupt saves a frame of sizeof(StashedRegisters) bytes on the stack of
  * the task it interrupts and runs its handler on the interrupt stack, so every
- * stack needs that frame below the task's deepest point and nothing more.
+ * stack needs that frame below the task's deepest point and nothing more. A
+ * task with a task exception handler also needs the room that
+ * tkmc_resume_frame() takes below that frame to start the handler (see
+ * kernel/task_exception.c).
  */
 ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
   if (pk_ctsk == NULL) {
@@ -283,6 +275,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     stack_end -= sizeof(StashedRegisters); // Reserve the initial context
 
     new_tcb->tskstat = TTS_DMT;      // Set initial task state
+    new_tcb->tskatr = tskatr;        // Kept for tk_def_tex()
     new_tcb->sp = stack_end;         // Set stack pointer
     new_tcb->initial_sp = stack_end; // Store initial stack pointer
     new_tcb->task = task;            // Assign task function
@@ -615,7 +608,8 @@ void tkmc_yield(void) {
 void tkmc_force_dispatch(void) {
   next->tskstat = TTS_RUN;
   current = next;
-  __launch_task(&current->sp);
+  void *sp = tkmc_resume_frame(current, current->sp);
+  __launch_task(&sp);
 }
 
 /*
@@ -657,6 +651,7 @@ void tk_ext_tsk(void) {
   // wait factors that tk_dis_wai() disabled.
   tmp->tskpri = tmp->bpri = tmp->itskpri;
   tmp->waitmask = 0;
+  clear_task_exception(tmp);
 
   next = tkmc_get_highest_priority_task();
   tkmc_force_dispatch();
@@ -754,6 +749,7 @@ ER tk_ter_tsk(ID tskid) {
     tcb->tskpri = tcb->bpri = tcb->itskpri;
     tcb->waitmask = 0;
     tcb->suscnt = 0;
+    clear_task_exception(tcb);
     // The task may have been the one chosen for a switch that is pending.
     tkmc_dispatch_if_needed();
   }
@@ -1077,8 +1073,9 @@ ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
  * Writes into pk_rtsk the state the packet T_RTSK describes. suscnt is the
  * number of forced-wait requests, 0 unless the task is suspended. waitmask is
  * what tk_dis_wai() disabled. tskevent is the task events that occurred
- * (tk_sig_tev()), 0 for a dormant task. The kernel has no task exception, so
- * texmask is 0. tskwait and wid are 0 unless the task waits
+ * (tk_sig_tev()), 0 for a dormant task. texmask is the task exceptions that are
+ * enabled (tk_ena_tex()), also for a dormant task, which can have some. tskwait
+ * and wid are 0 unless the task waits
  * (TTS_WAI, or TTS_WAS for one that is also suspended), and wupcnt is 0 for a
  * dormant task. A task that waits for an object made with TA_NODISWAI has
  * TTS_NODISWAI added to its tskstat; no other state has it.
@@ -1127,7 +1124,7 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;
   pk_rtsk->suscnt = (INT)tcb->suscnt;
   pk_rtsk->waitmask = tcb->waitmask;
-  pk_rtsk->texmask = 0;
+  pk_rtsk->texmask = tcb->texmask;
   pk_rtsk->tskevent = tskstat == TTS_DMT ? 0 : tcb->tskevent;
   EI(intsts);
   return E_OK;

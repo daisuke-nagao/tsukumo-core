@@ -161,7 +161,7 @@ extern ER tk_ena_wai(ID tskid);
 extern ER tk_sig_tev(ID tskid, INT tskevt);
 extern INT tk_wai_tev(UINT waiptn, TMO tmout);
 
-// What tk_ref_tsk returns. The kernel has no task exception, so texmask is 0.
+// What tk_ref_tsk returns.
 typedef struct T_RTSK {
   void *exinf;   /* Extended information */
   PRI tskpri;    /* Current priority */
@@ -183,6 +183,34 @@ extern ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk);
 extern ER tk_chg_pri(ID tskid, PRI tskpri);
 
 extern ID tk_get_tid(void);
+
+// Task exceptions. The handler texhdr(texcd) that tk_def_tex defines for a task
+// runs in that task when the code texcd is enabled (tk_ena_tex) and raised
+// (tk_ras_tex). Code n, 0 to 31, is the bit 1 << n of texptn, pendtex and
+// texmask; code 0 is the most urgent. tk_def_tex refuses a task made with
+// TA_RNG0 (E_OBJ), as the specification says. The kernel runs TA_RNG1 to
+// TA_RNG3 as it runs TA_RNG0, so a task that has a handler is made with one of
+// them. A handler has not ended until tk_end_tex ends it. tk_end_tex returns
+// the pending code with the highest priority, or 0 if none is pending; with
+// enatex FALSE and a code pending it takes that code in instead of ending the
+// handler. A task that has a handler needs more stack than one without; see
+// docs/kernel/behavior.md.
+typedef struct T_DTEX {
+  ATR texatr; /* Task exception handler attribute */
+  FP texhdr;  /* Task exception handler address */
+} T_DTEX;
+
+typedef struct T_RTEX {
+  UINT pendtex; /* Task exceptions that are raised and not yet handled */
+  UINT texmask; /* Task exceptions that are enabled */
+} T_RTEX;
+
+extern ER tk_def_tex(ID tskid, CONST T_DTEX *pk_dtex);
+extern ER tk_ena_tex(ID tskid, UINT texptn);
+extern ER tk_dis_tex(ID tskid, UINT texptn);
+extern ER tk_ras_tex(ID tskid, INT texcd);
+extern INT tk_end_tex(BOOL enatex);
+extern ER tk_ref_tex(ID tskid, T_RTEX *pk_rtex);
 
 // What tk_ref_ver returns. maker and prid are TKM_VER_MAKER and TKM_VER_PRID
 // (sys/config.h), 0 unless the application sets them; 0 and 0 identify the

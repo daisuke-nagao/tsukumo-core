@@ -181,7 +181,9 @@ static void clear_bss(void) {
  * Returns:
  * - The saved stack pointer of the next task to run: the address of the frame
  *   the trap exit restores. The trap entries move it into sp as it is. While
- *   dispatch is disabled, sp itself: the interrupted task goes on.
+ *   dispatch is disabled, sp itself: the interrupted task goes on. In both
+ *   cases, tkmc_resume_frame() may replace it with the frame of code that has
+ *   to run in that task first.
  */
 void *schedule(void *sp) {
   /*
@@ -191,7 +193,7 @@ void *schedule(void *sp) {
    * trap entries have cleared the request, and tk_ena_dsp() asks again.
    */
   if (tkmc_dispatch_disabled) {
-    return sp;
+    return tkmc_resume_frame(current, sp);
   }
 
   /* Save the stack pointer of the current task. */
@@ -209,5 +211,5 @@ void *schedule(void *sp) {
   current = next;
 
   /* Return the stack pointer of the next task. */
-  return current->sp;
+  return tkmc_resume_frame(current, current->sp);
 }

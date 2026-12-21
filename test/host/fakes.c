@@ -51,6 +51,7 @@ static jmp_buf *s_active_capture;
 
 static int s_interrupts_enabled;
 static UINT s_stacks_used;
+static ATR s_ring = TA_RNG0;
 static UD s_msip;
 static UD s_mtimecmp_low;
 static UD s_mtimecmp_high;
@@ -694,6 +695,7 @@ void host_reset(void) {
   host_handler_intno = 0;
   s_stacks_used =
       0; // The kernel tables are reset below, so every task is gone.
+  s_ring = TA_RNG0;
 
   tkmc_init_tcb();
   tkmc_init_flgcb();
@@ -725,10 +727,12 @@ static void never_run(INT stacd, void *exinf) {
   (void)exinf;
 }
 
+void host_use_ring(ATR ring) { s_ring = ring; }
+
 ID host_make_task(PRI prio) {
   TEST_ASSERT_LESS_THAN_UINT(CFN_MAX_TSKID, s_stacks_used);
   ID tskid = tk_cre_tsk(&(T_CTSK){.exinf = 0,
-                                  .tskatr = TA_HLNG | TA_USERBUF,
+                                  .tskatr = TA_HLNG | TA_USERBUF | s_ring,
                                   .task = (FP)never_run,
                                   .itskpri = prio,
                                   .stksz = sizeof(s_stacks[0]),
@@ -793,7 +797,7 @@ static void dormant_entry(INT stacd, void *exinf) {
 
 ID host_create_dormant_task(PRI itskpri, void *exinf) {
   ID id = tk_cre_tsk(&(T_CTSK){.exinf = exinf,
-                               .tskatr = TA_HLNG | TA_USERBUF,
+                               .tskatr = TA_HLNG | TA_USERBUF | s_ring,
                                .task = (FP)dormant_entry,
                                .itskpri = itskpri,
                                .stksz = sizeof(s_dormant_stack),

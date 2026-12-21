@@ -34,8 +34,8 @@ static T_RTSK refer(ID tskid) {
 }
 
 // A task that is not suspended has no forced-wait request. One that no call
-// disabled a wait for or sent an event has no wait mask and no event. The
-// kernel has no task exception, so texmask is 0 in every state.
+// disabled a wait for, sent an event to or enabled a task exception for has no
+// wait mask, no event and a texmask of 0.
 static void assert_no_suspension_mask_event_or_exception(const T_RTSK *packet) {
   TEST_ASSERT_EQUAL_INT(0, packet->suscnt);
   TEST_ASSERT_EQUAL_UINT32(0, packet->waitmask);

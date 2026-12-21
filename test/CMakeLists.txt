@@ -490,6 +490,8 @@ add_test_suite(task-create SOURCES suites/task_create.c)
 add_test_suite(task-terminate SOURCES suites/task_terminate.c)
 add_test_suite(task-suspend SOURCES suites/task_suspend.c)
 add_test_suite(task-event SOURCES suites/task_event.c)
+add_test_suite(task-exception SOURCES suites/task_exception.c
+               spin_with_registers.S)
 add_test_suite(timer-wrap SOURCES suites/timer_wrap.c)
 # tk_set_utc()/tk_get_utc()/tk_set_tim()/tk_get_tim()/tk_get_otm(); the wrap of
 # tkmc_timer_handler() runs the calls in a real interrupt handler.
@@ -784,6 +786,19 @@ if(QEMU_EXECUTABLE)
   # kernel/task_event.c
   list(APPEND unused_module_symbols tk_sig_tev tk_wai_tev)
 
+  # kernel/task_exception.c
+  list(
+    APPEND
+    unused_module_symbols
+    tk_def_tex
+    tk_ena_tex
+    tk_dis_tex
+    tk_ref_tex
+    tk_ras_tex
+    tk_end_tex
+    tkmc_tex_restore
+    tkmc_tex_run)
+
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
       tk_cre_mpf
@@ -842,11 +857,12 @@ if(QEMU_EXECUTABLE)
       set_enabled)
   list(APPEND unused_module_symbols ${intctl_symbols})
 
-  # The hooks that task.c and timer.c call into these modules
+  # The hooks that task.c, timer.c and start.c call into these modules
   # (tkmc_sem_serve_waiters, tkmc_mbf_send_waiting_messages,
-  # tkmc_mpl_serve_waiters, tkmc_mtx_*, tkmc_run_cyclic_handlers and
-  # tkmc_run_alarm_handlers) are not listed, for the reason the initializers are
-  # not: task.c and timer.c define a weak default of each.
+  # tkmc_mpl_serve_waiters, tkmc_mtx_*, tkmc_run_cyclic_handlers,
+  # tkmc_run_alarm_handlers and tkmc_resume_frame) are not listed, for the
+  # reason the initializers are not: task.c and timer.c define a weak default of
+  # each.
 
   # The ELFs are built by the normal build and these tests only read them, so
   # they take no RESOURCE_LOCK (that is for tests that run Ninja in the tree).
@@ -879,6 +895,7 @@ if(QEMU_EXECUTABLE)
       "cyclic|tk_cre_cyc;tkmc_cyccbs"
       "alarm|tk_cre_alm;tkmc_almcbs"
       "task-event|tk_sig_tev;tk_wai_tev"
+      "task-exception|tk_def_tex;tk_ras_tex;tkmc_tex_run"
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"

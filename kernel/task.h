@@ -112,6 +112,17 @@ typedef struct TCB {
   UINT tskevent; // The task events that occurred, bit n - 1 for event n. A
                  // dormant task has none, whatever this holds: tk_sta_tsk()
                  // clears it, and tk_ref_tsk() reports 0 until then.
+  ATR tskatr;    // The attribute tk_cre_tsk() was given.
+  FP texhdr;     // The task exception handler (tk_def_tex()), or NULL. A task
+                 // that becomes dormant loses it, and a dormant task may be
+                 // given one: tk_sta_tsk() leaves it.
+  UINT texmask;  // The task exceptions that are enabled, bit n for code n. 0
+                 // while texhdr is NULL.
+  UINT pendtex;  // The task exceptions that are raised and whose handler has
+                 // not started, bit n for code n. Always within texmask.
+  INT texrun;    // The code of the handler that has started and not ended, or
+                 // -1 for none. A handler that returned without tk_end_tex()
+                 // has not ended. A task that becomes dormant loses it.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
@@ -156,6 +167,39 @@ extern void tkmc_init_tcb(void);
 // E_ID; whether the task exists is for the caller to look at.
 extern ER tkmc_check_tskid_or_self(ID tskid);
 
+/// @brief Represents the full set of general-purpose registers to be saved
+/// during a trap.
+///
+/// This structure corresponds to the 32 general-purpose registers in RISC-V,
+/// including `mepc` (Machine Exception Program Counter), and is used to save
+/// the context when entering a trap handler.
+///
+/// The padding ensures the structure is exactly 32 words (128 bytes),
+/// matching the register save area expectations in the trap handling mechanism.
+/// The outermost external trap borrows the first padding word (word 29) to keep
+/// the `mie` bits it masked, until it leaves.
+typedef union StashedRegisters {
+  struct {
+    UINT ra;                             ///< Return address (x1)
+    UINT t0, t1, t2;                     ///< Temporary registers (x5-x7)
+    UINT s0, s1;                         ///< Saved registers (x8-x9)
+    UINT a0, a1, a2, a3, a4, a5, a6, a7; ///< Argument registers (x10-x17)
+    UINT s2, s3, s4, s5, s6, s7, s8, s9, s10,
+        s11;             ///< Saved registers (x18-x27)
+    UINT t3, t4, t5, t6; ///< Temporary registers (x28-x31)
+    UINT mepc;           ///< Machine Exception Program Counter
+
+    UINT padding[3];
+  } __attribute__((
+      packed)) registers; ///< Padding to ensure the structure is 32 words
+  UINT array[32];
+} StashedRegisters;
+
+// Ensure that the structure occupies exactly 32 words (128 bytes),
+// matching the size of a full register context save
+_Static_assert(sizeof(StashedRegisters) == sizeof(UINT[32]),
+               "StashedRegisters must be exactly 32 UINTs in size (128 bytes)");
+
 // Resumes the task whose saved frame *sp points to, with interrupts on, and
 // saves nothing of the running context. Interrupts must be disabled.
 extern __attribute__((__noreturn__)) void __launch_task(void **sp);
@@ -163,6 +207,12 @@ extern __attribute__((__noreturn__)) void __launch_task(void **sp);
 // context, which is thrown away: the start of the first task, and a task that
 // ends. The caller chooses next. Interrupts must be disabled.
 extern __attribute__((__noreturn__)) void tkmc_force_dispatch(void);
+// Asked of the task that is about to run, with interrupts disabled, by
+// schedule() as a trap returns and by tkmc_force_dispatch(). sp is the saved
+// frame the task resumes from. Returns sp, or the frame of code that has to run
+// in the task first and then resumes from sp. The default in task.c returns sp;
+// the task exception module replaces it when the application uses that module.
+extern void *tkmc_resume_frame(TCB *tcb, void *sp);
 extern TCB *tkmc_get_highest_priority_task(void);
 
 /**

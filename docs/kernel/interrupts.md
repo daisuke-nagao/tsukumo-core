@@ -281,6 +281,7 @@ implements and applies the policy in the table to the others:
 | `tk_sig_tev` | Required callable API; allowed by this kernel. A task that waits for the event ends its wait, and the switch to it is made when the handler ends. `TSK_SELF` is `E_ID` (see [behavior.md](behavior.md#task-events)). |
 | `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
 | `tk_dis_wai`, `tk_ena_wai` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; a `waitmask` of `tk_dis_wai` with a bit that is no wait factor is `E_PAR` next; any other call returns `E_CTX` before it looks for the task, and changes nothing (see [behavior.md](behavior.md#disabling-waits-with-tk_dis_wai)). |
+| `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`, and the `E_RSATR` and `E_PAR` checks of the packet or the code come next; any other call returns `E_CTX` before it looks for the task, and changes nothing. `tk_end_tex` has no argument and returns `E_CTX` (see [behavior.md](behavior.md#task-exceptions)). |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 | `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm` | Required callable APIs; allowed by this kernel. |
 | `tk_get_tid`, `tk_ref_sys`, `tk_rot_rdq` | Required callable APIs; allowed by this kernel. The running task is the task that the handler interrupted. `tk_ref_sys` reports `TSS_INDP` alone. `tk_rot_rdq` with `TPRI_RUN` rotates the priority of the interrupted task, and the switch is made when the handler ends (see [behavior.md](behavior.md#system-state-and-dispatch)). |
@@ -288,8 +289,8 @@ implements and applies the policy in the table to the others:
 
 Every rule in this table is verified for calls from a single-level handler,
 except those of `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`,
-`tk_ena_wai`, `tk_wai_tev`, the five mutex calls and the ten memory pool
-calls, and the `E_ID` of `tk_del_tsk`, `tk_ter_tsk`, `tk_rsm_tsk` and
+`tk_ena_wai`, `tk_wai_tev`, `tk_end_tex`, the five mutex calls and the ten
+memory pool calls, and the `E_ID` of `tk_del_tsk`, `tk_ter_tsk`, `tk_rsm_tsk` and
 `tk_frsm_tsk`, which only the PC tests check. Apart
 from them, the calls of the first, second and fourth
 rows, and the waits of the third row, are also verified from the inner handler
@@ -305,11 +306,12 @@ arguments; the PC tests check that the packets and IDs are validated before
 `E_CTX`.
 `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`,
 `tk_get_otm`, `tk_ext_tsk`, `tk_exd_tsk`, `tk_del_tsk`, `tk_ter_tsk`,
-`tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_sig_tev` and the cyclic and alarm
+`tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_sig_tev`, `tk_def_tex`,
+`tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` and the cyclic and alarm
 handler calls are verified only from a single-level handler: the cyclic handler
 calls from a cyclic handler, and the alarm handler calls, `tk_del_tsk`,
-`tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` and `tk_sig_tev` from an
-alarm handler, which the timer trap runs.
+`tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_sig_tev` and the
+five task exception calls from an alarm handler, which the timer trap runs.
 `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp` and
 `tk_ena_dsp` are verified only from an alarm handler, in the `system-state`
 suite. The timer trap runs the handler that calls `tk_get_tid` and `tk_ref_sys`.
@@ -330,7 +332,9 @@ so it pushes its frame there and stays. A task stack therefore needs room for
 that frame and nothing more, however deep a handler calls. The two exceptions
 are the first call of a cyclic handler that `tk_cre_cyc` makes itself, with
 `TA_STA` and a phase of 0, and the call of an alarm handler that `tk_sta_alm`
-makes with an `almtim` of 0: each runs on the stack of the calling task.
+makes with an `almtim` of 0: each runs on the stack of the calling task. A task
+that has a task exception handler also needs the room that starts the handler,
+below that frame (see [task stacks](behavior.md#task-stacks)).
 
 The interrupt stack is the `.isr_stack` section of the board's `linker.ld`
 (`boards/qemu-virt/linker.ld`), 2048 bytes,

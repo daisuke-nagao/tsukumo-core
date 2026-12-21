@@ -14,8 +14,9 @@
  * mie it masked there while it runs. A task is switched out as this frame and
  * resumed from it, so every trap entry that can switch must build and unwind
  * the same one.
- * It is the layout of StashedRegisters in kernel/task.c, which also builds the
- * first frame of a task; __launch_task, below, resumes one without a trap.
+ * It is the layout of StashedRegisters in kernel/task.h, which kernel/task.c
+ * also uses to build the first frame of a task; __launch_task, below, resumes
+ * one without a trap.
  *
  * SAVE_FRAME changes sp and t0 only: t0 is saved first, then carries mepc.
  * ENTER_ISR, below, changes s0 and sp after it.
@@ -99,7 +100,8 @@
  * put the task's frame on its own stack, so a task is still switched out as
  * that frame; only what the C code pushes goes elsewhere. The task stacks then
  * need room for the 128 byte frame and nothing more, however deep a handler
- * calls.
+ * calls. (A task with a task exception handler also needs the room to start
+ * it: see tkmc_resume_frame() in kernel/task_exception.c.)
  *
  * ENTER_ISR counts the trap in tkmc_isr_depth (set before C runs, so the
  * handler and schedule() see tkmc_in_isr()), keeps the task's frame in s0 and
@@ -137,7 +139,10 @@
  * void __launch_task(void **sp): resumes the task whose frame is at *sp, as a
  * trap exit would, and saves nothing of the context that calls it. It starts
  * the first task, and switches away from a task that ends
- * (tkmc_force_dispatch() in task.c), whose context is thrown away.
+ * (tkmc_force_dispatch() in task.c), whose context is thrown away. It also
+ * resumes the frame that a task exception handler was started over, when the
+ * handler returns (tkmc_tex_run() in task_exception.c); the context of the
+ * handler is thrown away.
  *
  * Interrupts must be off, and stay off until mret, which turns them on: every
  * frame there is to resume had them on (a trap saves a frame only when it is
