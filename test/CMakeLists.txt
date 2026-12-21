@@ -890,7 +890,7 @@ if(QEMU_EXECUTABLE)
     tkmc_dissus_count)
 
   # kernel/regops.c
-  list(APPEND unused_module_symbols tk_get_reg tk_set_reg)
+  list(APPEND unused_module_symbols tk_get_reg tk_set_reg td_get_reg td_set_reg)
 
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
@@ -1000,7 +1000,7 @@ if(QEMU_EXECUTABLE)
       "kmalloc|Kmalloc;Kcalloc;Krealloc;Kfree"
       "device|tk_def_dev;tk_ref_idv;tk_get_dev;tk_ref_dev;tk_oref_dev;tk_lst_dev;tkmc_devcbs"
       "deviceio|tk_opn_dev;tk_cls_dev;tk_rea_dev;tk_srea_dev;tk_wri_dev;tk_swri_dev;tk_wai_dev;tk_rea_dev_du;tk_srea_dev_d;tk_wri_dev_du;tk_swri_dev_d;tk_wai_dev_u;tk_sus_dev;tk_evt_dev;tkmc_reqcbs;tkmc_dissus_count"
-      "regops|tk_get_reg;tk_set_reg"
+      "regops|tk_get_reg;tk_set_reg;td_get_reg;td_set_reg"
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"

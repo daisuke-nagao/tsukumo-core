@@ -1790,6 +1790,35 @@ in order with nothing changed, and the values of `E_PAR`. The `regops` QEMU suit
 starts a task at another pc with other arguments, wakes a task with a register
 that `tk_set_reg()` changed, and checks the refusal in an alarm handler.
 
+## Debugger support
+
+The calls of μT-Kernel/DS are declared in `<tk/dbgspt.h>`, which includes
+`<tk/tkernel.h>`. A debugger may call them from the task-independent portion,
+from a task exception handler and with interrupts or dispatching disabled. They
+restore the interrupt state they found and never enable dispatching.
+
+`TK_SUPPORT_DBGSPT` is false until the kernel provides all 48 calls of the
+specification (see the
+[conformance review](spec-conformance-review.md#defined-choices)).
+
+### td_get_reg and td_set_reg
+
+`td_get_reg()` and `td_set_reg()` read and write the registers of a task as
+[`tk_get_reg()` and `tk_set_reg()`](#task-registers) do, with the same packets,
+the same refusals in the same order, and the same values for `E_PAR`. They differ
+in the context:
+
+- An ISR is not refused with `E_CTX`.
+- TSK_SELF (0) from a task is `E_OBJ`, as the task is the caller. From an ISR it
+  is `E_ID`, as no task is the caller and 0 is no task ID.
+- The task that an ISR interrupted is the running task, and is `E_OBJ`.
+
+Tests: `test/host/test_regops.c` checks every refusal in order with nothing
+changed, from a task, from an ISR and before the first task; that the calls give
+and take what the `tk_` calls do from a task and an ISR with interrupts on and
+off; and the `E_PAR` values from an ISR. The `regops` QEMU suite calls them from
+an alarm handler on a task that waits.
+
 ## Device registration
 
 `tk_def_dev()` registers, updates or deletes a device driver by the physical

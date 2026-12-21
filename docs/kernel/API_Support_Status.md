@@ -2,12 +2,13 @@
 
 This list shows which μT-Kernel 3.0 APIs tsukumo-core provides. Use it to see
 whether an API exists before you call it. A checked box (`[x]`) means the
-kernel provides the API through its public header `<tk/tkernel.h>`; an empty
-box (`[ ]`) means it does not.
+kernel provides the API through its public header `<tk/tkernel.h>` (the
+μT-Kernel/DS APIs through `<tk/dbgspt.h>`); an empty box (`[ ]`) means it does
+not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-172 provided APIs against the official
+174 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -38,9 +39,9 @@ when reserved-attribute checking is enabled.
 | Part | Provided | Listed |
 | --- | --- | --- |
 | μT-Kernel/OS | 111 | 113 |
-| μT-Kernel/DS | 0 | 48 |
+| μT-Kernel/DS | 2 | 48 |
 | μT-Kernel/SM | 61 | 75 |
-| Total | 172 | 236 |
+| Total | 174 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -160,10 +161,15 @@ when reserved-attribute checking is enabled.
 
 ## μT-Kernel/DS API
 
+The kernel provides these APIs one by one and declares them in `<tk/dbgspt.h>`.
+`TK_SUPPORT_DBGSPT` stays false until it provides all 48, because the
+specification supports each call only when the profile item is true (see the
+[conformance review](spec-conformance-review.md#debugger-support)).
+
 * [ ] `td_flg_que` - Reference event flag wait queue
 * [ ] `td_get_otm` - Reference system operating time
 * [ ] `td_get_otm_u` - Reference system operating time (microsecond unit)
-* [ ] `td_get_reg` - Reference task register
+* [x] `td_get_reg` - Reference task register
 * [ ] `td_get_tim` - Reference system time (TRON expression)
 * [ ] `td_get_tim_u` - Reference system time (TRON expression, microsecond unit)
 * [ ] `td_get_utc` - Reference system time
@@ -206,7 +212,7 @@ when reserved-attribute checking is enabled.
 * [ ] `td_rmbf_que` - Reference message buffer receive wait queue
 * [ ] `td_sem_que` - Reference semaphore wait queue
 * [ ] `td_set_dsname` - Set DS object name
-* [ ] `td_set_reg` - Set task register
+* [x] `td_set_reg` - Set task register
 * [ ] `td_smbf_que` - Reference message buffer send wait queue
 
 ## μT-Kernel/SM API
@@ -539,6 +545,7 @@ return `E_ID`.
 | --- | --- | --- |
 | `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`, `tk_ena_wai`, `tk_sig_tev` | yes | Accepted from a task, with interrupts enabled or disabled: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. `tk_chg_pri` from an ISR returns `E_ID` for an ID out of range, `E_PAR` for a priority out of range, and `E_CTX` for any other call. `tk_can_wup`, `tk_dis_wai` and `tk_ena_wai` return `E_ID` and `E_CTX` the same way, and `tk_dis_wai` returns `E_PAR` for a `waitmask` with a bit that is no wait factor before it returns `E_CTX`. `tk_sig_tev` takes a real ID from an ISR as it does from a task, and returns `E_PAR` for an event number outside 1 to 8 after the ID check. |
 | `tk_get_reg`, `tk_set_reg` | yes | The specification does not define `TSK_SELF` for them. From a task, 0 names the calling task and returns `E_OBJ`. From an ISR both calls return `E_CTX` first, whatever the ID; before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in any case. |
+| `td_get_reg`, `td_set_reg` | yes | The specification does not allow `TSK_SELF`. From a task, 0 names the calling task and returns `E_OBJ`. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`: these calls do not return `E_CTX` to an ISR. Nothing changes in any case. |
 | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` | yes | Accepted from a task: 0 names the calling task. From an ISR, or before the first task, 0 returns `E_ID`. From an ISR, a real ID returns `E_CTX` after the checks of `texatr`, the packet and the code that come first in each call. `tk_ras_tex` also returns `E_CTX` for a real ID before the first task, and for a task with interrupts or dispatch disabled. |
 | `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | yes | The specification does not define `TSK_SELF` for them. From a task, with interrupts enabled or disabled, 0 names the calling task, which none of them may act on, and returns `E_OBJ`, as the reference implementation does. From an ISR, or before the first task, 0 is an invalid ID and returns `E_ID`. Nothing changes in either case. |
 

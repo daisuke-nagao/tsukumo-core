@@ -7,9 +7,11 @@
 // The task register calls on the target, where a task really runs on the
 // registers that tk_set_reg() gives it and where the registers that
 // tk_get_reg() reads are the ones the task had when it stopped. The PC tests
-// check what the calls return and refuse, but never run a task on. Every case
-// ends the tasks it made.
+// check what the calls return and refuse, but never run a task on. The same
+// goes for td_get_reg() and td_set_reg() from a handler of the task-independent
+// portion, which a real interrupt calls. Every case ends the tasks it made.
 
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 #include <unity.h>
 
@@ -183,10 +185,63 @@ static void a_handler_of_the_task_independent_portion_is_refused(void) {
   TEST_ASSERT_EQUAL_INT(E_CTX, s_handler_set);
 }
 
+static volatile ER s_td_get;
+static volatile ER s_td_set;
+static volatile ER s_td_self;
+static volatile ER s_td_interrupted;
+static volatile UW s_td_read_s2;
+
+enum { TD_SET_VALUE = 0x0badf00d };
+
+static void debugger_handler(void *exinf) {
+  (void)exinf;
+  T_REGS regs;
+  T_EIT eit;
+  T_CREGS cregs;
+  s_td_get = td_get_reg(s_handler_target, &regs, &eit, &cregs);
+  s_td_read_s2 = regs.s2;
+  regs.s2 = TD_SET_VALUE;
+  s_td_set = td_set_reg(s_handler_target, &regs, &eit, &cregs);
+  s_td_self = td_get_reg(TSK_SELF, &regs, &eit, &cregs);
+  // The task the handler interrupted is the one that runs.
+  s_td_interrupted = td_get_reg(tk_get_tid(), &regs, &eit, &cregs);
+}
+
+// A debugger calls td_get_reg() and td_set_reg() from an interrupt handler: the
+// calls work on a task that waits, which then wakes with what was set, and
+// refuse the task that the handler interrupted.
+static void
+a_handler_of_the_task_independent_portion_can_use_the_td_calls(void) {
+  s_td_get = s_td_set = s_td_self = s_td_interrupted = E_SYS;
+  s_seen = 0;
+  s_woke = 0;
+  const ID id = create_child((FP)sleeper, HIGH_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(id));
+  s_handler_target = id;
+  const ID alm =
+      tk_cre_alm(&(T_CALM){.almatr = TA_HLNG, .almhdr = (FP)debugger_handler});
+  TEST_ASSERT_GREATER_THAN(0, alm);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(alm, 10));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_td_interrupted != E_SYS, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_alm(alm));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
+  const ER deleted = tk_del_tsk(id);
+  TEST_ASSERT_EQUAL_INT(E_OK, s_td_get);
+  TEST_ASSERT_EQUAL_HEX32(SLEEPER_VALUE, s_td_read_s2);
+  TEST_ASSERT_EQUAL_INT(E_OK, s_td_set);
+  TEST_ASSERT_EQUAL_INT(E_ID, s_td_self);
+  TEST_ASSERT_EQUAL_INT(E_OBJ, s_td_interrupted);
+  TEST_ASSERT_EQUAL_UINT(1, s_woke);
+  TEST_ASSERT_EQUAL_HEX32(TD_SET_VALUE, s_seen);
+  TEST_ASSERT_EQUAL(E_OK, deleted);
+}
+
 static const test_case_t s_cases[] = {
     CASE(a_task_that_has_not_run_starts_where_and_with_what_it_was_given),
     CASE(a_task_that_sleeps_has_and_wakes_with_the_registers_it_is_given),
     CASE(a_handler_of_the_task_independent_portion_is_refused),
+    CASE(a_handler_of_the_task_independent_portion_can_use_the_td_calls),
 };
 
 TEST_SUITE_MAIN("regops", s_cases, 5000)

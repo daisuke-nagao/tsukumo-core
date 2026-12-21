@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 
 #include "context.h"
@@ -53,12 +54,16 @@ _Static_assert(sizeof(T_REGS) == (0 REG_FIELDS(COUNT_FIELD)) * sizeof(UW),
 #undef COUNT_FIELD
 
 // The check order is that of the reference implementation: the context, the
-// ID, then the task. TSK_SELF names the calling task, which is refused.
-static ER find_task(ID tskid, TCB **tcb) {
-  if (tkmc_in_isr()) {
+// ID, then the task. TSK_SELF names the calling task, which is refused; an ISR
+// has none, so for it TSK_SELF is an ID like any other that is out of range.
+// The td_ calls pass isr_ok: a debugger calls them from an ISR, which they do
+// not refuse with E_CTX.
+static ER find_task(ID tskid, BOOL isr_ok, TCB **tcb) {
+  const BOOL in_isr = tkmc_in_isr();
+  if (in_isr && !isr_ok) {
     return E_CTX;
   }
-  if (tskid == TSK_SELF && current != NULL) {
+  if (tskid == TSK_SELF && !in_isr && current != NULL) {
     return E_OBJ;
   }
   if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
@@ -86,9 +91,10 @@ static ER state_error(const TCB *tcb) {
   return E_OK;
 }
 
-ER tk_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit, T_CREGS *pk_cregs) {
+static ER get_reg(ID tskid, BOOL isr_ok, T_REGS *pk_regs, T_EIT *pk_eit,
+                  T_CREGS *pk_cregs) {
   TCB *tcb = NULL;
-  ER ercd = find_task(tskid, &tcb);
+  ER ercd = find_task(tskid, isr_ok, &tcb);
   if (ercd != E_OK) {
     return ercd;
   }
@@ -114,10 +120,10 @@ ER tk_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit, T_CREGS *pk_cregs) {
   return ercd;
 }
 
-ER tk_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
-              CONST T_CREGS *pk_cregs) {
+static ER set_reg(ID tskid, BOOL isr_ok, CONST T_REGS *pk_regs,
+                  CONST T_EIT *pk_eit, CONST T_CREGS *pk_cregs) {
   TCB *tcb = NULL;
-  ER ercd = find_task(tskid, &tcb);
+  ER ercd = find_task(tskid, isr_ok, &tcb);
   if (ercd != E_OK) {
     return ercd;
   }
@@ -146,4 +152,22 @@ ER tk_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
   }
   EI(intsts);
   return ercd;
+}
+
+ER tk_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit, T_CREGS *pk_cregs) {
+  return get_reg(tskid, FALSE, pk_regs, pk_eit, pk_cregs);
+}
+
+ER tk_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
+              CONST T_CREGS *pk_cregs) {
+  return set_reg(tskid, FALSE, pk_regs, pk_eit, pk_cregs);
+}
+
+ER td_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit, T_CREGS *pk_cregs) {
+  return get_reg(tskid, TRUE, pk_regs, pk_eit, pk_cregs);
+}
+
+ER td_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
+              CONST T_CREGS *pk_cregs) {
+  return set_reg(tskid, TRUE, pk_regs, pk_eit, pk_cregs);
 }
