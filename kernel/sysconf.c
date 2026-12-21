@@ -32,6 +32,8 @@ static const sysconf_entry_t entries[] = {
     {"TMaxSsyId", NULL, 1, {CFN_MAX_SSYID}},
     {"TMaxSsyPri", NULL, 1, {CFN_MAX_SSYPRI}},
     {"TMaxRegDev", NULL, 1, {CFN_MAX_REGDEV}},
+    {"TMaxOpnDev", NULL, 1, {CFN_MAX_OPNDEV}},
+    {"TMaxReqDev", NULL, 1, {CFN_MAX_REQDEV}},
     {"TTimPeriod", NULL, 1, {10}},
 };
 

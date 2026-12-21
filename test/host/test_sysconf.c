@@ -43,6 +43,8 @@ static void test_the_number_of_each_object_is_the_configured_maximum(void) {
   TEST_ASSERT_EQUAL_INT(CFN_MAX_SSYID, number("TMaxSsyId"));
   TEST_ASSERT_EQUAL_INT(CFN_MAX_SSYPRI, number("TMaxSsyPri"));
   TEST_ASSERT_EQUAL_INT(CFN_MAX_REGDEV, number("TMaxRegDev"));
+  TEST_ASSERT_EQUAL_INT(CFN_MAX_OPNDEV, number("TMaxOpnDev"));
+  TEST_ASSERT_EQUAL_INT(CFN_MAX_REQDEV, number("TMaxReqDev"));
 }
 
 static void test_the_timer_period_is_the_tick_in_milliseconds(void) {
@@ -61,11 +63,9 @@ static void test_the_system_name_is_a_string(void) {
 
 // The names that the kernel has no counterpart for are not defined: a default
 // stack size (a task brings its own stack), a protection level (there is none)
-// and the parts of the device management that are not provided (the open
-// devices and the requests, the event notification message buffer).
+// and the event notification message buffer of the device management.
 static void test_a_standard_name_without_a_counterpart_is_not_defined(void) {
-  static char *const names[] = {"TSysStkSz", "TSVCLimit", "TMaxOpnDev",
-                                "TMaxReqDev", "TDEvtMbfSz"};
+  static char *const names[] = {"TSysStkSz", "TSVCLimit", "TDEvtMbfSz"};
   W value = 0;
   UB text[4];
   for (UINT i = 0; i < sizeof names / sizeof names[0]; ++i) {

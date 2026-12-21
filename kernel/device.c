@@ -12,6 +12,7 @@
 #include "task.h"
 
 DEVCB tkmc_devcbs[CFN_MAX_REGDEV];
+OPNCB tkmc_opncbs[CFN_MAX_OPNDEV];
 
 // The ID of the physical device at index i. The IDs of its subunits follow it
 // (devid + n + 1, n up to 254), so the entries are 256 apart.
@@ -47,6 +48,26 @@ static BOOL same_name(const UB *a, const UB *b) {
   return a[i] == b[i];
 }
 
+DEVCB *tkmc_find_devcb(const UB *devnm) {
+  for (UINT i = 0; i < CFN_MAX_REGDEV; ++i) {
+    if (tkmc_devcbs[i].devnm[0] != '\0' &&
+        same_name(tkmc_devcbs[i].devnm, devnm)) {
+      return &tkmc_devcbs[i];
+    }
+  }
+  return NULL;
+}
+
+BOOL tkmc_device_is_open(const DEVCB *devcb) {
+  for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
+    if (tkmc_opncbs[i].state != TKMC_OPN_FREE &&
+        tkmc_opncbs[i].devcb == devcb) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
 /**
  * @brief Register a device driver, update its registration, or delete it.
  *
@@ -73,8 +94,9 @@ static BOOL same_name(const UB *a, const UB *b) {
  *         E_NOSPT for TDA_DEV_D without TK_SUPPORT_LARGEDEV; E_CTX for an ISR,
  *         for dispatch disabled and for the code before the first task;
  *         E_LIMIT if the table is full; E_NOEXS for a delete of a name that
- *         is not registered. The checks run in this order. A refusal changes
- *         nothing and writes nothing.
+ *         is not registered; E_BUSY for a delete of a device that has an open
+ *         descriptor (an update of such a device is allowed). The checks run in
+ *         this order. A refusal changes nothing and writes nothing.
  */
 ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   UINT length = 0;
@@ -132,6 +154,9 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
         devcb->devnm[i] = devnm[i];
       }
     }
+  }
+  if (ercd == E_OK && ddev == NULL && tkmc_device_is_open(devcb)) {
+    ercd = E_BUSY;
   }
   if (ercd != E_OK) {
     EI(intsts);

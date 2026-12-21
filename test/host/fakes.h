@@ -136,6 +136,9 @@ typedef struct {
   unsigned char alms[sizeof(tkmc_almcbs)];
   unsigned char ssys[sizeof(tkmc_ssycbs)];
   unsigned char devs[sizeof(tkmc_devcbs)];
+  unsigned char opns[sizeof(tkmc_opncbs)];
+  unsigned char reqs[sizeof(tkmc_reqcbs)];
+  unsigned dissus;
   TCB *current;
   TCB *next;
   BOOL dispatch_disabled;

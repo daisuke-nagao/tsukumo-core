@@ -698,6 +698,9 @@ void host_take_snapshot(host_snapshot_t *s) {
   memcpy(s->alms, tkmc_almcbs, sizeof(s->alms));
   memcpy(s->ssys, tkmc_ssycbs, sizeof(s->ssys));
   memcpy(s->devs, tkmc_devcbs, sizeof(s->devs));
+  memcpy(s->opns, tkmc_opncbs, sizeof(s->opns));
+  memcpy(s->reqs, tkmc_reqcbs, sizeof(s->reqs));
+  s->dissus = tkmc_dissus_count;
   s->current = current;
   s->next = next;
   s->dispatch_disabled = tkmc_dispatch_disabled;
@@ -729,6 +732,9 @@ void host_assert_unchanged(const host_snapshot_t *s, const char *what) {
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->alms, tkmc_almcbs, sizeof(s->alms), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->ssys, tkmc_ssycbs, sizeof(s->ssys), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->devs, tkmc_devcbs, sizeof(s->devs), what);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->opns, tkmc_opncbs, sizeof(s->opns), what);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->reqs, tkmc_reqcbs, sizeof(s->reqs), what);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(s->dissus, tkmc_dissus_count, what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->current, current, what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->next, next, what);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(s->dispatch_disabled, tkmc_dispatch_disabled,
@@ -783,6 +789,10 @@ void host_reset(void) {
   memset(tkmc_ssycbs, 0, sizeof(tkmc_ssycbs));
   // Likewise the device table: all zero is "no device registered".
   memset(tkmc_devcbs, 0, sizeof(tkmc_devcbs));
+  // And the open devices, the requests and the suspend counter.
+  memset(tkmc_opncbs, 0, sizeof(tkmc_opncbs));
+  memset(tkmc_reqcbs, 0, sizeof(tkmc_reqcbs));
+  tkmc_dissus_count = 0;
   tkmc_lowpow_disables = 0;
   tkmc_init_intctl();
   tkmc_init_timer();

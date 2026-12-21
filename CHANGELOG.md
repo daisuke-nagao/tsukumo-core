@@ -11,9 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add the device registration calls `tk_def_dev` and `tk_ref_idv`, the device types and constants, and the table of
   `CFN_MAX_REGDEV` (8) registered devices, and give `TMaxRegDev` a value in `tk_get_cfn`. A registration, an update or a
-  delete sends `TSEVT_DEVICE_REGIST` or `TSEVT_DEVICE_DELETE` to the subsystems. Nothing opens a device yet, so the
-  `E_BUSY` of a delete of an open device is missing. See
+  delete sends `TSEVT_DEVICE_REGIST` or `TSEVT_DEVICE_DELETE` to the subsystems. See
   [device registration](docs/kernel/behavior.md#device-registration)
+- Add the device I/O calls `tk_opn_dev`, `tk_cls_dev`, `tk_rea_dev`, `tk_wri_dev`, `tk_srea_dev`, `tk_swri_dev`,
+  `tk_wai_dev`, `tk_sus_dev` and `tk_evt_dev`, with `CFN_MAX_OPNDEV` (16) open devices and `CFN_MAX_REQDEV` (16)
+  requests, and give `TMaxOpnDev` and `TMaxReqDev` a value in `tk_get_cfn`. A driver function runs in the calling task
+  as its quasi-task part, `tk_cls_dev` aborts the tasks that are in the driver and waits until they have left, and a
+  delete of a device that has an open descriptor is `E_BUSY`. A task exception does not end the requests of a task.
+  A task that ends in `tk_opn_dev` or `tk_cls_dev` leaves no descriptor behind: the kernel frees it, unless the driver
+  still holds the packet of one of its requests, which then stays with the descriptor and is never handed out again.
+  `tk_sus_dev` makes `TK_SUPPORT_LOWPOWER` true, which the specification ties to it. The calls with a 64-bit start
+  number or a microsecond time limit are not provided yet. See [device I/O](docs/kernel/behavior.md#device-io)
 - Add the system memory allocation calls `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`, and declare `TK_SUPPORT_MEMLIB`
   true. The memory is one area of `TKM_KMALLOC_SIZE` bytes (8192 by default) that a variable-size memory pool manages,
   so the first call takes one of the `CFN_MAX_MPLID` pools. The calls never wait, `Krealloc` frees the old block when
@@ -28,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [fast locks](docs/kernel/behavior.md#fast-locks)
 - Add `tk_get_cfn` and `tk_get_cfs`, and declare `TK_SUPPORT_SYSCONF` true. They read a constant table: the product
   name `TSysName`, the number of each kind of object (`TMax*Id`), `TMaxSsyPri`, `TMaxRegDev` and the tick
-  `TTimPeriod`. `TSysStkSz`, `TSVCLimit` and the open and request device names are not defined and return
+  `TTimPeriod`. `TSysStkSz`, `TSVCLimit` and `TDEvtMbfSz` are not defined and return
   `E_NOEXS`. The calls work in every context, and the kernel links them only when the application calls them. See
   [system configuration information](docs/kernel/behavior.md#system-configuration-information)
 - Add `SetCtrlIntLevel` and `GetCtrlIntLevel`, and declare `TK_SUPPORT_CTRLINTLEVEL` true. The level is the lowest PLIC
@@ -423,6 +431,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Make three PC tests of a wake-up fail when the kernel does not record the cause of the wake-up
 - Make eight PC tests check the kernel queues, reset handler counters per PC test and delete two leaked QEMU objects
 - Stop the QEMU tests from warning that they discard `const` when `TKERNEL_CHECK_CONST` is off
+- Keep a request, and the `tk_cls_dev` that waits for it, from stalling for good when the task that raised a task
+  exception ends inside the driver's abort function (`tk_ter_tsk`, `tk_ext_tsk` or `tk_exd_tsk`): the kernel now
+  finishes the abort calls that task had started, so `tk_wai_dev` takes the request and `tk_cls_dev` returns. The
+  requests that task had marked count as not aborted, so a `tk_cls_dev` (a later one, or one that is already
+  waiting) or a `tk_ras_tex` calls the abort function again for a task that is still in the driver. A `tk_cls_dev` whose
+  own task ends inside an abort function it called is not taken over: the calls not yet aborted get no abort, and the
+  descriptor is freed when the last call has left the driver or its task has ended. See
+  [device I/O](docs/kernel/behavior.md#device-io)
 
 ## [0.0.1] - 2026-11-11
 
