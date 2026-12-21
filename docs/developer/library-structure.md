@@ -77,6 +77,8 @@ assembler takes no suffix such as `UL` and no cast.
 | `TKM_BOARD_PLIC_BASE_ADDRESS` | Base address of the PLIC. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
 | `TKM_BOARD_PLIC_SOURCE_COUNT` | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1. |
 | `TKM_BOARD_PLIC_MAX_PRIORITY` | Highest PLIC priority. The priorities are 1 to this value. |
+| `TKM_BOARD_RAM_BASE_ADDRESS` | Address of the first byte of the RAM of the machine. |
+| `TKM_BOARD_RAM_SIZE` | Size of that RAM in bytes. It is the memory that the machine has, not the part that `linker.ld` uses, and it must end below 4 GiB. `SetCacheMode()` with `CM_CONT` takes it as the only block of contiguous memory. |
 | `TKM_BOARD_MTIME_FREQUENCY` | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100. |
 
 The register layout inside the CLINT and the PLIC is the same on every board

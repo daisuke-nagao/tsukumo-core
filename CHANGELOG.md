@@ -365,6 +365,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Make `SetCacheMode` with `CM_CONT` return only the part of the area inside the RAM of the board, and 0 for an address
+  outside it (it returned `len` for an area that ran into unmapped space). The board header gains
+  `TKM_BOARD_RAM_BASE_ADDRESS` and `TKM_BOARD_RAM_SIZE`; a board with its own `tsukumo_board.h` must define them (see
+  [the board](docs/developer/library-structure.md#tsukumo_boardh))
 - Return `E_PAR` when `tk_wai_flg` combines `TWF_CLR` and `TWF_BITCLR`
 - Stop a `TA_HLNG` interrupt handler that returns with interrupts enabled from letting interrupts in while the
   kernel completes the interrupt and restores the interrupted context; such a handler no longer needs `DI()` before
