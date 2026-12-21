@@ -454,18 +454,48 @@ test_tk_del_flg_releases_every_waiter_with_e_dlt_and_no_other(void) {
   host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
   TEST_ASSERT_EQUAL(E_DLT, host_tcb(timed)->wupcause);
   host_check_kernel_state();
+}
 
-  // A deleted control block goes to the tail of the free list: create flags
-  // until the same one returns. The time limit of the deleted wait passes
-  // again, and the control block still works.
+// A deleted control block goes to the tail of the free list, so flags are
+// created until the same one returns. The new waiter of the reused flag is not
+// the task of the deleted wait: it would be ended only through the control
+// block, by a time limit that outlived the delete.
+static void
+test_tk_del_flg_leaves_no_time_out_that_acts_on_the_reused_flag(void) {
+  const ID flgid = create_flag(TA_TFIFO | TA_WMUL, 0);
+  UINT ptn_timed = SENTINEL, ptn_new = SENTINEL;
+  const ID timed = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(timed);
+  HOST_EXPECT_WAIT(tk_wai_flg(flgid, 0x2, TWF_ANDW, &ptn_timed, HOST_WAIT_MS));
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  host_tcb(timed)->wupcause = E_SYS;
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
+  TEST_ASSERT_EQUAL(E_DLT, host_tcb(timed)->wupcause);
+
   ID again = 0;
   while (again != flgid) {
     again = create_flag(TA_TFIFO | TA_WMUL, 0x4);
   }
+  const ID fresh =
+      make_waiter(again, HOST_HIGH_PRIORITY, 0x1, TWF_ORW, &ptn_new);
+  // A cause no wake writes, so a stale time-out that replaces it shows.
+  host_tcb(fresh)->wupcause = E_SYS;
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+
   host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+
   TEST_ASSERT_EQUAL(E_DLT, host_tcb(timed)->wupcause);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(fresh)->tskstat);
+  TEST_ASSERT_EQUAL(E_SYS, host_tcb(fresh)->wupcause);
+  TEST_ASSERT_TRUE(host_in_queue(&tkmc_flgcbs[again - 1].wait_queue,
+                                 &host_tcb(fresh)->winfo.wait_queue));
+  host_check_kernel_state();
+
+  // The waiter is still reachable through the flag.
+  TEST_ASSERT_EQUAL(E_OK, tk_set_flg(again, 0x1));
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, host_tcb(fresh)->tskstat);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(fresh)->wupcause);
   TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_flgcbs[again - 1].wait_queue));
-  TEST_ASSERT_EQUAL_HEX32(0x4, read_pattern(again));
   host_check_kernel_state();
 }
 
@@ -632,6 +662,7 @@ void run_event_flag_tests(void) {
   RUN_TEST(test_tk_wai_flg_bitclr_clears_only_bits_of_pattern);
   RUN_TEST(test_tk_wai_flg_rejects_combined_clear_modes_without_waiting);
   RUN_TEST(test_tk_del_flg_releases_every_waiter_with_e_dlt_and_no_other);
+  RUN_TEST(test_tk_del_flg_leaves_no_time_out_that_acts_on_the_reused_flag);
   RUN_TEST(test_tk_del_flg_removes_the_flag_and_frees_its_control_block);
   RUN_TEST(test_tk_ref_flg_checks_id_then_packet_then_existence);
   RUN_TEST(test_tk_ref_flg_reports_exinf_and_pattern);

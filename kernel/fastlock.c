@@ -13,9 +13,11 @@
 // semaphore. cnt is -1 while the lock is free, and each Lock() adds 1, so a
 // Lock() that makes it positive finds the lock held and waits on the
 // semaphore. Unlock() takes 1 off, and a count that was positive had a task
-// that waits or is about to, so it signals the semaphore. A Lock() that finds
-// the lock free never enters the kernel. A forced release retries the wait with
-// the same count because Lock() cannot report failure. The semaphore
+// that waits, so it signals the semaphore, which hands the lock to that task. A
+// Lock() that finds the lock free never enters the kernel. A wait that ends
+// without the lock (tk_rel_wai(), tk_ter_tsk()) takes the count of the task
+// back at once, as the task may never run again; a released task adds it again
+// and retries, because Lock() cannot report failure. The semaphore
 // has TA_NODISWAI, so a task that banned waits with tk_dis_wai() still waits
 // for the lock: the refusal could not be reported either, and Lock() would
 // return at once into the critical section of the holder.

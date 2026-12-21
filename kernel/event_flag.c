@@ -83,7 +83,6 @@ ID tk_cre_flg(CONST T_CFLG *pk_cflg) {
     new_flgid = new_flgcb->flgid & ~TKMC_NOEXS_MASK;
 
     new_flgcb->flgid = new_flgid;
-    ++new_flgcb->generation;
     new_flgcb->exinf = pk_cflg->exinf;
     new_flgcb->flgatr = flgatr; // The checked value, not a second read.
     new_flgcb->flgptn = pk_cflg->iflgptn;
@@ -219,6 +218,9 @@ static ER wait_flg_locked(FLGCB *flgcb, UINT waiptn, UINT wfmode,
   tcb->winfo.event_flag.wfmode = wfmode;
   tcb->winfo.event_flag.flgptn = 0;
   tcb->winfo.event_flag.fastmlock = fastmlock;
+  if (fastmlock != NULL) {
+    ++fastmlock->wai; // The end of the wait takes it back.
+  }
 
   tkmc_init_list_head(&tcb->winfo.wait_queue); // For safety
 
@@ -272,17 +274,10 @@ ER tkmc_wait_mlock(FastMLock *lock, UINT mask, D ticks, UINT intsts) {
     EI(intsts);
     return E_PAR;
   }
-  FLGCB *const cb = &tkmc_flgcbs[id - 1];
-  const UD generation = cb->generation;
-  ++lock->wai;
   UINT pattern;
-  const ER result = wait_flg_locked(cb, mask, TWF_ORW | TWF_BITCLR, &pattern,
-                                    ticks, intsts, lock);
-  DI(intsts);
-  if (cb->generation == generation && cb->flgid == id && lock->id == id) {
-    --lock->wai;
-  }
-  EI(intsts);
+  const ER result =
+      wait_flg_locked(&tkmc_flgcbs[id - 1], mask, TWF_ORW | TWF_BITCLR,
+                      &pattern, ticks, intsts, lock);
   return result == E_NOEXS ? E_DLT : result;
 }
 
