@@ -428,6 +428,19 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
     tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->tskpri - 1]);
   }
 
+  // The count that Lock() or MLock*() added for the waiter goes with the wait,
+  // here, where the wait ends: the task may never run again to take it back
+  // (tk_ter_tsk()), and a lock that counts it stays on the slow path for ever.
+  // A Lock() waiter that got the lock keeps its count as that of the holder; a
+  // released one adds it again if it retries.
+  if (tskwait == TTW_SEM && cause != E_OK &&
+      tcb->winfo.semaphore.fastlock != NULL) {
+    --tcb->winfo.semaphore.fastlock->cnt;
+  }
+  if (tskwait == TTW_FLG && tcb->winfo.event_flag.fastmlock != NULL) {
+    --tcb->winfo.event_flag.fastmlock->wai;
+  }
+
   // A semaphore waiter that leaves without its units may have held back the
   // waiters behind it (TA_FIRST); they get the units now. Not after E_OK: the
   // task took its units, and the signal that served it serves the rest. Not
@@ -706,8 +719,8 @@ void tk_exd_tsk(void) {
  * (tk_ext_tsk() does the same). A waiting task leaves what it waits for and its
  * time limit, as for tk_rel_wai(), and then goes no further. A suspended task
  * loses its forced-wait requests. What the task took (units of a semaphore,
- * memory) stays taken. The count that Lock() or MLock*() added for a task that
- * waits in them is taken back, as the task cannot do it.
+ * memory) stays taken. A task in Lock() or MLock*() that holds no lock is not
+ * counted by the lock any more (see tkmc_complete_wait()).
  *
  * The specification's context table marks the task-independent portion ×, and
  * an ISR gets E_CTX after the ID check. The interrupted task could be the
@@ -741,26 +754,12 @@ ER tk_ter_tsk(ID tskid) {
     ercd = E_OBJ;
   } else {
     if (tkmc_is_waiting(tcb)) {
-      // The count that Lock() or MLock*() added for the waiter is not a
-      // resource the task took, and nothing else takes it back: the task never
-      // returns to do it. Read before the wait ends, which reuses the wait
-      // information.
-      FastLock *const fastlock =
-          tcb->tskwait == TTW_SEM ? tcb->winfo.semaphore.fastlock : NULL;
-      FastMLock *const fastmlock =
-          tcb->tskwait == TTW_FLG ? tcb->winfo.event_flag.fastmlock : NULL;
       // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
       // others back (a semaphore request, a message of a message buffer, a
       // request for a block of a variable-size memory pool) lets them go on.
       // The task is ready for a moment, or suspended if it was waiting and
       // suspended, and is taken off its ring below.
       tkmc_complete_wait(tcb, E_RLWAI);
-      if (fastlock != NULL) {
-        --fastlock->cnt;
-      }
-      if (fastmlock != NULL) {
-        --fastmlock->wai;
-      }
     }
     tkmc_list_del(&tcb->head);
     // The mutexes it holds go to the tasks waiting for them, which may outrank
