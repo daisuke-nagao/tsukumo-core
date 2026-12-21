@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 131 APIs that tsukumo-core implements with the official
+This review compares the 133 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 131 entries checked in [API support status](API_Support_Status.md)
+- The 133 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 131 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 133 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender, the task
   exception calls have one for where a handler starts, and the subsystem calls
   have one for the functions that the kernel never calls. The microsecond wait
@@ -323,6 +323,7 @@ and the [memory cache chapter](https://tron-forum.github.io/mtk3_spec_jp/memory_
 | `CheckInt` | Checked / Defined choice | `kernel/intctl.c`, `test/host/test_pending_int.c`, `interrupt`. Pending snapshots with disabled sources, repeated reads, and a claim observed from C and assembly handlers. |
 | `ClearInt` | Checked / Defined choice | `kernel/intctl.c`, `test/host/test_pending_int.c`, `interrupt`. One target-only claim and completion, full enable-word isolation, priority-zero handling, state restoration and active-claim preservation. |
 | `EndOfInt` | Checked / Defined choice | `kernel/intctl.c`, `test/host/test_asm_interrupt.c`, `interrupt`. Newest matching active context, synchronous EOI once, repeated/inactive calls, source and CPU state preservation, and coordination with C and ASM exits. |
+| `SetCtrlIntLevel`, `GetCtrlIntLevel` | Checked / Defined choice | `kernel/intctl.c`, `include/tk/tkernel.h`, `test/host/test_intctl.c`, `int-level`. The level is the lowest PLIC priority that gets through, and the PLIC threshold is one below it. The two calls work in every context, change no interrupt flag of the CPU and return no error. |
 | `DI` | Checked | `include/sys/interrupt.h`, `wait-context`, `interrupt-state` (`di_fills_variable_named_status`), an RV32 probe. Saves and clears MIE in one instruction and assigns the caller's variable. |
 | `EI` | Checked (Difference corrected 2026-11-09) | `include/sys/interrupt.h`, `interrupt-state` (`test/suites/interrupt_state.c`), `test/host/test_interrupt_state.c`. Restores the saved MIE state whatever MIE is when `EI` runs ([history](spec-conformance-history.md#ei-did-not-restore-a-saved-disabled-state)). |
 | `isDI` | Checked | `include/sys/interrupt.h`, `wait-context`, an RV32 probe. Tests the MIE bit of the saved value. |
@@ -346,7 +347,10 @@ and the split 64-bit accesses the specification permits.
 ## Interrupt controller profile
 
 `TK_SUPPORT_INTCTRL` now has declarations and definitions for `EnableInt`,
-`DisableInt`, `CheckInt`, `ClearInt` and `EndOfInt`. The pending query observes
+`DisableInt`, `CheckInt`, `ClearInt` and `EndOfInt`, and `TK_SUPPORT_CTRLINTLEVEL`
+for `SetCtrlIntLevel` and `GetCtrlIntLevel`. The CPU of the target has no
+interrupt mask level and the PLIC has no interrupt mode to set, so
+`TK_SUPPORT_CPUINTLEVEL` and `TK_SUPPORT_INTMODE` stay FALSE. The pending query observes
 one bit. ClearInt isolates one source for a single claim and completes only
 its temporary claim, preserving other pending requests and existing handler
 contexts. EndOfInt completes the newest matching active handler claim once.
@@ -445,6 +449,7 @@ the review found the kernel's choice permitted.
 | `tk_ext_tsk`, `tk_exd_tsk` | A call from an invalid context does not return. | [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) |
 | `tk_def_int`, `EnableInt`, `DisableInt` | [Interrupts](interrupts.md) describes how these calls behave where the specification leaves the behavior open, for example for a bad interrupt number or level. | [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html) |
 | `SetCacheMode`, `ControlCache` | The specification gives no values for `CM_OFF`, `CM_WB`, `CM_WT`, `CM_CONT`, `CC_FLUSH` and `CC_INVALIDATE`; `include/sys/cache.h` defines them. It leaves open whether an unavailable mode is `E_NOSPT` or `E_PAR`: the kernel returns `E_NOSPT` for a valid mode that the target cannot set and for a bit it does not know, and `E_PAR` for both cache modes at once and for a `ControlCache` mode of 0. The specification marks the task-independent portion as unavailable but lists no error code for it, and the calls touch no state, so they work there too. | [Memory cache chapter](https://tron-forum.github.io/mtk3_spec_jp/memory_cache_control_functions.html) |
+| `SetCtrlIntLevel`, `GetCtrlIntLevel` | The specification leaves the range of the level, the value of `INTLEVEL_DI` and the order of the levels to the implementation. Here the level runs from `INTLEVEL_EI` (1) to `INTLEVEL_DI` (the highest PLIC priority of the board plus 1), a higher level lets fewer sources through, and a level outside that range is cut to the nearest one, because the PLIC takes no threshold above its highest priority. A handler runs with the threshold at the priority of its source, so `GetCtrlIntLevel` in a handler is that priority plus 1 (or the level in force at the trap if that is higher), and the kernel puts back the threshold it found when the handler returns, so a level set in a handler ends then. A handler cannot lower the level below the priority of its own source, which keeps the nesting within the 7 priorities that the interrupt stack is sized for. | [Interrupt management chapter (SM)](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html) |
 | `tk_set_pow`, `low_pow`, `off_pow` | The kernel has no dispatcher that runs when no task is ready, so the idle task calls `low_pow` where the specification has the dispatcher call it. The specification marks the task-independent portion as unavailable for `tk_set_pow` but lists no error code, so the kernel returns `E_CTX` there and before the first task starts, after the `E_PAR` check. The specification asks for at least 255 pending `TPW_DISLOWPOW` requests; the kernel counts up to 65535 and returns `E_QOVR` after that. `TPW_DOSUSPEND` does not stop the system time: the ticks that fall due while `off_pow` runs are counted when the timer interrupt is taken again, in a loop with interrupts disabled whose length grows with the time suspended. The default `low_pow` and `off_pow` execute `wfi`. | [Power management chapter](https://tron-forum.github.io/mtk3_spec_jp/power_management_functions.html), [system management chapter](https://tron-forum.github.io/mtk3_spec_jp/system_management_functions.html) |
 | `WaitUsec`, `WaitNsec` | The specification gives only an approximate accuracy, so the kernel promises that a wait ends no sooner than the time asked and goes on for at most a few timer counts (100 ns each) more when nothing interrupts it. An interrupt that runs during the wait makes it longer. Under QEMU the cost of a read of the timer adds to this. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |
 | `in_d`, `out_d` | A 64-bit access is split into two 32-bit volatile accesses, lower half first. | [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html) |

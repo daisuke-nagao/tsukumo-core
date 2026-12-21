@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-131 provided APIs against the official
+133 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 22 | 75 |
-| Total | 131 | 236 |
+| μT-Kernel/SM | 24 | 75 |
+| Total | 133 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -229,7 +229,7 @@ when reserved-attribute checking is enabled.
 * [ ] `eventfn` - Event function
 * [ ] `execfn` - Start processing function
 * [ ] `GetCpuIntLevel` - Get CPU internal interrupt mask level
-* [ ] `GetCtrlIntLevel` - Get interrupt controller internal interrupt mask level
+* [x] `GetCtrlIntLevel` - Get interrupt controller internal interrupt mask level
 * [ ] `GetPhysicalTimerConfig` - Get physical timer configuration information
 * [ ] `GetPhysicalTimerCount` - Get physical timer count value
 * [x] `in_b` - Read I/O port (byte)
@@ -255,7 +255,7 @@ when reserved-attribute checking is enabled.
 * [x] `out_w` - Write I/O port (word)
 * [x] `SetCacheMode` - Set cache mode
 * [ ] `SetCpuIntLevel` - Set CPU internal interrupt mask level
-* [ ] `SetCtrlIntLevel` - Set interrupt controller internal interrupt mask level
+* [x] `SetCtrlIntLevel` - Set interrupt controller internal interrupt mask level
 * [ ] `SetIntMode` - Set interrupt mode
 * [ ] `SetOBJNAME` - Set object name
 * [ ] `StartPhysicalTimer` - Start physical timer

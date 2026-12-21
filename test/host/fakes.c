@@ -37,7 +37,17 @@ BOOL host_timer_interrupt_enabled;
 // Compatibility C entry used by host tests. The RV32 trap entry uses
 // prepare/finish directly so TA_ASM handlers are entered without a live C
 // dispatcher frame; encountering TA_ASM here is a fatal context error.
+//
+// The hart takes the trap only when the PLIC raises a source: one that is
+// pending, enabled and above the threshold. A claim itself does not look at the
+// threshold (see plic_claim_pending()), so without this a source below the
+// threshold would be served.
+static BOOL plic_raises_a_source(void);
+
 void host_external_interrupt(void) {
+  if (!plic_raises_a_source()) {
+    return;
+  }
   tkmc_interrupt_context ctx;
   tkmc_prepare_external_interrupt(&ctx, NULL);
   if (ctx.intno == 0) {
@@ -88,6 +98,16 @@ static UINT plic_claim_pending(void) {
     s_plic_claimed[claimed] = TRUE;
   }
   return claimed;
+}
+
+static BOOL plic_raises_a_source(void) {
+  for (UINT src = 1; src < PLIC_SOURCE_COUNT; ++src) {
+    if ((s_plic_pending[src / 32] & (1u << (src % 32))) != 0 &&
+        plic_enabled(src) && s_plic_priority[src] > s_plic_threshold) {
+      return TRUE;
+    }
+  }
+  return FALSE;
 }
 
 static void record(INT port, UINT width, UD value, BOOL is_write) {

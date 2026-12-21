@@ -21,6 +21,8 @@
 #include <sys/ioport.h>
 #include <sys/power.h>
 
+#include <tsukumo_board.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
@@ -385,6 +387,15 @@ extern void DisableInt(UINT intno);
 extern BOOL CheckInt(UINT intno);
 extern void EndOfInt(UINT intno);
 extern void ClearInt(UINT intno);
+
+/* The interrupt mask level of the interrupt controller. A source is let
+ * through when its PLIC priority is at least the level, so INTLEVEL_EI lets
+ * every source through and INTLEVEL_DI lets none through. A level of a higher
+ * number lets fewer sources through. */
+#define INTLEVEL_EI 1
+#define INTLEVEL_DI (TKM_BOARD_PLIC_MAX_PRIORITY + 1)
+extern void SetCtrlIntLevel(INT level);
+extern INT GetCtrlIntLevel(void);
 
 typedef struct T_CFLG {
   void *exinf;  /* Extended Information */

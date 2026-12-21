@@ -505,6 +505,8 @@ add_test_suite(usec SOURCES suites/usec.c)
 add_test_suite(micro-wait SOURCES suites/micro_wait.c)
 add_test_suite(cache SOURCES suites/cache.c)
 add_test_suite(power SOURCES suites/power.c)
+add_test_suite(int-level SOURCES suites/int_level.c)
+add_completion_trace(qemu-int-level-trace int-level)
 add_test_suite(event-flag SOURCES suites/event_flag.c)
 add_test_suite(semaphore SOURCES suites/semaphore.c)
 add_test_suite(semaphore-wait-release SOURCES suites/semaphore_wait_release.c)
@@ -869,6 +871,8 @@ if(QEMU_EXECUTABLE)
       CheckInt
       ClearInt
       EndOfInt
+      SetCtrlIntLevel
+      GetCtrlIntLevel
       tkmc_active_interrupt_context
       tkmc_prepare_external_interrupt
       tkmc_finish_external_interrupt

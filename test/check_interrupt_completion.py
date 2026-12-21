@@ -115,6 +115,14 @@ EXPECTED_SETS = {
         "asm_task_restart_rebuilds_entry_and_arguments": [],
         "asm_task_tcb_reuse_starts_with_fresh_arguments": [],
     },
+    # One completion for each case that serves the UART interrupt.
+    "int-level": {
+        "a_source_below_the_level_waits_until_the_level_is_lowered": [10],
+        "the_level_di_holds_back_every_source_until_ei": [10],
+        "the_level_ei_lets_the_lowest_priority_through": [10],
+        "get_level_returns_what_was_set_in_a_task": [],
+        "a_handler_sees_its_priority_and_leaves_the_level_it_found": [10],
+    },
     "panic-isr-stack-asm": {
         "public_asm_return_with_broken_guard_stops": [10],
     },

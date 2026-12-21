@@ -25,20 +25,6 @@ static void test_init_intctl_enables_the_external_interrupt_once(void) {
   TEST_ASSERT_EQUAL_UINT(1, host_external_interrupt_enable_count());
 }
 
-static void
-test_external_interrupt_with_no_source_calls_no_handler_and_completes_nothing(
-    void) {
-  TEST_ASSERT_EQUAL(E_OK,
-                    tk_def_int(HOST_SOME_SOURCE,
-                               &(T_DINT){.intatr = TA_HLNG,
-                                         .inthdr = (FP)host_counting_handler}));
-  host_plic_set_enabled(HOST_SOME_SOURCE, TRUE);
-  host_external_interrupt();
-  TEST_ASSERT_EQUAL_UINT(0, host_handler_calls);
-  TEST_ASSERT_EQUAL_UINT(0, host_write_count(host_plic_claim_port()));
-  TEST_ASSERT_TRUE(host_plic_is_enabled(HOST_SOME_SOURCE));
-}
-
 // A source above the table has no handler, so the default handler runs for it:
 // it is switched off, and no other source is. Its word of enable bits is the
 // one of its own number, not the first.
@@ -324,10 +310,168 @@ static void test_enable_int_keeps_threshold_it_finds(void) {
   TEST_ASSERT_EQUAL_UINT(3, host_plic_threshold());
 }
 
+// The mask level of the controller is the lowest priority that gets through,
+// on the scale of EnableInt()'s level; the PLIC threshold is one below it, as
+// the PLIC lets through only a priority above the threshold.
+static void test_ctrl_int_level_is_ei_after_boot(void) {
+  host_plic_set_threshold(PLIC_MAX_PRIORITY);
+  tkmc_init_intctl();
+  TEST_ASSERT_EQUAL_INT(INTLEVEL_EI, GetCtrlIntLevel());
+  TEST_ASSERT_EQUAL_UINT(0, host_plic_threshold());
+}
+
+static void
+test_set_ctrl_int_level_puts_the_threshold_one_below_the_level(void) {
+  for (INT level = INTLEVEL_EI; level <= INTLEVEL_DI; ++level) {
+    SetCtrlIntLevel(level);
+    TEST_ASSERT_EQUAL_UINT((UW)level - 1, host_plic_threshold());
+    TEST_ASSERT_EQUAL_INT(level, GetCtrlIntLevel());
+  }
+}
+
+static void test_a_level_out_of_range_is_cut_to_ei_or_di(void) {
+  static const INT below[] = {0, -1, -INTLEVEL_DI, INT_MIN};
+  static const INT above[] = {INTLEVEL_DI + 1, 100, INT_MAX};
+  for (UINT i = 0; i < sizeof below / sizeof below[0]; ++i) {
+    SetCtrlIntLevel(INTLEVEL_DI);
+    SetCtrlIntLevel(below[i]);
+    TEST_ASSERT_EQUAL_INT(INTLEVEL_EI, GetCtrlIntLevel());
+  }
+  for (UINT i = 0; i < sizeof above / sizeof above[0]; ++i) {
+    SetCtrlIntLevel(INTLEVEL_EI);
+    SetCtrlIntLevel(above[i]);
+    TEST_ASSERT_EQUAL_INT(INTLEVEL_DI, GetCtrlIntLevel());
+    TEST_ASSERT_EQUAL_UINT(PLIC_MAX_PRIORITY, host_plic_threshold());
+  }
+}
+
+// INTLEVEL_EI lets every source through and INTLEVEL_DI none, whatever the
+// priorities are.
+static void
+test_a_source_gets_through_when_its_priority_is_at_least_the_level(void) {
+  for (INT level = INTLEVEL_EI; level <= INTLEVEL_DI; ++level) {
+    for (INT priority = 1; priority <= PLIC_MAX_PRIORITY; ++priority) {
+      host_reset();
+      TEST_ASSERT_EQUAL(E_OK,
+                        tk_def_int(HOST_SOME_SOURCE, &host_counting_hlng));
+      EnableInt(HOST_SOME_SOURCE, priority);
+      SetCtrlIntLevel(level);
+      host_plic_raise(HOST_SOME_SOURCE);
+      host_external_interrupt();
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(priority >= level ? 1 : 0,
+                                     host_handler_calls,
+                                     "a source passed or not, wrongly");
+    }
+  }
+}
+
+// The level has nothing to do with the interrupt flag of the CPU, which DI()
+// and EI() own.
+static void test_ctrl_int_level_calls_leave_the_interrupt_flag_alone(void) {
+  UINT intsts;
+  DI(intsts);
+  SetCtrlIntLevel(INTLEVEL_DI);
+  TEST_ASSERT_EQUAL_INT(INTLEVEL_DI, GetCtrlIntLevel());
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  EI(intsts);
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  SetCtrlIntLevel(INTLEVEL_EI);
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+}
+
+// The kernel puts back the threshold that it found when a handler returns, so
+// a level that a handler sets lasts until the handler returns.
+static void level_setting_handler(UINT intno) {
+  (void)intno;
+  SetCtrlIntLevel(INTLEVEL_DI);
+  s_threshold_seen = host_plic_threshold();
+}
+
+static void test_a_level_set_in_a_handler_lasts_until_it_returns(void) {
+  defines(HOST_OUTER_SOURCE, level_setting_handler);
+  EnableInt(HOST_OUTER_SOURCE, 2);
+  SetCtrlIntLevel(2);
+  host_plic_raise(HOST_OUTER_SOURCE);
+  host_external_interrupt();
+  TEST_ASSERT_EQUAL_UINT(PLIC_MAX_PRIORITY, s_threshold_seen);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(2, GetCtrlIntLevel(),
+                                "the level that was found is not back");
+}
+
+// A handler may raise the level, not lower it below the priority of its own
+// source: only a source of a higher priority nests in it, so the nesting stays
+// within the number of priorities that the interrupt stack is sized for.
+static UW s_threshold_after_lowering;
+static INT s_level_seen;
+static UW s_inner_threshold_after_lowering;
+
+static void lowering_handler(UINT intno) {
+  (void)intno;
+  SetCtrlIntLevel(INTLEVEL_EI);
+  s_threshold_after_lowering = host_plic_threshold();
+  s_level_seen = GetCtrlIntLevel();
+}
+
+static void test_a_handler_cannot_lower_the_level_below_its_own_priority(void) {
+  defines(HOST_OUTER_SOURCE, lowering_handler);
+  EnableInt(HOST_OUTER_SOURCE, 3);
+  host_plic_raise(HOST_OUTER_SOURCE);
+  host_external_interrupt();
+  TEST_ASSERT_EQUAL_UINT(3, s_threshold_after_lowering);
+  TEST_ASSERT_EQUAL_INT(4, s_level_seen);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(INTLEVEL_EI, GetCtrlIntLevel(),
+                                "the level that was found is not back");
+}
+
+static void inner_lowering_handler(UINT intno) {
+  (void)intno;
+  SetCtrlIntLevel(INTLEVEL_EI);
+  s_inner_threshold_after_lowering = host_plic_threshold();
+}
+
+static void outer_lowering_handler(UINT intno) {
+  (void)intno;
+  host_plic_raise(HOST_INNER_SOURCE);
+  host_external_interrupt();
+}
+
+static void
+test_a_nested_handler_cannot_lower_the_level_below_its_priority(void) {
+  defines(HOST_OUTER_SOURCE, outer_lowering_handler);
+  defines(HOST_INNER_SOURCE, inner_lowering_handler);
+  EnableInt(HOST_OUTER_SOURCE, 2);
+  EnableInt(HOST_INNER_SOURCE, 5);
+  host_plic_raise(HOST_OUTER_SOURCE);
+  host_external_interrupt();
+  TEST_ASSERT_EQUAL_UINT(5, s_inner_threshold_after_lowering);
+}
+
+// A claim can return a source below a level that SetCtrlIntLevel() raised after
+// the trap began. The handler then runs with the level that was in force.
+static void
+test_a_claim_below_the_level_does_not_lower_the_threshold_for_the_handler(
+    void) {
+  _Alignas(16) UW frame[32] = {0};
+  tkmc_interrupt_context context;
+  UINT saved;
+  defines(HOST_OUTER_SOURCE, threshold_probe);
+  EnableInt(HOST_OUTER_SOURCE, 3);
+  SetCtrlIntLevel(INTLEVEL_DI);
+  host_plic_raise(HOST_OUTER_SOURCE);
+  DI(saved);
+  tkmc_isr_depth = 1;
+  tkmc_prepare_external_interrupt(&context, frame);
+  TEST_ASSERT_EQUAL_UINT(HOST_OUTER_SOURCE, context.intno);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(PLIC_MAX_PRIORITY, host_plic_threshold(),
+                                 "the entry lowered the threshold");
+  tkmc_finish_external_interrupt(&context);
+  TEST_ASSERT_EQUAL_UINT(PLIC_MAX_PRIORITY, host_plic_threshold());
+  tkmc_isr_depth = 0;
+  EI(saved);
+}
+
 void run_intctl_tests(void) {
   UnitySetTestFile(__FILE__);
-  RUN_TEST(
-      test_external_interrupt_with_no_source_calls_no_handler_and_completes_nothing);
   RUN_TEST(
       test_default_handler_switches_off_source_beyond_table_and_completes_it);
   RUN_TEST(
@@ -346,4 +490,14 @@ void run_intctl_tests(void) {
   RUN_TEST(
       test_default_handler_leaves_threshold_alone_for_source_without_handler);
   RUN_TEST(test_enable_int_keeps_threshold_it_finds);
+  RUN_TEST(test_ctrl_int_level_is_ei_after_boot);
+  RUN_TEST(test_set_ctrl_int_level_puts_the_threshold_one_below_the_level);
+  RUN_TEST(test_a_level_out_of_range_is_cut_to_ei_or_di);
+  RUN_TEST(test_a_source_gets_through_when_its_priority_is_at_least_the_level);
+  RUN_TEST(test_ctrl_int_level_calls_leave_the_interrupt_flag_alone);
+  RUN_TEST(test_a_level_set_in_a_handler_lasts_until_it_returns);
+  RUN_TEST(test_a_handler_cannot_lower_the_level_below_its_own_priority);
+  RUN_TEST(test_a_nested_handler_cannot_lower_the_level_below_its_priority);
+  RUN_TEST(
+      test_a_claim_below_the_level_does_not_lower_the_threshold_for_the_handler);
 }
