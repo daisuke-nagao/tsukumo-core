@@ -170,6 +170,42 @@ static void a_released_locker_does_not_wait_on_a_recreated_lock(void) {
   TEST_ASSERT_TRUE_MESSAGE(returned, "the old waiter joined the new lock");
 }
 
+static volatile BOOL g_new_lock_got;
+
+static void new_locker(void *arg) {
+  (void)arg;
+  Lock(&g_delete_lock);
+  g_new_lock_got = TRUE;
+  Unlock(&g_delete_lock);
+  test_checkpoint();
+}
+
+// The free list hands out the other semaphores before the one just deleted, so
+// the new lock gets another ID, and the old semaphore stays deleted.
+static void
+a_released_locker_leaves_a_lock_recreated_under_another_id_alone(void) {
+  g_delete_released = FALSE;
+  g_new_lock_got = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_delete_lock, NULL));
+  const ID old_id = g_delete_lock.id;
+  Lock(&g_delete_lock);
+  const ID child = test_spawn(blocked_locker, LATE_PRIORITY, NULL);
+  tk_dly_tsk(PAUSE_MS);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(child));
+  DeleteLock(&g_delete_lock);
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_delete_lock, NULL));
+  const ID new_id = g_delete_lock.id;
+  tk_dly_tsk(PAUSE_MS); // The old waiter runs while the new lock is free.
+  const BOOL returned = g_delete_released;
+  test_spawn(new_locker, FIRST_PRIORITY, NULL);
+  const BOOL got = g_new_lock_got;
+  DeleteLock(&g_delete_lock);
+  test_join_expect(2);
+  TEST_ASSERT_NOT_EQUAL(old_id, new_id);
+  TEST_ASSERT_TRUE(returned);
+  TEST_ASSERT_TRUE_MESSAGE(got, "the old waiter took the new lock");
+}
+
 static FastLock g_release_lock;
 static volatile BOOL g_released_returned;
 static volatile BOOL g_next_got;
@@ -488,6 +524,7 @@ static const test_case_t s_cases[] = {
     CASE(unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet),
     CASE(delete_lock_releases_the_tasks_that_wait),
     CASE(a_released_locker_does_not_wait_on_a_recreated_lock),
+    CASE(a_released_locker_leaves_a_lock_recreated_under_another_id_alone),
     CASE(a_released_waiter_retries_before_entering_the_critical_section),
     CASE(any_task_may_unlock),
     CASE(a_number_of_a_multi_lock_keeps_two_tasks_out_together),
