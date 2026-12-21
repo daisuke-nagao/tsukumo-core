@@ -351,9 +351,10 @@ The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 
 - `tk_can_wup`: a dormant task.
 - `tk_sus_tsk`: a dormant task, the calling task and the idle task.
-- `tk_rsm_tsk` and `tk_frsm_tsk`: a task that is not suspended, which includes
-  the calling task, a dormant task, a ready task and a task that waits and is
-  not suspended.
+- `tk_rsm_tsk` and `tk_frsm_tsk`: the calling task, even when it is suspended
+  while it runs with interrupts disabled (see above), and a task that is not
+  suspended: a dormant task, a ready task and a task that waits and is not
+  suspended.
 
 `tk_can_wup` accepts `TSK_SELF` from a task. The other three do not: it is
 `E_OBJ` from a task, and `E_ID` from a handler or before the first task (see
