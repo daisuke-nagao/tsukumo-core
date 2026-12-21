@@ -99,6 +99,22 @@ static ER make_registry_semaphore(void) {
   return E_OK;
 }
 
+// The task that holds the registry lock ended in an event function, so it never
+// releases the lock: release it for the task, with every level of depth, and
+// let the waiters look at it again. Called with interrupts disabled, from the
+// end of a task; the signal only asks for a dispatch, which the call that ends
+// the task makes.
+void tkmc_release_device_lock(ID tskid) {
+  if (tkmc_devlock.owner != tskid) {
+    return;
+  }
+  tkmc_devlock.owner = 0;
+  tkmc_devlock.depth = 0;
+  if (tkmc_devlock.waiters > 0) {
+    tk_sig_sem(tkmc_devlock.semid, tkmc_devlock.waiters);
+  }
+}
+
 /**
  * @brief Register a device driver, update its registration, or delete it.
  *

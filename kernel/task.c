@@ -80,6 +80,8 @@ __attribute__((weak)) void tkmc_mtx_unlock_all(TCB *tcb) { (void)tcb; }
 
 __attribute__((weak)) void tkmc_detach_device_calls(ID tskid) { (void)tskid; }
 
+__attribute__((weak)) void tkmc_release_device_lock(ID tskid) { (void)tskid; }
+
 __attribute__((weak)) void tkmc_abort_device_requests(TCB *tcb,
                                                       UINT restore_interrupts) {
   (void)tcb;
@@ -123,6 +125,7 @@ static void reset_tcb(TCB *tcb) {
 }
 
 static void release_task_resources(TCB *tcb) {
+  tkmc_release_device_lock(tcb->tskid);
   tkmc_mtx_unlock_all(tcb);
   if (tcb->qtskcnt != 0) {
     tkmc_detach_device_calls(tcb->tskid);

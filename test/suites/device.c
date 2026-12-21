@@ -208,6 +208,40 @@ static void the_events_arrive_in_the_order_of_the_changes(void) {
   TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", NULL, NULL));
 }
 
+// A task that ends in an event function never releases the lock. The kernel
+// does it when the task ends: the task that waits for the lock goes on, and a
+// later call does not wait.
+static void
+the_lock_of_a_task_that_ends_in_an_event_function_is_released(void) {
+  s_log_count = 0;
+  s_second_returned = FALSE;
+  s_gate = tk_cre_sem(
+      &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_gate);
+  T_DSSY dssy = {
+      .ssyatr = 0, .ssypri = 1, .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, &dssy));
+  const ID first = test_spawn(first_registrant, SECOND_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count); // The first event waits for the gate
+  const ID second = test_spawn(second_registrant, SECOND_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(
+      s_second_returned || (test_task_state(second) & TTS_WAI) != 0, 1000));
+  TEST_ASSERT_FALSE(s_second_returned);
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(first));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(first)); // test_join() waits for it
+  TEST_ASSERT_TRUE_MESSAGE(TEST_WAIT_UNTIL(s_second_returned, 1000),
+                           "the waiter stayed asleep after the owner ended");
+  test_join_expect(1); // Only the second task reaches its checkpoint
+  T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, tk_def_dev((UB *)"rsc", &ddev, NULL),
+                                   "a later call");
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_gate));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsc", NULL, NULL));
+}
+
 static volatile BOOL s_raised;
 static volatile BOOL s_handler_ran;
 static volatile BOOL s_returned_from_def;
@@ -356,6 +390,7 @@ static const test_case_t s_cases[] = {
     CASE(a_registration_and_a_delete_call_the_event_function),
     CASE(the_events_arrive_in_the_order_of_the_changes),
     CASE(a_waiter_that_is_refused_does_not_stop_the_next_waiter),
+    CASE(the_lock_of_a_task_that_ends_in_an_event_function_is_released),
     CASE(a_task_exception_raised_in_an_event_function_runs_after_the_call),
     CASE(the_initial_information_is_the_same_from_both_calls),
     CASE(a_handler_of_the_task_independent_portion_is_refused),

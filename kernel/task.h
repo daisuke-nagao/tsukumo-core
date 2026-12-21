@@ -164,6 +164,7 @@ static inline ID tkmc_first_waiter_id(const tkmc_list_head *queue) {
 
 extern void tkmc_init_tcb(void);
 extern void tkmc_detach_device_calls(ID tskid);
+extern void tkmc_release_device_lock(ID tskid);
 extern void tkmc_abort_device_requests(TCB *tcb, UINT restore_interrupts);
 
 // Checks the task ID of a system call that accepts TSK_SELF: from a task, 0

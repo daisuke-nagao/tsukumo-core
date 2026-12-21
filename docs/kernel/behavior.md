@@ -1687,7 +1687,9 @@ those calls only.
   task holds a lock from the change to the end of the event, and another task
   that calls `tk_def_dev()` waits until the lock is free. The lock is recursive,
   so an event function can call `tk_def_dev()`; the nested change and its event
-  then happen inside the event function, before it returns. The holder is in the
+  then happen inside the event function, before it returns. The nested event
+  reaches every subsystem before the outer event reaches the subsystems after
+  the calling one, so a later subsystem sees the inner device first. The holder is in the
   quasi-task part, so a task exception raised for it starts after the lock is
   free, and a handler that ends the task cannot keep the lock. A `tk_rel_wai()`
   on the waiting task does not end its wait. A caller with interrupts disabled
@@ -1702,11 +1704,12 @@ those calls only.
   a later waiter one more look at the lock each. A `tk_dis_wai()` does
   not end the wait. A task that waits for the lock cannot serve a task that
   waits for it: an event function that waits for a task which calls
-  `tk_def_dev()` in the meantime deadlocks. A task that `tk_ter_tsk()` ends
-  between its change and its event keeps the lock for good, and every later call
-  of a task that can wait blocks, except the call of the same task started
-  again or of a task made later in its control block, which has the same task
-  ID and counts as the holder. A task that `tk_ter_tsk()` ends while it waits
+  `tk_def_dev()` in the meantime deadlocks. A task that ends
+  (`tk_ter_tsk()`, `tk_ext_tsk()` or `tk_exd_tsk()`) between its change and its
+  event, for example in an event function, never releases the lock, so the
+  kernel releases it for the task with every level of its depth and wakes the
+  waiters. The event function is not unwound, and the subsystems after it do not
+  get the event of that change. A task that `tk_ter_tsk()` ends while it waits
   leaves a count of waiters that is too high for good, so every later release
   leaves a spare wake-up.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
@@ -1737,7 +1740,9 @@ lock. `test_device.c` also checks that the lock is held, with the task in the
 quasi-task part, while the subsystems are told, that an event function can
 register a device, that a caller with interrupts disabled does not take it, that
 a refused call (an unknown name, a bad parameter, a full table) leaves it free,
-and the `E_LIMIT` of a task that must wait and finds no semaphore.
+and the `E_LIMIT` of a task that must wait and finds no semaphore, and that a
+task which ends in an event function leaves the lock free (both in `test_device.c`
+and in the `device` suite, where the waiting task goes on).
 
 ## Device I/O
 

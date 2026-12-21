@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the device registration calls `tk_def_dev` and `tk_ref_idv`, the device types and constants, and the table of
   `CFN_MAX_REGDEV` (8) registered devices, and give `TMaxRegDev` a value in `tk_get_cfn`. A registration, an update or a
   delete sends `TSEVT_DEVICE_REGIST` or `TSEVT_DEVICE_DELETE` to the subsystems, in the order of the changes of the
-  table: a recursive lock keeps a second task waiting until the first one has told the subsystems. See
+  table: a recursive lock keeps a second task waiting until the first one has told the subsystems, and the kernel
+  releases the lock for a task that ends in an event function. See
   [device registration](docs/kernel/behavior.md#device-registration)
 - Add the device I/O calls `tk_opn_dev`, `tk_cls_dev`, `tk_rea_dev`, `tk_wri_dev`, `tk_srea_dev`, `tk_swri_dev`,
   `tk_wai_dev`, `tk_sus_dev` and `tk_evt_dev`, with `CFN_MAX_OPNDEV` (16) open devices and `CFN_MAX_REQDEV` (16)

@@ -641,6 +641,66 @@ static void test_a_task_that_must_wait_and_finds_no_semaphore_is_e_limit(void) {
   TEST_ASSERT_EQUAL_INT(0, tkmc_devcbs[0].devnm[0]);
 }
 
+// A task that ends in an event function never reaches the release at the end of
+// tk_def_dev(). The kernel releases the lock for it: the tasks that wait for it
+// go on, and a call after that does not wait. A task that starts again with the
+// same ID does not inherit the depth.
+static ID s_block_sem;
+static BOOL s_block_in_event;
+
+static ER blocking_event_function(INT evttyp, INT info) {
+  (void)evttyp;
+  (void)info;
+  if (s_block_in_event) {
+    tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  }
+  return E_OK;
+}
+
+static void test_a_task_that_ends_in_an_event_function_releases_the_lock(void) {
+  start();
+  const ID user = current->tskid;
+  s_block_sem = tk_cre_sem(
+      &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_block_sem);
+  const T_DSSY dssy = {.ssyatr = 0,
+                       .ssypri = 1,
+                       .svchdr = NULL,
+                       .breakfn = NULL,
+                       .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(12, &dssy));
+  const ID owner = host_make_task(HOST_LOW_PRIORITY);
+  const ID waiter = host_make_task(HOST_LOW_PRIORITY);
+  const T_DDEV ddev = driver(0);
+
+  s_block_in_event = TRUE;
+  host_set_current(owner);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsa", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(owner, tkmc_devlock.owner);
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsb", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(1, tkmc_devlock.waiters);
+  TEST_ASSERT_EQUAL_INT(TTS_WAI, host_tcb(waiter)->tskstat);
+
+  host_set_current(user);
+  s_block_in_event = FALSE;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(owner));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, tkmc_devlock.owner,
+                                "the lock stayed with the ended task");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, tkmc_devlock.depth,
+                                 "the depth stayed with the ended task");
+  TEST_ASSERT_EQUAL_INT_MESSAGE(TTS_RDY, host_tcb(waiter)->tskstat,
+                                "the waiter was not woken");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(waiter));
+
+  BOOL waited = FALSE;
+  ID devid = 0;
+  HOST_TRY_WAIT(waited, devid = tk_def_dev((const UB *)"rsc", &ddev, NULL));
+  TEST_ASSERT_FALSE_MESSAGE(waited, "a later call waited for the ended task");
+  TEST_ASSERT_GREATER_THAN(0, devid);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
+}
+
 static void test_no_event_is_sent_for_a_refused_call(void) {
   start();
   listen();
@@ -757,6 +817,7 @@ void run_device_tests(void) {
   RUN_TEST(test_an_event_function_can_register_a_device);
   RUN_TEST(test_a_refused_call_does_not_keep_the_lock);
   RUN_TEST(test_a_task_that_must_wait_and_finds_no_semaphore_is_e_limit);
+  RUN_TEST(test_a_task_that_ends_in_an_event_function_releases_the_lock);
   RUN_TEST(test_no_event_is_sent_for_a_refused_call);
   RUN_TEST(test_an_event_function_that_fails_does_not_undo_the_registration);
   RUN_TEST(test_a_long_random_run_agrees_with_a_model_of_the_table);
