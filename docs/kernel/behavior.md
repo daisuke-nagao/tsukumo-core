@@ -1392,7 +1392,9 @@ the set.
   are `E_PAR`.
 - The UTC clock and the operating time in microseconds stop at 2^63 − 1 µs
   (about 292,471 years); the millisecond clock goes on to 2^63 − 1 ms. The TRON
-  time stops with the UTC clock, at 2^63 − 1 µs less the 1985 offset.
+  time stops with the UTC clock, at 2^63 − 1 µs less the 1985 offset. In the
+  last 10 ms before the stop and after it, `ofs` is 0, so that the time plus
+  `ofs` never goes back when the clock reaches 2^63 − 1 µs.
 - The checks and their order are those of the millisecond calls: the get calls
   return `E_PAR` for a NULL pointer and the set calls for a time out of range,
   then all return `E_CTX` from an ISR or with no current task.

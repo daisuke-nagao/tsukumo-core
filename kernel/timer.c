@@ -55,9 +55,10 @@ static UD s_utc_base_tick;
 #define TRON_EPOCH_MS ((UD)(15 * 365 + 4) * 24 * 60 * 60 * 1000)
 #define TRON_EPOCH_US (TRON_EPOCH_MS * 1000)
 
-/* The us clock reads as far as INT64_MAX us: that many whole ms and us more. */
+/* The most whole ms that the us clock can hold: it reads as far as INT64_MAX
+ * us.
+ */
 #define US_CLOCK_MAX_MS ((D)(__INT64_MAX__ / 1000))
-#define US_CLOCK_MAX_REM ((UW)(__INT64_MAX__ % 1000))
 
 UD tkmc_read_mtime(void) {
   UW high, low, next_high;
@@ -701,13 +702,20 @@ static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms,
   // clock does, so that the TRON time stops together with the UTC time.
   const D ms = (D)clock_ms(elapsed, base, 0);
   SYSTIM_U us = __INT64_MAX__;
-  if (ms < US_CLOCK_MAX_MS ||
-      (ms == US_CLOCK_MAX_MS && base_us <= US_CLOCK_MAX_REM)) {
-    us = ms * 1000 + base_us;
+  // In the last tick before the limit, and past it, the offset stays 0: the
+  // time stops at the limit, so a live offset on it would go back to 0 when the
+  // clock reaches the limit.
+  BOOL last_tick = TRUE;
+  if (ms <= US_CLOCK_MAX_MS) {
+    const UD unclamped = (UD)ms * 1000 + base_us;
+    if (unclamped <= (UD)__INT64_MAX__) {
+      us = (SYSTIM_U)unclamped;
+    }
+    last_tick = unclamped > (UD)__INT64_MAX__ - TKMC_TICK_US;
   }
   *tim_u = us - (SYSTIM_U)(epoch_ms * 1000);
   if (ofs != NULL) {
-    *ofs = counts_to_ns(counts);
+    *ofs = last_tick ? 0 : counts_to_ns(counts);
   }
   return E_OK;
 }
@@ -743,7 +751,8 @@ static ER set_utc_clock_us(SYSTIM_U tim_u, UD epoch_us) {
  * The clock is the one of tk_get_utc(), which counts in 10 ms ticks: *tim_u
  * reads that clock in us, and *ofs the ns since the last tick edge, counted
  * from the machine timer. The us clock stops at INT64_MAX us, which the ms
- * clock goes past.
+ * clock goes past. In the last 10 ms before that, and after it, *ofs is 0, so
+ * that tim_u and *ofs together do not go back.
  *
  * @param tim_u Where to write the time.
  * @param ofs Where to write the offset, or NULL.
