@@ -217,10 +217,13 @@ void tkmc_wait_lock(FastLock *lock, UINT intsts) {
   SEMCB *const cb = &tkmc_semcbs[semid - 1];
   const UD generation = cb->generation;
   // The end of a released wait took the count of the task back; the retry adds
-  // it again, and finds the lock free if the holder gave it back meanwhile.
+  // it again, and finds the lock free if the holder gave it back meanwhile. A
+  // lock deleted meanwhile has id 0 or the ID of a new lock in the same control
+  // block, and a new lock that got the same ID has a new generation: the count
+  // then belongs to another lock, and the retry must not touch it.
   while (wai_sem_ticks(semid, 1, TMO_FEVR, &intsts, lock) == E_RLWAI) {
     DI(intsts);
-    if (cb->generation != generation || ++lock->cnt <= 0) {
+    if (cb->generation != generation || lock->id != semid || ++lock->cnt <= 0) {
       EI(intsts);
       return;
     }
