@@ -81,6 +81,18 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 #define CFN_MAX_ALMID 8
 #endif
 
+/* Maximum subsystem ID (the IDs are 1 to this number) */
+#ifndef CFN_MAX_SSYID
+#define CFN_MAX_SSYID 16
+#endif
+/* Maximum subsystem priority (the priorities are 1 to this number) */
+#ifndef CFN_MAX_SSYPRI
+#define CFN_MAX_SSYPRI 16
+#endif
+_Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
+                                     "equal to 16, as the specification "
+                                     "requires.");
+
 /* The maker code and the product ID that tk_ref_ver() reports in T_RVER, 16
  * bits each. The defaults, 0 and 0, are the identity of the reference code that
  * TRON Forum provides (see the specification of tk_ref_ver): a product built on
@@ -108,10 +120,6 @@ _Static_assert(TKM_VER_PRID >= 0 && TKM_VER_PRID <= 0xFFFF,
 /* System timer interrupt period (milliseconds). Ticks are fixed at 10 ms in
  * TICK_COUNTS in timer.c and tkmc_ms_to_ticks in timer.h. */
 // #define CFN_TIMER_PERIOD 10
-/* Maximum number of subsystems */
-// #define CFN_MAX_SSYID      // Undefined
-/* Maximum number of subsystem priorities */
-// #define CFN_MAX_SSYPRI     // Undefined
 /* Maximum number of registered devices */
 // #define CFN_MAX_REGDEV 8
 /* Maximum number of open devices */

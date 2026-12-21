@@ -17,6 +17,8 @@ _Static_assert(TK_SUPPORT_DISWAI == TRUE, "wait disabling profile changed");
 _Static_assert(TK_SUPPORT_TASKEVENT == TRUE, "task event profile changed");
 _Static_assert(TK_SUPPORT_TASKEXCEPTION == TRUE,
                "task exception profile changed");
+_Static_assert(TK_SUPPORT_SUBSYSTEM == FALSE, "subsystem profile changed");
+_Static_assert(TK_SUPPORT_SSYEVENT == FALSE, "subsystem event profile changed");
 _Static_assert(TSK_SELF == 0,
                "TSK_SELF must be a constant expression with the value 0");
 _Static_assert(TA_SSTKSZ == 0x00000002UL, "TA_SSTKSZ value changed");
@@ -46,6 +48,8 @@ _Static_assert(_Generic(&tk_cre_alm, ID (*)(const T_CALM *): 1, default: 0),
                "CONST must make the tk_cre_alm() parameter const");
 _Static_assert(_Generic(&tk_def_tex, ER (*)(ID, const T_DTEX *): 1, default: 0),
                "CONST must make the tk_def_tex() parameter const");
+_Static_assert(_Generic(&tk_def_ssy, ER (*)(ID, const T_DSSY *): 1, default: 0),
+               "CONST must make the tk_def_ssy() parameter const");
 #else
 _Static_assert(_Generic(&tk_cre_tsk, ID (*)(T_CTSK *): 1, default: 0),
                "disabled CONST must leave the public parameter mutable");
@@ -71,6 +75,8 @@ _Static_assert(_Generic(&tk_cre_alm, ID (*)(T_CALM *): 1, default: 0),
                "disabled CONST must leave the tk_cre_alm() parameter mutable");
 _Static_assert(_Generic(&tk_def_tex, ER (*)(ID, T_DTEX *): 1, default: 0),
                "disabled CONST must leave the tk_def_tex() parameter mutable");
+_Static_assert(_Generic(&tk_def_ssy, ER (*)(ID, T_DSSY *): 1, default: 0),
+               "disabled CONST must leave the tk_def_ssy() parameter mutable");
 #endif
 _Static_assert(_Generic(&tk_del_cyc, ER (*)(ID): 1, default: 0),
                "tk_del_cyc() must return ER and take an ID");
@@ -163,6 +169,10 @@ _Static_assert(_Generic(&tk_end_tex, INT (*)(BOOL): 1, default: 0),
                "tk_end_tex() must return INT and take a BOOL");
 _Static_assert(_Generic(&tk_ref_tex, ER (*)(ID, T_RTEX *): 1, default: 0),
                "tk_ref_tex() must return ER and take a mutable packet");
+_Static_assert(_Generic(&tk_evt_ssy, ER (*)(ID, INT, INT): 1, default: 0),
+               "tk_evt_ssy() must return ER and take an ID and two INTs");
+_Static_assert(_Generic(&tk_ref_ssy, ER (*)(ID, T_RSSY *): 1, default: 0),
+               "tk_ref_ssy() must return ER and take a mutable packet");
 _Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 _Static_assert(_Generic(&tk_get_tid, ID (*)(void): 1, default: 0),
                "tk_get_tid() must return ID and take no argument");
@@ -279,6 +289,14 @@ _Static_assert(sizeof(T_DTEX) == 8 && offsetof(T_DTEX, texatr) == 0 &&
 _Static_assert(sizeof(T_RTEX) == 8 && offsetof(T_RTEX, pendtex) == 0 &&
                    offsetof(T_RTEX, texmask) == 4,
                "RV32 T_RTEX layout changed");
+_Static_assert(sizeof(T_DSSY) == 20 && offsetof(T_DSSY, ssyatr) == 0 &&
+                   offsetof(T_DSSY, ssypri) == 4 &&
+                   offsetof(T_DSSY, svchdr) == 8 &&
+                   offsetof(T_DSSY, breakfn) == 12 &&
+                   offsetof(T_DSSY, eventfn) == 16,
+               "RV32 T_DSSY layout changed");
+_Static_assert(sizeof(T_RSSY) == 4 && offsetof(T_RSSY, ssypri) == 0,
+               "RV32 T_RSSY layout changed");
 #endif
 _Static_assert(_Generic(&tk_get_utc, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_utc() must take a mutable SYSTIM pointer");

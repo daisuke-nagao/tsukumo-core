@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 101 APIs that tsukumo-core implements with the official
+This review compares the 104 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 101 entries checked in [API support status](API_Support_Status.md)
+- The 104 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
@@ -54,9 +54,10 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 101 entries in scope were reviewed. `tk_ref_mbf` has a documented
-  difference for an empty message queue with a waiting sender, and the task
-  exception calls have one for where a handler starts.
+- All 104 entries in scope were reviewed. `tk_ref_mbf` has a documented
+  difference for an empty message queue with a waiting sender, the task
+  exception calls have one for where a handler starts, and the subsystem calls
+  have one for the functions that the kernel never calls.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
   so that an ended task can no longer resume its old run, an ISR can release
@@ -277,6 +278,23 @@ which also defines `tk_set_pow`. The kernel does not implement `tk_set_pow`
 The `E_CTX` and the choices of these calls are listed under
 [defined choices](#defined-choices).
 
+### Subsystem management
+
+The reference is the
+[subsystem management chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html).
+The kernel has no extended SVC entry, so it keeps `svchdr` and `breakfn` and
+never calls them, and `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are false (see
+[differences](#differences)).
+
+| Entry | Assessment | Source and checked evidence |
+| --- | --- | --- |
+| `tk_def_ssy` | Checked / Difference / Defined choice | `kernel/subsystem.c`, `test/host/test_subsystem.c`, `subsystem`. The table keeps the priority and the three addresses of the ID and nothing of the others; NULL addresses are accepted; the checks run in the order `E_ID`, `E_RSATR`, `E_PAR`, `E_CTX`, then `E_OBJ` or `E_NOEXS`, and a refusal changes nothing; a NULL packet removes the definition and the ID can be defined again; interrupts disabled are allowed; the IDs 1 to 9, which the specification reserves for μT-Kernel, are accepted. |
+| `tk_ref_ssy` | Checked / Defined choice | `kernel/subsystem.c`, `test/host/test_subsystem.c`. `ssypri` for a defined ID; the order `E_ID`, `E_PAR` for a NULL packet, `E_CTX`, `E_NOEXS`, with nothing written on a refusal. |
+| `tk_evt_ssy` | Checked / Defined choice | `kernel/subsystem.c`, `kernel/task_exception.c`, `kernel/system.c`, `test/host/test_subsystem.c`, `subsystem`. The function of the one ID is called in the calling task with `evttyp` and `info`, outside the critical section, with the interrupt state of the caller, and its result is returned; a subsystem without a function gives `E_OK`; the order `E_ID`, `E_CTX`, `E_NOEXS` and no call on a refusal; ssid 0 calls every defined subsystem by priority (highest first for an odd `evttyp`, lowest first for an even one, the smaller ID first among equals), calls all of them after an error, returns the first error, skips a subsystem that an earlier function removed, and gives `E_OK` for an empty table; `tk_ref_sys` reports `TSS_QTSK` while the function runs, nested calls included; a task exception raised in the function waits for it, and its handler starts before the call returns when the caller has interrupts enabled. |
+
+The `E_CTX` and the choices of these calls are listed under
+[defined choices](#defined-choices).
+
 ### Interrupts and I/O
 
 The references are the
@@ -373,6 +391,22 @@ counts a system call in progress as a transient state outside the task portion.
 See [kernel behavior](behavior.md#task-exceptions) and
 [the task exception handling chapter](https://tron-forum.github.io/mtk3_spec_jp/task_exception_handling_functions.html).
 
+The kernel never calls the extended SVC handler `svchdr` or the break function
+`breakfn` of a subsystem. `tk_def_ssy` keeps both addresses in the table, but
+the kernel has no extended SVC entry through which a task could call a
+subsystem, and no call of the kernel breaks a task that executes inside one.
+The specification makes the kernel call both functions. Only the event
+function is called, by `tk_evt_ssy`. The specification describes a subsystem as
+an extended SVC handler that takes the requests of applications directly,
+together with a break function and an event function, so without the handler
+the kernel does not claim the subsystem management functions:
+`TK_SUPPORT_SUBSYSTEM` is false, and `TK_SUPPORT_SSYEVENT`, which the service
+profile list combines with it for `tk_evt_ssy`, is false too, as in the
+specification's own profile example. `tk_def_ssy`, `tk_ref_ssy` and `tk_evt_ssy`
+stay declared and work, outside the service profile. See
+[kernel behavior](behavior.md#subsystems) and
+[the subsystem management chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html).
+
 ## Defined choices
 
 In these cases the specification leaves a choice to the implementation, and
@@ -412,6 +446,7 @@ the review found the kernel's choice permitted.
 | Wait calls with a banned factor | `E_DISWAI` comes after the checks of the arguments (`cnt` above `maxsem`, `msgsz` above `maxmsz` and `blksz` above `mplsz - 8` included), the context and the object (`E_NOEXS`), and before the checks of the state of the object (the `E_OBJ` of a second task at a `TA_WSGL` flag, the `E_ILUSE` of a mutex that the caller holds) and before the request itself is looked at. So a poll, a queued wakeup request, an event that has occurred, a free block or area, a zero delay and a request that could be met at once all get it. A `TA_NODISWAI` object is exempt, and a ban of `TTW_SLP` or `TTW_DLY` always applies. `tk_dis_wai` does not end a wait for a `TA_NODISWAI` object, though it still stores the factor in `waitmask`. A `tk_wai_tev` has a factor for each event in its `waiptn`, and a ban of any of them applies. See [kernel behavior](behavior.md#disabling-waits-with-tk_dis_wai). | [Task-synchronization chapter](https://tron-forum.github.io/mtk3_spec_jp/task_dependent_synchronization_functions.html) says that a call that may enter a banned wait returns `E_DISWAI` even if it could be served without waiting, and that an object made with `TA_NODISWAI` refuses the ban. It does not say where `E_DISWAI` stands among the other errors, nor what a ban means for `tk_wai_tev`, which waits for several factors. The reference implementation has no wait disabling. |
 | `tk_sig_tev`, `tk_wai_tev` | `tk_wai_tev` returns `E_PAR` for a `waiptn` that is 0 or has a bit above bit 7, and for a `tmout` below `TMO_FEVR`. It checks `E_PAR`, then `E_CTX`, then `E_DISWAI`, and looks at the events after them, so a context error or a ban wins over an event that has occurred. `tk_sig_tev` checks `E_ID`, `E_PAR`, `E_NOEXS` and `E_OBJ` in this order. `tk_sta_tsk` clears the events of the task. See [kernel behavior](behavior.md#task-events). | [Task-synchronization chapter](https://tron-forum.github.io/mtk3_spec_jp/task_dependent_synchronization_functions.html) gives `E_PAR` for an invalid `waiptn` or `tmout` without saying which are invalid, and does not order the errors. [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) gives 0 as `tskevent` of a dormant task, and the specification does not say whether `tk_sta_tsk` clears the events. The reference implementation has no task events. |
 | Task exception calls | `texatr` takes `TA_HLNG` and `TA_ASM`, which the kernel treats alike; any other bit is `E_RSATR`. A call from an ISR returns `E_CTX` after the checks of the ID and the arguments and changes nothing, an ID out of range and `TSK_SELF` being `E_ID`; `tk_ras_tex` also returns `E_CTX` with interrupts disabled and before the first task, as the wait calls do; `tk_end_tex` returns it before the first task, where no handler has started or the last one has ended, and in the handler of code 0. Every `texptn` is valid, so `E_PAR` is never returned for it, and no call returns `E_NOMEM`, because the record of the task keeps the handler. `tk_ras_tex` checks a dormant task (`E_OBJ`) before a task without a handler (`E_NOEXS`). The entry routine of the handler is `tkmc_tex_run`, written in C, and the handler of code 0 runs on the stack at its current depth. A handler starts also with dispatch disabled, and runs with dispatch disabled: `tk_end_tex(TRUE)` there starts the pending handler, as it does with dispatch enabled (the [difference](#differences) tells where). See [kernel behavior](behavior.md#task-exceptions). | [Task exception handling chapter](https://tron-forum.github.io/mtk3_spec_jp/task_exception_handling_functions.html) marks the task-independent portion × for all six calls, makes the detection of `E_CTX` in `tk_end_tex` implementation-dependent, gives `E_PAR` for an invalid `texptn` without saying which are invalid, assigns no system attribute to `texatr`, asks the kernel provider for the assembly entry routine of the handler, and resets the stack pointer for the handler of code 0 only where the user stack and the system stack are separate, which they are not here. It does not order the errors of `tk_ras_tex`, nor say whether a handler starts with dispatch disabled. The reference implementation has no task exceptions. |
+| Subsystem calls | `CFN_MAX_SSYID` and `CFN_MAX_SSYPRI` are both 16, which the specification allows as an implementation-defined maximum below 255. The IDs 1 to 9, reserved for μT-Kernel, are accepted, because the kernel defines no subsystem of its own. `ssyatr` must be 0 (`E_RSATR`), and `E_NOMEM` is never returned, because the table is static. A call from an ISR, and before the first task, returns `E_CTX` after the checks of the ID and the arguments; `tk_def_ssy` and `tk_ref_ssy` also work with interrupts disabled, and `tk_evt_ssy` returns `E_CTX` while dispatch is disabled. The order of equal priorities for ssid 0 is by ID. The task exceptions raised for a task in an event function wait until the outermost `tk_evt_ssy` call returns, as the specification asks. See [kernel behavior](behavior.md#subsystems). | [Subsystem management chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html) allows a smaller maximum ID, leaves the order of equal priorities open, marks the task-independent portion × for all three calls, names dispatch disabled as `E_CTX` for `tk_evt_ssy` only, and does not say which checks come first. |
 
 ### The system time calls
 
@@ -468,8 +503,8 @@ presets and test commands in more detail.
    `event-flag`, `mailbox`, `message-buffer`, `interrupt`, `task-context`,
    `wait-context`, `system-time`, `task-priority`, `task-terminate`,
    `task-suspend`, `system-state`, `wait-disable`, `task-event`,
-   `task-exception`, `mbf-cost`, `mutex`, `mutex-cost`, `fixed-memory-pool` and
-   `variable-memory-pool`.
+   `task-exception`, `subsystem`, `mbf-cost`, `mutex`, `mutex-cost`,
+   `fixed-memory-pool` and `variable-memory-pool`.
    Pass `ctest -R` a regular expression that matches their CTest names
    (`qemu-<name>`). With the default instruction-count clock, each suite but
    `mbf-cost` and `mutex-cost`, which count instructions, also has a

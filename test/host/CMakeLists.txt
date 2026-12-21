@@ -42,6 +42,7 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/variable_memory_pool.c
   ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
   ${PROJECT_SOURCE_DIR}/kernel/alarm.c
+  ${PROJECT_SOURCE_DIR}/kernel/subsystem.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
 target_include_directories(
   kernel-host
@@ -88,6 +89,7 @@ add_executable(
   test_memset.c
   test_object_id.c
   test_semaphore.c
+  test_subsystem.c
   test_system_state.c
   test_system_time.c
   test_task.c

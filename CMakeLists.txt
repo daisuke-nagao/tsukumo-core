@@ -102,6 +102,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/variable_memory_pool.c
     kernel/cyclic.c
     kernel/alarm.c
+    kernel/subsystem.c
     kernel/intctl.c
     kernel/panic.c)
 

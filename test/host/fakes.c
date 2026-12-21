@@ -558,6 +558,20 @@ void host_check_kernel_queues(void) {
   for (UINT i = 0; i < CFN_MAX_MPLID; ++i) {
     check_variable_pool(&tkmc_mplcbs[i]);
   }
+  for (UINT i = 0; i < CFN_MAX_SSYID; ++i) {
+    // A subsystem that is not defined has nothing in its entry.
+    const SSYCB *ssycb = &tkmc_ssycbs[i];
+    if (ssycb->ssypri == 0) {
+      TEST_ASSERT_TRUE_MESSAGE(
+          ssycb->svchdr == NULL && ssycb->breakfn == NULL &&
+              ssycb->eventfn == NULL,
+          "a subsystem that is not defined keeps handlers");
+    } else {
+      TEST_ASSERT_TRUE_MESSAGE(ssycb->ssypri >= 1 &&
+                                   ssycb->ssypri <= CFN_MAX_SSYPRI,
+                               "a subsystem has a priority out of range");
+    }
+  }
 
   for (UINT i = 0; i < CFN_MAX_TSKID; ++i) {
     const TCB *tcb = &tkmc_tcbs[i];
@@ -633,6 +647,7 @@ void host_take_snapshot(host_snapshot_t *s) {
   memcpy(s->free_mpl, &tkmc_free_mplcb, sizeof(s->free_mpl));
   memcpy(s->cycs, tkmc_cyccbs, sizeof(s->cycs));
   memcpy(s->alms, tkmc_almcbs, sizeof(s->alms));
+  memcpy(s->ssys, tkmc_ssycbs, sizeof(s->ssys));
   s->current = current;
   s->next = next;
   s->dispatch_disabled = tkmc_dispatch_disabled;
@@ -662,6 +677,7 @@ void host_assert_unchanged(const host_snapshot_t *s, const char *what) {
                                    sizeof(s->free_mpl), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->cycs, tkmc_cyccbs, sizeof(s->cycs), what);
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->alms, tkmc_almcbs, sizeof(s->alms), what);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->ssys, tkmc_ssycbs, sizeof(s->ssys), what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->current, current, what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->next, next, what);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(s->dispatch_disabled, tkmc_dispatch_disabled,
@@ -707,6 +723,8 @@ void host_reset(void) {
   tkmc_init_mplcb();
   tkmc_init_cyccb();
   tkmc_init_almcb();
+  // The subsystem table has no initializer: all zero is "none defined".
+  memset(tkmc_ssycbs, 0, sizeof(tkmc_ssycbs));
   tkmc_init_intctl();
   tkmc_init_timer();
   tkmc_start_timer(); // Sets the first timer compare value, as the kernel does
