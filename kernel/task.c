@@ -1017,8 +1017,10 @@ static ER resume_task(ID tskid, BOOL all_requests) {
   DI(intsts);
   if (tcb->tskstat == TTS_NOEXS) {
     ercd = E_NOEXS;
-  } else if ((tcb->tskstat & TTS_SUS) == 0) {
-    ercd = E_OBJ; // Also the calling task, and a dormant one.
+  } else if (tcb == current || (tcb->tskstat & TTS_SUS) == 0) {
+    // The calling task is refused even when an alarm handler has suspended it
+    // while its interrupts were off, and it still runs. A dormant task is too.
+    ercd = E_OBJ;
   } else {
     tcb->suscnt = all_requests ? 0 : tcb->suscnt - 1;
     if (tcb->suscnt == 0) {
@@ -1053,8 +1055,9 @@ static ER resume_task(ID tskid, BOOL all_requests) {
  * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
  * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
  *         before the first task; E_CTX in an ISR; E_NOEXS; E_OBJ for TSK_SELF
- *         from a task, and for a task that is not suspended (the calling task,
- *         a dormant task, a ready one, one that waits and is not suspended).
+ *         from a task, for the calling task named by its ID, and for a task
+ *         that is not suspended (a dormant task, a ready one, one that waits
+ *         and is not suspended).
  *         The checks run in this order. A refusal changes nothing.
  */
 ER tk_rsm_tsk(ID tskid) { return resume_task(tskid, FALSE); }
