@@ -1128,9 +1128,13 @@ starts. A handler gets the task it interrupted, which stays the running task
 until the switch at the end of the handler.
 
 `tk_ref_ver` fills a `T_RVER` packet. `spver` is `0x6300`: the specification's
-magic number 6 in bits 15 to 12 and the version 3.00 below it. `maker`, `prid`,
-`prver` and the four `prno` values are 0, because the kernel has no information
-of its own to report. A NULL packet is `E_PAR`, which is checked first. A
+magic number 6 in bits 15 to 12 and the version 3.00 below it. `maker` and
+`prid` are `TKM_VER_MAKER` and `TKM_VER_PRID` of `include/sys/config.h`. Both
+default to 0, which the specification gives as the maker code and product ID of
+the reference code that TRON Forum provides, so a product built on this kernel
+sets its own maker code (assigned by TRON Forum) and product ID in its
+`tsukumo_config.h`. `prver` and the four `prno` values are 0, because the kernel
+has no information of its own to report. A NULL packet is `E_PAR`, which is checked first. A
 handler gets `E_CTX`, as the specification marks the task-independent portion ×
 for this call.
 
