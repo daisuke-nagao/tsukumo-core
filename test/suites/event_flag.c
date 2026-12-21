@@ -362,11 +362,36 @@ static void tk_del_flg_releases_waiters_with_e_dlt(void) {
   TEST_ASSERT_TRUE_MESSAGE(ran_before_return,
                            "a waiter had not run when tk_del_flg() returned");
 
-  // The flag is gone, and its control block works again.
+  // The flag is gone.
   UINT flgptn = 0;
   TEST_ASSERT_EQUAL(E_NOEXS,
                     tk_wai_flg(flgid, 0x00000001, TWF_ORW, &flgptn, TMO_POL));
-  ID again = create_flag(TA_TFIFO | TA_WSGL, 0x00000001);
+
+  // A deleted control block goes to the tail of the free list, so create flags
+  // until the same one comes back (ID order is not assumed), then delete the
+  // others.
+  ID created[CFN_MAX_FLGID];
+  UINT count = 0;
+  ID again = 0;
+  while (again != flgid) {
+    again = tk_cre_flg(
+        &(T_CFLG){.exinf = 0, .flgatr = TA_TFIFO | TA_WSGL, .iflgptn = 0x1});
+    TEST_ASSERT_GREATER_THAN_MESSAGE(E_OK, again,
+                                     "the deleted flag's ID never came back");
+    created[count++] = again;
+  }
+  for (UINT i = 0; i + 1 < count; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_del_flg(created[i]));
+  }
+
+  // The time limit of the timed waiter has passed. A timer left running by its
+  // deleted wait would have fired on the control block that was reused.
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(CHILD_WAIT_MS + TIMEOUT_MS));
+
+  T_RFLG ref = {.exinf = NULL, .wtsk = -1, .flgptn = 0};
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_flg(again, &ref));
+  TEST_ASSERT_EQUAL(0, ref.wtsk);
+  TEST_ASSERT_EQUAL_HEX32(0x00000001, ref.flgptn);
   TEST_ASSERT_EQUAL(E_OK,
                     tk_wai_flg(again, 0x00000001, TWF_ORW, &flgptn, TMO_POL));
   TEST_ASSERT_EQUAL(E_OK, tk_del_flg(again));

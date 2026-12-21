@@ -164,7 +164,8 @@ static BOOL check_ptn(UINT flgptn, UINT waiptn, UINT wfmode) {
 }
 
 static ER wait_flg_locked(FLGCB *flgcb, UINT waiptn, UINT wfmode,
-                          UINT *p_flgptn, D tmout, UINT intsts) {
+                          UINT *p_flgptn, D tmout, UINT intsts,
+                          FastMLock *fastmlock) {
   ER ercd = E_OK;
   if (!tkmc_can_block(intsts)) {
     EI(intsts);
@@ -217,6 +218,7 @@ static ER wait_flg_locked(FLGCB *flgcb, UINT waiptn, UINT wfmode,
   tcb->winfo.event_flag.waiptn = waiptn;
   tcb->winfo.event_flag.wfmode = wfmode;
   tcb->winfo.event_flag.flgptn = 0;
+  tcb->winfo.event_flag.fastmlock = fastmlock;
 
   tkmc_init_list_head(&tcb->winfo.wait_queue); // For safety
 
@@ -261,7 +263,7 @@ static ER wai_flg_ticks(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
 
   UINT intsts = 0;
   DI(intsts);
-  return wait_flg_locked(flgcb, waiptn, wfmode, p_flgptn, tmout, intsts);
+  return wait_flg_locked(flgcb, waiptn, wfmode, p_flgptn, tmout, intsts, NULL);
 }
 
 ER tkmc_wait_mlock(FastMLock *lock, UINT mask, D ticks, UINT intsts) {
@@ -274,8 +276,8 @@ ER tkmc_wait_mlock(FastMLock *lock, UINT mask, D ticks, UINT intsts) {
   const UD generation = cb->generation;
   ++lock->wai;
   UINT pattern;
-  const ER result =
-      wait_flg_locked(cb, mask, TWF_ORW | TWF_BITCLR, &pattern, ticks, intsts);
+  const ER result = wait_flg_locked(cb, mask, TWF_ORW | TWF_BITCLR, &pattern,
+                                    ticks, intsts, lock);
   DI(intsts);
   if (cb->generation == generation && cb->flgid == id && lock->id == id) {
     --lock->wai;

@@ -178,6 +178,46 @@ static void test_clock_stops_at_int64_max_with_us_below_the_last_ms(void) {
   EXPECT_UTC(INT64_MAX, 0);
 }
 
+// The time and the offset are one reading: tim_u + ofs ns. Near the end of the
+// clock the time stops at INT64_MAX us, so the offset must stop with it, or
+// the reading goes back when the clock reaches the end.
+static void test_reading_never_goes_back_while_the_clock_reaches_its_end(void) {
+  static const SYSTIM_U starts[] = {INT64_MAX - 25000, INT64_MAX - 10000,
+                                    INT64_MAX - 5000, INT64_MAX};
+  static const UD phases[] = {0, HOST_TICK / 2, HOST_TICK - 1};
+  static ER (*const gets[])(SYSTIM_U *, UW *) = {tk_get_utc_u, tk_get_tim_u};
+  static const SYSTIM_U offset[] = {0, TRON_EPOCH_US};
+  for (UINT g = 0; g < HOST_COUNT(gets); ++g) {
+    for (UINT s = 0; s < HOST_COUNT(starts); ++s) {
+      host_reset();
+      run_a_task();
+      TEST_ASSERT_EQUAL_INT(E_OK, tk_set_utc_u(starts[s]));
+      UD last_us = 0;
+      UD last_ns = 0;
+      for (UINT k = 0; k < 6; ++k) {
+        host_mtime = (UD)k * HOST_TICK;
+        host_log_count = 0;
+        tkmc_timer_handler();
+        for (UINT p = 0; p < HOST_COUNT(phases); ++p) {
+          host_mtime = (UD)k * HOST_TICK + phases[p];
+          SYSTIM_U us = 0;
+          UW ofs = 0;
+          host_log_count = 0;
+          TEST_ASSERT_EQUAL_INT(E_OK, gets[g](&us, &ofs));
+          // As an unsigned sum, whole us and ns below one us apart.
+          const UD whole_us = (UD)(us + offset[g]) + ofs / 1000;
+          const UD ns = ofs % 1000;
+          TEST_ASSERT_TRUE_MESSAGE(whole_us > last_us ||
+                                       (whole_us == last_us && ns >= last_ns),
+                                   "the time and the offset went back");
+          last_us = whole_us;
+          last_ns = ns;
+        }
+      }
+    }
+  }
+}
+
 // A set counts from the moment of the call: the tick whose interrupt has not
 // run yet is not added to the time set, when the interrupt runs.
 static void test_set_with_a_tick_pending_is_not_moved_by_that_tick(void) {
@@ -352,6 +392,7 @@ void run_usec_clock_tests(void) {
   RUN_TEST(test_clock_stops_at_int64_max_microseconds);
   RUN_TEST(test_clock_stops_at_int64_max_with_us_below_the_last_ms);
   RUN_TEST(test_tim_clock_stops_where_the_utc_clock_stops);
+  RUN_TEST(test_reading_never_goes_back_while_the_clock_reaches_its_end);
   RUN_TEST(test_set_with_a_tick_pending_is_not_moved_by_that_tick);
   RUN_TEST(test_get_otm_u_ignores_set_utc_u);
   RUN_TEST(test_tk_set_tim_u_sets_the_clock_counted_from_1985);

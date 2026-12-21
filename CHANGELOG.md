@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the device registration calls `tk_def_dev` and `tk_ref_idv`, the device types and constants, and the table of
   `CFN_MAX_REGDEV` (8) registered devices, and give `TMaxRegDev` a value in `tk_get_cfn`. A registration, an update or a
   delete sends `TSEVT_DEVICE_REGIST` or `TSEVT_DEVICE_DELETE` to the subsystems, in the order of the changes of the
-  table: a recursive lock keeps a second task waiting until the first one has told the subsystems. See
+  table: a recursive lock keeps a second task waiting until the first one has told the subsystems, and the kernel
+  releases the lock for a task that ends in an event function. See
   [device registration](docs/kernel/behavior.md#device-registration)
 - Add the device information calls `tk_get_dev`, `tk_ref_dev`, `tk_oref_dev` and `tk_lst_dev`, and the packets `T_RDEV`
   and `T_LDEV`. A logical name is the physical name and the number of a subunit, and the ID of the subunit is the ID of
@@ -23,13 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requests, and give `TMaxOpnDev` and `TMaxReqDev` a value in `tk_get_cfn`. A driver function runs in the calling task
   as its quasi-task part, `tk_cls_dev` aborts the tasks that are in the driver and waits until they have left, and a
   delete of a device that has an open descriptor is `E_BUSY`. A task exception does not end the requests of a task.
+  A task that ends in `tk_opn_dev` or `tk_cls_dev` leaves no descriptor behind: the kernel frees it. `tk_sus_dev` makes
+  `TK_SUPPORT_LOWPOWER` true, which the specification ties to it. The calls with a 64-bit start number or a
+  microsecond time limit are not provided yet. See [device I/O](docs/kernel/behavior.md#device-io)
   See [device I/O](docs/kernel/behavior.md#device-io)
 - Add the device I/O calls with a 64-bit start number or a time limit in microseconds: `tk_rea_dev_du`, `tk_wri_dev_du`,
   `tk_srea_dev_d`, `tk_swri_dev_d` and `tk_wai_dev_u`, and declare `TK_SUPPORT_LARGEDEV` true, so `tk_def_dev` accepts
   `TDA_DEV_D` and the driver functions of such a device get `T_DEVREQ_D`. A driver without `TDA_DEV_D` gets a start
   number that fits a W (`E_PAR` otherwise), and one without `TDA_TMO_U` gets the limit in whole ms, rounded up. An
   update that adds or removes `TDA_DEV_D` while the device is open is `E_BUSY`. See
-  [device I/O](docs/kernel/behavior.md#device-io)
 - Add the task register calls `tk_get_reg` and `tk_set_reg`, the packets `T_REGS`, `T_EIT` and `T_CREGS`, and declare
   `TK_SUPPORT_REGOPS` true. They read and write the registers that a task that is not running has saved: the general
   registers, the pc and the sp. A dormant task, a pc with bit 0 set and a sp other than the task's are refused.
@@ -59,12 +62,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the system memory allocation calls `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`, and declare `TK_SUPPORT_MEMLIB`
   true. The memory is one area of `TKM_KMALLOC_SIZE` bytes (8192 by default) that a variable-size memory pool manages,
   so the first call takes one of the `CFN_MAX_MPLID` pools. The calls never wait, `Krealloc` frees the old block when
-  it cannot make the new one, and the kernel links the library only when the application calls it. See
+  it cannot make the new one, a smaller size gives the rest of the block back in place, and the kernel links the
+  library only when the application calls it. See
   [system memory allocation](docs/kernel/behavior.md#system-memory-allocation)
 - Add the fast lock and fast multi-lock calls `CreateLock`, `DeleteLock`, `Lock`, `Unlock`, `CreateMLock`,
   `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u` and `MUnlock`. A lock that is free costs no kernel call. Each lock
   takes a semaphore or an event flag of the system, so a full table is `E_LIMIT`, and the kernel links the calls only
-  when the application calls them. See [fast locks](docs/kernel/behavior.md#fast-locks)
+  when the application calls them. A task that `tk_ter_tsk` ends while it waits for a lock leaves no count behind, so
+  the lock stays usable. See [fast locks](docs/kernel/behavior.md#fast-locks)
 - Add `tk_get_cfn` and `tk_get_cfs`, and declare `TK_SUPPORT_SYSCONF` true. They read a constant table: the product
   name `TSysName`, the number of each kind of object (`TMax*Id`), `TMaxSsyPri`, `TMaxRegDev` and the tick
   `TTimPeriod`. `TSysStkSz`, `TSVCLimit` and `TDEvtMbfSz` are not defined and return
@@ -76,10 +81,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   below that priority. The CPU has no
   mask level and the PLIC no interrupt mode, so `SetCpuIntLevel`, `GetCpuIntLevel` and `SetIntMode` stay unavailable.
   See [the mask level](docs/kernel/interrupts.md#the-mask-level)
-- Add `tk_set_pow`, `low_pow` and `off_pow`, and declare `TK_SUPPORT_LOWPOWER` true. The idle task calls `low_pow` instead
-  of a bare `wfi` while no `TPW_DISLOWPOW` is pending, and `TPW_DOSUSPEND` calls `off_pow` with the timer interrupt
+- Add `tk_set_pow`, `low_pow` and `off_pow`. The idle task calls `low_pow` instead of a bare `wfi` while no
+  `TPW_DISLOWPOW` is pending, and `TPW_DOSUSPEND` calls `off_pow` with the timer interrupt masked. Both functions are
+  weak and execute `wfi`, so a board defines its own. `TK_SUPPORT_LOWPOWER` stays false until `tk_sus_dev`, which the
+  specification ties to it, exists. The kernel links `tk_set_pow` only when the application calls it. See
+  [power saving](docs/kernel/behavior.md#power-saving)
   masked. Both functions are weak and execute `wfi`, so a board defines its own. The
-  kernel links `tk_set_pow` only when the application calls it. See [power saving](docs/kernel/behavior.md#power-saving)
 - Add `SetCacheMode` and `ControlCache`, and declare `TK_SUPPORT_CACHECTRL` and `TK_SUPPORT_SETCACHEMODE` true.
   The target has no cache: `ControlCache` does nothing and returns the size of the area, and `SetCacheMode` sets
   `CM_OFF` only (`CM_WB` and `CM_WT` return `E_NOSPT`, and `TK_SUPPORT_WBCACHE` and `TK_SUPPORT_WTCACHE` stay false).
@@ -98,8 +105,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tk_dly_tsk_u`), the clock calls return the time as of the last tick and the nanoseconds since it in `ofs`, and
   handlers are still called at a tick edge. `tk_cre_cyc_u` takes a cycle of at least 1000 µs. The UTC clock and the operating
   time in microseconds stop at 2^63 − 1 µs, and the TRON time stops with the UTC clock. See [microsecond calls](docs/kernel/behavior.md#microsecond-calls)
-- Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SUBSYSTEM` and
-  `TK_SUPPORT_SSYEVENT` true. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
+- Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SSYEVENT` true.
+  `TK_SUPPORT_SUBSYSTEM` stays false, because the kernel has no extended SVC entry through which a task could call a
+  registered handler. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
   from 1 to `CFN_MAX_SSYPRI` (16), and removes it when the packet is NULL. `tk_evt_ssy` calls the event function of a
   subsystem in the calling task, and with ssid 0 calls every subsystem by priority, the highest first for an odd event
   type and the lowest first for an even one. While a task is in an event function, `tk_ref_sys` reports `TSS_QTSK`, and
@@ -174,8 +182,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler, whether dispatch and interrupts are disabled, the running task and the task that should run. An interrupt
   handler may call it
 - Add `tk_get_tid` and `tk_ref_ver`. `tk_get_tid` returns the ID of the running task, and an interrupt handler may call
-  it. `tk_ref_ver` reports specification version 3.00 in `T_RVER` and 0 in the other fields, and an interrupt handler
-  gets `E_CTX`
+  it. `tk_ref_ver` reports specification version 3.00 in `T_RVER`, the maker code and product ID that the application sets
+  with `TKM_VER_MAKER` and `TKM_VER_PRID` in its `tsukumo_config.h` (both default to 0, the identity of the TRON Forum
+  reference code, so a product sets its own) and 0 in the other fields, and an interrupt handler gets `E_CTX`
 - Add `tk_can_wup`, `tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk`. `tk_can_wup` returns and clears the queued wake-up
   requests of a task. `tk_sus_tsk` suspends another task, with up to `TK_SUSPEND_MAXCNT` (4095) nested requests, and
   `tk_rsm_tsk` and `tk_frsm_tsk` undo one request or all of them. A task that waits keeps its wait when it is suspended,
@@ -436,6 +445,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Make `SetCacheMode` with `CM_CONT` return only the part of the area inside the RAM of the board, and 0 for an address
+  outside it (it returned `len` for an area that ran into unmapped space). The board header gains
+  `TKM_BOARD_RAM_BASE_ADDRESS` and `TKM_BOARD_RAM_SIZE`; a board with its own `tsukumo_board.h` must define them (see
+  [the board](docs/developer/library-structure.md#tsukumo_boardh))
+- Keep the time that `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return from going back near the end of the clock:
+  the microsecond time stops at 2^63 − 1 µs, so `ofs` is now 0 in the last 10 ms before that stop and after it (it was
+  the live time since the tick edge, which made the time plus `ofs` fall back at the next tick)
 - Return `E_PAR` when `tk_wai_flg` combines `TWF_CLR` and `TWF_BITCLR`
 - Stop a `TA_HLNG` interrupt handler that returns with interrupts enabled from letting interrupts in while the
   kernel completes the interrupt and restores the interrupted context; such a handler no longer needs `DI()` before
