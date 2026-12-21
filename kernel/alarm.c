@@ -5,6 +5,7 @@
  */
 
 #include "alarm.h"
+#include <tk/dbgspt.h>
 
 #include "context.h"
 #include "object_id.h"
@@ -284,4 +285,22 @@ ER tk_ref_alm_u(ID almid, T_RALM_U *pk_ralm_u) {
         (T_RALM_U){.exinf = exinf, .lfttim_u = left_us, .almstat = almstat};
   }
   return ercd;
+}
+
+// Refers to the alarm handler IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_alm(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_ALMID; ++i) {
+    if ((tkmc_almcbs[i].almid & TKMC_NOEXS_MASK) == 0) {
+      tkmc_id_list_add(list, nent, &count, tkmc_almcbs[i].almid);
+    }
+  }
+  EI(intsts);
+  return count;
 }

@@ -23,6 +23,22 @@ extern ER td_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit,
 extern ER td_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
                      CONST T_CREGS *pk_cregs);
 
+// Lists the IDs of the objects that exist, in ascending order, in list[0] to
+// list[nent - 1]. The result is the number of objects that exist: when it is
+// more than nent, the list is incomplete. A NULL list is E_PAR unless nent is 0
+// or less.
+extern INT td_lst_tsk(ID list[], INT nent);
+extern INT td_lst_sem(ID list[], INT nent);
+extern INT td_lst_flg(ID list[], INT nent);
+extern INT td_lst_mbx(ID list[], INT nent);
+extern INT td_lst_mtx(ID list[], INT nent);
+extern INT td_lst_mbf(ID list[], INT nent);
+extern INT td_lst_mpf(ID list[], INT nent);
+extern INT td_lst_mpl(ID list[], INT nent);
+extern INT td_lst_cyc(ID list[], INT nent);
+extern INT td_lst_alm(ID list[], INT nent);
+extern INT td_lst_ssy(ID list[], INT nent);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

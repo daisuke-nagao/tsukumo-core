@@ -5,6 +5,7 @@
  */
 
 #include "mutex.h"
+#include <tk/dbgspt.h>
 
 #include "context.h"
 #include "dispatch.h"
@@ -412,4 +413,22 @@ ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx) {
  * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_loc_mtx_u(ID mtxid, TMO_U tmout_u) {
   return loc_mtx_ticks(mtxid, tkmc_timeout_ticks_u(tmout_u));
+}
+
+// Refers to the mutex IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_mtx(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_MTXID; ++i) {
+    if ((tkmc_mtxcbs[i].mtxid & TKMC_NOEXS_MASK) == 0) {
+      tkmc_id_list_add(list, nent, &count, tkmc_mtxcbs[i].mtxid);
+    }
+  }
+  EI(intsts);
+  return count;
 }

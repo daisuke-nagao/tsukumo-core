@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 
 #include "context.h"
 #include "dispatch.h"
+#include "object_id.h"
 #include "subsystem.h"
 #include "task.h"
 
@@ -233,4 +235,22 @@ ER tk_ref_ssy(ID ssid, T_RSSY *pk_rssy) {
   }
   EI(intsts);
   return ercd;
+}
+
+// Refers to the subsystem IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_ssy(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_SSYID; ++i) {
+    if (tkmc_ssycbs[i].ssypri != 0) {
+      tkmc_id_list_add(list, nent, &count, (ID)(i + 1));
+    }
+  }
+  EI(intsts);
+  return count;
 }

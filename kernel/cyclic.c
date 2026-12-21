@@ -5,6 +5,7 @@
  */
 
 #include "cyclic.h"
+#include <tk/dbgspt.h>
 
 #include "context.h"
 #include "object_id.h"
@@ -356,4 +357,22 @@ ER tk_ref_cyc_u(ID cycid, T_RCYC_U *pk_rcyc_u) {
         (T_RCYC_U){.exinf = exinf, .lfttim_u = left_us, .cycstat = cycstat};
   }
   return ercd;
+}
+
+// Refers to the cyclic handler IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_cyc(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_CYCID; ++i) {
+    if ((tkmc_cyccbs[i].cycid & TKMC_NOEXS_MASK) == 0) {
+      tkmc_id_list_add(list, nent, &count, tkmc_cyccbs[i].cycid);
+    }
+  }
+  EI(intsts);
+  return count;
 }

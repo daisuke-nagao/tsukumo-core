@@ -11,6 +11,7 @@
 #include "object_id.h"
 #include "task.h"
 #include "timer.h"
+#include <tk/dbgspt.h>
 
 #include <tk/tkernel.h>
 
@@ -505,4 +506,22 @@ ER tk_snd_mbf_u(ID mbfid, CONST void *msg, INT msgsz, TMO_U tmout_u) {
  * tkmc_timeout_ticks_u() for how the limit is counted. */
 INT tk_rcv_mbf_u(ID mbfid, void *msg, TMO_U tmout_u) {
   return rcv_mbf_ticks(mbfid, msg, tkmc_timeout_ticks_u(tmout_u));
+}
+
+// Refers to the message buffer IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_mbf(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_MBFID; ++i) {
+    if ((tkmc_mbfcbs[i].mbfid & TKMC_NOEXS_MASK) == 0) {
+      tkmc_id_list_add(list, nent, &count, tkmc_mbfcbs[i].mbfid);
+    }
+  }
+  EI(intsts);
+  return count;
 }

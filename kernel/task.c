@@ -15,6 +15,7 @@
 #include "power.h"
 #include "semaphore.h"
 #include "variable_memory_pool.h"
+#include <tk/dbgspt.h>
 
 /* Array of Task Control Blocks (TCBs) for managing tasks */
 TCB tkmc_tcbs[CFN_MAX_TSKID];
@@ -1323,4 +1324,22 @@ ER tk_ena_wai(ID tskid) {
   tcb->waitmask = 0;
   EI(intsts);
   return E_OK;
+}
+
+// Refers to the task IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_tsk(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_TSKID; ++i) {
+    if (tkmc_tcbs[i].tskstat != TTS_NOEXS) {
+      tkmc_id_list_add(list, nent, &count, (ID)(i + 1));
+    }
+  }
+  EI(intsts);
+  return count;
 }

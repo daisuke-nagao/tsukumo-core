@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 
 #include "context.h"
@@ -426,4 +427,22 @@ ER tk_wai_flg_u(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
                 TMO_U tmout_u) {
   return wai_flg_ticks(flgid, waiptn, wfmode, p_flgptn,
                        tkmc_timeout_ticks_u(tmout_u));
+}
+
+// Refers to the event flag IDs in use, in ascending order. See
+// docs/kernel/behavior.md#debugger-support.
+INT td_lst_flg(ID list[], INT nent) {
+  if (!tkmc_id_list_valid(list, nent)) {
+    return E_PAR;
+  }
+  INT count = 0;
+  UINT intsts = 0;
+  DI(intsts);
+  for (UINT i = 0; i < CFN_MAX_FLGID; ++i) {
+    if ((tkmc_flgcbs[i].flgid & TKMC_NOEXS_MASK) == 0) {
+      tkmc_id_list_add(list, nent, &count, tkmc_flgcbs[i].flgid);
+    }
+  }
+  EI(intsts);
+  return count;
 }
