@@ -20,7 +20,7 @@ typedef struct EventFlagInfo {
   UINT wfmode;
   UINT flgptn;
   FastMLock *fastmlock; // The multi-lock that MLock*() waits on, else NULL.
-                        // tk_ter_tsk() takes back the count of the waiter.
+                        // The end of the wait takes back its count of waiters.
 } EventFlagInfo;
 
 struct SEMCB;
@@ -28,8 +28,8 @@ typedef struct SemaphoreInfo {
   INT semcnt;
   struct SEMCB *semcb; // The semaphore waited for; a waiter that leaves it
                        // unserved must hand its place on to the next one.
-  FastLock *fastlock;  // The fast lock that Lock() waits on, else NULL.
-                       // tk_ter_tsk() takes back the count of the waiter.
+  FastLock *fastlock;  // The fast lock that Lock() waits on, else NULL. The
+                       // end of the wait without the lock takes back its count.
 } SemaphoreInfo;
 
 struct T_MSG;
@@ -276,7 +276,8 @@ extern void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end);
 // variable-size memory pool took no block, so the waiters behind it are served
 // here (tkmc_mpl_serve_waiters()), and a mutex waiter no longer lifts the
 // holder (tkmc_mtx_wait_left()). The first three may end the wait of more
-// tasks. Interrupts must be disabled.
+// tasks. The count that a fast lock or multi-lock keeps of its waiters loses
+// the task here too (see the wait information). Interrupts must be disabled.
 extern void tkmc_complete_wait(TCB *tcb, ER cause);
 // Called only by idle, with interrupts disabled until after the possible
 // low_pow(). It is FALSE while tk_set_pow(TPW_DISLOWPOW) is in force.
