@@ -426,6 +426,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep the time that `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return from going back near the end of the clock:
   the microsecond time stops at 2^63 − 1 µs, so `ofs` is now 0 in the last 10 ms before that stop and after it (it was
   the live time since the tick edge, which made the time plus `ofs` fall back at the next tick)
+- Return `E_OBJ` from `tk_rsm_tsk` and `tk_frsm_tsk` when a task names itself by its ID while an alarm handler has suspended
+  it and its interrupts are disabled; the calls no longer undo that suspension
 - Return `E_PAR` when `tk_wai_flg` combines `TWF_CLR` and `TWF_BITCLR`
 - Stop a `TA_HLNG` interrupt handler that returns with interrupts enabled from letting interrupts in while the
   kernel completes the interrupt and restores the interrupted context; such a handler no longer needs `DI()` before
@@ -443,7 +445,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exception ends inside the driver's abort function (`tk_ter_tsk`, `tk_ext_tsk` or `tk_exd_tsk`): the kernel now
   finishes the abort calls that task had started, so `tk_wai_dev` takes the request and `tk_cls_dev` returns. The
   requests that task had marked count as not aborted, so a `tk_cls_dev` (a later one, or one that is already
-  waiting) or a `tk_ras_tex` calls the abort function again for a task that is still in the driver
+  waiting) or a `tk_ras_tex` calls the abort function again for a task that is still in the driver. A `tk_cls_dev` whose
+  own task ends inside an abort function it called is not taken over: the calls not yet aborted get no abort, and the
+  descriptor is freed when the last call has left the driver. See [device I/O](docs/kernel/behavior.md#device-io)
 
 ## [0.0.1] - 2026-11-11
 

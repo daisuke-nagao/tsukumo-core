@@ -351,9 +351,10 @@ The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 
 - `tk_can_wup`: a dormant task.
 - `tk_sus_tsk`: a dormant task, the calling task and the idle task.
-- `tk_rsm_tsk` and `tk_frsm_tsk`: a task that is not suspended, which includes
-  the calling task, a dormant task, a ready task and a task that waits and is
-  not suspended.
+- `tk_rsm_tsk` and `tk_frsm_tsk`: the calling task, even when it is suspended
+  while it runs with interrupts disabled (see above), and a task that is not
+  suspended: a dormant task, a ready task and a task that waits and is not
+  suspended.
 
 `tk_can_wup` accepts `TSK_SELF` from a task. The other three do not: it is
 `E_OBJ` from a task, and `E_ID` from a handler or before the first task (see
@@ -1879,6 +1880,15 @@ or a microsecond time limit are not provided yet.
   the quasi-task part until the descriptor is free), then waits for each request that nobody waited for with the abort
   flag set (the result is ignored) and frees it, and only then calls the close
   function. A call on the descriptor that comes while the close runs is `E_ID`.
+  A task that ends inside an abort function that `tk_cls_dev()` called (it was
+  terminated, or it called `tk_ext_tsk()` or `tk_exd_tsk()`) leaves the rest of
+  the close undone, because the abort function runs in a task and the code that
+  runs when a task ends has interrupts disabled. The call whose abort function
+  was cut short, and the calls whose abort function the close had not called
+  yet, get no abort. The descriptor stays closing with no owner, so
+  `tk_cls_dev()` returns `E_ID` for it, and a task exception on a task in the
+  driver does not abort that task's call. The kernel frees the descriptor when
+  the last of those calls has returned from the driver or its task has ended.
 - **Context and order of checks.** An ID or parameter error (`E_ID`, `E_PAR`)
   comes first, then the context, then the state. Every call here that opens,
   closes, starts, waits, suspends or sends is `E_CTX` in the task-independent
