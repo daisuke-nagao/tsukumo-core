@@ -313,11 +313,11 @@ when the last request is undone. `tk_ref_tsk` reports the requests in `suscnt`.
 Any context may call `tk_sus_tsk`. A handler may suspend the task it
 interrupted, and the switch at the end of the handler goes to the next ready
 task. That task may have called a wait call whose switch is not taken yet: it is
-then waiting and suspended. A handler that `tk_sta_alm` with an `almtim` of 0
-runs for a task that has disabled interrupts may suspend that task, which then
-goes on running, suspended, until it enables interrupts, where the switch is
-made, as the specification leaves calls made with interrupts disabled to the
-implementation. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
+then waiting and suspended. When a task with interrupts disabled calls
+`tk_sta_alm` with an `almtim` of 0, the alarm handler runs at once and may
+suspend that task, which then goes on running, suspended, until it enables
+interrupts, where the switch is made; the specification leaves calls made with
+interrupts disabled to the implementation. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
 `E_CTX` in a handler and change nothing, as the specification marks the
 task-independent portion × for them.
 
