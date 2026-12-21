@@ -103,6 +103,11 @@ extern BOOL tkmc_device_is_open(const DEVCB *devcb);
 // The registered device named devnm, or NULL. Called with interrupts disabled.
 extern DEVCB *tkmc_find_devcb(const UB *devnm);
 
+// Splits a device name into the physical name (at least L_DEVNM + 1 bytes) and
+// the unit: 0 for the physical device, n + 1 for subunit n. FALSE for a name
+// that no registration can have.
+extern BOOL tkmc_split_device_name(const UB *devnm, UB *physical, INT *unitno);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif /* __cplusplus */

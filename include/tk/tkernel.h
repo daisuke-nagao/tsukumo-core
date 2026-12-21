@@ -331,8 +331,29 @@ typedef struct t_devreq_d {
   ER error;                /* Out: the error of the result */
 } T_DEVREQ_D;
 
+// What tk_ref_dev() and tk_oref_dev() give for a device or one of its subunits.
+typedef struct t_rdev {
+  ATR devatr; /* Device attribute */
+  SZ blksz;   /* Block size of the device-specific data, -1 if unknown */
+  INT nsub;   /* Number of subunits of the physical device */
+  INT subno;  /* 0: the physical device, 1 to nsub: the subunit number + 1 */
+} T_RDEV;
+
+// One physical device in the list that tk_lst_dev() gives. devnm has no NUL
+// when the name is L_DEVNM letters long.
+typedef struct t_ldev {
+  ATR devatr;        /* Device attribute */
+  SZ blksz;          /* Block size of the device-specific data, -1 if unknown */
+  INT nsub;          /* Number of subunits */
+  UB devnm[L_DEVNM]; /* Physical device name */
+} T_LDEV;
+
 extern ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev);
 extern ER tk_ref_idv(T_IDEV *idev);
+extern ID tk_get_dev(ID devid, UB *devnm);
+extern ID tk_ref_dev(CONST UB *devnm, T_RDEV *rdev);
+extern ID tk_oref_dev(ID dd, T_RDEV *rdev);
+extern INT tk_lst_dev(T_LDEV *ldev, INT start, INT ndev);
 
 // The open mode of tk_opn_dev(): one of TD_READ, TD_WRITE and TD_UPDATE, and at
 // most one exclusion.

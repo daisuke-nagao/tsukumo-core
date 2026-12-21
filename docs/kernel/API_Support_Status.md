@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-160 provided APIs against the official
+164 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 51 | 75 |
-| Total | 160 | 236 |
+| μT-Kernel/SM | 55 | 75 |
+| Total | 164 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -265,13 +265,13 @@ when reserved-attribute checking is enabled.
 * [x] `tk_evt_dev` - Send driver request event to device
 * [x] `tk_get_cfn` - Get numeric array from system configuration information
 * [x] `tk_get_cfs` - Get string from system configuration information
-* [ ] `tk_get_dev` - Get device name
-* [ ] `tk_lst_dev` - Get list of registered devices
+* [x] `tk_get_dev` - Get device name
+* [x] `tk_lst_dev` - Get list of registered devices
 * [x] `tk_opn_dev` - Open device
-* [ ] `tk_oref_dev` - Get device information
+* [x] `tk_oref_dev` - Get device information
 * [x] `tk_rea_dev` - Start reading device
 * [ ] `tk_rea_dev_du` - Start reading device (64-bit microsecond unit)
-* [ ] `tk_ref_dev` - Get device information
+* [x] `tk_ref_dev` - Get device information
 * [x] `tk_ref_idv` - Get initial device information
 * [x] `tk_srea_dev` - Synchronous read device
 * [ ] `tk_srea_dev_d` - Synchronous read device (64-bit)

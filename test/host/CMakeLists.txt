@@ -101,6 +101,7 @@ add_executable(
   test_fastlock.c
   test_kmalloc.c
   test_device.c
+  test_deviceinfo.c
   test_deviceio.c
   test_mutex.c
   test_memset.c

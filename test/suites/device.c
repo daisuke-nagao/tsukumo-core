@@ -505,6 +505,36 @@ static void the_initial_information_is_the_same_from_both_calls(void) {
   TEST_ASSERT_EQUAL_INT(devid, tk_def_dev((UB *)"kba", NULL, NULL));
 }
 
+// ---- The information calls
+// -----------------------------------------------------
+
+static void the_information_calls_read_what_the_registration_wrote(void) {
+  T_DDEV ddev = driver(3);
+  const ID devid = tk_def_dev((UB *)"ifa", &ddev, NULL);
+  TEST_ASSERT_GREATER_THAN(0, devid);
+  UB devnm[L_DEVNM + 1];
+  TEST_ASSERT_EQUAL_INT(devid, tk_get_dev(devid + 2, devnm));
+  TEST_ASSERT_EQUAL_STRING("ifa1", (const char *)devnm);
+  T_RDEV rdev;
+  TEST_ASSERT_EQUAL_INT(devid + 2, tk_ref_dev((UB *)"ifa1", &rdev));
+  TEST_ASSERT_EQUAL_UINT(TDK_DISK_RAM, rdev.devatr);
+  TEST_ASSERT_EQUAL_INT(512, rdev.blksz);
+  TEST_ASSERT_EQUAL_INT(3, rdev.nsub);
+  TEST_ASSERT_EQUAL_INT(2, rdev.subno);
+  T_LDEV list[CFN_MAX_REGDEV];
+  const INT count = tk_lst_dev(list, 0, CFN_MAX_REGDEV);
+  TEST_ASSERT_GREATER_THAN(0, count);
+  BOOL listed = FALSE;
+  for (INT i = 0; i < count && i < CFN_MAX_REGDEV; ++i) {
+    listed = listed || (list[i].devnm[0] == 'i' && list[i].devnm[1] == 'f' &&
+                        list[i].devnm[2] == 'a' && list[i].nsub == 3);
+  }
+  TEST_ASSERT_TRUE(listed);
+  TEST_ASSERT_EQUAL_INT(E_ID, tk_oref_dev(1, NULL)); // Nothing is open
+  TEST_ASSERT_EQUAL_INT(devid, tk_def_dev((UB *)"ifa", NULL, NULL));
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_get_dev(devid, devnm));
+}
+
 // ---- A handler
 // ---------------------------------------------------------------
 
@@ -543,6 +573,7 @@ static const test_case_t s_cases[] = {
     CASE(a_task_exception_raised_in_an_event_function_runs_after_the_call),
     CASE(a_task_exception_raised_during_the_wait_runs_after_the_call),
     CASE(the_initial_information_is_the_same_from_both_calls),
+    CASE(the_information_calls_read_what_the_registration_wrote),
     CASE(a_handler_of_the_task_independent_portion_is_refused),
 };
 

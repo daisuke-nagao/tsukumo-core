@@ -611,6 +611,23 @@ static void a_code_raised_for_the_closing_task_runs_after_the_close(void) {
   teardown();
 }
 
+static void tk_oref_dev_names_the_open_device_until_it_is_closed(void) {
+  setup();
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  T_RDEV rdev = {.devatr = 0xdead, .blksz = -7, .nsub = -7, .subno = -7};
+  const ID devid = tk_ref_dev((UB *)"qda", NULL);
+  TEST_ASSERT_GREATER_THAN(0, devid);
+  TEST_ASSERT_EQUAL_INT(devid, tk_oref_dev(s_dd, &rdev));
+  TEST_ASSERT_EQUAL_UINT(TDK_DISK_RAM, rdev.devatr);
+  TEST_ASSERT_EQUAL_INT(512, rdev.blksz);
+  TEST_ASSERT_EQUAL_INT(0, rdev.nsub);
+  TEST_ASSERT_EQUAL_INT(0, rdev.subno);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  TEST_ASSERT_EQUAL_INT(E_ID, tk_oref_dev(s_dd, &rdev));
+  teardown();
+}
+
 // ---- A request that ends or is accepted while it is aborted
 // ----------------------
 
@@ -1214,6 +1231,7 @@ static const test_case_t s_cases[] = {
     CASE(a_close_without_an_abort_function_waits_for_a_wait_for_one),
     CASE(a_close_without_an_abort_function_waits_for_a_wait_for_any),
     CASE(a_code_raised_for_the_closing_task_runs_after_the_close),
+    CASE(tk_oref_dev_names_the_open_device_until_it_is_closed),
     CASE(a_request_that_the_driver_completes_instead_of_aborting_is_kept),
     CASE(
         a_start_function_that_accepts_the_request_during_the_close_is_waited_for),

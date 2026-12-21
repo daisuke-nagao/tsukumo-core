@@ -42,6 +42,11 @@ static BOOL is_physical_name(const UB *devnm, UINT *length) {
   return n > 0;
 }
 
+// The information calls work in a task, in the quasi-task part and with
+// interrupts or dispatch disabled, as they never wait. Called with interrupts
+// disabled.
+static BOOL may_refer(void) { return !tkmc_in_isr() && current != NULL; }
+
 static BOOL same_name(const UB *a, const UB *b) {
   UINT i = 0;
   while (a[i] == b[i] && a[i] != '\0') {
@@ -287,6 +292,35 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   return devid;
 }
 
+// Splits a device name into the physical name and the unit: the letters, then
+// the number n of a subunit, which makes the unit n + 1. FALSE for a name that
+// no registration can have: more than L_DEVNM characters in all, or anything
+// but up to three digits after the letters.
+BOOL tkmc_split_device_name(const UB *devnm, UB *physical, INT *unitno) {
+  UINT n = 0;
+  while (devnm[n] != '\0' && (devnm[n] < '0' || devnm[n] > '9')) {
+    if (n == L_DEVNM) {
+      return FALSE;
+    }
+    physical[n] = devnm[n];
+    ++n;
+  }
+  physical[n] = '\0';
+  INT unit = 0;
+  UINT digits = 0;
+  for (; devnm[n] != '\0'; ++n, ++digits) {
+    if (devnm[n] < '0' || devnm[n] > '9' || digits == 3) {
+      return FALSE;
+    }
+    unit = unit * 10 + (devnm[n] - '0');
+  }
+  if (n > L_DEVNM) {
+    return FALSE;
+  }
+  *unitno = digits > 0 ? unit + 1 : 0;
+  return TRUE;
+}
+
 /**
  * @brief Refer to the initial device information, the packet that tk_def_dev()
  * gives.
@@ -304,11 +338,194 @@ ER tk_ref_idv(T_IDEV *idev) {
   }
   UINT intsts = 0;
   DI(intsts);
-  const BOOL refused = tkmc_in_isr() || current == NULL;
+  const BOOL refused = !may_refer();
   EI(intsts);
   if (refused) {
     return E_CTX;
   }
   idev->evtmbfid = 0;
   return E_OK;
+}
+
+// The ID of the physical device at index i plus the unit.
+static ID devid_at(INT index, INT unitno) { return DEVID(index) + unitno; }
+
+static void fill_rdev(T_RDEV *rdev, const DEVCB *devcb, INT unitno) {
+  if (rdev != NULL) {
+    *rdev = (T_RDEV){.devatr = devcb->ddev.devatr,
+                     .blksz = devcb->ddev.blksz,
+                     .nsub = devcb->ddev.nsub,
+                     .subno = unitno};
+  }
+}
+
+/**
+ * @brief Get the name of a device from its ID.
+ *
+ * The name of a physical device is the registered name; the name of subunit n
+ * is that name followed by the number n (so the unit n + 1 of the ID).
+ *
+ * @param devid The ID of a physical device or of a subunit.
+ * @param devnm Where to write the name, at least L_DEVNM + 1 bytes.
+ * @return The ID of the physical device; E_PAR for a NULL devnm; E_CTX for an
+ *         ISR and for the code before the first task; E_NOEXS for an ID that is
+ *         not a registered device or one of its subunits. The checks run in
+ *         this order. A refusal writes nothing. A task with interrupts or
+ *         dispatch disabled may call it.
+ */
+ID tk_get_dev(ID devid, UB *devnm) {
+  if (devnm == NULL) {
+    return E_PAR;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_refer()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  const INT index = devid > 0 ? (devid >> 8) - 1 : -1;
+  const INT unitno = devid & 0xff;
+  if (index < 0 || index >= CFN_MAX_REGDEV ||
+      tkmc_devcbs[index].devnm[0] == '\0' ||
+      unitno > tkmc_devcbs[index].ddev.nsub) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  UINT n = 0;
+  for (; tkmc_devcbs[index].devnm[n] != '\0'; ++n) {
+    devnm[n] = tkmc_devcbs[index].devnm[n];
+  }
+  if (unitno > 0) {
+    UB digits[3];
+    UINT count = 0;
+    INT number = unitno - 1;
+    do {
+      digits[count++] = (UB)('0' + number % 10);
+      number /= 10;
+    } while (number > 0);
+    while (count > 0) {
+      devnm[n++] = digits[--count];
+    }
+  }
+  devnm[n] = '\0';
+  EI(intsts);
+  return devid_at(index, 0);
+}
+
+/**
+ * @brief Get the information of a device from its name.
+ *
+ * @param devnm The name of a physical device, or of a subunit: the physical
+ *        name followed by the number of the subunit.
+ * @param rdev Where to write the information, or NULL for none.
+ * @return The ID of the device (that of the subunit for a logical name); E_PAR
+ *         for a NULL devnm; E_CTX for an ISR and for the code before the first
+ *         task; E_NOEXS for a name that is not registered or whose subunit does
+ *         not exist. The checks run in this order. A refusal writes nothing. A
+ *         task with interrupts or dispatch disabled may call it.
+ */
+ID tk_ref_dev(CONST UB *devnm, T_RDEV *rdev) {
+  if (devnm == NULL) {
+    return E_PAR;
+  }
+  UB physical[L_DEVNM + 1];
+  INT unitno = 0;
+  const BOOL name_ok = tkmc_split_device_name(devnm, physical, &unitno);
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_refer()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  const DEVCB *const devcb = name_ok ? tkmc_find_devcb(physical) : NULL;
+  if (devcb == NULL || unitno > devcb->ddev.nsub) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  fill_rdev(rdev, devcb, unitno);
+  const ID devid = devid_at((INT)(devcb - tkmc_devcbs), unitno);
+  EI(intsts);
+  return devid;
+}
+
+/**
+ * @brief Get the information of an open device from its descriptor.
+ *
+ * @param dd The device descriptor.
+ * @param rdev Where to write the information, or NULL for none.
+ * @return The ID of the device that dd names (a subunit's ID for a subunit);
+ *         E_ID for a descriptor that is out of range; E_CTX for an ISR and for
+ *         the code before the first task; E_ID for a descriptor that is not
+ *         open or is being closed. The checks run in this order. A refusal
+ *         writes nothing. A task with interrupts or dispatch disabled may call
+ *         it.
+ */
+ID tk_oref_dev(ID dd, T_RDEV *rdev) {
+  if (dd < 1 || dd > CFN_MAX_OPNDEV) {
+    return E_ID;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_refer()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  const OPNCB *const opncb = &tkmc_opncbs[dd - 1];
+  if (opncb->state != TKMC_OPN_OPEN) {
+    EI(intsts);
+    return E_ID;
+  }
+  fill_rdev(rdev, opncb->devcb, opncb->unitno);
+  const ID devid = devid_at((INT)(opncb->devcb - tkmc_devcbs), opncb->unitno);
+  EI(intsts);
+  return devid;
+}
+
+/**
+ * @brief List the registered physical devices.
+ *
+ * The devices are numbered 0 to N - 1 in the order of the entries of the
+ * registration table, and the numbers change when a device is registered or
+ * deleted. The call writes the devices start to start + ndev - 1 to ldev.
+ *
+ * @param ldev An array for ndev entries; it may be NULL if ndev is 0.
+ * @param start The number of the first device to write.
+ * @param ndev How many devices to write at most.
+ * @return N - start, the devices from start on, also when ndev is smaller (a
+ *         result at most ndev means that all were written); E_PAR for a
+ *         negative start or ndev and for a NULL ldev with ndev above 0; E_CTX
+ *         for an ISR and for the code before the first task; E_NOEXS if start
+ *         is N or more. The checks run in this order. A refusal writes nothing.
+ *         A task with interrupts or dispatch disabled may call it.
+ */
+INT tk_lst_dev(T_LDEV *ldev, INT start, INT ndev) {
+  if (start < 0 || ndev < 0 || (ndev > 0 && ldev == NULL)) {
+    return E_PAR;
+  }
+  UINT intsts = 0;
+  DI(intsts);
+  if (!may_refer()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  INT registered = 0;
+  INT written = 0;
+  for (UINT i = 0; i < CFN_MAX_REGDEV; ++i) {
+    const DEVCB *const devcb = &tkmc_devcbs[i];
+    if (devcb->devnm[0] == '\0') {
+      continue;
+    }
+    if (registered >= start && written < ndev) {
+      T_LDEV *const entry = &ldev[written++];
+      *entry = (T_LDEV){.devatr = devcb->ddev.devatr,
+                        .blksz = devcb->ddev.blksz,
+                        .nsub = devcb->ddev.nsub};
+      for (UINT k = 0; k < L_DEVNM && devcb->devnm[k] != '\0'; ++k) {
+        entry->devnm[k] = devcb->devnm[k];
+      }
+    }
+    ++registered;
+  }
+  EI(intsts);
+  return start >= registered ? E_NOEXS : registered - start;
 }
