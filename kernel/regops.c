@@ -11,47 +11,46 @@
 #include "task.h"
 
 // The registers that a task which is not running has saved are the frame at
-// tcb->sp, the one that a trap or a task switch pushes. T_REGS is the first
-// 28 words of it, in the same order.
-_Static_assert(sizeof(T_REGS) ==
-                   __builtin_offsetof(StashedRegisters, registers.mepc),
-               "T_REGS must be the registers of the frame that precede mepc");
-// The members have the names of the frame's, and each is the word of that name.
-// copy_words() below depends on it, and on UW and UINT being one type.
-_Static_assert(_Generic((UW)0, UINT: 1, default: 0), "UW must be UINT");
-#define SAME_AS_FRAME(field)                                                   \
-  _Static_assert(__builtin_offsetof(T_REGS, field) ==                          \
-                     __builtin_offsetof(StashedRegisters, registers.field),    \
-                 "T_REGS." #field " must be the frame word of that name")
-SAME_AS_FRAME(ra);
-SAME_AS_FRAME(t0);
-SAME_AS_FRAME(t1);
-SAME_AS_FRAME(t2);
-SAME_AS_FRAME(s0);
-SAME_AS_FRAME(s1);
-SAME_AS_FRAME(a0);
-SAME_AS_FRAME(a1);
-SAME_AS_FRAME(a2);
-SAME_AS_FRAME(a3);
-SAME_AS_FRAME(a4);
-SAME_AS_FRAME(a5);
-SAME_AS_FRAME(a6);
-SAME_AS_FRAME(a7);
-SAME_AS_FRAME(s2);
-SAME_AS_FRAME(s3);
-SAME_AS_FRAME(s4);
-SAME_AS_FRAME(s5);
-SAME_AS_FRAME(s6);
-SAME_AS_FRAME(s7);
-SAME_AS_FRAME(s8);
-SAME_AS_FRAME(s9);
-SAME_AS_FRAME(s10);
-SAME_AS_FRAME(s11);
-SAME_AS_FRAME(t3);
-SAME_AS_FRAME(t4);
-SAME_AS_FRAME(t5);
-SAME_AS_FRAME(t6);
-#undef SAME_AS_FRAME
+// tcb->sp, the one that a trap or a task switch pushes. T_REGS holds the
+// frame's general registers under the same names.
+//
+// Each register is copied by name: T_REGS is a struct, so reading it as an
+// array of words is undefined. A struct copy is out too, because it may call
+// memcpy(), which the PC unit tests build without.
+#define REG_FIELDS(X)                                                          \
+  X(ra)                                                                        \
+  X(t0)                                                                        \
+  X(t1)                                                                        \
+  X(t2)                                                                        \
+  X(s0)                                                                        \
+  X(s1)                                                                        \
+  X(a0)                                                                        \
+  X(a1)                                                                        \
+  X(a2)                                                                        \
+  X(a3)                                                                        \
+  X(a4)                                                                        \
+  X(a5)                                                                        \
+  X(a6)                                                                        \
+  X(a7)                                                                        \
+  X(s2)                                                                        \
+  X(s3)                                                                        \
+  X(s4)                                                                        \
+  X(s5)                                                                        \
+  X(s6)                                                                        \
+  X(s7)                                                                        \
+  X(s8)                                                                        \
+  X(s9)                                                                        \
+  X(s10)                                                                       \
+  X(s11)                                                                       \
+  X(t3)                                                                        \
+  X(t4)                                                                        \
+  X(t5)                                                                        \
+  X(t6)
+
+#define COUNT_FIELD(field) +1
+_Static_assert(sizeof(T_REGS) == (0 REG_FIELDS(COUNT_FIELD)) * sizeof(UW),
+               "REG_FIELDS must name every member of T_REGS, and only those");
+#undef COUNT_FIELD
 
 // The check order is that of the reference implementation: the context, the
 // ID, then the task. TSK_SELF names the calling task, which is refused.
@@ -67,14 +66,6 @@ static ER find_task(ID tskid, TCB **tcb) {
   }
   *tcb = &tkmc_tcbs[tskid - 1];
   return E_OK;
-}
-
-// Not tkmc_memcpy(): the PC unit tests build the kernel without memcpy.c. The
-// words of T_REGS and of the frame are both unsigned int.
-static void copy_words(UW *to, const UW *from, UW count) {
-  for (UW i = 0; i < count; ++i) {
-    to[i] = from[i];
-  }
 }
 
 // The value of the stack pointer of a task that resumes from its frame: the
@@ -108,7 +99,9 @@ ER tk_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit, T_CREGS *pk_cregs) {
   if (ercd == E_OK) {
     const StashedRegisters *frame = tcb->sp;
     if (pk_regs != NULL) {
-      copy_words((UW *)pk_regs, frame->array, sizeof(*pk_regs) / sizeof(UW));
+#define GET_FIELD(field) pk_regs->field = frame->registers.field;
+      REG_FIELDS(GET_FIELD)
+#undef GET_FIELD
     }
     if (pk_eit != NULL) {
       pk_eit->pc = frame->registers.mepc;
@@ -142,8 +135,9 @@ ER tk_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
     } else {
       StashedRegisters *frame = tcb->sp;
       if (pk_regs != NULL) {
-        copy_words(frame->array, (const UW *)pk_regs,
-                   sizeof(*pk_regs) / sizeof(UW));
+#define SET_FIELD(field) frame->registers.field = pk_regs->field;
+        REG_FIELDS(SET_FIELD)
+#undef SET_FIELD
       }
       if (pk_eit != NULL) {
         frame->registers.mepc = pk_eit->pc;

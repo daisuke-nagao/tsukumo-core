@@ -41,12 +41,36 @@ static void entry(INT stacd, void *exinf) {
 // Registers whose values differ in every field, so that a field that is
 // copied to or from a neighbour shows.
 static T_REGS distinct_regs(UW base) {
-  T_REGS regs;
-  UW *words = (UW *)&regs;
-  for (UW i = 0; i < sizeof regs / sizeof(UW); ++i) {
-    words[i] = base + i;
-  }
-  return regs;
+  return (T_REGS){
+      .ra = base + 0,
+      .t0 = base + 1,
+      .t1 = base + 2,
+      .t2 = base + 3,
+      .s0 = base + 4,
+      .s1 = base + 5,
+      .a0 = base + 6,
+      .a1 = base + 7,
+      .a2 = base + 8,
+      .a3 = base + 9,
+      .a4 = base + 10,
+      .a5 = base + 11,
+      .a6 = base + 12,
+      .a7 = base + 13,
+      .s2 = base + 14,
+      .s3 = base + 15,
+      .s4 = base + 16,
+      .s5 = base + 17,
+      .s6 = base + 18,
+      .s7 = base + 19,
+      .s8 = base + 20,
+      .s9 = base + 21,
+      .s10 = base + 22,
+      .s11 = base + 23,
+      .t3 = base + 24,
+      .t4 = base + 25,
+      .t5 = base + 26,
+      .t6 = base + 27,
+  };
 }
 
 static UW stack_top(const void *buffer, SZ size) {
