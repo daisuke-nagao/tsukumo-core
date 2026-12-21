@@ -52,6 +52,7 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/kmalloc.c
   ${PROJECT_SOURCE_DIR}/kernel/device.c
   ${PROJECT_SOURCE_DIR}/kernel/deviceio.c
+  ${PROJECT_SOURCE_DIR}/kernel/regops.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
 target_include_directories(
   kernel-host
@@ -101,6 +102,7 @@ add_executable(
   test_fastlock.c
   test_kmalloc.c
   test_objname.c
+  test_regops.c
   test_device.c
   test_deviceinfo.c
   test_devicelarge.c

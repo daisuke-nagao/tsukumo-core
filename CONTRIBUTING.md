@@ -108,7 +108,8 @@ When you add an API that accepts `TSK_SELF`, the alias for the calling task:
 `tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk` do not accept `TSK_SELF`. They
 refuse 0 from a task with `E_OBJ`, as a request on the calling task, and with
 `E_ID` from an ISR or before the first task, as the reference implementation
-does.
+does. `tk_get_reg` and `tk_set_reg` refuse 0 from a task with `E_OBJ` too, but
+return `E_CTX` from an ISR before they look at the ID.
 
 ## License headers
 

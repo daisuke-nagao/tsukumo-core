@@ -78,7 +78,7 @@
 #define TK_SUPPORT_ASM                                                         \
   TRUE /* Support of assembly language task/interrupt handlers */
 #define TK_SUPPORT_REGOPS                                                      \
-  FALSE /* Support for task-register manipulation functions */
+  TRUE /* Support for task-register manipulation functions */
 #define TK_ALLOW_MISALIGN FALSE /* Memory misalign access is permitted */
 #define TK_BIGENDIAN FALSE      /* Is big endian (Must be defined) */
 #define TK_TRAP_SVC FALSE /* Use CPU Trap instruction for system call entry */

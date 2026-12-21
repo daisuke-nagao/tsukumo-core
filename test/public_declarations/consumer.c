@@ -128,6 +128,11 @@ _Static_assert(_Generic(&tk_cre_alm, ID (*)(const T_CALM *): 1, default: 0),
                "CONST must make the tk_cre_alm() parameter const");
 _Static_assert(_Generic(&tk_def_tex, ER (*)(ID, const T_DTEX *): 1, default: 0),
                "CONST must make the tk_def_tex() parameter const");
+_Static_assert(_Generic(&tk_set_reg,
+                   ER (*)(ID, const T_REGS *, const T_EIT *,
+                          const T_CREGS *): 1,
+                   default: 0),
+               "CONST must make the tk_set_reg() parameters const");
 _Static_assert(_Generic(&tk_def_ssy, ER (*)(ID, const T_DSSY *): 1, default: 0),
                "CONST must make the tk_def_ssy() parameter const");
 _Static_assert(_Generic(&tk_def_dev,
@@ -176,6 +181,10 @@ _Static_assert(_Generic(&tk_cre_alm, ID (*)(T_CALM *): 1, default: 0),
                "disabled CONST must leave the tk_cre_alm() parameter mutable");
 _Static_assert(_Generic(&tk_def_tex, ER (*)(ID, T_DTEX *): 1, default: 0),
                "disabled CONST must leave the tk_def_tex() parameter mutable");
+_Static_assert(_Generic(&tk_set_reg,
+                   ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
+                   default: 0),
+               "disabled CONST must leave the tk_set_reg() parameters mutable");
 _Static_assert(_Generic(&tk_def_ssy, ER (*)(ID, T_DSSY *): 1, default: 0),
                "disabled CONST must leave the tk_def_ssy() parameter mutable");
 _Static_assert(_Generic(&tk_def_dev,
@@ -264,6 +273,11 @@ _Static_assert(_Generic(&tk_rsm_tsk, ER (*)(ID): 1, default: 0),
                "tk_rsm_tsk() must return ER and take an ID");
 _Static_assert(_Generic(&tk_frsm_tsk, ER (*)(ID): 1, default: 0),
                "tk_frsm_tsk() must return ER and take an ID");
+_Static_assert(TK_SUPPORT_REGOPS == TRUE, "task register profile changed");
+_Static_assert(_Generic(&tk_get_reg,
+                   ER (*)(ID, T_REGS *, T_EIT *, T_CREGS *): 1,
+                   default: 0),
+               "tk_get_reg() signature changed");
 _Static_assert(_Generic(&tk_dis_wai, INT (*)(ID, UW): 1, default: 0),
                "tk_dis_wai() must return INT and take an ID and a wait mask");
 _Static_assert(_Generic(&tk_ena_wai, ER (*)(ID): 1, default: 0),
@@ -398,6 +412,12 @@ _Static_assert(sizeof(T_RMBF) == 24 && offsetof(T_RMBF, exinf) == 0 &&
                    offsetof(T_RMBF, frbufsz) == 16 &&
                    offsetof(T_RMBF, maxmsz) == 20,
                "RV32 T_RMBF layout changed");
+_Static_assert(sizeof(T_REGS) == 112 && offsetof(T_REGS, ra) == 0 &&
+                   offsetof(T_REGS, a0) == 24 && offsetof(T_REGS, s2) == 56 &&
+                   offsetof(T_REGS, t6) == 108 && sizeof(T_EIT) == 4 &&
+                   offsetof(T_EIT, pc) == 0 && sizeof(T_CREGS) == 4 &&
+                   offsetof(T_CREGS, sp) == 0,
+               "RV32 task register packet layout changed");
 _Static_assert(
     sizeof(T_RTSK) == 44 && offsetof(T_RTSK, exinf) == 0 &&
         offsetof(T_RTSK, tskpri) == 4 && offsetof(T_RTSK, tskbpri) == 8 &&
