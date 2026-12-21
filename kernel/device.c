@@ -70,35 +70,6 @@ BOOL tkmc_device_is_open(const DEVCB *devcb) {
   return FALSE;
 }
 
-// Makes the semaphore that the waiters sleep on, unless another task has made
-// it. The first wait makes it, so that a system where nobody waits does not use
-// one, and before the task counts itself as a waiter, so that a release always
-// has a semaphore to signal. Called with interrupts enabled.
-static ER make_registry_semaphore(void) {
-  const ID semid = tk_cre_sem(&(T_CSEM){.exinf = NULL,
-                                        .sematr = TA_TFIFO | TA_NODISWAI,
-                                        .isemcnt = 0,
-                                        .maxsem = TK_SEMAPHORE_MAXCNT});
-  UINT intsts = 0;
-  if (semid < E_OK) {
-    // Another task may have made it in the last slot meanwhile.
-    DI(intsts);
-    const ER ercd = tkmc_devlock.semid != 0 ? E_OK : E_LIMIT;
-    EI(intsts);
-    return ercd;
-  }
-  DI(intsts);
-  const BOOL made_by_other = tkmc_devlock.semid != 0;
-  if (!made_by_other) {
-    tkmc_devlock.semid = semid;
-  }
-  EI(intsts);
-  if (made_by_other) {
-    tk_del_sem(semid);
-  }
-  return E_OK;
-}
-
 // A task that ends while it counts as a waiter (from the count to the end of
 // its wait) never takes the count back. A count that stays too high makes every
 // release signal the semaphore too often, until the signal would overflow it
@@ -201,13 +172,20 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   while (may_wait && tkmc_devlock.owner != 0 &&
          tkmc_devlock.owner != caller->tskid) {
     if (tkmc_devlock.semid == 0) {
-      EI(intsts);
-      const ER made = make_registry_semaphore();
-      DI(intsts);
-      if (made != E_OK) {
+      // The first wait makes the semaphore, so that a system where nobody waits
+      // does not use one, and before the task counts itself as a waiter, so
+      // that a release always has a semaphore to signal. It is made and
+      // published in one critical section: a task that ends between the two
+      // would leave a semaphore that nothing frees. tk_cre_sem() never waits.
+      const ID semid = tk_cre_sem(&(T_CSEM){.exinf = NULL,
+                                            .sematr = TA_TFIFO | TA_NODISWAI,
+                                            .isemcnt = 0,
+                                            .maxsem = TK_SEMAPHORE_MAXCNT});
+      if (semid < E_OK) {
         EI(intsts);
-        return made;
+        return E_LIMIT;
       }
+      tkmc_devlock.semid = semid;
       continue;
     }
     ++tkmc_devlock.waiters;

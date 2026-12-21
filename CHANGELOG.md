@@ -416,6 +416,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tasks that really waited slept for ever. The kernel now takes the task out of the count when it ends, once for each
   wait that has not ended, so a nested wait that a task exception handler starts leaves no count either. See
   [device registration](docs/kernel/behavior.md#device-registration)
+- Keep a task that ends while the first `tk_def_dev` wait makes the semaphore of the lock from losing it. The kernel now
+  makes the semaphore and publishes its ID in one critical section, so no task can end between the two and leave a
+  semaphore of the system that nothing frees. See [device registration](docs/kernel/behavior.md#device-registration)
 - Make `SetCacheMode` with `CM_CONT` return only the part of the area inside the RAM of the board, and 0 for an address
   outside it (it returned `len` for an area that ran into unmapped space). The board header gains
   `TKM_BOARD_RAM_BASE_ADDRESS` and `TKM_BOARD_RAM_SIZE`; a board with its own `tsukumo_board.h` must define them (see
