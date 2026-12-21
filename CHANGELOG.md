@@ -17,8 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tk_dly_tsk_u`), the clock calls return the time as of the last tick and the nanoseconds since it in `ofs`, and
   handlers are still called at a tick edge. `tk_cre_cyc_u` takes a cycle of at least 1000 µs. The UTC clock and the operating
   time in microseconds stop at 2^63 − 1 µs, and the TRON time stops with the UTC clock. See [microsecond calls](docs/kernel/behavior.md#microsecond-calls)
-- Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SUBSYSTEM` and
-  `TK_SUPPORT_SSYEVENT` true. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
+- Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SSYEVENT` true.
+  `TK_SUPPORT_SUBSYSTEM` stays false, because the kernel has no extended SVC entry through which a task could call a
+  registered handler. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
   from 1 to `CFN_MAX_SSYPRI` (16), and removes it when the packet is NULL. `tk_evt_ssy` calls the event function of a
   subsystem in the calling task, and with ssid 0 calls every subsystem by priority, the highest first for an odd event
   type and the lowest first for an even one. While a task is in an event function, `tk_ref_sys` reports `TSS_QTSK`, and
@@ -93,8 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler, whether dispatch and interrupts are disabled, the running task and the task that should run. An interrupt
   handler may call it
 - Add `tk_get_tid` and `tk_ref_ver`. `tk_get_tid` returns the ID of the running task, and an interrupt handler may call
-  it. `tk_ref_ver` reports specification version 3.00 in `T_RVER` and 0 in the other fields, and an interrupt handler
-  gets `E_CTX`
+  it. `tk_ref_ver` reports specification version 3.00 in `T_RVER`, the maker code and product ID that the application sets
+  with `TKM_VER_MAKER` and `TKM_VER_PRID` in its `tsukumo_config.h` (both default to 0, the identity of the TRON Forum
+  reference code, so a product sets its own) and 0 in the other fields, and an interrupt handler gets `E_CTX`
 - Add `tk_can_wup`, `tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk`. `tk_can_wup` returns and clears the queued wake-up
   requests of a task. `tk_sus_tsk` suspends another task, with up to `TK_SUSPEND_MAXCNT` (4095) nested requests, and
   `tk_rsm_tsk` and `tk_frsm_tsk` undo one request or all of them. A task that waits keeps its wait when it is suspended,
