@@ -59,7 +59,7 @@ static UD s_utc_base_tick;
  */
 #define US_CLOCK_MAX_MS ((D)(__INT64_MAX__ / 1000))
 
-static UD read_mtime(void) {
+UD tkmc_read_mtime(void) {
   UW high, low, next_high;
   do {
     high = in_w(CLINT_MTIME_ADDRESS + 4);
@@ -83,13 +83,13 @@ static void write_mtimecmp(UD value) {
  */
 static UINT pass_elapsed_periods(UD *mtimecmp) {
   UINT periods = 0;
-  UD mtime = read_mtime();
+  UD mtime = tkmc_read_mtime();
   UD next_mtimecmp = *mtimecmp;
   if (mtime > ~(UD)0 - TICK_COUNTS) {
     while (mtime >= next_mtimecmp) {
       next_mtimecmp += TICK_COUNTS;
       periods += 1;
-      mtime = read_mtime();
+      mtime = tkmc_read_mtime();
     }
   } else {
     while (mtime >= next_mtimecmp) {
@@ -114,7 +114,7 @@ void tkmc_init_timer(void) { tkmc_init_list_head(&tkmc_timer_queue); }
  * The timer queue is set up earlier, by tkmc_init_timer().
  */
 void tkmc_start_timer(void) {
-  UD mtimecmp = read_mtime();
+  UD mtimecmp = tkmc_read_mtime();
   mtimecmp += TICK_COUNTS; // Set the initial timer compare value
   s_mtimecmp = mtimecmp;
   s_tick = 0;
@@ -637,7 +637,7 @@ static UD ticks_and_phase(UW *counts) {
   // can pass one more edge.
   do {
     ticks += pass_elapsed_periods(&mtimecmp);
-    mtime = read_mtime();
+    mtime = tkmc_read_mtime();
   } while (mtime >= mtimecmp);
   *counts = (UW)(mtime - (mtimecmp - TICK_COUNTS));
   return ticks;

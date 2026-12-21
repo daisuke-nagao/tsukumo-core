@@ -70,6 +70,12 @@ extern UD host_mtime;
 // carry between the kernel's high/low/high reads. Reset to zero after use.
 extern UD host_mtime_advance_after_low_read;
 
+// Counts that host_mtime advances by after every low-word read, to stand in
+// for a timer that runs while the kernel busy-waits on it. Zero (the default
+// after host_reset()) keeps the timer still. While it is not zero, reads of the
+// timer are left out of the access log, as a busy loop would fill it.
+extern UD host_mtime_step;
+
 // Whether interrupts are enabled. Every kernel call must leave them as it
 // found them, on every path out.
 extern BOOL host_interrupts_enabled(void);

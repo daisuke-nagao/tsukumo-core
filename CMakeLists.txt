@@ -103,6 +103,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/cyclic.c
     kernel/alarm.c
     kernel/subsystem.c
+    kernel/micro_wait.c
     kernel/intctl.c
     kernel/panic.c)
 
