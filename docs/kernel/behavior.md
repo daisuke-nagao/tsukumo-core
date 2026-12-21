@@ -1578,11 +1578,14 @@ change its waiter count.
   It then waits on the semaphore, with no time limit and in the order of task
   priority. `Unlock()` signals the semaphore if a task waits, so the task that
   was woken has the lock. Any task may call `Unlock()`.
-- `Lock()` has no error return. A wait that `tk_rel_wai()` ends takes the
-  task's 1 off the count as the wait ends; the task adds it again and waits
-  again when it runs, or takes the lock at once if the holder gave it back
-  meanwhile. If the lock is deleted or the task cannot wait
-  because dispatch or interrupts are disabled, `Lock()` returns
+- `Lock()` has no error return. A wait that ends without the lock
+  (`tk_rel_wai()`, `DeleteLock()`, `tk_ter_tsk()`) takes the task's 1 off the
+  count as the wait ends. A task that `tk_rel_wai()` released adds it again
+  and waits again when it runs, or takes the lock at once if the holder gave
+  it back meanwhile; if the lock was deleted meanwhile, it returns without the
+  lock and leaves the control block alone. A task that `DeleteLock()` released
+  returns without the lock. If the task cannot wait because dispatch or
+  interrupts are disabled, or the lock is deleted already, `Lock()` returns
   without the lock, and its count stays in the control block. A `Lock()` that
   finds the lock free calls no wait and works in every context.
 - A multi-lock has one lock for each bit of `UINT`, the numbers 0 to 31. The
