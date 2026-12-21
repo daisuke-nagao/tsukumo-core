@@ -366,6 +366,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep the time that `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return from going back near the end of the clock:
   the microsecond time stops at 2^63 − 1 µs, so `ofs` is now 0 in the last 10 ms before that stop and after it (it was
   the live time since the tick edge, which made the time plus `ofs` fall back at the next tick)
+- Return `E_OBJ` from `tk_rsm_tsk` and `tk_frsm_tsk` when a task names itself by its ID while an alarm handler has suspended
+  it and its interrupts are disabled; the calls no longer undo that suspension
 - Return `E_PAR` when `tk_wai_flg` combines `TWF_CLR` and `TWF_BITCLR`
 - Stop a `TA_HLNG` interrupt handler that returns with interrupts enabled from letting interrupts in while the
   kernel completes the interrupt and restores the interrupted context; such a handler no longer needs `DI()` before
