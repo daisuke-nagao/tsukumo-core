@@ -1585,6 +1585,20 @@ change its waiter count.
   that cannot wait (dispatch or interrupts disabled), gets the `E_CTX` of the
   event flag wait, even for a number that `MUnlock()` kept for a waiter. Such a
   call takes a number that nobody holds and that `MUnlock()` freed.
+- `tk_ter_tsk()` on a task that waits in `Lock()` or a multi-lock call, also one
+  that is suspended as well, takes the waiter's count back: the count of the
+  lock or the count of waiting tasks of the multi-lock goes down by 1. The
+  terminated task cannot do it, and a count left behind keeps the lock on the
+  slow path, where a `Lock()` that cannot wait (dispatch disabled) returns
+  without the lock and a multi-lock number stays held for a token that nobody
+  takes. The count is bookkeeping of the kernel, not a resource that the task
+  took. A lock or number that the task holds stays taken.
+- A task that is ready again when `tk_ter_tsk()` ends it is no longer waiting,
+  so its count stays: one that `Unlock()` or `MUnlock()` served, or that
+  `tk_rel_wai()` released and that is about to retry. The served one holds the
+  unit or the number, which stays taken like any resource of a terminated task.
+  The released one leaves a count that is never taken back. Do not terminate a
+  task in that window.
 - The multi-lock calls return `E_PAR` for a NULL lock, a lock that is not
   created or is deleted, a number outside 0 to 31 and a time limit below
   `TMO_FEVR`. `MUnlock()` returns it for the first three, though the
