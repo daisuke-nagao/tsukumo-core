@@ -46,7 +46,8 @@ enum {
   TKMC_OPN_OPENING, // tk_opn_dev() is calling the open function.
   TKMC_OPN_OPEN,    // The descriptor is valid.
   TKMC_OPN_CLOSING, // tk_cls_dev() is aborting the requests.
-  TKMC_OPN_RETIRED, // Out of the device's open list, until closefn returns.
+  TKMC_OPN_RETIRED, // Out of the device's open list, until closefn returns,
+                    // or for good when the driver holds its packets (owner).
 };
 
 struct tkmc_reqcb;
@@ -66,7 +67,8 @@ typedef struct OPNCB {
   ID owner; // The task in tk_opn_dev() (OPENING) or tk_cls_dev() (CLOSING,
             // RETIRED). 0 for a CLOSING descriptor whose task ended while
             // calls were still in driver functions: the last one to
-            // return frees it.
+            // return frees it. 0 for a RETIRED descriptor whose task ended
+            // while the driver held packets of its requests: it stays.
 } OPNCB;
 
 extern OPNCB tkmc_opncbs[CFN_MAX_OPNDEV];
