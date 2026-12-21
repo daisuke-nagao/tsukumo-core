@@ -14,7 +14,8 @@
 // tk_can_wup for 0 in test_task.c.) The IDs at both ends of the range get past
 // the check: with no object there they are E_NOEXS. That also catches a check
 // against the maximum of another kind, except between semaphores and event
-// flags, and between mailboxes and message buffers, whose maxima are the same.
+// flags, and among mailboxes, message buffers and memory pools, whose maxima
+// are the same.
 //
 // The other arguments are valid, so the ID is the only reason for a refusal,
 // and a wait call polls, so it cannot block.
@@ -67,17 +68,23 @@ static ER call_snd_mbf(ID id) { return tk_snd_mbf(id, s_bytes, 1, TMO_POL); }
 static ER call_rcv_mbf(ID id) { return tk_rcv_mbf(id, s_bytes, TMO_POL); }
 static T_RMBF s_rmbf;
 static ER call_ref_mbf(ID id) { return tk_ref_mbf(id, &s_rmbf); }
+static void *s_block;
+static ER call_del_mpf(ID id) { return tk_del_mpf(id); }
+static ER call_get_mpf(ID id) { return tk_get_mpf(id, &s_block, TMO_POL); }
+static ER call_rel_mpf(ID id) { return tk_rel_mpf(id, s_bytes); }
 // The packet of the other tk_ref_xxx() calls in the table. check_call() fills
 // it with a byte no call writes.
 static union {
   T_RFLG flg;
   T_RSEM sem;
   T_RMBX mbx;
+  T_RMPF mpf;
 } s_packet;
 enum { UNWRITTEN = 0xa5 };
 static ER call_ref_flg(ID id) { return tk_ref_flg(id, &s_packet.flg); }
 static ER call_ref_sem(ID id) { return tk_ref_sem(id, &s_packet.sem); }
 static ER call_ref_mbx(ID id) { return tk_ref_mbx(id, &s_packet.mbx); }
+static ER call_ref_mpf(ID id) { return tk_ref_mpf(id, &s_packet.mpf); }
 
 typedef struct {
   const char *name;
@@ -123,6 +130,10 @@ static const api_t s_apis[] = {
     {"tk_snd_mbf", call_snd_mbf, CFN_MAX_MBFID, TRUE, FALSE},
     {"tk_rcv_mbf", call_rcv_mbf, CFN_MAX_MBFID, TRUE, FALSE},
     {"tk_ref_mbf", call_ref_mbf, CFN_MAX_MBFID, FALSE, FALSE},
+    {"tk_del_mpf", call_del_mpf, CFN_MAX_MPFID, FALSE, FALSE},
+    {"tk_get_mpf", call_get_mpf, CFN_MAX_MPFID, TRUE, FALSE},
+    {"tk_rel_mpf", call_rel_mpf, CFN_MAX_MPFID, FALSE, FALSE},
+    {"tk_ref_mpf", call_ref_mpf, CFN_MAX_MPFID, FALSE, FALSE},
 };
 
 // Where the call is made from. in_isr and interrupts_off are passed to
@@ -153,6 +164,7 @@ static void check_call(const api_t *api, ID id, ER expected,
   s_flgptn = FLAG_SENTINEL;
   s_received = &s_sentinel;
   s_rmbf.msgsz = -1;
+  s_block = &s_sentinel;
   memset(&s_packet, UNWRITTEN, sizeof(s_packet));
   host_snapshot_t before;
   host_take_snapshot(&before);
@@ -163,6 +175,7 @@ static void check_call(const api_t *api, ID id, ER expected,
   TEST_ASSERT_EQUAL_HEX_MESSAGE(FLAG_SENTINEL, s_flgptn, label);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, s_received, label);
   TEST_ASSERT_EQUAL_INT_MESSAGE(-1, s_rmbf.msgsz, label);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, s_block, label);
   for (UINT i = 0; i < sizeof(s_packet); ++i) {
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(
         UNWRITTEN, ((const unsigned char *)&s_packet)[i], label);

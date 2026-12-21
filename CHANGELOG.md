@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_get_mpf` and `tk_rel_mpf`: a task takes a block from a fixed-size memory pool (with polling, a time limit or
+  without one) and returns it, and a block that a task returns goes to the first waiting task at once. `tk_get_mpf`
+  returns `E_CTX` where a task cannot wait, also with `TMO_POL`, and `E_DISWAI` when the task banned `TTW_MPF` with
+  `tk_dis_wai`. `tk_rel_mpf` returns `E_PAR` for an address that is not the start of a block that the pool handed out,
+  and does not detect a block that a task returns twice (see
+  [getting and releasing fixed-size memory blocks](docs/kernel/behavior.md#getting-and-releasing-fixed-size-memory-blocks))
+- Add `tk_cre_mpf`, `tk_del_mpf`, `tk_ref_mpf`, `T_CMPF`, `T_RMPF` and `CFN_MAX_MPFID` (default 8, the most pools at
+  once) for fixed-size memory pools. The pool lies in a buffer of the caller, so `tk_cre_mpf` requires `TA_USERBUF` and
+  returns `E_NOSPT` without it, and it accepts `TA_NODISWAI`, which exempts the pool from `tk_dis_wai`. `tk_del_mpf`
+  ends the wait of every task that waits for the pool with `E_DLT`, and `tk_ref_mpf` reports the number of free blocks
+  and the first waiting task. A task with interrupts disabled may call these three calls, and an interrupt handler gets
+  `E_CTX`. The kernel links the module only when the application calls one of the pool APIs (see
+  [creating, deleting and referring to fixed-size memory pools](docs/kernel/behavior.md#creating-deleting-and-referring-to-fixed-size-memory-pools))
 - Add `tk_sig_tev` and `tk_wai_tev`, and declare `TK_SUPPORT_TASKEVENT` true. Each task has eight events, numbered 1
   to 8, and the kernel keeps whether each has occurred, not how often. `tk_sig_tev` sets an event of a task, also from
   an interrupt handler, and ends the wait of a task that waits for it. `tk_wai_tev` waits until one of the events in a

@@ -474,6 +474,7 @@ static unsigned char s_bytes[4];
 static unsigned char s_ring[12];
 static T_MSG *s_received;
 static UINT s_flag_pattern;
+static void *s_block;
 
 static ID create_semaphore(ATR sematr, INT isemcnt) {
   const ID semid = tk_cre_sem(&(T_CSEM){
@@ -498,18 +499,31 @@ static ID create_message_buffer(SZ bufsz) {
   return mbfid;
 }
 
+// A pool of one block.
+static ID create_memory_pool(void) {
+  static _Alignas(16) unsigned char pool[sizeof(void *)];
+  const ID mpfid = tk_cre_mpf(&(T_CMPF){.exinf = NULL,
+                                        .mpfatr = TA_TFIFO | TA_USERBUF,
+                                        .mpfcnt = 1,
+                                        .blfsz = sizeof(pool),
+                                        .bufptr = pool});
+  TEST_ASSERT_GREATER_THAN(0, mpfid);
+  return mpfid;
+}
+
 // What the tasks of the next test wait for. A call that waits on one of these
-// finds nothing to take: no unit, flag, message or mutex, and no room in the
-// ring.
+// finds nothing to take: no unit, flag, message, block or mutex, and no room in
+// the ring.
 typedef struct {
   ID semid, flgid, mbxid;
   ID full_mbfid;  // Has no room for a message of 4 bytes
   ID empty_mbfid; // Keeps no message, and has no ring
   ID mtxid;       // Locked by another task
+  ID mpfid;       // Its one block is taken
 } wait_objects_t;
 
-// The running task afterwards is the one that locked the mutex and sent the
-// message.
+// The running task afterwards is the one that locked the mutex, sent the
+// message and took the block.
 static wait_objects_t make_wait_objects(void) {
   const host_objects_t basic = host_make_objects();
   const wait_objects_t objects = {
@@ -519,11 +533,14 @@ static wait_objects_t make_wait_objects(void) {
       .full_mbfid = create_message_buffer(sizeof(s_ring)),
       .empty_mbfid = create_message_buffer(0),
       .mtxid = create_mutex(TA_TFIFO),
+      .mpfid = create_memory_pool(),
   };
   lock_as(LEVEL_C, objects.mtxid);
   // 5 of the 12 bytes are taken. The 7 that are left hold a message of 1 byte,
   // and not one of 4 bytes, which needs 8.
   TEST_ASSERT_EQUAL(E_OK, tk_snd_mbf(objects.full_mbfid, s_bytes, 1, TMO_POL));
+  void *taken;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpf(objects.mpfid, &taken, TMO_POL));
   return objects;
 }
 
@@ -562,6 +579,10 @@ static void wait_for_the_mutex(const wait_objects_t *objects, TMO tmout) {
   HOST_EXPECT_WAIT(tk_loc_mtx(objects->mtxid, tmout));
 }
 
+static void wait_for_a_block(const wait_objects_t *objects, TMO tmout) {
+  HOST_EXPECT_WAIT(tk_get_mpf(objects->mpfid, &s_block, tmout));
+}
+
 // Whatever the task waits for, and whether or not it is also suspended, it
 // leaves the wait for good: dormant at the priority of tk_cre_tsk(), on no
 // queue of the object and not on the timer queue, so that the time limit
@@ -581,6 +602,7 @@ static void test_tk_ter_tsk_ends_every_kind_of_wait(void) {
       {"tk_snd_mbf", wait_to_send, TTW_SMBF, FALSE},
       {"tk_rcv_mbf", wait_to_receive, TTW_RMBF, FALSE},
       {"tk_loc_mtx", wait_for_the_mutex, TTW_MTX, FALSE},
+      {"tk_get_mpf", wait_for_a_block, TTW_MPF, FALSE},
   };
   static const TMO limits[] = {TMO_FEVR, HOST_WAIT_MS};
   for (UINT i = 0; i < HOST_COUNT(kinds); ++i) {

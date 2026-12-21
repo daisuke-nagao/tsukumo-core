@@ -97,6 +97,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/mailbox.c
     kernel/message_buffer.c
     kernel/mutex.c
+    kernel/fixed_memory_pool.c
     kernel/cyclic.c
     kernel/alarm.c
     kernel/intctl.c

@@ -37,6 +37,7 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/mailbox.c
   ${PROJECT_SOURCE_DIR}/kernel/message_buffer.c
   ${PROJECT_SOURCE_DIR}/kernel/mutex.c
+  ${PROJECT_SOURCE_DIR}/kernel/fixed_memory_pool.c
   ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
   ${PROJECT_SOURCE_DIR}/kernel/alarm.c
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
@@ -71,6 +72,7 @@ add_executable(
   noreturn_order.c
   test_errno.c
   test_event_flag.c
+  test_fixed_memory_pool.c
   test_fixture.c
   test_intctl.c
   test_asm_interrupt.c
