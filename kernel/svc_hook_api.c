@@ -16,6 +16,7 @@ ER td_hok_svc(CONST TD_HSVC *hsvc) {
   DI(intsts);
   tkmc_svc_hook_enter = hsvc != NULL ? hsvc->enter : NULL;
   tkmc_svc_hook_leave = hsvc != NULL ? hsvc->leave : NULL;
+  tkmc_svc_hooked = tkmc_svc_hook_enter != NULL || tkmc_svc_hook_leave != NULL;
   ++tkmc_svc_hook_gen;
   EI(intsts);
   return E_OK;

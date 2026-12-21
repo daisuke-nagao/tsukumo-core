@@ -15,6 +15,9 @@ extern volatile FP tkmc_svc_hook_leave;
 // Counts the calls of td_hok_svc, so that a wrapper can tell whether a pair
 // was installed while it ran.
 extern volatile UINT tkmc_svc_hook_gen;
+// Whether enter or leave is installed: one word, so that the fast path sees
+// one installation and not a pointer of each of two.
+extern volatile BOOL tkmc_svc_hooked;
 
 extern void tkmc_svc_hook_init(void);
 extern BOOL tkmc_svc_hook_suppressed(void);
@@ -24,7 +27,7 @@ extern void tkmc_svc_public_tk_ext_tsk(void) __asm__("tk_ext_tsk");
 
 #define TKMC_SVC_WRAP(ret, name, fncd, formal, ...)                            \
   ret name formal {                                                            \
-    if (tkmc_svc_hook_enter == NULL && tkmc_svc_hook_leave == NULL) {          \
+    if (!tkmc_svc_hooked) {                                                    \
       __attribute__((musttail)) return tkmc_impl_##name(__VA_ARGS__);          \
     }                                                                          \
     if (tkmc_svc_hook_suppressed()) {                                          \

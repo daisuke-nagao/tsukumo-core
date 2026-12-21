@@ -1998,9 +1998,11 @@ three calls work from a task, an ISR and with interrupts disabled.
   `enter` too: every `td_hok_svc` call during the call, from a task or an
   interrupt handler, makes the pointer NULL. The wrapper reads `enter` with
   the generation, and `leave` with the generation again, each under DI, so an
-  interrupt cannot split a pointer from its generation. If both callbacks are
-  NULL on entry, the wrapper tail-calls the implementation, so a hook
-  installed during that call does not trace its return.
+  interrupt cannot split a pointer from its generation. If no callback is
+  installed on entry, the wrapper tail-calls the implementation, so a hook
+  installed during that call does not trace its return. It reads that from
+  one word, so an `enter` of one installation and a `leave` of the next one
+  that are both NULL do not look like no callback.
   Callbacks run on the caller's stack. A task runs them in its quasi-task
   portion. Allow room for the wrapper and callback frames when sizing stacks.
   Debugger calls (`td_`), internal delegation and calls from the

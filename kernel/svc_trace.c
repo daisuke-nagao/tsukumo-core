@@ -12,6 +12,7 @@
 volatile FP tkmc_svc_hook_enter;
 volatile FP tkmc_svc_hook_leave;
 volatile UINT tkmc_svc_hook_gen;
+volatile BOOL tkmc_svc_hooked;
 
 static UINT s_hook_depth_isr[CFN_MAX_INTNO + 1];
 static UINT s_hook_depth_before_task;
@@ -20,6 +21,7 @@ void tkmc_svc_hook_init(void) {
   tkmc_svc_hook_enter = NULL;
   tkmc_svc_hook_leave = NULL;
   tkmc_svc_hook_gen = 0;
+  tkmc_svc_hooked = FALSE;
   s_hook_depth_before_task = 0;
   for (UINT i = 0; i <= CFN_MAX_INTNO; ++i) {
     s_hook_depth_isr[i] = 0;
