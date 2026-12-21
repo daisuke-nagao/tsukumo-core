@@ -787,6 +787,10 @@ static void test_a_task_that_ends_in_nested_waits_leaves_no_count(void) {
       0, tkmc_devlock.waiters,
       "the ended task still counts for one of its nested waits");
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(owner));
+  T_RSEM rsem;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_sem(tkmc_devlock.semid, &rsem));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, rsem.semcnt,
+                                "the release signaled for a count that stayed");
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
 }
 
