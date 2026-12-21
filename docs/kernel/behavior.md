@@ -1867,9 +1867,13 @@ or a microsecond time limit are not provided yet.
   A task that ends inside the abort function it called (it was terminated, or
   it called `tk_ext_tsk()`) never returns to the code that finishes the abort.
   The kernel finishes it when the task ends, for every request that the task
-  marked, also those whose abort function it had not called yet: the abort
-  mark goes, a request that is done on an open descriptor is freed, and the
-  `tk_cls_dev()` that counted the call stops waiting for it.
+  marked, also those whose abort function it had not called yet: a request
+  that is done on an open descriptor is freed, and the `tk_cls_dev()` that
+  counted the call stops waiting for it. The requests that stay count as not
+  aborted, because the call that was running was cut short and its effect is
+  unknown: a later `tk_cls_dev()` or task exception calls the abort function
+  again for a task that is still in the driver. The abort flag of the packet
+  stays set.
   Termination detaches a task from its active requests before its ID can be
   reused. It cannot unwind driver code: the driver sees a function that never
   returns, and the kernel never calls the open or close function for the ended
@@ -1894,8 +1898,9 @@ the waits and their errors, the time limits of `TDA_TMO_U`, the close with
 requests left, a task that ends in the open function, in the close function,
 in the abort wait of a close or in the wait function of a close (the packet
 that the driver holds is never handed out again), a task that ends in the
-abort function that a task exception called (the request can be waited for and
-the close completes), a name longer than
+abort function that a task exception called (the request can be waited for, the
+close completes, and the abort function is called again for a task still in the
+driver), a name longer than
 `L_DEVNM`, the calls on a
 descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
