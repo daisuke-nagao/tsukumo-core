@@ -687,6 +687,46 @@ test_tk_frsm_tsk_returns_waiting_suspended_task_to_waiting_at_once(void) {
   }
 }
 
+// An alarm handler that a task with interrupts off starts with a time of 0
+// suspends that task, which goes on running, suspended, until it enables
+// interrupts. In that time the task is still the calling task: naming itself in
+// a resume call is E_OBJ, and the suspension stays.
+static ID s_suspended_by_alarm;
+
+static void suspend_task_alarm_handler(void *exinf) {
+  (void)exinf;
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(s_suspended_by_alarm));
+}
+
+static void
+test_tk_rsm_tsk_and_tk_frsm_tsk_refuse_calling_task_suspended_by_alarm_handler(
+    void) {
+  for (UINT i = 0; i < HOST_COUNT(s_resumes); ++i) {
+    host_reset();
+    const ID caller = host_make_task(LEVEL_B);
+    host_set_current(caller);
+    s_suspended_by_alarm = caller;
+    const T_CALM alarm = {.exinf = NULL,
+                          .almatr = TA_HLNG,
+                          .almhdr = (FP)suspend_task_alarm_handler};
+    const ID almid = tk_cre_alm(&alarm);
+    TEST_ASSERT_GREATER_THAN(0, almid);
+
+    host_context_t context = host_enter(FALSE, TRUE);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sta_alm(almid, 0), s_resumes[i].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_SUS, host_refer(caller).tskstat,
+                                   s_resumes[i].name);
+    const ER result = s_resumes[i].call(caller);
+    const T_RTSK state = host_refer(caller);
+    host_leave(context);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OBJ, result, s_resumes[i].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_SUS, state.tskstat, s_resumes[i].name);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, state.suscnt, s_resumes[i].name);
+    host_check_kernel_state();
+  }
+}
+
 void run_task_suspend_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_sus_tsk_suspends_ready_task_and_keeps_its_other_state);
@@ -705,6 +745,8 @@ void run_task_suspend_tests(void) {
   RUN_TEST(
       test_tk_rsm_tsk_and_tk_frsm_tsk_without_current_task_pick_no_next_and_request_no_switch);
   RUN_TEST(test_tk_rsm_tsk_and_tk_frsm_tsk_refuse_bad_calls_and_change_nothing);
+  RUN_TEST(
+      test_tk_rsm_tsk_and_tk_frsm_tsk_refuse_calling_task_suspended_by_alarm_handler);
   RUN_TEST(
       test_tk_sus_tsk_makes_waiting_task_waiting_suspended_and_keeps_its_wait);
   RUN_TEST(
