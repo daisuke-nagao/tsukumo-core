@@ -480,9 +480,10 @@ task with a handler needs more stack than one without. The debugger support API
 ## Subsystems
 
 The kernel provides the three subsystem APIs `tk_def_ssy`, `tk_ref_ssy` and
-`tk_evt_ssy`. `TK_SUPPORT_SSYEVENT` is true and `TK_SUPPORT_SUBSYSTEM` is false,
-because the kernel has no extended SVC entry through which a task could call a
-registered handler.
+`tk_evt_ssy`, outside the service profile: `TK_SUPPORT_SUBSYSTEM` and
+`TK_SUPPORT_SSYEVENT` are false, because the specification makes a subsystem's
+extended SVC handler take the requests of applications, and the kernel has no
+entry through which an application could call one.
 A subsystem ID is 1 to `CFN_MAX_SSYID` (16) and a subsystem priority is 1 to
 `CFN_MAX_SSYPRI` (16). The kernel keeps the `svchdr` and `breakfn` of a
 definition and never calls them. The debugger
