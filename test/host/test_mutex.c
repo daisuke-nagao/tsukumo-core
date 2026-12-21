@@ -226,13 +226,13 @@ static ID wait_as(PRI prio, ID mtxid, TMO tmout) {
 }
 
 // The arguments are checked first (E_ID, E_PAR), then the context (E_CTX: an
-// ISR, interrupts disabled, no task), then whether the mutex exists, as for
-// tk_wai_sem(). A refusal changes nothing, a request that could succeed at once
-// included.
+// ISR, interrupts disabled, dispatch disabled, no task), then whether the mutex
+// exists, as for tk_wai_sem(). A refusal changes nothing, a request that could
+// succeed at once included.
 static void test_tk_loc_mtx_checks_arguments_then_context_then_existence(void) {
   host_set_current(host_make_task(HOST_HIGH_PRIORITY));
   const ID free_mutex = create_mutex(TA_TFIFO, 0);
-  enum { TASK, ISR, DI_TASK, NO_TASK };
+  enum { TASK, ISR, DI_TASK, NO_TASK, DISPATCH_DISABLED };
   enum { LITERAL, FREE_MUTEX, MISSING };
   static const struct {
     const char *name;
@@ -249,6 +249,7 @@ static void test_tk_loc_mtx_checks_arguments_then_context_then_existence(void) {
        E_PAR},
       {"an ISR", ISR, FREE_MUTEX, 0, TMO_FEVR, E_CTX},
       {"interrupts disabled", DI_TASK, FREE_MUTEX, 0, TMO_POL, E_CTX},
+      {"dispatch disabled", DISPATCH_DISABLED, FREE_MUTEX, 0, TMO_POL, E_CTX},
       {"no task", NO_TASK, FREE_MUTEX, 0, TMO_FEVR, E_CTX},
       {"an ISR for a mutex that does not exist", ISR, MISSING, 0, TMO_FEVR,
        E_CTX},
@@ -266,6 +267,9 @@ static void test_tk_loc_mtx_checks_arguments_then_context_then_existence(void) {
     if (rows[i].where == NO_TASK) {
       current = NULL;
     }
+    if (rows[i].where == DISPATCH_DISABLED) {
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_dis_dsp(), where);
+    }
     host_snapshot_t before;
     host_take_snapshot(&before);
     host_context_t context =
@@ -275,6 +279,9 @@ static void test_tk_loc_mtx_checks_arguments_then_context_then_existence(void) {
     TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, where);
     host_assert_unchanged(&before, where);
     current = running;
+    if (rows[i].where == DISPATCH_DISABLED) {
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ena_dsp(), where);
+    }
   }
   host_check_kernel_state();
 }

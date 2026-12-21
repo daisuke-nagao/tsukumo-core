@@ -29,6 +29,7 @@ add_library(
   kernel-host STATIC
   ${PROJECT_SOURCE_DIR}/kernel/context.c
   ${PROJECT_SOURCE_DIR}/kernel/task.c
+  ${PROJECT_SOURCE_DIR}/kernel/system.c
   ${PROJECT_SOURCE_DIR}/kernel/timer.c
   ${PROJECT_SOURCE_DIR}/kernel/semaphore.c
   ${PROJECT_SOURCE_DIR}/kernel/event_flag.c
@@ -43,7 +44,11 @@ target_include_directories(
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shadow ${PROJECT_SOURCE_DIR}/include
          ${TSUKUMO_BOARD_DIR} ${CMAKE_BINARY_DIR}/include
          ${PROJECT_SOURCE_DIR}/kernel)
-target_compile_definitions(kernel-host PUBLIC TKERNEL_CHECK_CONST)
+# A maker code and a product ID that differ from the defaults (0), so that
+# test_system_state.c sees whether tk_ref_ver() reports the configured values.
+target_compile_definitions(
+  kernel-host PUBLIC TKERNEL_CHECK_CONST TKM_VER_MAKER=0x1234
+                     TKM_VER_PRID=0x5678)
 target_compile_features(kernel-host PUBLIC c_std_11)
 target_compile_options(
   kernel-host
@@ -78,6 +83,7 @@ add_executable(
   test_memset.c
   test_object_id.c
   test_semaphore.c
+  test_system_state.c
   test_system_time.c
   test_task.c
   test_task_priority.c

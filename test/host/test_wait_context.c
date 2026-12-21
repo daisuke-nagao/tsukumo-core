@@ -9,8 +9,9 @@
 // out, because the switch is taken when interrupts come back on. The kernel
 // refuses it with E_CTX before it touches anything; it used to put the caller
 // on a wait queue, return E_OK and leave a running task in the waiting state.
-// The additional context matrix checks absent current and independent ISR
-// state, including MIE on.
+// A task with dispatch disabled cannot wait either: no other task may take the
+// processor from it. The additional context matrix checks absent current,
+// disabled dispatch and independent ISR state, including MIE on.
 //
 // A refusal is checked to change nothing the kernel keeps: every task, ready
 // queue, timer queue, semaphore, event flag, mailbox and message buffer as
@@ -166,12 +167,14 @@ static row_t valid_row(api_t api, TMO tmo) {
 }
 
 // Where a call is made: whether a task is current, the ISR depth (the number
-// of traps the RV32 entries have taken) and whether interrupts are off.
+// of traps the RV32 entries have taken), whether interrupts are off and whether
+// dispatch is disabled (tk_dis_dsp() was called before the snapshot).
 typedef struct {
   const char *name;
   BOOL no_task;
   UINT isr_depth;
   BOOL interrupts_off;
+  BOOL dispatch_disabled;
 } context_t;
 
 static const context_t TASK_IN_DI = {"a task inside DI()", FALSE, 0, TRUE};
@@ -185,6 +188,9 @@ static void check_call_in(const context_t *context, const row_t *row) {
   snprintf(label, sizeof(label), "%s, in %s", row->label, context->name);
   UINT flgptn = FLAG_SENTINEL;
   T_MSG *message = &s_sentinel;
+  if (context->dispatch_disabled) {
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_dis_dsp(), label);
+  }
   if (context->no_task) {
     current = NULL;
   }
@@ -353,16 +359,17 @@ test_tk_dly_tsk_zero_with_interrupts_on_changes_nothing_and_leaves_them_on(
   host_assert_unchanged(&before, "a delay of zero changed the kernel");
 }
 
-// A task inside DI(), no task, or an ISR cannot wait: every way to call a wait
-// API is refused with E_CTX and changes nothing. That holds for ever, with a
-// time limit and as a poll (tk_dly_tsk(0) is its poll: it returns at once,
-// and for tk_dly_tsk(), whose delay is unsigned, TMO_FEVR is the longest
-// delay), when the call would block and when it could succeed at once: the
-// refusal still comes first, and the unit, the pattern, the message and the
-// wake-up request are not used up. An ISR or no task is refused whatever the
-// interrupt flag says.
+// A task inside DI() or with dispatch disabled, no task, or an ISR cannot wait:
+// every way to call a wait API is refused with E_CTX and changes nothing. That
+// holds for ever, with a time limit and as a poll (tk_dly_tsk(0) is its poll:
+// it returns at once, and for tk_dly_tsk(), whose delay is unsigned, TMO_FEVR
+// is the longest delay), when the call would block and when it could succeed at
+// once: the refusal still comes first, and the unit, the pattern, the message
+// and the wake-up request are not used up. An ISR or no task is refused
+// whatever the interrupt flag says.
 static const context_t NO_WAIT_CONTEXTS[] = {
     {"a task inside DI()", FALSE, 0, TRUE},
+    {"a task with dispatch disabled", FALSE, 0, FALSE, TRUE},
     {"no current task, interrupts off", TRUE, 0, TRUE},
     {"no current task, interrupts on", TRUE, 0, FALSE},
     {"an ISR, interrupts off", FALSE, 1, TRUE},
@@ -370,7 +377,7 @@ static const context_t NO_WAIT_CONTEXTS[] = {
 };
 
 static void
-test_wait_context_di_isr_and_absent_current_refuse_every_wait_without_changes(
+test_wait_context_di_disabled_dispatch_isr_and_absent_current_refuse_every_wait_without_changes(
     void) {
   static const TMO limits[] = {TMO_POL, HOST_WAIT_MS, TMO_FEVR};
   for (UINT c = 0; c < HOST_COUNT(NO_WAIT_CONTEXTS); ++c) {
@@ -480,7 +487,7 @@ test_wait_context_isr_and_absent_current_keep_argument_error_priority(void) {
 void run_wait_context_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(
-      test_wait_context_di_isr_and_absent_current_refuse_every_wait_without_changes);
+      test_wait_context_di_disabled_dispatch_isr_and_absent_current_refuse_every_wait_without_changes);
   RUN_TEST(
       test_wait_context_nested_trap_still_counts_as_isr_state_for_every_wait);
   RUN_TEST(

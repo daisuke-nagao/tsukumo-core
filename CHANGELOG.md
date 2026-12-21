@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_dis_dsp` and `tk_ena_dsp`, which begin and end the dispatch-disabled state. While it lasts, a task that
+  outranks the running one does not run until `tk_ena_dsp`, even if a call made with interrupts disabled just before
+  `tk_dis_dsp` asked for the switch; interrupt handlers still run; the wait calls return `E_CTX`; and `tk_ext_tsk` and
+  `tk_exd_tsk` stop the system. The calls do not nest, and an interrupt handler gets `E_CTX`. A handler that suspends
+  the running task with `tk_sus_tsk` gets `E_CTX` too (see
+  [system state and dispatch](docs/kernel/behavior.md#system-state-and-dispatch))
+- Add `tk_rot_rdq` and `TPRI_RUN`, which move the first task of the ready queue of a priority to the end of it.
+  `TPRI_RUN` stands for the priority of the running task. An interrupt handler may call it, and the switch is made when
+  the handler ends
+- Add `tk_ref_sys`, `T_RSYS` and the `TSS_` state flags, which report whether the caller is a task or an interrupt
+  handler, whether dispatch and interrupts are disabled, the running task and the task that should run. An interrupt
+  handler may call it
+- Add `tk_get_tid` and `tk_ref_ver`. `tk_get_tid` returns the ID of the running task, and an interrupt handler may call
+  it. `tk_ref_ver` reports specification version 3.00 in `T_RVER`, the maker code and product ID that the application sets
+  with `TKM_VER_MAKER` and `TKM_VER_PRID` in its `tsukumo_config.h` (both default to 0, the identity of the TRON Forum
+  reference code, so a product sets its own) and 0 in the other fields, and an interrupt handler gets `E_CTX`
 - Add `tk_can_wup`, `tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk`. `tk_can_wup` returns and clears the queued wake-up
   requests of a task. `tk_sus_tsk` suspends another task, with up to `TK_SUSPEND_MAXCNT` (4095) nested requests, and
   `tk_rsm_tsk` and `tk_frsm_tsk` undo one request or all of them. A task that waits keeps its wait when it is suspended,

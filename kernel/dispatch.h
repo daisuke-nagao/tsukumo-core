@@ -8,6 +8,7 @@
 #define UUID_0195A180_E38C_74B5_9314_CA66B708899A
 
 #include "asm/rv32/address.h"
+#include "context.h"
 #include "task.h"
 #include <tk/tkernel.h>
 
@@ -35,11 +36,12 @@ static inline void dispatch(void) {
 // Picks the task to run next, after a call that may have changed the ready
 // queues, and asks for the switch if it is not the running task. Before the
 // first task, with no current task, it does neither: the start-up code picks
-// the first task and switches to it. Interrupts must be disabled. Inline: the
+// the first task and switches to it. Nor does it while dispatch is disabled:
+// tk_ena_dsp() picks the task then. Interrupts must be disabled. Inline: the
 // timer handler and the mailbox and message buffer calls that the cost suites
 // measure call it.
 static inline void tkmc_dispatch_if_needed(void) {
-  if (current == NULL) {
+  if (current == NULL || tkmc_dispatch_disabled) {
     return;
   }
   next = tkmc_get_highest_priority_task();

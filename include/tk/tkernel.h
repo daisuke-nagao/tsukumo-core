@@ -168,6 +168,49 @@ extern ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk);
 
 extern ER tk_chg_pri(ID tskid, PRI tskpri);
 
+extern ID tk_get_tid(void);
+
+// What tk_ref_ver returns. maker and prid are TKM_VER_MAKER and TKM_VER_PRID
+// (sys/config.h), 0 unless the application sets them; 0 and 0 identify the
+// reference code of TRON Forum, so a product sets its own. The kernel has no
+// product version or product number to report, so those fields are 0. spver
+// holds TK_SPECVER_MAGIC in bits 15 to 12 and TK_SPECVER in bits 11 to 0.
+typedef struct T_RVER {
+  UH maker;   /* Maker code */
+  UH prid;    /* Product ID */
+  UH spver;   /* Specification version */
+  UH prver;   /* Product version */
+  UH prno[4]; /* Product number */
+} T_RVER;
+
+extern ER tk_ref_ver(T_RVER *pk_rver);
+
+// sysstat of tk_ref_sys. The kernel has no quasi-task part, so it never
+// reports TSS_QTSK.
+#define TSS_TSK 0  /* A task part is running */
+#define TSS_DDSP 1 /* Dispatch is disabled */
+#define TSS_DINT 2 /* Interrupts are disabled */
+#define TSS_INDP 4 /* The task-independent part is running */
+#define TSS_QTSK 8 /* A quasi-task part is running */
+
+// What tk_ref_sys returns. An ISR, and the start-up code before the first task,
+// report TSS_INDP alone. runtskid and schedtskid are 0 when no task is running
+// or none should run.
+typedef struct T_RSYS {
+  UINT sysstat;  /* System state (TSS_xxx) */
+  ID runtskid;   /* ID of the running task */
+  ID schedtskid; /* ID of the task that should run */
+} T_RSYS;
+
+extern ER tk_ref_sys(T_RSYS *pk_rsys);
+
+#define TPRI_RUN 0 /* tk_rot_rdq: the priority of the running task */
+
+extern ER tk_rot_rdq(PRI tskpri);
+
+extern ER tk_dis_dsp(void);
+extern ER tk_ena_dsp(void);
+
 extern ER tk_set_utc(CONST SYSTIM *pk_tim);
 extern ER tk_set_tim(CONST SYSTIM *pk_tim);
 extern ER tk_get_utc(SYSTIM *pk_tim);

@@ -539,6 +539,7 @@ void host_take_snapshot(host_snapshot_t *s) {
   memcpy(s->alms, tkmc_almcbs, sizeof(s->alms));
   s->current = current;
   s->next = next;
+  s->dispatch_disabled = tkmc_dispatch_disabled;
   s->switch_requests = host_write_count(HOST_MSIP);
 }
 
@@ -561,6 +562,8 @@ void host_assert_unchanged(const host_snapshot_t *s, const char *what) {
   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(s->alms, tkmc_almcbs, sizeof(s->alms), what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->current, current, what);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(s->next, next, what);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(s->dispatch_disabled, tkmc_dispatch_disabled,
+                                 what);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(s->switch_requests,
                                  host_write_count(HOST_MSIP), what);
 }
@@ -569,6 +572,7 @@ void host_reset(void) {
   host_fatal_armed = FALSE;
   s_before_next_di = NULL;
   tkmc_isr_depth = 0;
+  tkmc_dispatch_disabled = FALSE;
   host_log_count = 0;
   s_interrupts_enabled = 1;
   s_external_interrupt_enables = 0;

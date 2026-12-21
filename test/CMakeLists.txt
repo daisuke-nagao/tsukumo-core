@@ -493,6 +493,7 @@ add_test_suite(timer-wrap SOURCES suites/timer_wrap.c)
 # tk_set_utc()/tk_get_utc()/tk_set_tim()/tk_get_tim()/tk_get_otm(); the wrap of
 # tkmc_timer_handler() runs the calls in a real interrupt handler.
 add_test_suite(system-time SOURCES suites/system_time.c WRAP tkmc_timer_handler)
+add_test_suite(system-state SOURCES suites/system_state.c)
 add_test_suite(cyclic SOURCES suites/cyclic.c)
 add_test_suite(alarm SOURCES suites/alarm.c)
 add_test_suite(event-flag SOURCES suites/event_flag.c)

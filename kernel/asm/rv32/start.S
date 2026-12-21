@@ -233,7 +233,11 @@ mtrap_handler:
   li t0, CLINT_MSIP_ADDRESS
   sw zero, 0(t0)
 
-  /* Always switch: it is the request itself that brought us here. */
+  /*
+   * Always call schedule(): it is the request itself that brought us here.
+   * While dispatch is disabled it returns the frame it was given, and the
+   * interrupted task goes on.
+   */
   mv a0, s0
   call schedule
   mv sp, a0
