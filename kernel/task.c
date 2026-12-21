@@ -16,6 +16,7 @@
 
 /* Array of Task Control Blocks (TCBs) for managing tasks */
 TCB tkmc_tcbs[CFN_MAX_TSKID];
+ID tkmc_idle_id;
 
 /* List of free TCBs available for allocation */
 tkmc_list_head tkmc_free_tcb;
@@ -89,11 +90,12 @@ static void reset_tcb(TCB *tcb) {
   tkmc_init_list_head(&tcb->held_mtx);
 }
 
-// Checks the task ID of tk_sta_tsk(), tk_wup_tsk() and tk_rel_wai(), none of
-// which accepts TSK_SELF. From a task, with interrupts on or off, 0 names the
-// calling task, which none of them may act on: E_OBJ, as CHECK_TSKID of the
-// reference implementation returns. An ISR and the code before the first task
-// have no task of their own, so there 0 is out of range: E_ID.
+// Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk()
+// and tk_ter_tsk(), none of which accepts TSK_SELF. From a task, with
+// interrupts on or off, 0 names the calling task, which none of them may act
+// on: E_OBJ, as CHECK_TSKID of the reference implementation returns. An ISR and
+// the code before the first task have no task of their own, so there 0 is out
+// of range: E_ID.
 static ER check_tskid(ID tskid) {
   if (tskid == TSK_SELF && current != NULL && !tkmc_in_isr()) {
     return E_OBJ;
@@ -151,6 +153,7 @@ typedef __UINTPTR_TYPE__ tkmc_uintptr_t;
  * - Prepares each TCB with default values and adds them to the free list.
  */
 void tkmc_init_tcb(void) {
+  tkmc_idle_id = 0;
   /* Initialize the free TCB list */
   tkmc_init_list_head(&tkmc_free_tcb);
 
@@ -483,6 +486,46 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   return E_OK;
 }
 
+/**
+ * @brief Delete a dormant task.
+ *
+ * The TCB goes back to the free list, so tk_cre_tsk() can hand it, and the ID,
+ * out again. The stack buffer belongs to the caller throughout.
+ *
+ * The specification's context table marks the task-independent portion ×. An
+ * ISR gets E_CTX after the ID check, as for tk_chg_pri().
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_OBJ for TSK_SELF from a task, and for a task
+ *         that is not dormant; E_CTX in an ISR; E_NOEXS. The checks run in
+ *         this order. A refusal changes nothing.
+ */
+ER tk_del_tsk(ID tskid) {
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+  TCB *tcb = &tkmc_tcbs[tskid - 1];
+
+  ER ercd = E_OK;
+  UINT intsts = 0;
+  DI(intsts);
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if (tcb->tskstat != TTS_DMT) {
+    ercd = E_OBJ;
+  } else {
+    tcb->tskstat = TTS_NOEXS;
+    tkmc_list_add_tail(&tcb->head, &tkmc_free_tcb);
+  }
+  EI(intsts);
+  return ercd;
+}
+
 BOOL tkmc_idle_can_halt(void) {
   // tk_chg_pri may move idle off CFN_MAX_PRI, so use its current priority.
   // The queue contains idle; matching ends mean it contains no peer.
@@ -591,6 +634,64 @@ void tk_exd_tsk(void) {
 
   next = tkmc_get_highest_priority_task();
   tkmc_force_dispatch();
+}
+
+/**
+ * @brief Terminate a task other than the caller.
+ *
+ * The task becomes dormant at the priority of tk_cre_tsk(), whatever state it
+ * was in. A waiting task leaves what it waits for and its time limit, as for
+ * tk_rel_wai(), and then goes no further. What the task took (units of a
+ * semaphore, memory) stays taken.
+ *
+ * The specification's context table marks the task-independent portion ×, and
+ * an ISR gets E_CTX after the ID check. The interrupted task could be the
+ * target: the switch at the end of the handler would save the context of a
+ * dormant task over a restart that came before it, the race that tk_ext_tsk()
+ * avoids by switching at once.
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_OBJ for TSK_SELF from a task, for the
+ *         calling task, idle or a dormant task; E_CTX in an ISR; E_NOEXS. The
+ *         checks run in this order. A refusal changes nothing.
+ */
+ER tk_ter_tsk(ID tskid) {
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+  TCB *tcb = &tkmc_tcbs[tskid - 1];
+
+  ER ercd = E_OK;
+  UINT intsts = 0;
+  DI(intsts);
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if (tcb->tskstat == TTS_DMT || tcb == current ||
+             tskid == tkmc_idle_id) {
+    ercd = E_OBJ;
+  } else {
+    if (tcb->tskstat == TTS_WAI) {
+      // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
+      // others back (a semaphore request, a message of a message buffer) lets
+      // them go on. The task is ready for a moment, and leaves the queue below.
+      tkmc_complete_wait(tcb, E_RLWAI);
+    }
+    tkmc_list_del(&tcb->head);
+    // The mutexes it holds go to the tasks waiting for them, which may outrank
+    // the caller.
+    tkmc_mtx_unlock_all(tcb);
+    tcb->tskstat = TTS_DMT;
+    tcb->tskpri = tcb->bpri = tcb->itskpri;
+    // The task may have been the one chosen for a switch that is pending.
+    tkmc_dispatch_if_needed();
+  }
+  EI(intsts);
+  return ercd;
 }
 
 /*

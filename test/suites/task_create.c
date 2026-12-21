@@ -15,9 +15,7 @@
 //
 // Each case isolates a rule or checks which error wins when rules overlap.
 // There is one case per input: a failed assert ends its case, and
-// the cases after it would be hidden in a case that held them all. The kernel
-// has no way to delete a task that was never started, so a task that a case
-// creates takes a TCB until the program ends; only the last case creates one.
+// the cases after it would be hidden in a case that held them all.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -144,6 +142,7 @@ static void tk_cre_tsk_smallest_stack_takes_next_free_slot(void) {
 
   T_CTSK pk = packet(2, s_stack, FRAME_BYTES + STACK_ALIGN);
   TEST_ASSERT_EQUAL(expected, tk_cre_tsk(&pk));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(expected));
 }
 
 static const test_case_t s_cases[] = {

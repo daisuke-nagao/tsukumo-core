@@ -132,6 +132,7 @@ void tkmc_start(int a0, const void *dtb) {
     }
 
     /* Start the idle task. It gets a0 too, and does not read it. */
+    tkmc_idle_id = idl_tsk_id;
     ER error = tk_sta_tsk(idl_tsk_id, a0);
     if (error != E_OK) {
       tkmc_fatal_startup(TKMC_STARTUP_IDLE_START, error);

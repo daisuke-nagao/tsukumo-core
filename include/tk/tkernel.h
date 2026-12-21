@@ -64,8 +64,9 @@ extern "C" {
 
 /*
  * TSK_SELF is 0. Only tk_ref_tsk and tk_chg_pri accept it. tk_sta_tsk,
- * tk_wup_tsk and tk_rel_wai refuse 0 from a task with E_OBJ, as a request on
- * the calling task, and with E_ID from an ISR or before the first task;
+ * tk_wup_tsk, tk_rel_wai, tk_del_tsk and tk_ter_tsk refuse 0 from a task with
+ * E_OBJ, as a request on the calling task, and with E_ID from an ISR or before
+ * the first task;
  * everywhere else 0 is an invalid ID (E_ID). See
  * docs/kernel/API_Support_Status.md.
  */
@@ -134,6 +135,8 @@ extern void tk_ext_tsk(void);
 extern void tk_exd_tsk(void);
 extern ID tk_cre_tsk(CONST T_CTSK *pk_ctsk);
 extern ER tk_sta_tsk(ID tskid, INT stacd);
+extern ER tk_del_tsk(ID tskid);
+extern ER tk_ter_tsk(ID tskid);
 extern ER tk_dly_tsk(RELTIM dlytm);
 extern ER tk_slp_tsk(TMO tmout);
 extern ER tk_rel_wai(ID tskid);
