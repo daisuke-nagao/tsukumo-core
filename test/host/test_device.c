@@ -745,6 +745,51 @@ static void test_a_waiter_that_ends_is_not_counted_and_adds_no_token(void) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
 }
 
+// A task exception handler starts whenever the task is dispatched, also between
+// the count and the end of a wait for the lock (the wait is not a quasi-task
+// part), and it may call tk_def_dev() and wait again. Each wait counts, so a
+// task that ends then must take out every count it holds.
+static void test_a_task_that_ends_in_nested_waits_leaves_no_count(void) {
+  start();
+  const ID user = current->tskid;
+  s_block_sem = tk_cre_sem(
+      &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_block_sem);
+  const T_DSSY dssy = {.ssyatr = 0,
+                       .ssypri = 1,
+                       .svchdr = NULL,
+                       .breakfn = NULL,
+                       .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(12, &dssy));
+  const ID owner = host_make_task(HOST_LOW_PRIORITY);
+  const ID waiter = host_make_task(HOST_LOW_PRIORITY);
+  const T_DDEV ddev = driver(0);
+
+  s_block_in_event = TRUE;
+  host_set_current(owner);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsa", &ddev, NULL));
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsb", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(1, tkmc_devlock.waiters);
+
+  // The wait ends and the task is dispatched before its call counts the wait
+  // out: the handler runs on the same task and waits for the lock again.
+  host_set_current(user);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_rel_wai(waiter));
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsc", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(2, tkmc_devlock.waiters);
+
+  host_set_current(user);
+  s_block_in_event = FALSE;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(waiter));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(
+      0, tkmc_devlock.waiters,
+      "the ended task still counts for one of its nested waits");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(owner));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
+}
+
 static void test_no_event_is_sent_for_a_refused_call(void) {
   start();
   listen();
@@ -863,6 +908,7 @@ void run_device_tests(void) {
   RUN_TEST(test_a_task_that_must_wait_and_finds_no_semaphore_is_e_limit);
   RUN_TEST(test_a_task_that_ends_in_an_event_function_releases_the_lock);
   RUN_TEST(test_a_waiter_that_ends_is_not_counted_and_adds_no_token);
+  RUN_TEST(test_a_task_that_ends_in_nested_waits_leaves_no_count);
   RUN_TEST(test_no_event_is_sent_for_a_refused_call);
   RUN_TEST(test_an_event_function_that_fails_does_not_undo_the_registration);
   RUN_TEST(test_a_long_random_run_agrees_with_a_model_of_the_table);
