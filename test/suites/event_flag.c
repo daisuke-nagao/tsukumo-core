@@ -366,16 +366,45 @@ static void tk_del_flg_releases_waiters_with_e_dlt(void) {
   UINT flgptn = 0;
   TEST_ASSERT_EQUAL(E_NOEXS,
                     tk_wai_flg(flgid, 0x00000001, TWF_ORW, &flgptn, TMO_POL));
+}
 
-  // A deleted control block goes to the tail of the free list, so create flags
-  // until the same one comes back (ID order is not assumed), then delete the
-  // others.
+// A deleted control block goes to the tail of the free list, so flags are
+// created until the same one comes back (ID order is not assumed), then the
+// others are deleted. The task that waits on the reused flag is not the task
+// of the deleted wait: a time limit that outlived the delete would end it only
+// through the control block.
+typedef struct {
+  ID flgid;
+  volatile BOOL returned; // The wait ended; the asserts of the child passed.
+} reused_wait_t;
+
+static delete_wait_t g_reuse_old;
+static reused_wait_t g_reuse_new;
+
+static void wait_for_reused_flag(void *arg) {
+  reused_wait_t *wait = arg;
+  UINT flgptn = 0xdeadbeefU;
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_wai_flg(wait->flgid, 0x00000001, TWF_ORW, &flgptn, TMO_FEVR));
+  TEST_ASSERT_EQUAL_HEX32(0x00000005, flgptn);
+  wait->returned = TRUE;
+  test_checkpoint();
+}
+
+static void tk_del_flg_leaves_no_time_out_that_acts_on_the_reused_flag(void) {
+  ID flgid = create_flag(TA_TFIFO | TA_WMUL, 0);
+  g_reuse_old = (delete_wait_t){flgid, CHILD_WAIT_MS, FALSE};
+  test_spawn(wait_for_deleted_flag, WAITER_PRIORITY, &g_reuse_old);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(flgid));
+  TEST_ASSERT_TRUE_MESSAGE(g_reuse_old.returned,
+                           "the waiter had not run when tk_del_flg() returned");
+
   ID created[CFN_MAX_FLGID];
   UINT count = 0;
   ID again = 0;
   while (again != flgid) {
     again = tk_cre_flg(
-        &(T_CFLG){.exinf = 0, .flgatr = TA_TFIFO | TA_WSGL, .iflgptn = 0x1});
+        &(T_CFLG){.exinf = 0, .flgatr = TA_TFIFO | TA_WMUL, .iflgptn = 0x4});
     TEST_ASSERT_GREATER_THAN_MESSAGE(E_OK, again,
                                      "the deleted flag's ID never came back");
     created[count++] = again;
@@ -384,16 +413,21 @@ static void tk_del_flg_releases_waiters_with_e_dlt(void) {
     TEST_ASSERT_EQUAL(E_OK, tk_del_flg(created[i]));
   }
 
-  // The time limit of the timed waiter has passed. A timer left running by its
-  // deleted wait would have fired on the control block that was reused.
+  // The new waiter starts before the old time limit and is still waiting after
+  // it, with no result.
+  g_reuse_new = (reused_wait_t){again, FALSE};
+  ID waiter = test_spawn(wait_for_reused_flag, WAITER_PRIORITY, &g_reuse_new);
   TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(CHILD_WAIT_MS + TIMEOUT_MS));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(waiter));
+  TEST_ASSERT_FALSE(g_reuse_new.returned);
 
+  // The flag still wakes it.
   T_RFLG ref = {.exinf = NULL, .wtsk = -1, .flgptn = 0};
   TEST_ASSERT_EQUAL(E_OK, tk_ref_flg(again, &ref));
-  TEST_ASSERT_EQUAL(0, ref.wtsk);
-  TEST_ASSERT_EQUAL_HEX32(0x00000001, ref.flgptn);
-  TEST_ASSERT_EQUAL(E_OK,
-                    tk_wai_flg(again, 0x00000001, TWF_ORW, &flgptn, TMO_POL));
+  TEST_ASSERT_EQUAL(waiter, ref.wtsk);
+  TEST_ASSERT_EQUAL(E_OK, tk_set_flg(again, 0x00000001));
+  test_join_expect(2);
+  TEST_ASSERT_TRUE(g_reuse_new.returned);
   TEST_ASSERT_EQUAL(E_OK, tk_del_flg(again));
 }
 
@@ -463,6 +497,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_wai_flg_refuses_second_waiter_on_single_wait_flag),
     CASE(tk_set_flg_after_wait_timeout_keeps_pattern),
     CASE(tk_del_flg_releases_waiters_with_e_dlt),
+    CASE(tk_del_flg_leaves_no_time_out_that_acts_on_the_reused_flag),
     CASE(tk_ref_flg_reports_waiting_task_and_pattern),
     CASE(event_flag_calls_with_id_zero_are_refused),
     CASE(event_flag_calls_with_negative_id_are_refused),
