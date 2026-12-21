@@ -439,6 +439,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the time that `td_get_utc` and `td_get_tim` return, plus `ofs`, from going back at the end of the ms clock: in
+  the last 10 ms before 2^63 − 1 ms and after it, `ofs` no longer holds the tick phase, as for the `_u` calls
 - Keep the time that `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return from going back near the end of the clock:
   the microsecond time stops at 2^63 − 1 µs, so `ofs` is now 0 in the last 10 ms before that stop and after it (it was
   the live time since the tick edge, which made the time plus `ofs` fall back at the next tick)

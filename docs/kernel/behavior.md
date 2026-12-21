@@ -1904,12 +1904,19 @@ millisecond below `tim` that `tk_set_utc_u()` or `tk_set_tim_u()` set (0 to 999
   once.
 - Setting the time with `tk_set_utc()` moves the UTC and the TRON time, not the
   operating time.
+- A clock stops at 2^63 − 1 ms (the ms calls) or 2^63 − 1 µs (the `_u` calls),
+  measured on the UTC scale. In the last 10 ms before that and after it, the
+  tick phase is not in `*ofs`: it holds only the part of a millisecond that a
+  set in µs gave (0 for the `_u` calls), so that `tim` plus `*ofs` never goes
+  back when the clock reaches its end. `tk_get_utc()` and `td_get_utc()` give
+  the same time; only `*ofs` differs.
 
 Tests: `test/host/test_dbgspt_time.c` reads the six clocks at boot, between
 edges and after an edge whose interrupt has not run, after a set of the time,
 from a task, from an ISR, with interrupts disabled and before the first task,
 with a NULL `tim` and a NULL `ofs`, and checks that a read leaves a pending tick
-to the timer interrupt.
+to the timer interrupt and that the time plus `*ofs` does not go back at the end
+of a clock.
 
 ## Device registration
 

@@ -467,6 +467,17 @@ static UD clock_ms(UD elapsed, UD base, UD epoch_ms) {
   return value - epoch_ms;
 }
 
+/*
+ * Whether the clock in ms, base plus elapsed ticks of 10 ms, is in the last
+ * tick before UTC_MAX or past it, where the time stops. Then the offset of a
+ * td_get call does not hold the phase of the tick: the time plus the offset
+ * would pass UTC_MAX, and go back when the clock reaches it.
+ */
+static BOOL ms_clock_in_last_tick(UD elapsed, UD base) {
+  return base > UTC_MAX - 10 || elapsed > UTC_MAX / 10 ||
+         elapsed * 10 > UTC_MAX - 10 - base;
+}
+
 static UD ticks_and_phase(UW *counts);
 
 // The ns that a count of the machine timer lasts, for the offset of the td_get
@@ -512,7 +523,8 @@ static ER read_ms_clock(SYSTIM *pk_tim, UW *ofs, BOOL utc, UD epoch_ms,
   // The part of a ms that tk_set_utc_u() sets is not in the ms time, so it is
   // in the offset: the time is tim plus ofs.
   if (ofs != NULL) {
-    *ofs = counts_to_ns(counts) + base_us * 1000;
+    *ofs = (ms_clock_in_last_tick(elapsed, base) ? 0 : counts_to_ns(counts)) +
+           base_us * 1000;
   }
   return E_OK;
 }

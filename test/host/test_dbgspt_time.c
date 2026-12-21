@@ -264,6 +264,70 @@ static void test_ofs_of_the_ms_calls_holds_the_part_of_a_ms_set_in_us(void) {
   TEST_ASSERT_EQUAL_UINT32(edge_ns, ofs);
 }
 
+// What a call reads, as the time in whole units (ms for the ms calls, us for
+// the _u calls) of the UTC scale plus the whole units of ofs, and the rest of
+// ofs below one unit. A later reading must not be less than an earlier one.
+typedef struct {
+  UD units;
+  UD rest;
+} reading_t;
+
+static reading_t read_combined(const call_t *call) {
+  UW ofs = 0;
+  host_log_count = 0;
+  if (call->in_us) {
+    SYSTIM_U tim_u = 0;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, call->td_us(&tim_u, &ofs), call->name);
+    const UD utc = (UD)tim_u + (call->clock == TIM ? TRON_EPOCH_MS * 1000 : 0);
+    return (reading_t){utc + ofs / 1000, ofs % 1000};
+  }
+  SYSTIM tim = {0, 0};
+  TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, call->td_ms(&tim, &ofs), call->name);
+  const UD utc = (UD)ms_of(tim) + (call->clock == TIM ? TRON_EPOCH_MS : 0);
+  return (reading_t){utc + ofs / 1000000, ofs % 1000000};
+}
+
+// A clock stops at its largest time, 2^63 - 1 ms or us, and ofs is a live phase
+// of the tick: the time plus ofs must stop with the time, not go back to the
+// time alone when the clock reaches its end. The tk_ and td_ calls read one
+// clock, so the time they return is the same, and only ofs differs.
+static void
+test_time_plus_ofs_never_goes_back_while_a_clock_reaches_its_end(void) {
+  static const UD gaps[] = {25, 10, 5, 0};
+  static const UD phases[] = {0, HOST_TICK / 2, HOST_TICK - 1};
+  for (UINT c = 0; c < HOST_COUNT(calls); ++c) {
+    const call_t *call = &calls[c];
+    if (call->clock == OTM) {
+      continue;
+    }
+    for (UINT g = 0; g < HOST_COUNT(gaps); ++g) {
+      host_reset();
+      run_a_task();
+      if (call->in_us) {
+        TEST_ASSERT_EQUAL_INT(E_OK, tk_set_utc_u(INT64_MAX - gaps[g] * 1000));
+      } else {
+        const SYSTIM set = {.hi = 0x7fffffff, .lo = 0xffffffffu - gaps[g]};
+        TEST_ASSERT_EQUAL_INT(E_OK, tk_set_utc(&set));
+      }
+      reading_t last = {0, 0};
+      for (UINT k = 0; k < 6; ++k) {
+        host_mtime = (UD)k * HOST_TICK;
+        host_log_count = 0;
+        tkmc_timer_handler();
+        for (UINT p = 0; p < HOST_COUNT(phases); ++p) {
+          host_mtime = (UD)k * HOST_TICK + phases[p];
+          const reading_t now = read_combined(call);
+          TEST_ASSERT_TRUE_MESSAGE(
+              now.units > last.units ||
+                  (now.units == last.units && now.rest >= last.rest),
+              call->name);
+          last = now;
+        }
+      }
+    }
+  }
+}
+
 void run_dbgspt_time_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_each_call_reads_its_clock_and_the_ns_since_the_tick_edge);
@@ -273,4 +337,5 @@ void run_dbgspt_time_tests(void) {
   RUN_TEST(test_a_null_time_is_refused_and_a_null_offset_is_left_out);
   RUN_TEST(test_a_read_leaves_a_pending_tick_to_the_timer_interrupt);
   RUN_TEST(test_ofs_of_the_ms_calls_holds_the_part_of_a_ms_set_in_us);
+  RUN_TEST(test_time_plus_ofs_never_goes_back_while_a_clock_reaches_its_end);
 }
