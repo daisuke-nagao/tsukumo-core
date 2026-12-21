@@ -331,6 +331,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Return `E_OBJ` from `tk_rsm_tsk` and `tk_frsm_tsk` when a task names itself by its ID while an alarm handler has suspended
+  it and its interrupts are disabled; the calls no longer undo that suspension
 - Return `E_PAR` when `tk_wai_flg` combines `TWF_CLR` and `TWF_BITCLR`
 - Stop a `TA_HLNG` interrupt handler that returns with interrupts enabled from letting interrupts in while the
   kernel completes the interrupt and restores the interrupted context; such a handler no longer needs `DI()` before
