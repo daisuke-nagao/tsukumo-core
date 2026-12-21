@@ -104,12 +104,25 @@ static ER make_registry_semaphore(void) {
   return E_OK;
 }
 
+// A task that ends while it counts as a waiter (from the count to the end of
+// its wait) never takes the count back. A count that stays too high makes every
+// release signal the semaphore too often, until the signal would overflow it
+// and changes nothing, and the real waiters sleep for good. So the task is
+// taken out of the count here. A task that ended after the release signaled it
+// and before it ran leaves that one token in the semaphore, and the next waiter
+// to run may find it and look at the lock again, which is harmless.
+//
 // The task that holds the registry lock ended in an event function, so it never
 // releases the lock: release it for the task, with every level of depth, and
 // let the waiters look at it again. Called with interrupts disabled, from the
 // end of a task; the signal only asks for a dispatch, which the call that ends
 // the task makes.
 void tkmc_release_device_lock(ID tskid) {
+  TCB *const tcb = &tkmc_tcbs[tskid - 1];
+  if (tcb->devlock_waiting) {
+    tcb->devlock_waiting = FALSE;
+    --tkmc_devlock.waiters;
+  }
   if (tkmc_devlock.owner != tskid) {
     return;
   }
@@ -204,11 +217,13 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
       continue;
     }
     ++tkmc_devlock.waiters;
+    caller->devlock_waiting = TRUE;
     EI(intsts);
     // A tk_rel_wai() on the task ends the wait with E_RLWAI, which counts like
     // a wake-up: the task looks at the lock again.
     const ER waited = tk_wai_sem(tkmc_devlock.semid, 1, TMO_FEVR);
     DI(intsts);
+    caller->devlock_waiting = FALSE;
     --tkmc_devlock.waiters;
     if (waited != E_OK && waited != E_RLWAI) {
       EI(intsts);
