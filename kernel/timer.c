@@ -215,16 +215,19 @@ void tkmc_timer_handler(void) {
  * Parameters:
  * - tcb: Pointer to the Task Control Block (TCB) of the task.
  * - delay_ticks: Number of ticks until the wait of the task ends.
+ * - tskwait, wid, objatr: As for tkmc_start_wait().
  *
  * Interrupts must be disabled. Edges that have passed while the timer interrupt
  * is pending are added to the count: the handler takes them off every waiting
  * task when it runs, and they came before this wait began.
  */
-void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait, ID wid) {
+void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait, ID wid,
+                         ATR objatr) {
   UD mtimecmp = s_mtimecmp;
   tcb->tskstat = TTS_WAI;
   tcb->tskwait = tskwait;
   tcb->wid = wid;
+  tcb->nodiswai = (objatr & TA_NODISWAI) != 0;
   tcb->delay_ticks = delay_ticks + pass_elapsed_periods(&mtimecmp);
   tkmc_list_del(&tcb->head);
   tkmc_list_add_tail(&tcb->head, &tkmc_timer_queue);
@@ -236,14 +239,15 @@ void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait, ID wid) {
 
 // See timer.h. Not inline: no cost suite measures a wait entry, so one copy of
 // the code beats a copy at each caller.
-void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid) {
+void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr) {
   TCB *tcb = current;
   if (tmout > 0) {
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait, wid);
+    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait, wid, objatr);
   } else {
     tcb->tskstat = TTS_WAI;
     tcb->tskwait = tskwait;
     tcb->wid = wid;
+    tcb->nodiswai = (objatr & TA_NODISWAI) != 0;
     tcb->delay_ticks = 0;
     tkmc_list_del(&tcb->head);
     tkmc_init_list_head(&tcb->head);
@@ -271,6 +275,9 @@ void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid) {
  * - E_RLWAI if tk_rel_wai() ended the delay early.
  * - E_CTX if interrupts are disabled, no current task exists, or execution is
  *   in an ISR, even for dlytm == 0. Nothing is changed. See tk_slp_tsk().
+ * - E_DISWAI if the caller disabled TTW_DLY with tk_dis_wai(), even for
+ *   dlytm == 0. The check follows E_CTX, and nothing is changed. A delay that
+ *   tk_dis_wai() ends returns E_DISWAI too.
  */
 ER tk_dly_tsk(RELTIM dlytm) {
   UINT intsts;
@@ -279,13 +286,17 @@ ER tk_dly_tsk(RELTIM dlytm) {
     EI(intsts);
     return E_CTX;
   }
+  if (tkmc_wait_disabled(current, TTW_DLY, 0)) {
+    EI(intsts);
+    return E_DISWAI;
+  }
   if (dlytm == 0) {
     EI(intsts);
     return E_OK;
   }
 
   /* Move the task to the timer queue with the specified timeout */
-  tkmc_schedule_timer(current, tkmc_ms_to_ticks(dlytm), TTW_DLY, 0);
+  tkmc_schedule_timer(current, tkmc_ms_to_ticks(dlytm), TTW_DLY, 0, 0);
   EI(intsts);
   // wait to be awaken
   DI(intsts);
@@ -316,6 +327,10 @@ ER tk_dly_tsk(RELTIM dlytm) {
  *   in an ISR, even when a wakeup is queued. Nothing is changed. ISR state is
  *   recorded by the trap entry independently of MIE, so it also holds in a
  *   handler that has turned interrupts on.
+ * - E_DISWAI if the caller disabled TTW_SLP with tk_dis_wai(), even when a
+ *   wakeup is queued, and even for TMO_POL. The check follows E_PAR and E_CTX,
+ *   and nothing is changed: the queued wakeup stays. A sleep that tk_dis_wai()
+ *   ends returns E_DISWAI too.
  */
 ER tk_slp_tsk(TMO tmout) {
   if (tmout < TMO_FEVR) {
@@ -329,6 +344,10 @@ ER tk_slp_tsk(TMO tmout) {
     EI(intsts);
     return E_CTX;
   }
+  if (tkmc_wait_disabled(current, TTW_SLP, 0)) {
+    EI(intsts);
+    return E_DISWAI;
+  }
   if (current->wupcnt > 0) {
     current->wupcnt -= 1;
     ercd = E_OK;
@@ -339,7 +358,7 @@ ER tk_slp_tsk(TMO tmout) {
       EI(intsts);
       return E_TMOUT;
     }
-    tkmc_start_wait(tmout, TTW_SLP, 0);
+    tkmc_start_wait(tmout, TTW_SLP, 0, 0);
     EI(intsts);
     // wait to be awaken
     DI(intsts);

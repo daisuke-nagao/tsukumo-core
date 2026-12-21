@@ -59,7 +59,8 @@ ID tk_cre_flg(CONST T_CFLG *pk_cflg) {
     return E_PAR;
   }
   const ATR flgatr = pk_cflg->flgatr;
-  static const ATR VALID_FLGATR = TA_TFIFO | TA_TPRI | TA_WSGL | TA_WMUL;
+  static const ATR VALID_FLGATR =
+      TA_TFIFO | TA_TPRI | TA_WSGL | TA_WMUL | TA_NODISWAI;
 
   // Check if attribute contains any invalid bits
   if ((flgatr & ~VALID_FLGATR) != 0) {
@@ -173,6 +174,13 @@ static BOOL check_ptn(UINT flgptn, UINT waiptn, UINT wfmode) {
  * the flag. Even a pattern that is already
  * set is refused; nothing changes and *p_flgptn is not written.
  *
+ * Returns E_DISWAI if the caller disabled TTW_FLG with tk_dis_wai() and the
+ * flag was not made with TA_NODISWAI. That check follows E_NOEXS and comes
+ * before the single-waiter check (E_OBJ), the pattern and the poll: even a
+ * pattern that is already set, a poll and a second task on a TA_WSGL flag are
+ * refused, and nothing changes. A wait that tk_dis_wai() ends returns E_DISWAI
+ * too.
+ *
  * Returns E_OBJ when a task already waits for a flag that allows one waiter
  * (TA_WSGL). That check too comes before the pattern: a set pattern does not
  * let the second task pass, nor does a poll, and the pattern stays as it is.
@@ -209,6 +217,11 @@ ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
   if ((flgcb->flgid & TKMC_NOEXS_MASK) != 0) {
     EI(intsts);
     return E_NOEXS;
+  }
+
+  if (tkmc_wait_disabled(current, TTW_FLG, flgcb->flgatr)) {
+    EI(intsts);
+    return E_DISWAI;
   }
 
   // A flag that allows one waiter refuses a second task outright.
@@ -251,7 +264,7 @@ ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn, TMO tmout) {
 
   tkmc_insert_waiter(&flgcb->wait_queue, tcb, (flgcb->flgatr & TA_TPRI) != 0);
 
-  tkmc_start_wait(tmout, TTW_FLG, flgid);
+  tkmc_start_wait(tmout, TTW_FLG, flgid, flgcb->flgatr);
 
   EI(intsts);
 

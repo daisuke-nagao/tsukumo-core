@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_dis_wai`, `tk_ena_wai`, `E_DISWAI` and `TA_NODISWAI`, and declare `TK_SUPPORT_DISWAI` true. `tk_dis_wai`
+  stops a task from waiting for the wait factors it names: the wait call of a banned factor returns `E_DISWAI`, also
+  with `TMO_POL` and when the call could finish at once, and a task that already waits for the factor leaves the wait
+  with `E_DISWAI`, as after `tk_rel_wai`. `tk_ena_wai` lifts every ban. A semaphore, event flag, mailbox, mutex or
+  message buffer made with `TA_NODISWAI` is exempt, `tk_ref_tsk` now reports `waitmask` and `TTS_NODISWAI`, and an
+  interrupt handler gets `E_CTX` from both calls (see
+  [disabling waits](docs/kernel/behavior.md#disabling-waits-with-tk_dis_wai))
 - Add `tk_dis_dsp` and `tk_ena_dsp`, which begin and end the dispatch-disabled state. While it lasts, a task that
   outranks the running one does not run until `tk_ena_dsp`, even if a call made with interrupts disabled just before
   `tk_dis_dsp` asked for the switch; interrupt handlers still run; the wait calls return `E_CTX`; and `tk_ext_tsk` and

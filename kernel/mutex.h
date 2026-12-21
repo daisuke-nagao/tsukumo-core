@@ -49,9 +49,9 @@ extern PRI tkmc_mtx_priority(struct TCB *tcb);
 // must be disabled.
 extern void tkmc_mtx_waiter_priority_changed(struct TCB *waiter);
 
-// A task left the wait queue of the mutex without getting it (time limit or
-// tk_rel_wai): the holder of a TA_INHERIT mutex no longer has it to follow.
-// Interrupts must be disabled.
+// A task left the wait queue of the mutex without getting it (time limit,
+// tk_rel_wai, tk_dis_wai): the holder of a TA_INHERIT mutex no longer has it to
+// follow. Interrupts must be disabled.
 extern void tkmc_mtx_wait_left(MTXCB *mtxcb);
 
 // Whether the task may take bpri as its base priority: not above (in rank) the

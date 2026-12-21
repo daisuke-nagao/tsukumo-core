@@ -142,6 +142,10 @@ could succeed at once, or a zero delay (`tk_dly_tsk(0)`).
 Because the ISR state is independent of `MIE`, a wait call from a handler that
 has turned interrupts on also returns `E_CTX`.
 
+A task that banned the factor of a wait call with `tk_dis_wai` gets `E_DISWAI`
+from it, after the checks of the arguments, the context and the object (see
+[disabling waits](#disabling-waits-with-tk_dis_wai)).
+
 For `tk_wai_sem`, `maxsem` is the per-semaphore maximum set at creation,
 separate from the current available count. With valid arguments and wait
 context, a request for an existing semaphore with `cnt > maxsem` returns
@@ -296,9 +300,9 @@ when the last request is undone. `tk_ref_tsk` reports the requests in `suscnt`.
   it by the same rules, a waiter for a mutex still lends its priority to the
   holder, and the queue keeps its order. When the wait ends, whatever the cause,
   the task is suspended (`TTS_SUS`) and not ready. It keeps the result of its
-  wait call (`E_OK`, `E_TMOUT`, `E_RLWAI` or `E_DLT`) for when it runs again. A
-  resume before the wait ends puts the task back to waiting (`TTS_WAI`), as it
-  was, and no switch follows.
+  wait call (`E_OK`, `E_TMOUT`, `E_RLWAI`, `E_DISWAI` or `E_DLT`) for when it
+  runs again. A resume before the wait ends puts the task back to waiting
+  (`TTS_WAI`), as it was, and no switch follows.
 - A suspended task keeps its priorities and its queued wake-up requests, and
   `tk_chg_pri` works on it as on any other task. `tk_ter_tsk` ends it, and its
   requests with it.
@@ -346,6 +350,90 @@ made ready when its sleep ends, and a handler suspends the task it
 interrupted). The `system-state` QEMU suite checks the `E_CTX` of a handler that
 names the running task while dispatch is disabled.
 
+## Disabling waits with tk_dis_wai
+
+`tk_dis_wai(tskid, waitmask)` stops a task from waiting for the factors in
+`waitmask`, and `tk_ena_wai(tskid)` lifts the ban on every factor. Each
+`tk_dis_wai` adds its factors to those that are banned already, and
+`tk_ref_tsk` reports the sum in `waitmask`. `waitmask` is an OR of the factors
+`TTW_SLP`, `TTW_DLY`, `TTW_SEM`, `TTW_FLG`, `TTW_MBX`, `TTW_MTX`, `TTW_SMBF`,
+`TTW_RMBF`, `TTW_MPF`, `TTW_MPL` and `TTW_EV1` to `TTW_EV8`, and of `TTX_SVC`.
+Any other bit is `E_PAR`, including the reserved `TTW_CAL`, `TTW_ACP` and
+`TTW_RDV`. The kernel has no extended SVC, so `TTX_SVC` is stored and reported
+and does nothing else. `TK_SUPPORT_DISWAI` is true.
+
+Each wait call has one factor:
+
+| Wait call | Factor |
+| --- | --- |
+| `tk_slp_tsk` | `TTW_SLP` |
+| `tk_dly_tsk` | `TTW_DLY` |
+| `tk_wai_sem` | `TTW_SEM` |
+| `tk_wai_flg` | `TTW_FLG` |
+| `tk_rcv_mbx` | `TTW_MBX` |
+| `tk_loc_mtx` | `TTW_MTX` |
+| `tk_snd_mbf` | `TTW_SMBF` |
+| `tk_rcv_mbf` | `TTW_RMBF` |
+
+A ban has two effects:
+
+- A wait call for a banned factor returns `E_DISWAI`. It does so also with
+  `TMO_POL` and when the request could be met at once, as the specification
+  says: a `tk_snd_mbf` into a buffer with room sends nothing, a `tk_wai_sem` on
+  a semaphore with enough units takes none, a `tk_slp_tsk` leaves its queued
+  wake-up request, and `tk_dly_tsk(0)` returns `E_DISWAI` too. The call changes
+  nothing and writes no output parameter. The kernel checks the ban after the
+  arguments (`E_ID` and `E_PAR`, which includes `cnt` above `maxsem` and
+  `msgsz` above `maxmsz`), the context (`E_CTX`) and the object (`E_NOEXS`),
+  and before the state of the object: the `E_OBJ` of a second task at a
+  `TA_WSGL` flag and the `E_ILUSE` of a mutex that the caller holds already
+  come after it.
+- A task that waits for a banned factor leaves the wait when `tk_dis_wai` runs,
+  and its wait call returns `E_DISWAI` without a write to an output parameter.
+  The end is that of `tk_rel_wai`: the task leaves the queue of its object and
+  the timer queue, and the tasks that it held back go on. Under `TA_FIRST`, a
+  semaphore waiter behind it whose request now fits takes its units; when it
+  was the first sender of a message buffer, the messages behind it go into the
+  ring; and the holder of a `TA_INHERIT` mutex loses the priority that the task
+  lent. This happens in the call, so the time with interrupts disabled grows
+  with the bytes sent (see
+  [mbf-di-budget.md](../developer/notes/mbf-di-budget.md)). The task becomes
+  ready, and runs before the call returns if it outranks the caller. A task
+  that waits and is also suspended (`TTS_WAS`) becomes suspended (`TTS_SUS`),
+  and gets `E_DISWAI` when `tk_rsm_tsk` lets it run. A task that waits for
+  another factor goes on waiting.
+
+`TA_NODISWAI` exempts an object. `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`,
+`tk_cre_mtx` and `tk_cre_mbf` accept it, and a wait for an object made with it
+is neither refused nor ended, whatever the ban says. `tk_ref_tsk` adds
+`TTS_NODISWAI` to the `tskstat` of a task that waits for such an object (in
+`TTS_WAI` or `TTS_WAS`). `tk_slp_tsk` and `tk_dly_tsk` have no object, so a ban
+of `TTW_SLP` or `TTW_DLY` always applies.
+
+`tk_dis_wai` returns what the task waits for after the call, in the bits of
+`tskwait` of `tk_ref_tsk`. That is 0 for a task that does not wait and for a
+task that the call released. Both calls check, in this order, the ID (`E_ID`),
+for `tk_dis_wai` the `waitmask` (`E_PAR`), the context (`E_CTX`) and whether the
+task exists (`E_NOEXS`). A refusal changes nothing. The specification marks
+the task-independent portion ×, and this kernel refuses a handler with `E_CTX`,
+as it does `tk_chg_pri`. Neither call waits, so a task may call them with
+interrupts disabled, and they leave the interrupt state as it was. `TSK_SELF`
+names the calling task, and is `E_ID` from a handler or before the first task
+(see [TSK_SELF](API_Support_Status.md#tsk_self)).
+
+The ban lasts until `tk_ena_wai` or until the task ends. A task that ends with
+`tk_ext_tsk` or `tk_ter_tsk` is dormant with no ban, and `tk_cre_tsk` gives a
+new task none. A ban that a call sets for a dormant task stays, and applies from
+the start by `tk_sta_tsk`, as the specification says.
+
+Tests: `test/host/test_wait_disable.c` on the PC (the factors accepted, the
+order of the checks in each context, `TSK_SELF`, the end of a ban with its task,
+the refusal by each of the eight wait calls, the exemption of `TA_NODISWAI`
+objects, the value that `tk_dis_wai` returns for a task in each state, and the
+queues after a release), and the `wait-disable` QEMU suite (how long a ban
+lasts, what a released task gets back from each wait call, and that a task that
+waits for another factor or for an exempt object goes on).
+
 ## Referring to a task with tk_ref_tsk
 
 `tk_ref_tsk` fills a `T_RTSK` packet with the state of a task. It is not a wait
@@ -356,11 +444,12 @@ changes nothing.
 | --- | --- |
 | `exinf` | As given to `tk_cre_tsk`. |
 | `tskpri`, `tskbpri` | The current and the base priority. They are equal until a mutex raises the current one. |
-| `tskstat` | `TTS_RUN`, `TTS_RDY`, `TTS_WAI`, `TTS_SUS`, `TTS_WAS` or `TTS_DMT`. An ISR that asks about the task it interrupted gets `TTS_RUN`, even when the task has begun a wait that the switch has not taken yet, unless that task is suspended. |
+| `tskstat` | `TTS_RUN`, `TTS_RDY`, `TTS_WAI`, `TTS_SUS`, `TTS_WAS` or `TTS_DMT`. `TTS_NODISWAI` is added to `TTS_WAI` and `TTS_WAS` for a task that waits for an object made with `TA_NODISWAI`. An ISR that asks about the task it interrupted gets `TTS_RUN`, even when the task has begun a wait that the switch has not taken yet, unless that task is suspended. |
 | `tskwait`, `wid` | The wait factor and the ID of the object waited for, 0 when the task does not wait. A task in `TTS_WAS` waits, so these are the fields of its wait. `tk_slp_tsk` and `tk_dly_tsk` have no object, so `wid` is 0 for them. |
 | `wupcnt` | The queued wake-up requests, 0 for a dormant task. |
 | `suscnt` | The forced-wait requests that `tk_rsm_tsk` has not undone, 0 unless the task is suspended (`TTS_SUS` or `TTS_WAS`). |
-| `waitmask`, `texmask`, `tskevent` | Always 0: the kernel has no wait disabling, task exception or task event. |
+| `waitmask` | The factors that `tk_dis_wai` has banned and `tk_ena_wai` has not lifted, also for a dormant task (see [disabling waits](#disabling-waits-with-tk_dis_wai)). |
+| `texmask`, `tskevent` | Always 0: the kernel has no task exception or task event. |
 
 `tskid` is checked first (`E_ID`), then the packet (`E_PAR`), then whether the
 task exists (`E_NOEXS`). A refusal writes nothing into the packet. `TSK_SELF`
@@ -476,10 +565,11 @@ the entry and the stack of a deleted task; and `E_CTX` in an alarm handler).
 `tk_cre_mtx` checks, in this order: the packet (`E_PAR` for NULL), the
 attributes (`E_RSATR`), the ceiling (`E_PAR`), the context (`E_CTX` in an ISR)
 and the number of mutexes (`E_LIMIT`). The two low bits of `mtxatr` are the
-protocol: `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` or `TA_CEILING`. `TA_DSNAME` and
-`TA_NODISWAI` are `E_RSATR`, since the service profile supports neither. The
-ceiling must be 1 to `CFN_MAX_PRI` under `TA_CEILING` and is not read under the
-other protocols.
+protocol: `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` or `TA_CEILING`. `TA_NODISWAI` is
+accepted (see [disabling waits](#disabling-waits-with-tk_dis_wai)). `TA_DSNAME`
+is `E_RSATR`, since the service profile does not support it. The ceiling must
+be 1 to `CFN_MAX_PRI` under `TA_CEILING` and is not read under the other
+protocols.
 
 `tk_del_mtx` checks the ID (`E_ID`), then the context (`E_CTX` in an ISR), then
 whether the mutex exists (`E_NOEXS`). Both calls are allowed in a task with
@@ -497,12 +587,15 @@ Tests: `test/host/test_mutex.c` on the PC, and the `mutex` QEMU suite.
 `tk_loc_mtx` checks, in this order: the ID (`E_ID`), the time limit (`E_PAR` for
 a value below `TMO_FEVR`), the context (`E_CTX` in an ISR, with interrupts
 disabled, or before the first task), and whether the mutex exists (`E_NOEXS`).
-A task that holds the mutex already gets `E_ILUSE`, also with `TMO_POL` and
+Then a ban of `TTW_MTX` is `E_DISWAI`, unless the mutex was made with
+`TA_NODISWAI` (see [disabling waits](#disabling-waits-with-tk_dis_wai)). A task
+that holds the mutex already gets `E_ILUSE`, also with `TMO_POL` and
 `TMO_FEVR`; it would wait for itself. A free mutex is locked at once. Otherwise
 `TMO_POL` returns `E_TMOUT`, and the task waits in the queue of the mutex
 (by arrival for `TA_TFIFO`, by priority for the other protocols) until it gets
 the mutex (`E_OK`), the limit passes (`E_TMOUT`), `tk_rel_wai` ends the wait
-(`E_RLWAI`) or `tk_del_mtx` deletes the mutex (`E_DLT`).
+(`E_RLWAI`), `tk_dis_wai` ends it (`E_DISWAI`) or `tk_del_mtx` deletes the
+mutex (`E_DLT`).
 
 Under `TA_CEILING` a task whose base priority is above the ceiling gets
 `E_ILUSE` as well, with any limit and also when the mutex is held. A task that
@@ -532,8 +625,8 @@ mutex it holds (`tkmc_mtx_unlock_all`). Each goes to its first waiter as for
 Under `TA_INHERIT` the holder also runs at the priority of the first waiter
 of the mutex, which is the best one, as long as that is above its own. A task
 that begins to wait lifts the holder; a waiter that leaves without the mutex
-(time limit, `tk_rel_wai`) or changes its priority (`tk_chg_pri`) moves the
-holder again, and the delete of the mutex lets it go. The effect is
+(time limit, `tk_rel_wai`, `tk_dis_wai`) or changes its priority (`tk_chg_pri`)
+moves the holder again, and the delete of the mutex lets it go. The effect is
 transitive: when the holder itself waits for an inheriting mutex, its new
 priority is passed on to the holder of that mutex, and so on. The walk stops
 where a priority does not change, and after at most `CFN_MAX_TSKID` tasks. Tasks

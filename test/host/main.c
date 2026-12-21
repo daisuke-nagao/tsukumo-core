@@ -42,6 +42,7 @@ void run_timeout_ticks_tests(void);
 void run_timer_tests(void);
 void run_wait_tests(void);
 void run_wait_context_tests(void);
+void run_wait_disable_tests(void);
 
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
@@ -74,5 +75,6 @@ int main(void) {
   run_timer_tests();
   run_wait_tests();
   run_wait_context_tests();
+  run_wait_disable_tests();
   return UNITY_END();
 }

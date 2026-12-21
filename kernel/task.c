@@ -84,6 +84,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->wupcause = E_OK;
   tcb->wupcnt = 0;
   tcb->suscnt = 0;
+  tcb->waitmask = 0;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
@@ -360,15 +361,23 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
   }
 }
 
+// Whether a task that leaves a wait with cause goes without what it waited for,
+// while the object stays: its time limit ran out, or tk_rel_wai() or
+// tk_dis_wai() ended the wait. Not E_OK, which is a task that got it, and not
+// E_DLT, which is an object that goes with every waiter.
+static BOOL leaves_unserved(ER cause) {
+  return cause == E_TMOUT || cause == E_RLWAI || cause == E_DISWAI;
+}
+
 /*
  * End the wait of a task and make it ready, or suspended if it was waiting and
  * suspended (see task.h).
  *
  * Every way a wait ends goes through here: the time limit, a signal or a set,
- * a delete, tk_rel_wai(), tk_wup_tsk(). The task must leave every queue the
- * wait put it on at the moment the wait ends. If it stayed on the wait queue
- * of an object, a signal that comes before the task runs again would find it
- * there and make it ready a second time.
+ * a delete, tk_rel_wai(), tk_dis_wai(), tk_wup_tsk(). The task must leave every
+ * queue the wait put it on at the moment the wait ends. If it stayed on the
+ * wait queue of an object, a signal that comes before the task runs again would
+ * find it there and make it ready a second time.
  *
  * Whether the task is on the timer queue is told by its head being on a queue,
  * not by delay_ticks: a wait for ever has none, and the timer handler sets the
@@ -376,11 +385,12 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
  */
 void tkmc_complete_wait(TCB *tcb, ER cause) {
   const UINT tskwait = tcb->tskwait;
+  const BOOL unserved = leaves_unserved(cause);
   // The message buffer of which the task is the first sender, if it leaves
   // without its message sent, looked at before it leaves the queue (see
   // below).
   MBFCB *first_of = NULL;
-  if (tskwait == TTW_SMBF && (cause == E_TMOUT || cause == E_RLWAI)) {
+  if (tskwait == TTW_SMBF && unserved) {
     MBFCB *mbfcb = tcb->winfo.message_buffer.mbfcb;
     if (mbfcb->send_queue.next == &tcb->winfo.wait_queue) {
       first_of = mbfcb;
@@ -415,7 +425,7 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   // them at once, tk_sig_sem() serves every request they cover), so a waiter
   // that leaves frees nobody, and the walk would only cost time in the timer
   // interrupt, as long as the wait queue.
-  if (tskwait == TTW_SEM && (cause == E_TMOUT || cause == E_RLWAI)) {
+  if (tskwait == TTW_SEM && unserved) {
     SEMCB *semcb = tcb->winfo.semaphore.semcb;
     if ((semcb->sematr & TA_CNT) == 0) {
       tkmc_sem_serve_waiters(semcb);
@@ -438,7 +448,7 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   // A mutex waiter that leaves without the mutex no longer lifts the holder.
   // Not after E_OK: the waiter is the new holder. Not after E_DLT: the mutex
   // is being deleted, and tk_del_mtx() looks after the holder.
-  if (tskwait == TTW_MTX && (cause == E_TMOUT || cause == E_RLWAI)) {
+  if (tskwait == TTW_MTX && unserved) {
     tkmc_mtx_wait_left(tcb->winfo.mutex.mtxcb);
   }
 }
@@ -582,7 +592,8 @@ void tkmc_force_dispatch(void) {
 
 /*
  * Terminate the current task.
- * - Moves the task to the TTS_DMT state.
+ * - Moves the task to the TTS_DMT state, and clears the wait factors that
+ *   tk_dis_wai() disabled for it.
  * - Switches to the next ready task with interrupts still disabled, and throws
  *   the context of the ending task away.
  * - Requires a current task, interrupts enabled and execution outside an ISR.
@@ -614,8 +625,10 @@ void tk_ext_tsk(void) {
   /* Set the task state to "dormant" */
   tmp->tskstat = TTS_DMT;
   tmp->tskwait = 0;
-  // A priority that tk_chg_pri() set lasts until the task ends.
+  // A priority that tk_chg_pri() set lasts until the task ends, and so do the
+  // wait factors that tk_dis_wai() disabled.
   tmp->tskpri = tmp->bpri = tmp->itskpri;
+  tmp->waitmask = 0;
 
   next = tkmc_get_highest_priority_task();
   tkmc_force_dispatch();
@@ -660,10 +673,11 @@ void tk_exd_tsk(void) {
  * @brief Terminate a task other than the caller.
  *
  * The task becomes dormant at the priority of tk_cre_tsk(), whatever state it
- * was in. A waiting task leaves what it waits for and its time limit, as for
- * tk_rel_wai(), and then goes no further. A suspended task loses its
- * forced-wait requests. What the task took (units of a semaphore, memory) stays
- * taken.
+ * was in, and the wait factors that tk_dis_wai() disabled for it are cleared
+ * (tk_ext_tsk() does the same). A waiting task leaves what it waits for and its
+ * time limit, as for tk_rel_wai(), and then goes no further. A suspended task
+ * loses its forced-wait requests. What the task took (units of a semaphore,
+ * memory) stays taken.
  *
  * The specification's context table marks the task-independent portion ×, and
  * an ISR gets E_CTX after the ID check. The interrupted task could be the
@@ -709,6 +723,7 @@ ER tk_ter_tsk(ID tskid) {
     tkmc_mtx_unlock_all(tcb);
     tcb->tskstat = TTS_DMT;
     tcb->tskpri = tcb->bpri = tcb->itskpri;
+    tcb->waitmask = 0;
     tcb->suscnt = 0;
     // The task may have been the one chosen for a switch that is pending.
     tkmc_dispatch_if_needed();
@@ -1029,10 +1044,12 @@ ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
  * @brief Refer to the state of a task.
  *
  * Writes into pk_rtsk the state the packet T_RTSK describes. suscnt is the
- * number of forced-wait requests, 0 unless the task is suspended. The kernel
- * has no wait disabling, task exception or task event, so waitmask, texmask and
- * tskevent are 0. tskwait and wid are 0 unless the task waits (TTS_WAI, or
- * TTS_WAS for one that is also suspended), and wupcnt is 0 for a dormant task.
+ * number of forced-wait requests, 0 unless the task is suspended. waitmask is
+ * what tk_dis_wai() disabled. The kernel has no task exception or task event,
+ * so texmask and tskevent are 0. tskwait and wid are 0 unless the task waits
+ * (TTS_WAI, or TTS_WAS for one that is also suspended), and wupcnt is 0 for a
+ * dormant task. A task that waits for an object made with TA_NODISWAI has
+ * TTS_NODISWAI added to its tskstat; no other state has it.
  * An ISR that asks about the task it interrupted gets
  * TTS_RUN, even if that task has called a wait call that asked for the switch
  * and is not yet switched out (see tk_wup_tsk()), but not when the task is
@@ -1071,13 +1088,13 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
   pk_rtsk->exinf = tcb->exinf;
   pk_rtsk->tskpri = tcb->tskpri;
   pk_rtsk->tskbpri = tcb->bpri;
-  pk_rtsk->tskstat = tskstat;
   const BOOL waits = (tskstat & TTS_WAI) != 0;
+  pk_rtsk->tskstat = waits && tcb->nodiswai ? tskstat | TTS_NODISWAI : tskstat;
   pk_rtsk->tskwait = waits ? tcb->tskwait : 0;
   pk_rtsk->wid = waits ? tcb->wid : 0;
   pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;
   pk_rtsk->suscnt = (INT)tcb->suscnt;
-  pk_rtsk->waitmask = 0;
+  pk_rtsk->waitmask = tcb->waitmask;
   pk_rtsk->texmask = 0;
   pk_rtsk->tskevent = 0;
   EI(intsts);
@@ -1145,6 +1162,96 @@ ER tk_chg_pri(ID tskid, PRI tskpri) {
   }
   tkmc_mtx_waiter_priority_changed(tcb);
   tkmc_dispatch_if_needed();
+  EI(intsts);
+  return E_OK;
+}
+
+// The bits tk_dis_wai() takes: the wait factors of the header, and TTX_SVC. The
+// reserved factors (TTW_CAL, TTW_ACP, TTW_RDV) are not among them: no call of
+// this kernel waits for them.
+static const UW VALID_WAITMASK =
+    TTW_SLP | TTW_DLY | TTW_SEM | TTW_FLG | TTW_MBX | TTW_MTX | TTW_SMBF |
+    TTW_RMBF | TTW_MPF | TTW_MPL | TTW_EV1 | TTW_EV2 | TTW_EV3 | TTW_EV4 |
+    TTW_EV5 | TTW_EV6 | TTW_EV7 | TTW_EV8 | TTX_SVC;
+
+/**
+ * @brief Disable the waits of a task for the wait factors in waitmask.
+ *
+ * The factors are added to those that earlier calls disabled, until
+ * tk_ena_wai() clears them all. A task that waits for one of them leaves the
+ * wait with E_DISWAI, as after tk_rel_wai() with E_RLWAI: it is ready, or
+ * suspended if it was also suspended, and the waiters it held back go on. A
+ * wait for an object made with TA_NODISWAI is not ended.
+ *
+ * The specification's context table marks the task-independent portion ×. An
+ * ISR gets E_CTX after the arguments are checked, as for tk_chg_pri().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @param waitmask The factors: TTW_xxx and TTX_SVC, or'd.
+ * @return What the task waits for after the call, in the bits of tskwait of
+ *         tk_ref_tsk(): 0 if it does not wait, and for a task that this call
+ *         released. Otherwise E_ID for an ID out of range, and for TSK_SELF
+ *         from an ISR or before the first task; E_PAR for a bit that is not a
+ *         wait factor of the header or TTX_SVC; E_CTX in an ISR; E_NOEXS. They
+ *         are checked in this order. A refusal changes nothing.
+ */
+INT tk_dis_wai(ID tskid, UW waitmask) {
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if ((waitmask & ~VALID_WAITMASK) != 0) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  if (tcb->tskstat == TTS_NOEXS) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  tcb->waitmask |= waitmask;
+  if (tkmc_is_waiting(tcb) && (tcb->tskwait & waitmask) != 0 &&
+      !tcb->nodiswai) {
+    tkmc_complete_wait(tcb, E_DISWAI);
+    tkmc_dispatch_if_needed();
+  }
+  const INT tskwait = tkmc_is_waiting(tcb) ? (INT)tcb->tskwait : 0;
+  EI(intsts);
+  return tskwait;
+}
+
+/**
+ * @brief Enable the waits of a task: clear every factor tk_dis_wai() disabled.
+ *
+ * The checks and the context are those of tk_dis_wai().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_CTX in an ISR; E_NOEXS. They are checked in
+ *         this order. A refusal changes nothing.
+ */
+ER tk_ena_wai(ID tskid) {
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  if (tcb->tskstat == TTS_NOEXS) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  tcb->waitmask = 0;
   EI(intsts);
   return E_OK;
 }

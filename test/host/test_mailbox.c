@@ -7,10 +7,10 @@
 // Mailboxes: the attributes tk_cre_mbx() accepts, the order of the tasks that
 // wait for a message, and the time limit of a wait that ends early.
 //
-// TA_DSNAME and TA_NODISWAI belong to features the kernel does not have
-// (TK_SUPPORT_DSNAME and TK_SUPPORT_DISWAI are FALSE); like the other objects,
-// a mailbox refuses them with E_RSATR. tk_cre_mbx() used to accept and ignore
-// them.
+// TA_DSNAME belongs to a feature the kernel does not have (TK_SUPPORT_DSNAME
+// is FALSE); like the other objects, a mailbox refuses it with E_RSATR.
+// tk_cre_mbx() used to accept and ignore it. TA_NODISWAI is accepted (see
+// test_wait_disable.c).
 //
 // tk_ref_mbx() reports the extended information, the first waiter and the
 // message tk_rcv_mbx() takes next. It refuses an ID outside the table, a NULL
@@ -23,8 +23,9 @@
 
 #include "fakes.h"
 
-static void test_tk_cre_mbx_refuses_attributes_of_features_kernel_lacks(void) {
-  static const ATR refused[] = {TA_TFIFO | TA_DSNAME, TA_TFIFO | TA_NODISWAI};
+static void test_tk_cre_mbx_refuses_attribute_of_feature_kernel_lacks(void) {
+  static const ATR refused[] = {TA_TFIFO | TA_DSNAME,
+                                TA_TPRI | TA_MPRI | TA_DSNAME};
   for (UINT i = 0; i < HOST_COUNT(refused); ++i) {
     host_snapshot_t before;
     host_take_snapshot(&before);
@@ -386,7 +387,7 @@ test_tk_ref_mbx_reports_first_waiter_and_no_message_while_tasks_wait(void) {
 
 void run_mailbox_tests(void) {
   UnitySetTestFile(__FILE__);
-  RUN_TEST(test_tk_cre_mbx_refuses_attributes_of_features_kernel_lacks);
+  RUN_TEST(test_tk_cre_mbx_refuses_attribute_of_feature_kernel_lacks);
   RUN_TEST(
       test_tk_rcv_mbx_serves_priority_queue_receivers_by_priority_then_arrival);
   RUN_TEST(test_tk_snd_mbx_priority_mailbox_delivers_by_priority_then_arrival);

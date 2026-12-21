@@ -74,6 +74,10 @@ typedef struct TCB {
   UINT tskstat;
   UW tskwait;
   ID wid; // The object waited for; valid only while tskwait is not 0.
+  // Whether that object was made with TA_NODISWAI, so that tk_dis_wai() does
+  // not end the wait and tk_ref_tsk() reports TTS_NODISWAI; valid only while
+  // tskwait is not 0.
+  BOOL nodiswai;
   void *sp;
   void *initial_sp;
   FP task;
@@ -83,6 +87,8 @@ typedef struct TCB {
   UINT wupcnt;
   UINT suscnt; // The tk_sus_tsk() calls that no tk_rsm_tsk() has undone: not 0
                // exactly when the state is TTS_SUS or TTS_WAS.
+  UW waitmask; // The wait factors that tk_dis_wai() disabled (TTW_xxx and
+               // TTX_SVC).
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
@@ -92,6 +98,15 @@ typedef struct TCB {
 // queues, and the same calls end its wait.
 static inline BOOL tkmc_is_waiting(const TCB *tcb) {
   return (tcb->tskstat & TTS_WAI) != 0;
+}
+
+// Whether tk_dis_wai() forbids the wait that the task is about to enter for
+// tskwait (a TTW_xxx): the task disabled the factor, and the object it waits on
+// was not made with TA_NODISWAI (objatr is its attribute, 0 for a wait that has
+// no object). A call that may enter a wait asks before it looks at the object,
+// so that it refuses even when it could succeed at once.
+static inline BOOL tkmc_wait_disabled(const TCB *tcb, UW tskwait, ATR objatr) {
+  return (tcb->waitmask & tskwait) != 0 && (objatr & TA_NODISWAI) == 0;
 }
 
 // Called with interrupts disabled for the resumed task.
@@ -167,12 +182,13 @@ extern void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end);
 // ready queue once. A task that is also suspended (TTS_WAS) becomes suspended
 // (TTS_SUS) instead, on no queue, and is not ready until it is resumed. The
 // caller owns the rest: what the wait was for (units of a semaphore, a flag
-// pattern, a message), and the scheduling. Two exceptions, for a task that
-// leaves with E_TMOUT or E_RLWAI: a semaphore waiter took no units, so the
-// waiters behind it are served here (tkmc_sem_serve_waiters()), and a message
-// buffer sender sent nothing, so the messages of the senders behind it are
-// sent here (tkmc_mbf_send_waiting_messages()). Either may end the wait of
-// more tasks. Interrupts must be disabled.
+// pattern, a message), and the scheduling. Three exceptions, for a task that
+// leaves with E_TMOUT, E_RLWAI or E_DISWAI: a semaphore waiter took no units,
+// so the waiters behind it are served here (tkmc_sem_serve_waiters()), a
+// message buffer sender sent nothing, so the messages of the senders behind it
+// are sent here (tkmc_mbf_send_waiting_messages()), and a mutex waiter no
+// longer lifts the holder (tkmc_mtx_wait_left()). The first two may end the
+// wait of more tasks. Interrupts must be disabled.
 extern void tkmc_complete_wait(TCB *tcb, ER cause);
 // Called only by idle, with interrupts disabled until after the possible WFI.
 extern BOOL tkmc_idle_can_halt(void);
