@@ -165,6 +165,8 @@ The kernel declares these APIs in `<tk/dbgspt.h>`.
 `TK_SUPPORT_DBGSPT` is true because the kernel provides all 48, as the specification
 supports each call only when the profile item is true (see the
 [conformance review](spec-conformance-review.md#debugger-support)).
+`td_lst_ssy` and `td_ref_ssy` are provided although the specification also ties
+them to `TK_SUPPORT_SUBSYSTEM`, which is false.
 
 * [x] `td_flg_que` - Reference event flag wait queue
 * [x] `td_get_otm` - Reference system operating time

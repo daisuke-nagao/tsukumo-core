@@ -1785,7 +1785,10 @@ restore the interrupt state they found and never enable dispatching.
 
 `TK_SUPPORT_DBGSPT` is true: the kernel provides all 48 calls of the
 specification, two of them as calls that return `E_NOSPT` (see the
-[conformance review](spec-conformance-review.md#defined-choices)).
+[conformance review](spec-conformance-review.md#defined-choices)). The
+specification ties `td_lst_ssy()` and `td_ref_ssy()` to `TK_SUPPORT_SUBSYSTEM`
+as well, which is false; they are provided all the same, as `tk_def_ssy()` and
+`tk_ref_ssy()` are (see [subsystems](#subsystems)).
 
 ### td_get_reg and td_set_reg
 

@@ -434,7 +434,10 @@ and the split 64-bit accesses the specification permits.
 The reference is the
 [μT-Kernel/DS functions chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_ds_functions.html).
 The service profile item is `TK_SUPPORT_DBGSPT`, which is true because all 48
-calls exist (see [defined choices](#defined-choices)).
+calls exist (see [defined choices](#defined-choices)). `td_lst_ssy` and
+`td_ref_ssy` also need `TK_SUPPORT_SUBSYSTEM` in the specification; that item is
+false, and the kernel provides them anyway, as it provides `tk_def_ssy` and
+`tk_ref_ssy`.
 
 | Entry | Assessment | Source and checked evidence |
 | --- | --- | --- |
