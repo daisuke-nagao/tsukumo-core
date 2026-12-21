@@ -21,7 +21,6 @@ typedef struct FLGCB {
   void *exinf;
   ATR flgatr;
   UINT flgptn;
-  UD generation; // A released lock waiter may outlive the object ID.
 } FLGCB;
 
 extern void tkmc_init_flgcb(void);
