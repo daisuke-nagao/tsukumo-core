@@ -3,19 +3,17 @@
 tsukumo-core is a real-time operating system (RTOS) kernel for 32-bit RISC-V,
 based on the
 [μT-Kernel 3.0 specification](https://tron-forum.github.io/mtk3_spec_jp/index.html)
-(also written uT-Kernel 3.0). It runs on the QEMU `virt` machine and is built
-on Windows with Clang.
+(also written uT-Kernel 3.0). It runs on the QEMU `virt` machine and builds
+with Clang on Windows and Linux.
 
 ## Status
 
-The project is in an early stage. The kernel implements a subset of the
-μT-Kernel 3.0 API: creating and starting tasks, a task ending itself, sleep,
-delay, wake-up and wait release, reading a task's state and changing its
-priority, semaphores, event flags, mailboxes, setting
-and reading the system time, external interrupt handlers, interrupt control and
-I/O port access. The
-[API support status](docs/kernel/API_Support_Status.md) lists which calls
-exist. The goal is to implement more of the μT-Kernel 3.0 API.
+The kernel implements a subset of μT-Kernel 3.0. It provides task scheduling,
+synchronization, message passing, memory pools, timers, interrupt handling,
+device I/O and debugger support. Check the
+[API support status](docs/kernel/API_Support_Status.md) for individual calls
+and the [conformance review](docs/kernel/spec-conformance-review.md) for
+implementation choices and known differences from the specification.
 
 - Target: RV32 (`rv32imac`, `ilp32` ABI), a single hart (hardware thread)
 - Emulator: QEMU `virt` machine
