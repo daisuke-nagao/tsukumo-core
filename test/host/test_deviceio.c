@@ -627,6 +627,8 @@ test_an_open_that_finds_no_semaphore_is_e_limit_and_leaves_nothing(void) {
   host_take_snapshot(&before);
   TEST_ASSERT_EQUAL_INT(E_LIMIT, tk_opn_dev((const UB *)"hda", TD_READ));
   host_assert_unchanged(&before, "an open with no semaphore left");
+  TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(),
+                           "the refusal left interrupts disabled");
   TEST_ASSERT_EQUAL_INT(0, m.opens);
 }
 

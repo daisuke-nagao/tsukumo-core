@@ -236,6 +236,17 @@ ID tk_opn_dev(CONST UB *devnm, UINT omode) {
     EI(intsts);
     return E_LIMIT;
   }
+  // Created in this critical section, with the descriptor that holds it: a
+  // task that ends between the two would leave a semaphore that nothing frees.
+  const ID semid =
+      tk_cre_sem(&(T_CSEM){.exinf = NULL,
+                           .sematr = TA_TFIFO | TA_FIRST | TA_NODISWAI,
+                           .isemcnt = 0,
+                           .maxsem = 1});
+  if (semid < E_OK) {
+    EI(intsts);
+    return E_LIMIT;
+  }
   const T_DDEV ddev = devcb->ddev;
   const BOOL call_open =
       ddev.openfn != NULL &&
@@ -244,21 +255,9 @@ ID tk_opn_dev(CONST UB *devnm, UINT omode) {
                    .devcb = devcb,
                    .unitno = unitno,
                    .omode = omode,
+                   .abort_semid = semid,
                    .owner = current->tskid};
   EI(intsts);
-
-  T_CSEM csem = {.exinf = NULL,
-                 .sematr = TA_TFIFO | TA_FIRST | TA_NODISWAI,
-                 .isemcnt = 0,
-                 .maxsem = 1};
-  const ID semid = tk_cre_sem(&csem);
-  if (semid < E_OK) {
-    DI(intsts);
-    *opncb = (OPNCB){0};
-    EI(intsts);
-    return E_LIMIT;
-  }
-  opncb->abort_semid = semid;
 
   TCB *const caller = current;
   if (call_open) {
