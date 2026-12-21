@@ -1762,8 +1762,9 @@ those calls only.
   would overflow it (`E_QOVR`) changes nothing, and the real waiters would sleep
   for good. A task that ends after a release woke it leaves no token, because the
   release hands its tokens to the tasks that wait in the semaphore. A task that
-  counted itself and has not yet begun to wait leaves one token, a spare wake-up
-  that costs a later waiter one more look at the lock, and no more.
+  counted itself and ends before it begins to wait leaves one token for each
+  release that came in between; each is a spare wake-up that costs a later
+  waiter one more look at the lock, and no more.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
