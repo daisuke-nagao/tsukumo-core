@@ -29,9 +29,10 @@
 #define TK_SUPPORT_TASKEXCEPTION                                               \
   TRUE /* Support of task exception handling functions */
 
-/* Subsystem Management Functions */
+/* Subsystem Management Functions. FALSE because the kernel has no extended SVC
+ * entry; tk_def_ssy, tk_ref_ssy and tk_evt_ssy are still provided. */
 #define TK_SUPPORT_SUBSYSTEM                                                   \
-  TRUE                           /* Support of subsystem management functions */
+  FALSE                          /* Support of subsystem management functions */
 #define TK_SUPPORT_SSYEVENT TRUE /* Support of subsystem event processing */
 
 /*System Configuration Information Acquisition Functions */

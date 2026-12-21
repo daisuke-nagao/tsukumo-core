@@ -166,8 +166,9 @@ Each `task-context-<case>` suite is one ELF built from
 `test/suites/task_context.c` with one case:
 
 - `isr`: calls that an ISR may make, from the real timer trap, among them
-  `tk_sta_tsk()`, `tk_wup_tsk()`, `tk_rel_wai()` and `tk_set_flg()`, and the
-  task switch that follows; also `tk_cre_mbf()`, `tk_del_mbf()` and
+  `tk_sta_tsk()`, `tk_wup_tsk()`, `tk_rel_wai()`, `tk_set_flg()` and
+  `tk_del_flg()` of a flag with a waiter, and the task switch that follows;
+  also `tk_cre_mbf()`, `tk_del_mbf()` and
   `tk_ref_mbf()`, which it must refuse with `E_CTX` and no change. It uses the
   runner. The calls and their checks are in `test/isr_probes.h`, which
   `interrupt-depth-<n>` also runs from a nested handler.
