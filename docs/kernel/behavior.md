@@ -336,11 +336,11 @@ when the last request is undone. `tk_ref_tsk` reports the requests in `suscnt`.
 Any context may call `tk_sus_tsk`. A handler may suspend the task it
 interrupted, and the switch at the end of the handler goes to the next ready
 task. That task may have called a wait call whose switch is not taken yet: it is
-then waiting and suspended. A handler that `tk_sta_alm` with an `almtim` of 0
-runs for a task that has disabled interrupts may suspend that task, which then
-goes on running, suspended, until it enables interrupts, where the switch is
-made, as the specification leaves calls made with interrupts disabled to the
-implementation. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
+then waiting and suspended. When a task with interrupts disabled calls
+`tk_sta_alm` with an `almtim` of 0, the alarm handler runs at once and may
+suspend that task, which then goes on running, suspended, until it enables
+interrupts, where the switch is made; the specification leaves calls made with
+interrupts disabled to the implementation. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
 `E_CTX` in a handler and change nothing, as the specification marks the
 task-independent portion × for them.
 
@@ -1949,9 +1949,10 @@ those calls only.
   or after it) is taken out of the count. A count that stayed too high would
   make every later release signal the semaphore too often until a signal that
   would overflow it (`E_QOVR`) changes nothing, and the real waiters would sleep
-  for good. A task that ends after a release signaled for it and before it ran
-  leaves that one token in the semaphore, a spare wake-up that costs a later
-  waiter one more look at the lock, and no more.
+  for good. A task that ends after a release woke it leaves no token, because the
+  release hands its tokens to the tasks that wait in the semaphore. A task that
+  counted itself and has not yet begun to wait leaves one token, a spare wake-up
+  that costs a later waiter one more look at the lock, and no more.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
@@ -2171,9 +2172,13 @@ numbers and limits in microseconds" below says what differs.
   A task that ends inside the abort function it called (it was terminated, or
   it called `tk_ext_tsk()`) never returns to the code that finishes the abort.
   The kernel finishes it when the task ends, for every request that the task
-  marked, also those whose abort function it had not called yet: the abort
-  mark goes, a request that is done on an open descriptor is freed, and the
-  `tk_cls_dev()` that counted the call stops waiting for it.
+  marked, also those whose abort function it had not called yet: a request
+  that is done on an open descriptor is freed, and the `tk_cls_dev()` that
+  counted the call stops waiting for it. The requests that stay count as not
+  aborted, because the call that was running was cut short and its effect is
+  unknown: a later `tk_cls_dev()` or task exception calls the abort function
+  again for a task that is still in the driver. The abort flag of the packet
+  stays set.
   Termination detaches a task from its active requests before its ID can be
   reused. It cannot unwind driver code: the driver sees a function that never
   returns, and the kernel never calls the open or close function for the ended
@@ -2198,8 +2203,9 @@ the waits and their errors, the time limits of `TDA_TMO_U`, the close with
 requests left, a task that ends in the open function, in the close function,
 in the abort wait of a close or in the wait function of a close (the packet
 that the driver holds is never handed out again), a task that ends in the
-abort function that a task exception called (the request can be waited for and
-the close completes), a name longer than
+abort function that a task exception called (the request can be waited for, the
+close completes, and the abort function is called again for a task still in the
+driver), a name longer than
 `L_DEVNM`, the calls on a
 descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
