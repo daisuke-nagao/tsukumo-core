@@ -77,6 +77,8 @@ assembler takes no suffix such as `UL` and no cast.
 | `TKM_BOARD_PLIC_BASE_ADDRESS` | Base address of the PLIC. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
 | `TKM_BOARD_PLIC_SOURCE_COUNT` | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1. |
 | `TKM_BOARD_PLIC_MAX_PRIORITY` | Highest PLIC priority. The priorities are 1 to this value. |
+| `TKM_BOARD_RAM_BASE_ADDRESS` | Address of the first byte of the RAM of the machine. |
+| `TKM_BOARD_RAM_SIZE` | Size of that RAM in bytes. It is the memory that the machine has, not the part that `linker.ld` uses, and it must end below 4 GiB. `SetCacheMode()` with `CM_CONT` takes it as the only block of contiguous memory. |
 | `TKM_BOARD_MTIME_FREQUENCY` | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100. |
 
 The register layout inside the CLINT and the PLIC is the same on every board
@@ -193,7 +195,10 @@ include path and defines `TKM_HAS_CONFIG` for everyone who links it.
 `sys/config.h` includes `<tsukumo_config.h>` on that definition, and a value
 that the file does not define keeps its default. The kernel and the application
 therefore read the same file, and CMake stops with an error if the directory has
-no `tsukumo_config.h`. The kernel keeps its range checks: a `CFN_MAX_PRI` below
+no `tsukumo_config.h`. The same file sets `TKM_VER_MAKER` and `TKM_VER_PRID`, the
+maker code and product ID that `tk_ref_ver` reports (16 bits each). Their
+defaults, 0 and 0, are the identity of the TRON Forum reference code, so a
+product sets the maker code that TRON Forum assigned to it. The kernel keeps its range checks: a `CFN_MAX_PRI` below
 16, or a `CFN_MAX_INTNO` above the number of PLIC sources of the board, is a
 compile error.
 

@@ -16,6 +16,8 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
+#include <tsukumo_board.h>
+
 #include "fakes.h"
 
 static void *at(uintptr_t address) { return (void *)address; }
@@ -26,8 +28,6 @@ static void test_both_calls_return_the_size_of_the_area_they_handled(void) {
   for (UINT i = 0; i < sizeof sizes / sizeof sizes[0]; ++i) {
     TEST_ASSERT_EQUAL(sizes[i],
                       SetCacheMode(at(0x80000000u), sizes[i], CM_OFF));
-    TEST_ASSERT_EQUAL(
-        sizes[i], SetCacheMode(at(0x80000000u), sizes[i], CM_OFF | CM_CONT));
     TEST_ASSERT_EQUAL(sizes[i],
                       ControlCache(at(0x80000000u), sizes[i], CC_FLUSH));
     TEST_ASSERT_EQUAL(sizes[i],
@@ -35,6 +35,48 @@ static void test_both_calls_return_the_size_of_the_area_they_handled(void) {
     TEST_ASSERT_EQUAL(sizes[i], ControlCache(at(0x80000000u), sizes[i],
                                              CC_FLUSH | CC_INVALIDATE));
   }
+}
+
+#define RAM_START ((uintptr_t)TKM_BOARD_RAM_BASE_ADDRESS)
+#define RAM_END (RAM_START + (uintptr_t)TKM_BOARD_RAM_SIZE)
+
+// With CM_CONT only the contiguous area from addr is set: it stops just before
+// the first byte with no memory and the call returns the size set.
+static void test_cm_cont_returns_the_part_of_the_area_inside_ram(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  // 4 bytes from 2 below the end of RAM: 2 are RAM.
+  TEST_ASSERT_EQUAL(2, SetCacheMode(at(RAM_END - 2), 4, CM_OFF | CM_CONT));
+  TEST_ASSERT_EQUAL(1, SetCacheMode(at(RAM_END - 1), 4096, CM_OFF | CM_CONT));
+  // The whole RAM from its first byte, and an area that is longer.
+  TEST_ASSERT_EQUAL(TKM_BOARD_RAM_SIZE,
+                    SetCacheMode(at(RAM_START), INT_MAX, CM_OFF | CM_CONT));
+}
+
+static void test_cm_cont_returns_len_for_an_area_inside_ram(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  static const SZ sizes[] = {1, 32, 4096};
+  for (UINT i = 0; i < sizeof sizes / sizeof sizes[0]; ++i) {
+    TEST_ASSERT_EQUAL(sizes[i],
+                      SetCacheMode(at(RAM_START), sizes[i], CM_OFF | CM_CONT));
+  }
+  TEST_ASSERT_EQUAL(4, SetCacheMode(at(RAM_END - 4), 4, CM_OFF | CM_CONT));
+  TEST_ASSERT_EQUAL(1, SetCacheMode(at(RAM_END - 1), 1, CM_OFF | CM_CONT));
+}
+
+static void test_cm_cont_returns_0_when_the_area_starts_outside_ram(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TEST_ASSERT_EQUAL(0, SetCacheMode(at(RAM_START - 1), 1, CM_OFF | CM_CONT));
+  TEST_ASSERT_EQUAL(0, SetCacheMode(at(RAM_END), 4, CM_OFF | CM_CONT));
+  TEST_ASSERT_EQUAL(0, SetCacheMode(at(0), 64, CM_OFF | CM_CONT));
+}
+
+// Without CM_CONT the whole area is set, wherever it lies.
+static void
+test_set_cache_mode_without_cm_cont_returns_len_across_the_end_of_ram(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TEST_ASSERT_EQUAL(4, SetCacheMode(at(RAM_END - 2), 4, CM_OFF));
+  TEST_ASSERT_EQUAL(4, SetCacheMode(at(RAM_END), 4, CM_OFF));
+  TEST_ASSERT_EQUAL(64, SetCacheMode(at(0), 64, CM_OFF));
 }
 
 static void test_the_last_byte_of_the_address_space_is_in_an_area(void) {
@@ -138,6 +180,11 @@ static void test_the_calls_touch_no_hardware_and_work_in_every_context(void) {
 void run_cache_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_both_calls_return_the_size_of_the_area_they_handled);
+  RUN_TEST(test_cm_cont_returns_the_part_of_the_area_inside_ram);
+  RUN_TEST(test_cm_cont_returns_len_for_an_area_inside_ram);
+  RUN_TEST(test_cm_cont_returns_0_when_the_area_starts_outside_ram);
+  RUN_TEST(
+      test_set_cache_mode_without_cm_cont_returns_len_across_the_end_of_ram);
   RUN_TEST(test_the_last_byte_of_the_address_space_is_in_an_area);
   RUN_TEST(test_a_size_below_1_is_e_par_before_the_mode_is_looked_at);
   RUN_TEST(test_set_cache_mode_refuses_modes_that_the_target_cannot_set);
