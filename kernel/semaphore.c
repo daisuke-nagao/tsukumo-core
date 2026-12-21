@@ -125,8 +125,10 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
 }
 
 // FastLock passes its saved status to keep the generation check and wait
-// atomic. Public calls validate their arguments before disabling interrupts.
-static ER wai_sem_ticks(ID semid, INT cnt, D tmout, const UINT *saved) {
+// atomic, and itself, so that tk_ter_tsk() can take back its count. Public
+// calls validate their arguments before disabling interrupts.
+static ER wai_sem_ticks(ID semid, INT cnt, D tmout, const UINT *saved,
+                        FastLock *fastlock) {
   UINT intsts = 0;
   if (saved != NULL) {
     intsts = *saved;
@@ -187,6 +189,7 @@ static ER wai_sem_ticks(ID semid, INT cnt, D tmout, const UINT *saved) {
   // Configure the waiting parameters for the task.
   tcb->winfo.semaphore.semcnt = cnt;
   tcb->winfo.semaphore.semcb = semcb;
+  tcb->winfo.semaphore.fastlock = fastlock;
 
   // Reset the task's wait queue link for safety.
   tkmc_init_list_head(&tcb->winfo.wait_queue); // safety
@@ -205,14 +208,15 @@ static ER wai_sem_ticks(ID semid, INT cnt, D tmout, const UINT *saved) {
   return ercd;
 }
 
-void tkmc_wait_lock(ID semid, UINT intsts) {
+void tkmc_wait_lock(FastLock *lock, UINT intsts) {
+  const ID semid = lock->id;
   if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
     EI(intsts);
     return;
   }
   SEMCB *const cb = &tkmc_semcbs[semid - 1];
   const UD generation = cb->generation;
-  while (wai_sem_ticks(semid, 1, TMO_FEVR, &intsts) == E_RLWAI) {
+  while (wai_sem_ticks(semid, 1, TMO_FEVR, &intsts, lock) == E_RLWAI) {
     DI(intsts);
     if (cb->generation != generation) {
       EI(intsts);
@@ -254,7 +258,7 @@ void tkmc_wait_lock(ID semid, UINT intsts) {
  * changed. A wait that tk_dis_wai() ends returns E_DISWAI too.
  */
 ER tk_wai_sem(ID semid, INT cnt, TMO tmout) {
-  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks(tmout), NULL);
+  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks(tmout), NULL, NULL);
 }
 
 /**
@@ -453,7 +457,7 @@ ER tk_ref_sem(ID semid, T_RSEM *pk_rsem) {
 /** @brief tk_wai_sem() with a time limit in microseconds; see
  * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_wai_sem_u(ID semid, INT cnt, TMO_U tmout_u) {
-  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks_u(tmout_u), NULL);
+  return wai_sem_ticks(semid, cnt, tkmc_timeout_ticks_u(tmout_u), NULL, NULL);
 }
 
 // Refers to the semaphore IDs in use, in ascending order. See

@@ -8,6 +8,8 @@
 #include <sys/interrupt.h>
 #include <tk/tkernel.h>
 
+#include "variable_memory_pool.h"
+
 // The system memory allocation library: a variable-size memory pool over a
 // static area of TKM_KMALLOC_SIZE bytes, created by the first call. The pool
 // does the work of the allocator, so the code here only adds what the
@@ -90,11 +92,12 @@ void *Kmalloc(size_t size) {
   if (mplid <= 0) {
     return NULL;
   }
-  block_header *block;
-  if (tk_get_mpl(mplid, (SZ)(size + sizeof(block_header)), (void **)&block,
-                 TMO_POL) < E_OK) {
+  void *memory;
+  if (tk_get_mpl(mplid, (SZ)(size + sizeof(block_header)), &memory, TMO_POL) <
+      E_OK) {
     return NULL;
   }
+  block_header *const block = memory;
   block->size = (UW)size;
   return block + 1;
 }
@@ -135,8 +138,8 @@ void Kfree(void *ptr) {
  * made, frees ptr and returns NULL, as the specification says. A block is made
  * bigger by taking a new one, copying and freeing the old one, so it needs both
  * at once; one that fits the size that the block was allocated with is
- * returned as it is, which includes every shrink: the memory is not given back
- * until the block is freed.
+ * returned as it is. A smaller size cuts the block down in place and gives the
+ * rest back to the area, so it works when the area is full.
  */
 void *Krealloc(void *ptr, size_t size) {
   if (ptr == NULL) {
@@ -148,6 +151,15 @@ void *Krealloc(void *ptr, size_t size) {
   }
   const size_t capacity = ((block_header *)ptr - 1)->size;
   if (size <= capacity) {
+    block_header *const block = (block_header *)ptr - 1;
+    // The header records what the block owns, so that a later growth does not
+    // take the freed tail for its own. A refusal (a handler, where the free is
+    // refused too) leaves the block as it was.
+    if (size < capacity && tkmc_kmalloc_pool > 0 &&
+        tkmc_mpl_shrink(tkmc_kmalloc_pool, block,
+                        (SZ)(size + sizeof(block_header))) == E_OK) {
+      block->size = (UW)size;
+    }
     return ptr;
   }
   void *const memory = Kmalloc(size);

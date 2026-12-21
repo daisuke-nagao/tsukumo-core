@@ -639,10 +639,12 @@ these functions does not link the module.
 
 A subsystem is a set of functions that middleware registers under a subsystem
 ID. `tk_def_ssy` defines one, `tk_ref_ssy` reads its priority and `tk_evt_ssy`
-calls its event function. `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are
-true. The kernel keeps the definitions in a static table of `CFN_MAX_SSYID`
-(16) entries, so it needs no initialization and `tk_def_ssy` never returns
-`E_NOMEM`. A subsystem ID is 1 to `CFN_MAX_SSYID`; the specification reserves
+calls its event function. `TK_SUPPORT_SSYEVENT` is true. `TK_SUPPORT_SUBSYSTEM`
+is false: the service profile makes it mean that a registered extended SVC can
+be called, and the kernel has no extended SVC entry. The three APIs are still
+declared and work as described here. The kernel keeps the definitions in a
+static table of `CFN_MAX_SSYID` (16) entries, so it needs no initialization and
+`tk_def_ssy` never returns `E_NOMEM`. A subsystem ID is 1 to `CFN_MAX_SSYID`; the specification reserves
 1 to 9 for μT-Kernel, which uses none, so they can be defined. A priority is 1
 to `CFN_MAX_SSYPRI` (16), and a smaller number is a higher priority.
 
@@ -1190,9 +1192,13 @@ starts. A handler gets the task it interrupted, which stays the running task
 until the switch at the end of the handler.
 
 `tk_ref_ver` fills a `T_RVER` packet. `spver` is `0x6300`: the specification's
-magic number 6 in bits 15 to 12 and the version 3.00 below it. `maker`, `prid`,
-`prver` and the four `prno` values are 0, because the kernel has no information
-of its own to report. A NULL packet is `E_PAR`, which is checked first. A
+magic number 6 in bits 15 to 12 and the version 3.00 below it. `maker` and
+`prid` are `TKM_VER_MAKER` and `TKM_VER_PRID` of `include/sys/config.h`. Both
+default to 0, which the specification gives as the maker code and product ID of
+the reference code that TRON Forum provides, so a product built on this kernel
+sets its own maker code (assigned by TRON Forum) and product ID in its
+`tsukumo_config.h`. `prver` and the four `prno` values are 0, because the kernel
+has no information of its own to report. A NULL packet is `E_PAR`, which is checked first. A
 handler gets `E_CTX`, as the specification marks the task-independent portion ×
 for this call.
 
@@ -1392,7 +1398,9 @@ the set.
   are `E_PAR`.
 - The UTC clock and the operating time in microseconds stop at 2^63 − 1 µs
   (about 292,471 years); the millisecond clock goes on to 2^63 − 1 ms. The TRON
-  time stops with the UTC clock, at 2^63 − 1 µs less the 1985 offset.
+  time stops with the UTC clock, at 2^63 − 1 µs less the 1985 offset. In the
+  last 10 ms before the stop and after it, `ofs` is 0, so that the time plus
+  `ofs` never goes back when the clock reaches 2^63 − 1 µs.
 - The checks and their order are those of the millisecond calls: the get calls
   return `E_PAR` for a NULL pointer and the set calls for a time out of range,
   then all return `E_CTX` from an ISR or with no current task.
@@ -1451,10 +1459,19 @@ off already, so the profile has `TK_SUPPORT_CACHECTRL` and
 work in every context, including the task-independent portion, which the
 specification marks as unavailable without giving an error code.
 
-- Both calls return the size of the area, which is `len`, when they succeed.
+- Both calls return the size of the area, which is `len`, when they succeed. The
+  one exception is `SetCacheMode` with `CM_CONT`, below.
 - The area is checked first: a `len` below 1, or an area that ends past the last
   byte of the 32-bit address space, is `E_PAR`. The address is not checked
-  against a memory map.
+  against a memory map, except for `CM_CONT`.
+- `SetCacheMode` with `CM_CONT` sets only the contiguous area from `addr`, and
+  stops just before memory that does not exist. The kernel has no memory map, so
+  it takes the RAM of the board (`TKM_BOARD_RAM_BASE_ADDRESS` and
+  `TKM_BOARD_RAM_SIZE`) as the only memory: it returns `len`, or the number of
+  bytes from `addr` to the end of the RAM if that is less. For an `addr`
+  outside the RAM it returns 0, a size, as the specification allows, not an
+  error. Without `CM_CONT` the call returns `len` wherever the area lies.
+  `ControlCache` has no such rule in the specification and always returns `len`.
 - `SetCacheMode`: `CM_OFF`, with `CM_CONT` if wanted, succeeds. `CM_WB` and
   `CM_WT` are `E_NOSPT`, and so is a bit of an implementation-specific mode. The
   value that has both `CM_WB` and `CM_WT` names no mode and is `E_PAR`, unless
@@ -1588,6 +1605,20 @@ change its waiter count.
   that cannot wait (dispatch or interrupts disabled), gets the `E_CTX` of the
   event flag wait, even for a number that `MUnlock()` kept for a waiter. Such a
   call takes a number that nobody holds and that `MUnlock()` freed.
+- `tk_ter_tsk()` on a task that waits in `Lock()` or a multi-lock call, also one
+  that is suspended as well, takes the waiter's count back: the count of the
+  lock or the count of waiting tasks of the multi-lock goes down by 1. The
+  terminated task cannot do it, and a count left behind keeps the lock on the
+  slow path, where a `Lock()` that cannot wait (dispatch disabled) returns
+  without the lock and a multi-lock number stays held for a token that nobody
+  takes. The count is bookkeeping of the kernel, not a resource that the task
+  took. A lock or number that the task holds stays taken.
+- A task that is ready again when `tk_ter_tsk()` ends it is no longer waiting,
+  so its count stays: one that `Unlock()` or `MUnlock()` served, or that
+  `tk_rel_wai()` released and that is about to retry. The served one holds the
+  unit or the number, which stays taken like any resource of a terminated task.
+  The released one leaves a count that is never taken back. Do not terminate a
+  task in that window.
 - The multi-lock calls return `E_PAR` for a NULL lock, a lock that is not
   created or is deleted, a number outside 0 to 31 and a time limit below
   `TMO_FEVR`. `MUnlock()` returns it for the first three, though the
@@ -1625,10 +1656,13 @@ kernel objects do not take their memory from this area.
 - `Krealloc()` of NULL is `Kmalloc()`. A size of 0, or a block that cannot be
   made, frees the old block and returns NULL, as the specification says; this
   differs from `realloc()` of the C library, which keeps the old block.
-  A size that fits what the block was allocated with returns the block as it is,
-  so a shrink never gives memory back before `Kfree()`. A bigger size takes a
-  new block, copies the contents and frees the old one, so both blocks must fit
-  in the area at once.
+  A size no bigger than the block has returns the block at the same address. A
+  smaller size also gives the end of the block back to the area at once, as the
+  specification says, so it works when the area is full; the block keeps only
+  what it was shrunk to, and a later growth takes a new block. In the
+  task-independent portion the end is not given back, as for `Kfree()`, and the
+  block stays as it was. A bigger size takes a new block, copies the contents
+  and frees the old one, so both blocks must fit in the area at once.
 - The specification allows the calls in tasks and quasi-tasks only and leaves
   the task-independent portion and the states with dispatch or interrupts
   disabled undefined. `Kmalloc()`, `Kcalloc()` and a `Krealloc()` that needs a
@@ -1643,9 +1677,10 @@ kernel objects do not take their memory from this area.
   is a pool that the application did not create and deletes.
 
 Tests: `test/host/test_kmalloc.c` checks the sizes and addresses of the blocks,
-every NULL result, the contents that `Krealloc()` keeps, the pool that the
-library takes, the contexts, and a long random run that checks that no two
-blocks overlap and that all the memory comes back. The `kmalloc` QEMU suite
+every NULL result, the contents that `Krealloc()` keeps, the memory that a
+shrink gives back, the pool that the library takes, the contexts, and a long
+random run that checks that no two blocks overlap and that all the memory comes
+back. The `kmalloc` QEMU suite
 checks tasks that hold blocks together, a block that `Krealloc()` moves among
 other tasks, a block that another task frees, and a task with dispatch
 disabled, with real tasks.
@@ -1876,7 +1911,9 @@ those calls only.
   task holds a lock from the change to the end of the event, and another task
   that calls `tk_def_dev()` waits until the lock is free. The lock is recursive,
   so an event function can call `tk_def_dev()`; the nested change and its event
-  then happen inside the event function, before it returns. The holder is in the
+  then happen inside the event function, before it returns. The nested event
+  reaches every subsystem before the outer event reaches the subsystems after
+  the calling one, so a later subsystem sees the inner device first. The holder is in the
   quasi-task part, so a task exception raised for it starts after the lock is
   free, and a handler that ends the task cannot keep the lock. A `tk_rel_wai()`
   on the waiting task does not end its wait. A caller with interrupts disabled
@@ -1891,11 +1928,12 @@ those calls only.
   a later waiter one more look at the lock each. A `tk_dis_wai()` does
   not end the wait. A task that waits for the lock cannot serve a task that
   waits for it: an event function that waits for a task which calls
-  `tk_def_dev()` in the meantime deadlocks. A task that `tk_ter_tsk()` ends
-  between its change and its event keeps the lock for good, and every later call
-  of a task that can wait blocks, except the call of the same task started
-  again or of a task made later in its control block, which has the same task
-  ID and counts as the holder. A task that `tk_ter_tsk()` ends while it waits
+  `tk_def_dev()` in the meantime deadlocks. A task that ends
+  (`tk_ter_tsk()`, `tk_ext_tsk()` or `tk_exd_tsk()`) between its change and its
+  event, for example in an event function, never releases the lock, so the
+  kernel releases it for the task with every level of its depth and wakes the
+  waiters. The event function is not unwound, and the subsystems after it do not
+  get the event of that change. A task that `tk_ter_tsk()` ends while it waits
   leaves a count of waiters that is too high for good, so every later release
   leaves a spare wake-up.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
@@ -1926,7 +1964,9 @@ lock. `test_device.c` also checks that the lock is held, with the task in the
 quasi-task part, while the subsystems are told, that an event function can
 register a device, that a caller with interrupts disabled does not take it, that
 a refused call (an unknown name, a bad parameter, a full table) leaves it free,
-and the `E_LIMIT` of a task that must wait and finds no semaphore.
+and the `E_LIMIT` of a task that must wait and finds no semaphore, and that a
+task which ends in an event function leaves the lock free (both in `test_device.c`
+and in the `device` suite, where the waiting task goes on).
 
 ## Device information
 
@@ -2005,9 +2045,10 @@ numbers and limits in microseconds" below says what differs.
 - **Names.** The name is the physical name, or the physical name followed by
   the number `n` of a subunit (up to 3 digits). The unit is `n + 1`, and the
   device ID that the driver gets is the physical ID plus the unit, as in
-  `tk_def_dev()`. A name that is not registered, a subunit above `nsub - 1`, and
-  a name that has other characters than letters and digits in that order are
-  `E_NOEXS`.
+  `tk_def_dev()`. A name that is not registered, a subunit above `nsub - 1`, a
+  name that has other characters than letters and digits in that order, and a
+  name of more than `L_DEVNM` (8) characters in all (leading zeros of `n`
+  count) are `E_NOEXS`.
 - **Open modes.** `omode` needs `TD_READ`, `TD_WRITE` or `TD_UPDATE` (`E_PAR`
   otherwise); `TD_EXCL`, `TD_WEXCL` and `TD_REXCL` can be added, and no other
   bit of `omode` is checked. An open
@@ -2112,13 +2153,23 @@ numbers and limits in microseconds" below says what differs.
   `breakfn` mechanism for subsystems is not implemented (see
   [Subsystems](#subsystems)).
   Termination detaches a task from its active requests before its ID can be
-  reused. It cannot unwind arbitrary driver code. Avoid terminating a task
-  inside a driver, especially during open, abort or close.
+  reused. It cannot unwind driver code: the driver sees a function that never
+  returns, and the kernel never calls the open or close function for the ended
+  task. What the application cannot repair, the kernel frees. A task that ends
+  in `tk_opn_dev()` (also in the open function) or in `tk_cls_dev()` (in the
+  abort wait or in the close function) leaves no descriptor behind: the
+  descriptor and its semaphore are freed at once, or, for a close that has
+  tasks in driver functions of the descriptor, when the last of them has
+  returned or ended. Its requests go with it. A descriptor that is open stays
+  open, and any task can close it. The open or close function that never
+  returned has left the driver in a state that the driver must repair itself.
 
 Tests: `test/host/test_deviceio.c` checks every table of the descriptors,
 Table 1 of the open modes, the order of the checks, the contexts, the packets,
 the waits and their errors, the time limits of `TDA_TMO_U`, the close with
-requests left, the calls on a descriptor that is closing (`E_ID`), a driver with no
+requests left, a task that ends in the open function, in the close function or
+in the abort wait of a close, a name longer than `L_DEVNM`, the calls on a
+descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
 checks, between real tasks, a wait that a completion ends, the abort of a task
 in the wait function, in a wait for any request and in the start function and

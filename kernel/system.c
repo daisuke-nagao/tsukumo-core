@@ -29,8 +29,10 @@ ID tk_get_tid(void) {
  * @brief Refer to the kernel version.
  *
  * Writes into pk_rver the packet T_RVER describes: spver is the version of the
- * specification that the kernel follows, and maker, prid, prver and prno are 0
- * because the kernel has no such information of its own.
+ * specification that the kernel follows, maker and prid are TKM_VER_MAKER and
+ * TKM_VER_PRID (sys/config.h; 0 and 0, the identity of the reference code,
+ * unless the application sets them), and prver and prno are 0 because the
+ * kernel has no such information of its own.
  *
  * Not a wait call: a task may call it, with interrupts disabled too; it
  * changes nothing.
@@ -46,8 +48,8 @@ ER tk_ref_ver(T_RVER *pk_rver) {
   if (tkmc_in_isr()) {
     return E_CTX;
   }
-  pk_rver->maker = 0;
-  pk_rver->prid = 0;
+  pk_rver->maker = (UH)TKM_VER_MAKER;
+  pk_rver->prid = (UH)TKM_VER_PRID;
   pk_rver->spver = (UH)((TK_SPECVER_MAGIC << 12) | TK_SPECVER);
   pk_rver->prver = 0;
   for (UINT i = 0; i < sizeof pk_rver->prno / sizeof pk_rver->prno[0]; ++i) {

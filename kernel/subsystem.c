@@ -78,6 +78,14 @@ ER tk_def_ssy(ID ssid, CONST T_DSSY *pk_dssy) {
 
 typedef ER (*EVENT_FN)(INT evttyp, INT info);
 
+// The largest call_order_key() must fit in a UINT, or the keys of different
+// subsystems wrap and collide.
+_Static_assert((unsigned long long)CFN_MAX_SSYPRI *(CFN_MAX_SSYID + 1) +
+                       CFN_MAX_SSYID <=
+                   ~(UINT)0,
+               "call_order_key() overflows UINT: lower CFN_MAX_SSYPRI or "
+               "CFN_MAX_SSYID");
+
 // The place of a subsystem in the order its event function is called: by
 // priority, the highest first when high_first, and by ID among equals (the
 // specification leaves that order open). The keys of the subsystems differ, and

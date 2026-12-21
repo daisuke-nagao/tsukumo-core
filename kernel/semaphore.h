@@ -28,7 +28,7 @@ typedef struct SEMCB {
 extern void tkmc_init_semcb(void);
 
 // Enter with interrupts disabled. Restores the state saved by the caller.
-extern void tkmc_wait_lock(ID semid, UINT intsts);
+extern void tkmc_wait_lock(FastLock *lock, UINT intsts);
 
 // Gives the units of the semaphore to the tasks that wait for them, from the
 // head of the queue, as far as the units go: under TA_FIRST the first request
