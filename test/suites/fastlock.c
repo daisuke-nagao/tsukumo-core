@@ -118,6 +118,45 @@ static void unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet(void) {
   DeleteLock(&g_handover_lock);
 }
 
+static volatile BOOL g_retry_entered;
+
+static void retrying_critical_section(void *arg) {
+  (void)arg;
+  Lock(&g_handover_lock);
+  g_retry_entered = TRUE;
+  tk_dly_tsk(HOLD_MS);
+  g_handover_done = TRUE;
+  Unlock(&g_handover_lock);
+  test_checkpoint();
+}
+
+// The child is released while the case holds the lock and runs only after the
+// case gave the lock back, so its retry finds the lock free. The case checks
+// that the child entered before it locks: if the child waits again, nobody
+// would wake either of them.
+static void a_released_waiter_takes_a_lock_given_back_before_it_retries(void) {
+  g_retry_entered = FALSE;
+  g_handover_done = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_handover_lock, NULL));
+  Lock(&g_handover_lock);
+  const ID child = test_spawn(retrying_critical_section, LATE_PRIORITY, NULL);
+  tk_dly_tsk(PAUSE_MS); // The child runs and waits for the lock.
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(child));
+  Unlock(&g_handover_lock);
+  tk_dly_tsk(PAUSE_MS); // The child retries and holds the lock for HOLD_MS.
+  const BOOL entered = g_retry_entered;
+  BOOL done = FALSE;
+  if (entered) {
+    Lock(&g_handover_lock);
+    done = g_handover_done;
+    Unlock(&g_handover_lock);
+  }
+  DeleteLock(&g_handover_lock);
+  test_join_expect(1);
+  TEST_ASSERT_TRUE_MESSAGE(entered, "the retry did not take the free lock");
+  TEST_ASSERT_TRUE_MESSAGE(done, "the lock was taken from the released waiter");
+}
+
 static FastLock g_delete_lock;
 static volatile BOOL g_delete_released;
 
@@ -522,6 +561,7 @@ static const test_case_t s_cases[] = {
     CASE(a_fast_lock_keeps_two_tasks_out_of_the_critical_section_together),
     CASE(unlock_serves_the_waiter_of_the_highest_priority_first),
     CASE(unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet),
+    CASE(a_released_waiter_takes_a_lock_given_back_before_it_retries),
     CASE(delete_lock_releases_the_tasks_that_wait),
     CASE(a_released_locker_does_not_wait_on_a_recreated_lock),
     CASE(a_released_locker_leaves_a_lock_recreated_under_another_id_alone),
