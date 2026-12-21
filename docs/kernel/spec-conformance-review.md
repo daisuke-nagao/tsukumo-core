@@ -363,6 +363,27 @@ The earlier profile-availability difference is recorded in the
 The specification defines these APIs in its
 [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html).
 
+## Physical timer profile
+
+The physical timer functions (`StartPhysicalTimer`, `StopPhysicalTimer`,
+`GetPhysicalTimerCount`, `DefinePhysicalTimerHandler` and
+`GetPhysicalTimerConfig`) are not provided, `TK_SUPPORT_PTIMER` is FALSE and
+`TK_MAX_PTIMER` is 0. The specification builds them on the hardware timers that
+the system timer leaves unused, and says that their number depends on the
+implementation. The target has none: the QEMU virt machine has the machine
+timer of the CLINT, which the system tick uses, and a real-time clock that does
+not count from 0 to a limit and raise an interrupt. The reference
+implementation also enables the functions only for a CPU that has a timer to
+spare, and leaves the profile FALSE with no timer for the others.
+
+A physical timer could be emulated on the one comparator of the machine timer,
+by setting it to the earlier of the next tick and the next physical timer
+deadline. That would run the handlers in the timer interrupt with the tick, so
+the functions would not do what the specification gives them for: a timer
+interval finer than the tick without more interrupts of the kernel. It would
+also change the timer interrupt that every timed wait uses. The kernel does not
+do this. A board that has a spare hardware timer can provide the functions.
+
 ## Common public declarations
 
 The generated `<tk/typedef.h>` publishes `SYSTIM` as a millisecond system-time
