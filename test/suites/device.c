@@ -12,6 +12,7 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
+#include "device.h"
 #include "runner.h"
 
 enum {
@@ -378,6 +379,113 @@ a_task_exception_raised_in_an_event_function_runs_after_the_call(void) {
   TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", NULL, NULL));
 }
 
+static volatile BOOL s_nested_started;
+static volatile BOOL s_nested_done;
+
+static void nested_waiting_handler(INT texcd) {
+  (void)texcd;
+  s_nested_started = TRUE;
+  T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsc", &ddev, NULL));
+  s_nested_done = TRUE;
+  tk_slp_tsk(TMO_FEVR); // The case ends the task here
+}
+
+static CONST T_DTEX s_dtex_nested = {.texatr = TA_HLNG,
+                                     .texhdr = (FP)nested_waiting_handler};
+
+static void registrant_with_nested_waiting_handler(INT stacd, void *exinf) {
+  (void)stacd;
+  (void)exinf;
+  TEST_ASSERT_EQUAL(E_OK, tk_def_tex(TSK_SELF, &s_dtex_nested));
+  TEST_ASSERT_EQUAL(E_OK, tk_ena_tex(TSK_SELF, 1U << 2));
+  T_DDEV ddev = driver(0);
+  tk_def_dev((UB *)"rsb", &ddev, NULL);
+}
+
+// A task that ends in an event function releases the lock, and a task that is
+// woken from the wait for it counts out only when it runs again. A task
+// exception handler starts when the task is dispatched, so between the two, and
+// its tk_def_dev() waits for the lock a second time. The task that ends then
+// leaves its count in the number of waiters, which makes every later release
+// signal the semaphore once too often. A spare token is harmless to the
+// waiters, so a later contention shows it: the semaphore holds none when that
+// contention is over.
+static void a_task_that_ends_in_nested_waits_leaves_no_token_behind(void) {
+  s_log_count = 0;
+  s_nested_started = FALSE;
+  s_nested_done = FALSE;
+  s_second_returned = FALSE;
+  s_gate = tk_cre_sem(
+      &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_gate);
+  T_DSSY dssy = {
+      .ssyatr = 0, .ssypri = 1, .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, &dssy));
+
+  test_spawn(first_registrant, SECOND_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count); // Its event waits for the gate
+  const ID nested =
+      tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                           .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
+                           .task = (FP)registrant_with_nested_waiting_handler,
+                           .itskpri = SECOND_PRIORITY,
+                           .stksz = sizeof(s_registrant_stack),
+                           .bufptr = s_registrant_stack});
+  TEST_ASSERT_GREATER_THAN(0, nested);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(nested, 0));
+  TEST_ASSERT_TRUE(
+      TEST_WAIT_UNTIL((test_task_state(nested) & TTS_WAI) != 0, 1000));
+  // The handler starts when the released task is dispatched, before its call
+  // counts the first wait out.
+  TEST_ASSERT_EQUAL(E_OK, tk_ras_tex(nested, 2));
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(nested));
+  TEST_ASSERT_TRUE_MESSAGE(TEST_WAIT_UNTIL(s_nested_started, 1000),
+                           "the handler did not start");
+  TEST_ASSERT_TRUE(
+      TEST_WAIT_UNTIL((test_task_state(nested) & TTS_WAI) != 0, 1000));
+  TEST_ASSERT_FALSE(s_nested_done);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_gate, 1));
+  TEST_ASSERT_TRUE_MESSAGE(TEST_WAIT_UNTIL(s_nested_done, 1000),
+                           "the nested wait stayed asleep");
+  test_join_expect(1); // The first registrant has finished
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(nested));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(nested));
+
+  // A later contention: the waiter takes a token that the release of the first
+  // contention left for the wait that ended, and waits again.
+  static named_registrant_t owner = {"rsd", FALSE};
+  static named_registrant_t waiter = {"rse", FALSE};
+  owner.done = waiter.done = FALSE;
+  s_log_count = 0;
+  test_spawn(named_registrant, SECOND_PRIORITY, &owner);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count);
+  const ID later = test_spawn(named_registrant, SECOND_PRIORITY, &waiter);
+  TEST_ASSERT_TRUE(
+      TEST_WAIT_UNTIL((test_task_state(later) & TTS_WAI) != 0, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_gate, 1));
+  const BOOL woke = TEST_WAIT_UNTIL(waiter.done, 1000);
+  if (!woke) {
+    tk_ter_tsk(later);
+    tk_del_tsk(later); // test_join() waits for it
+  }
+  T_RSEM rsem = {.semcnt = -1};
+  const ER refer = tk_ref_sem(tkmc_devlock.semid, &rsem);
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_gate));
+  TEST_ASSERT_TRUE_MESSAGE(woke,
+                           "the waiter of a later contention stayed asleep");
+  TEST_ASSERT_EQUAL(E_OK, refer);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, rsem.semcnt,
+                                "a release signaled for a task that had ended");
+  test_join_expect(3);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsc", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsd", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rse", NULL, NULL));
+}
+
 // A task that wakes up and is refused hands the lock on: the next waiter wakes
 // up too, although the lock is free and no task will release it again.
 static void a_waiter_that_is_refused_does_not_stop_the_next_waiter(void) {
@@ -490,6 +598,7 @@ static const test_case_t s_cases[] = {
     CASE(a_waiter_that_ran_and_ended_does_not_starve_a_later_waiter),
     CASE(the_lock_of_a_task_that_ends_in_an_event_function_is_released),
     CASE(a_task_exception_raised_in_an_event_function_runs_after_the_call),
+    CASE(a_task_that_ends_in_nested_waits_leaves_no_token_behind),
     CASE(the_initial_information_is_the_same_from_both_calls),
     CASE(the_information_calls_read_what_the_registration_wrote),
     CASE(a_handler_of_the_task_independent_portion_is_refused),
