@@ -342,6 +342,19 @@ static void notify_abort_done(OPNCB *opncb) {
   }
 }
 
+// Called with interrupts disabled when the abort call for the request has
+// ended, or its issuer has. Frees the request if it is done and its descriptor
+// is open, and tells tk_cls_dev() that the call is over. The request may be
+// gone afterwards.
+static void finish_abort(REQCB *reqcb) {
+  OPNCB *const opncb = reqcb->opncb;
+  reqcb->aborting = 0;
+  if (reqcb->done && opncb->state == TKMC_OPN_OPEN) {
+    free_request(reqcb);
+  }
+  notify_abort_done(opncb);
+}
+
 // Whether a task waits for the request with tk_wai_dev(dd, 0): the abort
 // function is called once for that whole wait. Called with interrupts disabled.
 static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
@@ -384,6 +397,14 @@ void tkmc_detach_device_calls(ID tskid) {
     }
     notify_abort_done(opncb);
   }
+  // The task never returns from tkmc_abort_device_requests(), which would end
+  // the aborts it started: those whose abort function it was in, and those
+  // that it had still to call.
+  for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
+    if (tkmc_reqcbs[i].aborting == tskid) {
+      finish_abort(&tkmc_reqcbs[i]);
+    }
+  }
   for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
     OPNCB *const opncb = &tkmc_opncbs[i];
     if (opncb->owner != tskid || opncb->state == TKMC_OPN_FREE ||
@@ -406,6 +427,7 @@ void tkmc_abort_device_requests(TCB *target, UINT restore_interrupts) {
   }
   REQCB *pending = NULL;
   const ID tskid = target->tskid;
+  const ID issuer_id = current->tskid;
   for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
     REQCB *const r = &tkmc_reqcbs[i];
     OPNCB *const opncb = r->opncb;
@@ -422,7 +444,7 @@ void tkmc_abort_device_requests(TCB *target, UINT restore_interrupts) {
     }
     for (T_DEVREQ *d = &head->req; d != NULL; d = d->next) {
       reqcb_of(d)->aborted = TRUE;
-      reqcb_of(d)->aborting = callback;
+      reqcb_of(d)->aborting = callback ? issuer_id : 0;
     }
     if (callback) {
       head->abort_next = pending;
@@ -450,11 +472,7 @@ void tkmc_abort_device_requests(TCB *target, UINT restore_interrupts) {
     for (T_DEVREQ *d = &head->req; d != NULL;) {
       REQCB *const r = reqcb_of(d);
       d = d->next;
-      r->aborting = FALSE;
-      if (r->done && opncb->state == TKMC_OPN_OPEN) {
-        free_request(r);
-      }
-      notify_abort_done(opncb);
+      finish_abort(r);
     }
   }
   leave_driver_locked(issuer);
@@ -489,7 +507,7 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
     }
   }
   for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
-    opncb->abort_cnt += r->aborting;
+    opncb->abort_cnt += r->aborting != 0;
     if (r->tskid != 0 && !is_in_wait_list(opncb, r)) {
       ++opncb->abort_cnt;
     }

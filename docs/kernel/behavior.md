@@ -1860,6 +1860,12 @@ or a microsecond time limit are not provided yet.
   active driver function is not affected. The separate extended-SVC
   `breakfn` mechanism for subsystems is not implemented (see
   [Subsystems](#subsystems)).
+  A task that ends inside the abort function it called (it was terminated, or
+  it called `tk_ext_tsk()`) never returns to the code that finishes the abort.
+  The kernel finishes it when the task ends, for every request that the task
+  marked, also those whose abort function it had not called yet: the abort
+  mark goes, a request that is done on an open descriptor is freed, and the
+  `tk_cls_dev()` that counted the call stops waiting for it.
   Termination detaches a task from its active requests before its ID can be
   reused. It cannot unwind driver code: the driver sees a function that never
   returns, and the kernel never calls the open or close function for the ended
@@ -1883,7 +1889,9 @@ Table 1 of the open modes, the order of the checks, the contexts, the packets,
 the waits and their errors, the time limits of `TDA_TMO_U`, the close with
 requests left, a task that ends in the open function, in the close function,
 in the abort wait of a close or in the wait function of a close (the packet
-that the driver holds is never handed out again), a name longer than
+that the driver holds is never handed out again), a task that ends in the
+abort function that a task exception called (the request can be waited for and
+the close completes), a name longer than
 `L_DEVNM`, the calls on a
 descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
