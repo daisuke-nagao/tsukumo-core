@@ -92,8 +92,10 @@ BOOL tkmc_device_is_open(const DEVCB *devcb) {
 // the task makes.
 void tkmc_release_device_lock(ID tskid) {
   TCB *const tcb = &tkmc_tcbs[tskid - 1];
-  tkmc_devlock.waiters -= (INT)tcb->devlock_waits;
-  tcb->devlock_waits = 0;
+  if (tcb->devlock_waiting) {
+    tcb->devlock_waiting = FALSE;
+    --tkmc_devlock.waiters;
+  }
   if (tkmc_devlock.owner != tskid) {
     return;
   }
@@ -102,6 +104,15 @@ void tkmc_release_device_lock(ID tskid) {
   if (tkmc_devlock.waiters > 0) {
     tk_sig_sem(tkmc_devlock.semid, tkmc_devlock.waiters);
   }
+}
+
+// Ends the quasi-task part of a call that may wait, and enables interrupts. A
+// task exception that is pending starts here.
+static void leave_call(TCB *caller, BOOL may_wait, UINT intsts) {
+  if (may_wait && --caller->qtskcnt == 0 && caller->pendtex != 0) {
+    dispatch();
+  }
+  EI(intsts);
 }
 
 /**
@@ -175,6 +186,12 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   }
   TCB *const caller = current;
   const BOOL may_wait = tkmc_can_block(intsts);
+  if (may_wait) {
+    // The quasi-task part keeps a task exception from starting a handler, which
+    // may end the task or leave the call with longjmp, before the call has
+    // counted its waits out and released the lock.
+    ++caller->qtskcnt;
+  }
   while (may_wait && tkmc_devlock.owner != 0 &&
          tkmc_devlock.owner != caller->tskid) {
     if (tkmc_devlock.semid == 0) {
@@ -188,23 +205,23 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
                                             .isemcnt = 0,
                                             .maxsem = TK_SEMAPHORE_MAXCNT});
       if (semid < E_OK) {
-        EI(intsts);
+        leave_call(caller, may_wait, intsts);
         return E_LIMIT;
       }
       tkmc_devlock.semid = semid;
       continue;
     }
     ++tkmc_devlock.waiters;
-    ++caller->devlock_waits;
+    caller->devlock_waiting = TRUE;
     EI(intsts);
     // A tk_rel_wai() on the task ends the wait with E_RLWAI, which counts like
     // a wake-up: the task looks at the lock again.
     const ER waited = tk_wai_sem(tkmc_devlock.semid, 1, TMO_FEVR);
     DI(intsts);
-    --caller->devlock_waits;
+    caller->devlock_waiting = FALSE;
     --tkmc_devlock.waiters;
     if (waited != E_OK && waited != E_RLWAI) {
-      EI(intsts);
+      leave_call(caller, may_wait, intsts);
       return waited;
     }
   }
@@ -244,7 +261,7 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
     ercd = E_BUSY;
   }
   if (ercd != E_OK) {
-    EI(intsts);
+    leave_call(caller, may_wait, intsts);
     return ercd;
   }
   const ID devid = DEVID(devcb - tkmc_devcbs);
@@ -254,11 +271,8 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
     *devcb = (DEVCB){0};
   }
   if (may_wait) {
-    // The quasi-task part keeps a task exception from starting a handler, which
-    // may end the task, before the lock is released.
     tkmc_devlock.owner = caller->tskid;
     ++tkmc_devlock.depth;
-    ++caller->qtskcnt;
   }
   EI(intsts);
 
@@ -281,10 +295,7 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
         tk_sig_sem(tkmc_devlock.semid, tkmc_devlock.waiters);
       }
     }
-    if (--caller->qtskcnt == 0 && caller->pendtex != 0) {
-      dispatch();
-    }
-    EI(intsts);
+    leave_call(caller, may_wait, intsts);
   }
   return devid;
 }

@@ -598,7 +598,9 @@ portion, and counts a system call in progress as a transient state outside it,
 so a handler would wait until the call has returned. The kernel does not wait:
 it starts the handler whenever it dispatches the task, also inside a system
 call, as in the tail of a wait call above or after an interrupt that preempted
-the task in a call. The frames of the handler go below those of the call.
+the task in a call. Only a quasi-task part, such as `tk_def_dev`, an event
+function or a driver function, holds the handler back until it ends. The frames
+of the handler go below those of the call.
 
 A handler has not ended until `tk_end_tex` ends it. Returning from the handler,
 or leaving it with `longjmp`, takes the task back without ending it. While a
@@ -1965,9 +1967,11 @@ those calls only.
   so an event function can call `tk_def_dev()`; the nested change and its event
   then happen inside the event function, before it returns. The nested event
   reaches every subsystem before the outer event reaches the subsystems after
-  the calling one, so a later subsystem sees the inner device first. The holder is in the
-  quasi-task part, so a task exception raised for it starts after the lock is
-  free, and a handler that ends the task cannot keep the lock. A `tk_rel_wai()`
+  the calling one, so a later subsystem sees the inner device first. A task that
+  can wait is in the quasi-task part for the whole call, also while it waits for
+  the lock, so a task exception raised for it starts after the call has released
+  the lock, and a handler that ends the task or leaves with `longjmp` cannot keep
+  the lock or a count of waiters. A `tk_rel_wai()`
   on the waiting task does not end its wait. A caller with interrupts disabled
   cannot wait and does not take the lock: its event can come before the event
   of a task that is between its change and its event. The first task that has to
