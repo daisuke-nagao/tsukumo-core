@@ -53,6 +53,10 @@ static volatile BOOL s_exec_accepts_after_abort;
 static volatile ID s_closer; // The task that closes, for the polling driver
 static volatile BOOL s_child_returned;
 static T_DEVREQ *volatile s_last_req;
+static volatile ID s_hold; // Never signalled: a driver function that waits
+                           // on it does not return
+static volatile BOOL s_hold_open;  // The open function waits on s_hold
+static volatile BOOL s_hold_close; // The close function waits on s_hold
 
 static void complete(T_DEVREQ *req, SZ size) {
   req->asize = size;
@@ -65,6 +69,9 @@ static ER qda_open(ID devid, UINT omode, void *exinf) {
   (void)devid;
   (void)omode;
   (void)exinf;
+  if (s_hold_open) {
+    tk_wai_sem(s_hold, 1, TMO_FEVR);
+  }
   return E_OK;
 }
 
@@ -75,6 +82,9 @@ static ER qda_close(ID devid, UINT option, void *exinf) {
   s_closes = s_closes + 1;
   s_left_driver_at_close = s_left_driver;
   s_left_count_at_close = s_left_count;
+  if (s_hold_close) {
+    tk_wai_sem(s_hold, 1, TMO_FEVR);
+  }
   return E_OK;
 }
 
@@ -152,6 +162,8 @@ static T_DDEV driver(UINT devatr) {
 
 static void setup(void) {
   s_block_exec = FALSE;
+  s_hold_open = FALSE;
+  s_hold_close = FALSE;
   s_abort_pending = FALSE;
   s_abort_calls = 0;
   s_abort_nreq = 0;
@@ -943,6 +955,86 @@ an_exclusive_open_is_busy_for_another_task_until_it_is_closed(void) {
   teardown();
 }
 
+// ---- A task that ends inside the open or close function
+// -----------------------------------
+
+// How many semaphores the kernel can still create: a descriptor that is not
+// freed keeps its own.
+static UINT creatable_semaphores(void) {
+  ID ids[CFN_MAX_SEMID];
+  UINT n = 0;
+  for (; n < CFN_MAX_SEMID; ++n) {
+    ids[n] = tk_cre_sem(&(T_CSEM){
+        .exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+    if (ids[n] < 0) {
+      break;
+    }
+  }
+  for (UINT i = 0; i < n; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_del_sem(ids[i]));
+  }
+  return n;
+}
+
+static void stuck_caller(INT stacd, void *exinf) {
+  (void)exinf;
+  if (stacd != 0) {
+    tk_opn_dev((UB *)"qda", TD_UPDATE);
+  } else {
+    tk_cls_dev(s_dd, 0);
+  }
+}
+
+// The task cannot return from the driver function, and the application cannot
+// close what the call left: the kernel frees it when the task ends.
+static void ends_in_a_driver_function(BOOL in_open) {
+  setup();
+  s_hold = tk_cre_sem(
+      &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_hold);
+  const UINT semaphores = creatable_semaphores();
+  if (in_open) {
+    s_hold_open = TRUE;
+  } else {
+    s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+    TEST_ASSERT_GREATER_THAN(0, s_dd);
+    s_hold_close = TRUE;
+  }
+  const ID child =
+      tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                           .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
+                           .task = (FP)stuck_caller,
+                           .itskpri = CHILD_PRIORITY,
+                           .stksz = sizeof(s_stack),
+                           .bufptr = s_stack});
+  TEST_ASSERT_GREATER_THAN(0, child);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(child, in_open ? 1 : 0));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(child));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(child));
+  s_hold_open = FALSE;
+  s_hold_close = FALSE;
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(semaphores, creatable_semaphores(),
+                                 "the semaphore of the descriptor was kept");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_hold));
+
+  // The unit is not busy any more, and the application cannot close the
+  // descriptor that the task left.
+  TEST_ASSERT_EQUAL_INT(E_ID, in_open ? tk_cls_dev(1, 0) : tk_cls_dev(s_dd, 0));
+  const ID dd = tk_opn_dev((UB *)"qda", TD_UPDATE | TD_EXCL);
+  TEST_ASSERT_GREATER_THAN(0, dd);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(dd, 0));
+  teardown(); // The device can be deleted: no descriptor is left.
+}
+
+static void a_task_that_ends_in_the_open_function_leaves_nothing_behind(void) {
+  ends_in_a_driver_function(TRUE);
+}
+
+static void a_task_that_ends_in_the_close_function_leaves_nothing_behind(void) {
+  ends_in_a_driver_function(FALSE);
+}
+
 // ---- A handler
 // ---------------------------------------------------------------
 
@@ -997,6 +1089,8 @@ static const test_case_t s_cases[] = {
     CASE(a_code_raised_in_the_wait_function_runs_after_the_function_returns),
     CASE(a_handler_that_ends_the_task_after_a_wait_leaves_nothing_behind),
     CASE(a_handler_that_ends_the_task_after_a_start_leaves_nothing_behind),
+    CASE(a_task_that_ends_in_the_open_function_leaves_nothing_behind),
+    CASE(a_task_that_ends_in_the_close_function_leaves_nothing_behind),
     CASE(a_suspend_runs_the_events_and_off_pow_in_the_specified_order),
     CASE(an_exclusive_open_is_busy_for_another_task_until_it_is_closed),
     CASE(a_handler_of_the_task_independent_portion_is_refused),

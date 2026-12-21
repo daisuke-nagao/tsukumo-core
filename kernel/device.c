@@ -104,6 +104,22 @@ static ER make_registry_semaphore(void) {
   return E_OK;
 }
 
+// The task that holds the registry lock ended in an event function, so it never
+// releases the lock: release it for the task, with every level of depth, and
+// let the waiters look at it again. Called with interrupts disabled, from the
+// end of a task; the signal only asks for a dispatch, which the call that ends
+// the task makes.
+void tkmc_release_device_lock(ID tskid) {
+  if (tkmc_devlock.owner != tskid) {
+    return;
+  }
+  tkmc_devlock.owner = 0;
+  tkmc_devlock.depth = 0;
+  if (tkmc_devlock.waiters > 0) {
+    tk_sig_sem(tkmc_devlock.semid, tkmc_devlock.waiters);
+  }
+}
+
 /**
  * @brief Register a device driver, update its registration, or delete it.
  *
@@ -274,8 +290,8 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
 
 // Splits a device name into the physical name and the unit: the letters, then
 // the number n of a subunit, which makes the unit n + 1. FALSE for a name that
-// no registration can have: more than L_DEVNM letters, or anything
-// but up to three digits after them.
+// no registration can have: more than L_DEVNM characters in all, or anything
+// but up to three digits after the letters.
 BOOL tkmc_split_device_name(const UB *devnm, UB *physical, INT *unitno) {
   UINT n = 0;
   while (devnm[n] != '\0' && (devnm[n] < '0' || devnm[n] > '9')) {
@@ -293,6 +309,9 @@ BOOL tkmc_split_device_name(const UB *devnm, UB *physical, INT *unitno) {
       return FALSE;
     }
     unit = unit * 10 + (devnm[n] - '0');
+  }
+  if (n > L_DEVNM) {
+    return FALSE;
   }
   *unitno = digits > 0 ? unit + 1 : 0;
   return TRUE;
