@@ -477,8 +477,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Make eight PC tests check the kernel queues, reset handler counters per PC test and delete two leaked QEMU objects
 - Stop the QEMU tests from warning that they discard `const` when `TKERNEL_CHECK_CONST` is off
 - Keep a request, and the `tk_cls_dev` that waits for it, from stalling for good when the task that raised a task
-  exception ends inside the driver's abort function (`tk_ter_tsk` or `tk_ext_tsk`): the kernel now finishes the abort
-  calls that task had started, so `tk_wai_dev` takes the request and `tk_cls_dev` returns
+  exception ends inside the driver's abort function (`tk_ter_tsk`, `tk_ext_tsk` or `tk_exd_tsk`): the kernel now
+  finishes the abort calls that task had started, so `tk_wai_dev` takes the request and `tk_cls_dev` returns. The
+  requests that task had marked count as not aborted, so a later `tk_cls_dev` or `tk_ras_tex` calls the abort
+  function again for a task that is still in the driver
 
 ## [0.0.1] - 2026-11-11
 
