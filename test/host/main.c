@@ -29,6 +29,7 @@ void run_list_tests(void);
 void run_mailbox_tests(void);
 void run_message_buffer_tests(void);
 void run_micro_wait_tests(void);
+void run_cache_tests(void);
 void run_mutex_tests(void);
 void run_memset_tests(void);
 void run_object_id_tests(void);
@@ -71,6 +72,7 @@ int main(void) {
   run_mailbox_tests();
   run_message_buffer_tests();
   run_micro_wait_tests();
+  run_cache_tests();
   run_mutex_tests();
   run_memset_tests();
   run_object_id_tests();

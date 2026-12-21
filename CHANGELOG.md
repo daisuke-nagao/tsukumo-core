@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `SetCacheMode` and `ControlCache`, and declare `TK_SUPPORT_CACHECTRL` and `TK_SUPPORT_SETCACHEMODE` true.
+  The target has no cache: `ControlCache` does nothing and returns the size of the area, and `SetCacheMode` sets
+  `CM_OFF` only (`CM_WB` and `CM_WT` return `E_NOSPT`, and `TK_SUPPORT_WBCACHE` and `TK_SUPPORT_WTCACHE` stay false).
+  The specification gives no values for `CM_*` and `CC_*`, so `include/sys/cache.h` defines them. The kernel links
+  the module only when the application calls one of them. See [memory cache](docs/kernel/behavior.md#memory-cache)
 - Add `WaitUsec` and `WaitNsec` and declare `TK_SUPPORT_MICROWAIT` true. They spin on the machine timer in the running state
   and work in a task, a quasi-task part and a task-independent portion. The time is rounded up to whole timer counts
   (100 ns) and one count more is waited, so a wait never ends before the time asked; the accuracy is otherwise not
@@ -363,6 +368,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Make `SetCacheMode` with `CM_CONT` return only the part of the area inside the RAM of the board, and 0 for an address
+  outside it (it returned `len` for an area that ran into unmapped space). The board header gains
+  `TKM_BOARD_RAM_BASE_ADDRESS` and `TKM_BOARD_RAM_SIZE`; a board with its own `tsukumo_board.h` must define them (see
+  [the board](docs/developer/library-structure.md#tsukumo_boardh))
 - Keep the time that `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return from going back near the end of the clock:
   the microsecond time stops at 2^63 − 1 µs, so `ofs` is now 0 in the last 10 ms before that stop and after it (it was
   the live time since the tick edge, which made the time plus `ofs` fall back at the next tick)

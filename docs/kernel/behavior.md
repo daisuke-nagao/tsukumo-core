@@ -1458,6 +1458,42 @@ step per read and checks the least and the greatest time, the largest times,
 the wrap and the contexts; the `micro-wait` QEMU suite checks the calls against
 the real timer and in an alarm handler.
 
+## Memory cache
+
+The target has no cache, and the specification says a system without one does
+nothing for `ControlCache`. `SetCacheMode` can only set `CM_OFF`, as the cache is
+off already, so the profile has `TK_SUPPORT_CACHECTRL` and
+`TK_SUPPORT_SETCACHEMODE` TRUE and `TK_SUPPORT_WBCACHE` and
+`TK_SUPPORT_WTCACHE` FALSE. The calls take no lock and change no state, and they
+work in every context, including the task-independent portion, which the
+specification marks as unavailable without giving an error code.
+
+- Both calls return the size of the area, which is `len`, when they succeed. The
+  one exception is `SetCacheMode` with `CM_CONT`, below.
+- The area is checked first: a `len` below 1, or an area that ends past the last
+  byte of the 32-bit address space, is `E_PAR`. The address is not checked
+  against a memory map, except for `CM_CONT`.
+- `SetCacheMode` with `CM_CONT` sets only the contiguous area from `addr`, and
+  stops just before memory that does not exist. The kernel has no memory map, so
+  it takes the RAM of the board (`TKM_BOARD_RAM_BASE_ADDRESS` and
+  `TKM_BOARD_RAM_SIZE`) as the only memory: it returns `len`, or the number of
+  bytes from `addr` to the end of the RAM if that is less. For an `addr`
+  outside the RAM it returns 0, a size, as the specification allows, not an
+  error. Without `CM_CONT` the call returns `len` wherever the area lies.
+  `ControlCache` has no such rule in the specification and always returns `len`.
+- `SetCacheMode`: `CM_OFF`, with `CM_CONT` if wanted, succeeds. `CM_WB` and
+  `CM_WT` are `E_NOSPT`, and so is a bit of an implementation-specific mode. The
+  value that has both `CM_WB` and `CM_WT` names no mode and is `E_PAR`, unless
+  it also has an unknown bit, which is checked first.
+- `ControlCache`: `CC_FLUSH`, `CC_INVALIDATE` or both succeed and change
+  nothing. A mode of 0 is `E_PAR`, and any other bit is `E_NOSPT`.
+- The specification gives no values for the mode names. `include/sys/cache.h`
+  defines them, so a program must use the names.
+
+Tests: `test/host/test_cache.c` checks the sizes, the end of the address space,
+every mode row and the contexts; the `cache` QEMU suite checks the calls on a RAM
+area and in an alarm handler.
+
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and

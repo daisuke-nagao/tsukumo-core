@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-126 provided APIs against the official
+128 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,8 +39,8 @@ when reserved-attribute checking is enabled.
 | --- | --- | --- |
 | μT-Kernel/OS | 108 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 18 | 75 |
-| Total | 126 | 236 |
+| μT-Kernel/SM | 20 | 75 |
+| Total | 128 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -215,7 +215,7 @@ when reserved-attribute checking is enabled.
 * [x] `CheckInt` - Check interrupt occurrence
 * [x] `ClearInt` - Clear interrupt occurrence
 * [ ] `closefn` - Close function
-* [ ] `ControlCache` - Control cache
+* [x] `ControlCache` - Control cache
 * [ ] `CreateLock` - Create fast lock
 * [ ] `CreateMLock` - Create fast multi-lock
 * [ ] `DefinePhysicalTimerHandler` - Define physical timer handler
@@ -253,7 +253,7 @@ when reserved-attribute checking is enabled.
 * [x] `out_d` - Write I/O port (double word)
 * [x] `out_h` - Write I/O port (half word)
 * [x] `out_w` - Write I/O port (word)
-* [ ] `SetCacheMode` - Set cache mode
+* [x] `SetCacheMode` - Set cache mode
 * [ ] `SetCpuIntLevel` - Set CPU internal interrupt mask level
 * [ ] `SetCtrlIntLevel` - Set interrupt controller internal interrupt mask level
 * [ ] `SetIntMode` - Set interrupt mode

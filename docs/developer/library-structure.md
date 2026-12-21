@@ -77,6 +77,8 @@ assembler takes no suffix such as `UL` and no cast.
 | `TKM_BOARD_PLIC_BASE_ADDRESS` | Base address of the PLIC. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
 | `TKM_BOARD_PLIC_SOURCE_COUNT` | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1. |
 | `TKM_BOARD_PLIC_MAX_PRIORITY` | Highest PLIC priority. The priorities are 1 to this value. |
+| `TKM_BOARD_RAM_BASE_ADDRESS` | Address of the first byte of the RAM of the machine. |
+| `TKM_BOARD_RAM_SIZE` | Size of that RAM in bytes. It is the memory that the machine has, not the part that `linker.ld` uses, and it must end below 4 GiB. `SetCacheMode()` with `CM_CONT` takes it as the only block of contiguous memory. |
 | `TKM_BOARD_MTIME_FREQUENCY` | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100. |
 
 The register layout inside the CLINT and the PLIC is the same on every board
@@ -128,6 +130,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Task exceptions (`task_exception.c`) | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` or `tk_end_tex` |
 | Subsystems (`subsystem.c`) | `tk_def_ssy`, `tk_ref_ssy` or `tk_evt_ssy` |
 | Micro wait (`micro_wait.c`) | `WaitUsec` or `WaitNsec` |
+| Cache control (`cache.c`) | `SetCacheMode` or `ControlCache` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u` or `tk_ref_cyc_u` |
 | Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u` or `tk_ref_alm_u` |
 | Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` or `EndOfInt` |

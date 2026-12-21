@@ -20,6 +20,14 @@ _Static_assert(TK_SUPPORT_TASKEXCEPTION == TRUE,
 _Static_assert(TK_SUPPORT_SUBSYSTEM == FALSE, "subsystem profile changed");
 _Static_assert(TK_SUPPORT_SSYEVENT == FALSE, "subsystem event profile changed");
 _Static_assert(TK_SUPPORT_MICROWAIT == TRUE, "micro wait profile changed");
+_Static_assert(TK_SUPPORT_CACHECTRL == TRUE, "cache control profile changed");
+_Static_assert(TK_SUPPORT_SETCACHEMODE == TRUE, "cache mode profile changed");
+_Static_assert(TK_SUPPORT_WBCACHE == FALSE && TK_SUPPORT_WTCACHE == FALSE,
+               "the target has no cache to write back or write through");
+_Static_assert(_Generic(&SetCacheMode, SZ (*)(void *, SZ, UINT): 1, default: 0),
+               "SetCacheMode() signature changed");
+_Static_assert(_Generic(&ControlCache, SZ (*)(void *, SZ, UINT): 1, default: 0),
+               "ControlCache() signature changed");
 _Static_assert(_Generic(&WaitUsec, void (*)(UW): 1, default: 0),
                "WaitUsec() signature changed");
 _Static_assert(_Generic(&WaitNsec, void (*)(UW): 1, default: 0),
