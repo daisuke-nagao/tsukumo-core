@@ -22,8 +22,7 @@
 // clearing the bit instead, as the reference implementation does, lets a task
 // that runs first take the number again, so a waiter can starve and a time
 // limit never ends. A token that no task waits for (the waiters wait for other
-// numbers, or timed out) stays and is taken by the next task that finds the
-// number held.
+// numbers) stays and is taken by the next task that finds the number held.
 
 enum { LOCK_NUMBERS = sizeof(UINT) * 8 };
 
