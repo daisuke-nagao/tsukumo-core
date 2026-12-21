@@ -12,6 +12,7 @@
 #include "dispatch.h"
 #include "list.h"
 #include "task.h"
+#include "timer.h"
 
 REQCB tkmc_reqcbs[CFN_MAX_REQDEV];
 
@@ -31,6 +32,14 @@ typedef INT (*WAIT_FN)(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf);
 typedef INT (*WAIT_FN_U)(T_DEVREQ *devreq, INT nreq, TMO_U tmout_u,
                          void *exinf);
 typedef ER (*ABORT_FN)(ID tskid, T_DEVREQ *devreq, INT nreq, void *exinf);
+// The functions of a driver with TDA_DEV_D take the 64-bit packet. A call
+// through a pointer of the other type is undefined, so each kind has its own.
+typedef ER (*EXEC_FN_D)(T_DEVREQ_D *devreq, TMO tmout, void *exinf);
+typedef ER (*EXEC_FN_UD)(T_DEVREQ_D *devreq, TMO_U tmout_u, void *exinf);
+typedef INT (*WAIT_FN_D)(T_DEVREQ_D *devreq, INT nreq, TMO tmout, void *exinf);
+typedef INT (*WAIT_FN_UD)(T_DEVREQ_D *devreq, INT nreq, TMO_U tmout_u,
+                          void *exinf);
+typedef ER (*ABORT_FN_D)(ID tskid, T_DEVREQ_D *devreq, INT nreq, void *exinf);
 typedef INT (*EVENT_FN)(INT evttyp, void *evtinf, void *exinf);
 
 // The devid of a device that is open: the physical device ID plus the unit.
@@ -78,19 +87,64 @@ static TMO_U microseconds(TMO tmout) {
   return tmout == TMO_FEVR ? TMO_FEVR : (TMO_U)tmout * 1000;
 }
 
-static ER call_exec(const T_DDEV *ddev, T_DEVREQ *devreq, TMO tmout) {
-  return (ddev->drvatr & TDA_TMO_U) != 0
-             ? ((EXEC_FN_U)ddev->execfn)(devreq, microseconds(tmout),
-                                         ddev->exinf)
-             : ((EXEC_FN)ddev->execfn)(devreq, tmout, ddev->exinf);
+static BOOL is_large(const T_DDEV *ddev) {
+  return (ddev->drvatr & TDA_DEV_D) != 0;
 }
 
-static INT call_wait(const T_DDEV *ddev, T_DEVREQ *devreq, INT nreq,
-                     TMO tmout) {
+// The driver gets the limit in its own unit: a driver in ms gets the limit
+// rounded up to whole ms, and the most that TMO holds for a longer one.
+static TMO driver_timeout_ms(TMO_U us) {
+  return us <= 0 ? (TMO)us : (TMO)tkmc_us_to_ms((UD)us, __INT_MAX__);
+}
+
+static ER call_exec(const T_DDEV *ddev, REQCB *reqcb, TMO_U tmout_u) {
+  const TMO ms = driver_timeout_ms(tmout_u);
+  if (is_large(ddev)) {
+    return (ddev->drvatr & TDA_TMO_U) != 0
+               ? ((EXEC_FN_UD)ddev->execfn)(&reqcb->req_d, tmout_u, ddev->exinf)
+               : ((EXEC_FN_D)ddev->execfn)(&reqcb->req_d, ms, ddev->exinf);
+  }
   return (ddev->drvatr & TDA_TMO_U) != 0
-             ? ((WAIT_FN_U)ddev->waitfn)(devreq, nreq, microseconds(tmout),
-                                         ddev->exinf)
-             : ((WAIT_FN)ddev->waitfn)(devreq, nreq, tmout, ddev->exinf);
+             ? ((EXEC_FN_U)ddev->execfn)(&reqcb->req, tmout_u, ddev->exinf)
+             : ((EXEC_FN)ddev->execfn)(&reqcb->req, ms, ddev->exinf);
+}
+
+// list is the first request of the list that the packets link.
+static INT call_wait(const T_DDEV *ddev, REQCB *list, INT nreq, TMO_U tmout_u) {
+  const TMO ms = driver_timeout_ms(tmout_u);
+  if (is_large(ddev)) {
+    return (ddev->drvatr & TDA_TMO_U) != 0
+               ? ((WAIT_FN_UD)ddev->waitfn)(&list->req_d, nreq, tmout_u,
+                                            ddev->exinf)
+               : ((WAIT_FN_D)ddev->waitfn)(&list->req_d, nreq, ms, ddev->exinf);
+  }
+  return (ddev->drvatr & TDA_TMO_U) != 0
+             ? ((WAIT_FN_U)ddev->waitfn)(&list->req, nreq, tmout_u, ddev->exinf)
+             : ((WAIT_FN)ddev->waitfn)(&list->req, nreq, ms, ddev->exinf);
+}
+
+static ER call_abort(const T_DDEV *ddev, ID tskid, REQCB *list, INT nreq) {
+  return is_large(ddev)
+             ? ((ABORT_FN_D)ddev->abortfn)(tskid, &list->req_d, nreq,
+                                           ddev->exinf)
+             : ((ABORT_FN)ddev->abortfn)(tskid, &list->req, nreq, ddev->exinf);
+}
+
+static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u);
+
+// The next request of the list that the packets link, or NULL.
+static REQCB *next_request(const REQCB *reqcb) {
+  return reqcb->req.next == NULL ? NULL : reqcb_of(reqcb->req.next);
+}
+
+// The result of a request: its place in the packet follows the start number,
+// so it depends on the layout.
+static SZ packet_asize(const REQCB *reqcb, BOOL large) {
+  return large ? reqcb->req_d.asize : reqcb->req.asize;
+}
+
+static ER packet_error(const REQCB *reqcb, BOOL large) {
+  return large ? reqcb->req_d.error : reqcb->req.error;
 }
 
 // Whether the caller may call the I/O calls: a task, with interrupts and
@@ -329,8 +383,8 @@ static void finish_abort(REQCB *reqcb) {
 // Whether a task waits for the request with tk_wai_dev(dd, 0): the abort
 // function is called once for that whole wait. Called with interrupts disabled.
 static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
-  for (const T_DEVREQ *d = opncb->waireqlst; d != NULL; d = d->next) {
-    if (d == &reqcb->req) {
+  for (const REQCB *r = opncb->waireqlst; r != NULL; r = next_request(r)) {
+    if (r == reqcb) {
       return TRUE;
     }
   }
@@ -354,8 +408,8 @@ void tkmc_detach_device_calls(ID tskid) {
     }
     OPNCB *const opncb = r->opncb;
     if (is_in_wait_list(opncb, r)) {
-      for (T_DEVREQ *d = opncb->waireqlst; d != NULL; d = d->next) {
-        reqcb_of(d)->tskid = 0;
+      for (REQCB *d = opncb->waireqlst; d != NULL; d = next_request(d)) {
+        d->tskid = 0;
       }
       opncb->waireqlst = NULL;
       opncb->nwaireq = 0;
@@ -418,16 +472,15 @@ void tkmc_abort_device_requests(TCB *target, UINT restore_interrupts) {
         r->aborted) {
       continue;
     }
-    REQCB *const head =
-        is_in_wait_list(opncb, r) ? reqcb_of(opncb->waireqlst) : r;
+    REQCB *const head = is_in_wait_list(opncb, r) ? opncb->waireqlst : r;
     const BOOL callback = opncb->devcb->ddev.abortfn != NULL;
     // Aborting a wait for several requests ends only the wait.
     if (head->req.next == NULL) {
       head->req.abort = TRUE;
     }
-    for (T_DEVREQ *d = &head->req; d != NULL; d = d->next) {
-      reqcb_of(d)->aborted = TRUE;
-      reqcb_of(d)->aborting = callback ? issuer_id : 0;
+    for (REQCB *d = head; d != NULL; d = next_request(d)) {
+      d->aborted = TRUE;
+      d->aborting = callback ? issuer_id : 0;
     }
     if (callback) {
       head->abort_next = pending;
@@ -445,16 +498,16 @@ void tkmc_abort_device_requests(TCB *target, UINT restore_interrupts) {
     OPNCB *const opncb = head->opncb;
     const T_DDEV ddev = opncb->devcb->ddev;
     INT nreq = 0;
-    for (T_DEVREQ *d = &head->req; d != NULL; d = d->next) {
+    for (REQCB *d = head; d != NULL; d = next_request(d)) {
       ++nreq;
     }
     EI(restore_interrupts);
-    ((ABORT_FN)ddev.abortfn)(tskid, &head->req, nreq, ddev.exinf);
+    call_abort(&ddev, tskid, head, nreq);
     UINT intsts = 0;
     DI(intsts);
-    for (T_DEVREQ *d = &head->req; d != NULL;) {
-      REQCB *const r = reqcb_of(d);
-      d = d->next;
+    for (REQCB *d = head; d != NULL;) {
+      REQCB *const r = d;
+      d = next_request(d);
       finish_abort(r);
     }
   }
@@ -488,11 +541,11 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
   // ends while we wait (see tkmc_detach_device_calls()), and wakes the wait
   // below to scan again: the calls it had marked are not aborted any more.
   for (;;) {
-    T_DEVREQ *const list = opncb->waireqlst;
+    REQCB *const list = opncb->waireqlst;
     const INT nreq = opncb->nwaireq;
     BOOL abort_wait = FALSE;
-    for (T_DEVREQ *d = list; d != NULL; d = d->next) {
-      abort_wait |= !reqcb_of(d)->aborted;
+    for (const REQCB *d = list; d != NULL; d = next_request(d)) {
+      abort_wait |= !d->aborted;
     }
     REQCB *next = NULL;
     for (REQCB *r = opncb->first_req; r != NULL && next == NULL; r = r->link) {
@@ -503,15 +556,15 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
     if (abort_wait) {
       // A task waits for any of several requests: one call ends its wait.
       if (nreq == 1) {
-        list->abort = TRUE;
+        list->req.abort = TRUE;
       }
-      for (T_DEVREQ *d = list; d != NULL; d = d->next) {
-        reqcb_of(d)->aborted = TRUE;
+      for (REQCB *d = list; d != NULL; d = next_request(d)) {
+        d->aborted = TRUE;
       }
-      const ID waiter = reqcb_of(list)->tskid;
+      const ID waiter = list->tskid;
       EI(intsts);
       if (ddev.abortfn != NULL) {
-        ((ABORT_FN)ddev.abortfn)(waiter, list, nreq, ddev.exinf);
+        call_abort(&ddev, waiter, list, nreq);
       }
     } else if (next != NULL) {
       next->req.abort = TRUE;
@@ -519,7 +572,7 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
       const ID tskid = next->tskid;
       EI(intsts);
       if (ddev.abortfn != NULL) {
-        ((ABORT_FN)ddev.abortfn)(tskid, &next->req, 1, ddev.exinf);
+        call_abort(&ddev, tskid, next, 1);
       }
     } else if (opncb->abort_cnt > 0) {
       // tk_rel_wai() ends the wait without the count being 0: the tasks in
@@ -541,7 +594,7 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
       reqcb->req.abort = TRUE;
       reqcb->req.next = NULL;
       EI(intsts);
-      call_wait(&ddev, &reqcb->req, 1, TMO_FEVR);
+      call_wait(&ddev, reqcb, 1, TMO_FEVR);
       DI(intsts);
     }
     free_request(reqcb);
@@ -620,12 +673,12 @@ ER tk_cls_dev(ID dd, UINT option) {
   return ercd;
 }
 
-static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
+static ID start_request(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u,
                         INT cmd) {
   if (dd < 1 || dd > CFN_MAX_OPNDEV) {
     return E_ID;
   }
-  if (tmout < TMO_FEVR) {
+  if (tmout_u < TMO_FEVR) {
     return E_PAR;
   }
   UINT intsts = 0;
@@ -639,12 +692,17 @@ static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
     EI(intsts);
     return E_ID;
   }
+  const T_DDEV ddev = opncb->devcb->ddev;
+  const BOOL large = is_large(&ddev);
+  if (!large && (start_d < -__INT_MAX__ - 1 || start_d > __INT_MAX__)) {
+    EI(intsts);
+    return E_PAR;
+  }
   const UINT mode = cmd == TDC_READ ? TD_READ : TD_WRITE;
   if ((opncb->omode & mode) == 0) {
     EI(intsts);
     return E_OACV;
   }
-  const T_DDEV ddev = opncb->devcb->ddev;
   if (ddev.execfn == NULL) {
     EI(intsts);
     return E_NOSPT;
@@ -661,11 +719,19 @@ static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
   }
   TCB *const caller = current;
   *reqcb = (REQCB){.opncb = opncb, .tskid = caller->tskid};
-  reqcb->req = (T_DEVREQ){.devid = devid_of(opncb->devcb, opncb->unitno),
-                          .cmd = cmd,
-                          .start = start,
-                          .size = size,
-                          .buf = buf};
+  if (large) {
+    reqcb->req_d = (T_DEVREQ_D){.devid = devid_of(opncb->devcb, opncb->unitno),
+                                .cmd = cmd,
+                                .start_d = start_d,
+                                .size = size,
+                                .buf = buf};
+  } else {
+    reqcb->req = (T_DEVREQ){.devid = devid_of(opncb->devcb, opncb->unitno),
+                            .cmd = cmd,
+                            .start = (W)start_d,
+                            .size = size,
+                            .buf = buf};
+  }
   if (opncb->last_req == NULL) {
     opncb->first_req = reqcb;
   } else {
@@ -675,7 +741,7 @@ static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
   ++caller->qtskcnt;
   EI(intsts);
 
-  const ER ercd = call_exec(&ddev, &reqcb->req, tmout);
+  const ER ercd = call_exec(&ddev, reqcb, tmout_u);
 
   DI(intsts);
   reqcb->tskid = 0;
@@ -709,16 +775,40 @@ static ID start_request(ID dd, W start, void *buf, SZ size, TMO tmout,
  * @param size The size, in the unit of the device.
  * @param tmout The time in ms that the driver may wait to accept the request,
  *        TMO_POL or TMO_FEVR.
- * @return The request ID, 1 or more; E_ID for a descriptor that is out of range
- *         or not open; E_PAR for a tmout below TMO_FEVR; E_CTX in an ISR, with
- *         interrupts or dispatch disabled and before the first task; E_OACV if
- *         the open mode does not allow reading; E_NOSPT if the driver has no
- *         start function; E_LIMIT if CFN_MAX_REQDEV requests are in use; the
- *         error of the start function. The checks run in this order. An error
- *         frees the request again.
+ * @return The request ID, 1 or more; E_ID for a descriptor that is out of
+ * range; E_PAR for a tmout below TMO_FEVR; E_CTX in an ISR, with interrupts or
+ *         dispatch disabled and before the first task; E_ID for a descriptor
+ *         that is not open; E_OACV if the open mode does not allow reading;
+ *         E_NOSPT if the driver has no start function; E_LIMIT if
+ *         CFN_MAX_REQDEV requests are in use; the error of the start function.
+ *         The checks run in this order. An error frees the request again.
  */
 ID tk_rea_dev(ID dd, W start, void *buf, SZ size, TMO tmout) {
-  return start_request(dd, start, buf, size, tmout, TDC_READ);
+  return start_request(dd, start, buf, size, microseconds(tmout), TDC_READ);
+}
+
+/**
+ * @brief Start reading from a device, with a 64-bit start number and a limit in
+ * microseconds.
+ *
+ * As tk_rea_dev(). A driver without TDA_DEV_D gets the start number as a W, and
+ * a start_d that does not fit is E_PAR; a driver without TDA_TMO_U gets the
+ * limit rounded up to whole ms (at most INT_MAX ms). The open mode applies to
+ * all start numbers.
+ *
+ * @param dd The device descriptor.
+ * @param start_d The first data number, or the number of the attribute data.
+ * @param buf Where the data goes.
+ * @param size The size, in the unit of the device.
+ * @param tmout_u The time in us that the driver may wait to accept the request,
+ *        TMO_POL or TMO_FEVR.
+ * @return The request ID; the errors of tk_rea_dev(), and E_PAR for a start_d
+ *         that does not fit W when the driver has no TDA_DEV_D. That E_PAR
+ *         comes after E_ID for a descriptor that is not open and before
+ *         E_OACV.
+ */
+ID tk_rea_dev_du(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u) {
+  return start_request(dd, start_d, buf, size, tmout_u, TDC_READ);
 }
 
 /**
@@ -734,7 +824,25 @@ ID tk_rea_dev(ID dd, W start, void *buf, SZ size, TMO tmout) {
  * @return The request ID; the errors of tk_rea_dev().
  */
 ID tk_wri_dev(ID dd, W start, CONST void *buf, SZ size, TMO tmout) {
-  return start_request(dd, start, (void *)buf, size, tmout, TDC_WRITE);
+  return start_request(dd, start, (void *)buf, size, microseconds(tmout),
+                       TDC_WRITE);
+}
+
+/**
+ * @brief Start writing to a device, with a 64-bit start number and a limit in
+ * microseconds.
+ *
+ * As tk_rea_dev_du(), for writing: the open mode must allow it.
+ *
+ * @param dd The device descriptor.
+ * @param start_d The first data number, or the number of the attribute data.
+ * @param buf The data.
+ * @param size The size, in the unit of the device.
+ * @param tmout_u The time in us that the driver may wait to accept the request.
+ * @return The request ID; the errors of tk_rea_dev_du().
+ */
+ID tk_wri_dev_du(ID dd, D start_d, CONST void *buf, SZ size, TMO_U tmout_u) {
+  return start_request(dd, start_d, (void *)buf, size, tmout_u, TDC_WRITE);
 }
 
 /**
@@ -763,10 +871,31 @@ ID tk_wri_dev(ID dd, W start, CONST void *buf, SZ size, TMO tmout) {
  *         function; the error of the wait function (E_TMOUT, E_ABORT).
  */
 ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
+  return wait_request(dd, reqid, asize, ioer, microseconds(tmout));
+}
+
+/**
+ * @brief Wait for the end of a request, with a limit in microseconds.
+ *
+ * As tk_wai_dev(). A driver without TDA_TMO_U gets the limit rounded up to
+ * whole ms (at most INT_MAX ms).
+ *
+ * @param dd The device descriptor.
+ * @param reqid The request ID, or 0 for any request of dd.
+ * @param asize Where the size of the request goes.
+ * @param ioer Where the error of the request goes.
+ * @param tmout_u The time in us to wait, TMO_POL or TMO_FEVR.
+ * @return The ID of the request that ended, or an error: those of tk_wai_dev().
+ */
+ID tk_wai_dev_u(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
+  return wait_request(dd, reqid, asize, ioer, tmout_u);
+}
+
+static ID wait_request(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u) {
   if (dd < 1 || dd > CFN_MAX_OPNDEV || reqid < 0 || reqid > CFN_MAX_REQDEV) {
     return E_ID;
   }
-  if (asize == NULL || ioer == NULL || tmout < TMO_FEVR) {
+  if (asize == NULL || ioer == NULL || tmout_u < TMO_FEVR) {
     return E_PAR;
   }
   UINT intsts = 0;
@@ -781,8 +910,9 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
     return E_ID;
   }
   const T_DDEV ddev = opncb->devcb->ddev;
+  const BOOL large = is_large(&ddev);
   TCB *const caller = current;
-  T_DEVREQ *list = NULL;
+  REQCB *list = NULL;
   INT nreq = 0;
   if (reqid == 0) {
     if (opncb->nwaireq > 0 || opncb->waitone > 0) {
@@ -795,7 +925,7 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
         continue;
       }
       if (last == NULL) {
-        list = &r->req;
+        list = r;
       } else {
         last->req.next = &r->req;
       }
@@ -818,28 +948,28 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
       return E_OBJ;
     }
     r->req.next = NULL;
-    list = &r->req;
+    list = r;
     nreq = 1;
   }
   if (ddev.waitfn == NULL) {
     EI(intsts);
     return E_NOSPT;
   }
-  for (T_DEVREQ *d = list; d != NULL; d = d->next) {
-    reqcb_of(d)->tskid = caller->tskid;
-    reqcb_of(d)->aborted = FALSE;
+  for (REQCB *r = list; r != NULL; r = next_request(r)) {
+    r->tskid = caller->tskid;
+    r->aborted = FALSE;
   }
   if (reqid == 0) {
     opncb->waireqlst = list;
     opncb->nwaireq = nreq;
   } else {
-    reqcb_of(list)->waiting_one = TRUE;
+    list->waiting_one = TRUE;
     ++opncb->waitone;
   }
   ++caller->qtskcnt;
   EI(intsts);
 
-  const INT creqno = call_wait(&ddev, list, nreq, tmout);
+  const INT creqno = call_wait(&ddev, list, nreq, tmout_u);
 
   DI(intsts);
   ER ercd = E_OK;
@@ -852,17 +982,16 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
     opncb->nwaireq = 0;
     opncb->waireqlst = NULL;
   } else {
-    reqcb_of(list)->waiting_one = FALSE;
+    list->waiting_one = FALSE;
     --opncb->waitone;
   }
   REQCB *completed = NULL;
   INT index = 0;
-  for (T_DEVREQ *d = list; d != NULL; d = d->next, ++index) {
-    REQCB *const r = reqcb_of(d);
+  for (REQCB *r = list; r != NULL; r = next_request(r), ++index) {
     if (index == creqno && ercd == E_OK) {
       completed = r;
-      *asize = d->asize;
-      *ioer = d->error;
+      *asize = packet_asize(r, large);
+      *ioer = packet_error(r, large);
     }
     r->tskid = 0;
   }
@@ -880,6 +1009,22 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
   return ercd < E_OK ? ercd : done_reqid;
 }
 
+static ER sync_request(ID dd, D start_d, void *buf, SZ size, SZ *asize,
+                       INT cmd) {
+  if (asize == NULL) {
+    return E_PAR;
+  }
+  ER ioer = E_OK;
+  ER ercd = start_request(dd, start_d, buf, size, TMO_FEVR, cmd);
+  if (ercd > 0) {
+    ercd = wait_request(dd, ercd, asize, &ioer, TMO_FEVR);
+    if (ercd > 0) {
+      ercd = ioer;
+    }
+  }
+  return ercd;
+}
+
 /**
  * @brief Read from a device and wait for the end.
  *
@@ -894,18 +1039,24 @@ ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout) {
  *         tk_wai_dev(), and E_PAR for a NULL asize before anything starts.
  */
 ER tk_srea_dev(ID dd, W start, void *buf, SZ size, SZ *asize) {
-  if (asize == NULL) {
-    return E_PAR;
-  }
-  ER ioer = E_OK;
-  ER ercd = tk_rea_dev(dd, start, buf, size, TMO_FEVR);
-  if (ercd > 0) {
-    ercd = tk_wai_dev(dd, ercd, asize, &ioer, TMO_FEVR);
-    if (ercd > 0) {
-      ercd = ioer;
-    }
-  }
-  return ercd;
+  return sync_request(dd, start, buf, size, asize, TDC_READ);
+}
+
+/**
+ * @brief Read from a device with a 64-bit start number and wait for the end.
+ *
+ * tk_rea_dev_du() with TMO_FEVR, then tk_wai_dev() for its request.
+ *
+ * @param dd The device descriptor.
+ * @param start_d The first data number, or the number of the attribute data.
+ * @param buf Where the data goes.
+ * @param size The size, in the unit of the device.
+ * @param asize Where the size that was read goes.
+ * @return As tk_srea_dev(), and E_PAR for a start_d that does not fit W when
+ *         the driver has no TDA_DEV_D.
+ */
+ER tk_srea_dev_d(ID dd, D start_d, void *buf, SZ size, SZ *asize) {
+  return sync_request(dd, start_d, buf, size, asize, TDC_READ);
 }
 
 /**
@@ -922,18 +1073,24 @@ ER tk_srea_dev(ID dd, W start, void *buf, SZ size, SZ *asize) {
  *         tk_wai_dev(), and E_PAR for a NULL asize before anything starts.
  */
 ER tk_swri_dev(ID dd, W start, CONST void *buf, SZ size, SZ *asize) {
-  if (asize == NULL) {
-    return E_PAR;
-  }
-  ER ioer = E_OK;
-  ER ercd = tk_wri_dev(dd, start, buf, size, TMO_FEVR);
-  if (ercd > 0) {
-    ercd = tk_wai_dev(dd, ercd, asize, &ioer, TMO_FEVR);
-    if (ercd > 0) {
-      ercd = ioer;
-    }
-  }
-  return ercd;
+  return sync_request(dd, start, (void *)buf, size, asize, TDC_WRITE);
+}
+
+/**
+ * @brief Write to a device with a 64-bit start number and wait for the end.
+ *
+ * tk_wri_dev_du() with TMO_FEVR, then tk_wai_dev() for its request.
+ *
+ * @param dd The device descriptor.
+ * @param start_d The first data number, or the number of the attribute data.
+ * @param buf The data.
+ * @param size The size, in the unit of the device.
+ * @param asize Where the size that was written goes.
+ * @return As tk_swri_dev(), and E_PAR for a start_d that does not fit W when
+ *         the driver has no TDA_DEV_D.
+ */
+ER tk_swri_dev_d(ID dd, D start_d, CONST void *buf, SZ size, SZ *asize) {
+  return sync_request(dd, start_d, (void *)buf, size, asize, TDC_WRITE);
 }
 
 // Calls the event function of the physical device at index, outside the

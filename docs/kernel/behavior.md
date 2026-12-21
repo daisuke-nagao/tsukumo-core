@@ -1712,9 +1712,11 @@ those calls only.
   logical name of the last subunit (the name followed by the number `nsub - 1`)
   must not exceed 8 characters; otherwise `E_PAR`. A NULL `ddev` deletes the
   device.
-- `drvatr` takes `TDA_OPENREQ` and `TDA_TMO_U`; any undefined bit is `E_RSATR`.
-  `TDA_DEV_D`, when it is the only bit beyond those two, is `E_NOSPT` while
-  `TK_SUPPORT_LARGEDEV` is false.
+- `drvatr` takes `TDA_OPENREQ`, `TDA_TMO_U` and `TDA_DEV_D` (`TK_SUPPORT_LARGEDEV`
+  is true); any undefined bit is `E_RSATR`. An update that adds or removes
+  `TDA_DEV_D` while the device has an open descriptor is `E_BUSY` and changes
+  nothing: the request packets of the open descriptors have the layout that
+  `TDA_DEV_D` chose.
 - The call returns the device ID, also for a delete. The ID is
   `(index + 1) << 8`, where `index` is the position in the table of
   `CFN_MAX_REGDEV` entries (8 unless the build sets it). The specification gives
@@ -1867,8 +1869,10 @@ behind a free entry), the order of the checks, and the contexts. The
 `tk_cls_dev()` closes it, `tk_rea_dev()` and `tk_wri_dev()` start a request and
 return its ID, `tk_wai_dev()` waits for the end of requests, `tk_srea_dev()` and
 `tk_swri_dev()` do both in one call, `tk_sus_dev()` suspends the devices, and
-`tk_evt_dev()` sends an event to a driver. The calls with a 64-bit start number
-or a microsecond time limit are not provided yet.
+`tk_evt_dev()` sends an event to a driver. `tk_rea_dev_du()`, `tk_wri_dev_du()`,
+`tk_srea_dev_d()`, `tk_swri_dev_d()` and `tk_wai_dev_u()` are the same calls with
+a 64-bit start number or a time limit in microseconds; the rule "64-bit start
+numbers and limits in microseconds" below says what differs.
 
 - **Descriptors.** The table has `CFN_MAX_OPNDEV` entries (16 unless the build
   sets it) and `dd` is the index plus 1. `E_LIMIT` means no entry is free, or no
@@ -1911,7 +1915,8 @@ or a microsecond time limit are not provided yet.
   (the request, the wait lists and the descriptor), just before the call
   returns, not inside the driver function.
 - **Requests.** The packet that the driver functions get is
-  `T_DEVREQ` with `devid`, `cmd`, `start`, `size` and `buf`; `exinf` of the
+  `T_DEVREQ` (`T_DEVREQ_D` for a driver with `TDA_DEV_D`) with `devid`, `cmd`,
+  `start`, `size` and `buf`; `exinf` of the
   packet is the driver's and starts at NULL. The packets of one descriptor are
   in the order they were started. The start numbers below 0 name
   attribute data. For every start number, reading needs `TD_READ` or
@@ -1953,6 +1958,22 @@ or a microsecond time limit are not provided yet.
   closes, starts, waits, suspends or sends is `E_CTX` in the task-independent
   portion, with dispatch or interrupts disabled and before the first task
   starts. A refused call changes nothing and calls no driver function.
+- **64-bit start numbers and limits in microseconds.** Every call of the
+  section goes through the same code, so the rules above hold for the five new
+  calls. A driver with `TDA_DEV_D` gets a `T_DEVREQ_D` (the same fields up to
+  `abort`, then `start_d`) in all its functions, from the calls with a W start
+  number as well (sign-extended). For a driver without `TDA_DEV_D` a `start_d`
+  that does not fit a W is `E_PAR`, checked after the descriptor is known to be
+  open and before the open mode (`E_OACV`); the driver is not called. The open
+  mode applies to all 64-bit start numbers. A limit below `TMO_FEVR` is
+  `E_PAR` with the parameters. A driver with `TDA_TMO_U` gets the limit as it
+  is (a limit in ms of the older calls is multiplied by 1000); a driver without
+  it gets a limit in us rounded up to whole ms, and `INT_MAX` ms for a longer
+  one, so a wait of more than 24 days ends early. `tk_srea_dev_d()` and
+  `tk_swri_dev_d()` wait without limit. The drivers' functions are called with
+  the function type that the attributes give (`T_DEVREQ` or `T_DEVREQ_D`, ms or
+  us), so a driver with both attributes has the 64-bit packet and the limit in
+  us.
 - **`tk_sus_dev()`.** `TD_DISSUS` adds 1 to the count of requests that forbid
   suspending (up to 65535, then `E_QOVR`), `TD_ENASUS` subtracts 1 (no change at
   0) and `TD_CHECK` only reads it; each returns the count. `TD_SUSPEND` is
@@ -2035,7 +2056,12 @@ function or for the closing task, a handler that ends the task, a task that
 ends in the open function, in the close function or in the abort wait of a
 close whose last driver call then returns, the order of `tk_sus_dev()` with the
 board's `off_pow()`, an exclusive open between tasks and the refusals in a
-handler.
+handler, and a driver with `TDA_DEV_D` and `TDA_TMO_U` (64-bit values across the
+calling convention, the abort of a task in its wait function). `test/host/test_devicelarge.c`
+checks the packet and the limit that each of the four kinds of driver gets, the
+64-bit start numbers and the `E_PAR` for one that a W cannot hold, the attribute
+range of the open mode, the wait for any request with 64-bit packets, and the
+`E_BUSY` of an update that changes `TDA_DEV_D` of an open device.
 
 ## Cyclic handlers
 

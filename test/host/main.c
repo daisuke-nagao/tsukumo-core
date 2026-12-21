@@ -36,6 +36,7 @@ void run_fastlock_tests(void);
 void run_kmalloc_tests(void);
 void run_device_tests(void);
 void run_deviceinfo_tests(void);
+void run_devicelarge_tests(void);
 void run_deviceio_tests(void);
 void run_mutex_tests(void);
 void run_memset_tests(void);
@@ -86,6 +87,7 @@ int main(void) {
   run_kmalloc_tests();
   run_device_tests();
   run_deviceinfo_tests();
+  run_devicelarge_tests();
   run_deviceio_tests();
   run_mutex_tests();
   run_memset_tests();

@@ -274,7 +274,7 @@ extern ER tk_ref_ssy(ID ssid, T_RSSY *pk_rssy);
 
 // The attributes of a driver (T_DDEV drvatr). The kernel defines no
 // implementation-specific attribute, so any other bit is E_RSATR. TDA_DEV_D
-// is E_NOSPT without TK_SUPPORT_LARGEDEV.
+// is E_NOSPT without TK_SUPPORT_LARGEDEV, which this kernel has.
 #define TDA_OPENREQ 0x0001 /* Call the open and close functions every time */
 #define TDA_TMO_U 0x0002   /* The driver's time limits are in microseconds */
 #define TDA_DEV_D 0x0004   /* 64-bit device */
@@ -389,6 +389,12 @@ extern ER tk_srea_dev(ID dd, W start, void *buf, SZ size, SZ *asize);
 extern ID tk_wri_dev(ID dd, W start, CONST void *buf, SZ size, TMO tmout);
 extern ER tk_swri_dev(ID dd, W start, CONST void *buf, SZ size, SZ *asize);
 extern ID tk_wai_dev(ID dd, ID reqid, SZ *asize, ER *ioer, TMO tmout);
+extern ID tk_rea_dev_du(ID dd, D start_d, void *buf, SZ size, TMO_U tmout_u);
+extern ER tk_srea_dev_d(ID dd, D start_d, void *buf, SZ size, SZ *asize);
+extern ID tk_wri_dev_du(ID dd, D start_d, CONST void *buf, SZ size,
+                        TMO_U tmout_u);
+extern ER tk_swri_dev_d(ID dd, D start_d, CONST void *buf, SZ size, SZ *asize);
+extern ID tk_wai_dev_u(ID dd, ID reqid, SZ *asize, ER *ioer, TMO_U tmout_u);
 extern INT tk_sus_dev(UINT mode);
 extern INT tk_evt_dev(ID devid, INT evttyp, void *evtinf);
 

@@ -338,7 +338,7 @@ static void test_restarting_a_task_does_not_inherit_its_old_driver_wait(void) {
   TEST_ASSERT_GREATER_THAN(0, reqid);
   REQCB *const r = &tkmc_reqcbs[reqid - 1];
   r->tskid = target;
-  r->opncb->waireqlst = &r->req;
+  r->opncb->waireqlst = r;
   r->opncb->nwaireq = 1;
   host_tcb(target)->qtskcnt = 1;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(target));

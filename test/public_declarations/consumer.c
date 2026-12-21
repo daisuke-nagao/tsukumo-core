@@ -308,6 +308,27 @@ _Static_assert(_Generic(&tk_wai_dev,
                    ID (*)(ID, ID, SZ *, ER *, TMO): 1,
                    default: 0),
                "tk_wai_dev() must return ID and take two mutable results");
+_Static_assert(TK_SUPPORT_LARGEDEV == TRUE, "large device profile changed");
+_Static_assert(_Generic(&tk_rea_dev_du,
+                   ID (*)(ID, D, void *, SZ, TMO_U): 1,
+                   default: 0),
+               "tk_rea_dev_du() must return ID and take a mutable buffer");
+_Static_assert(_Generic(&tk_wri_dev_du,
+                   ID (*)(ID, D, CONST void *, SZ, TMO_U): 1,
+                   default: 0),
+               "tk_wri_dev_du() must return ID and take a const buffer");
+_Static_assert(_Generic(&tk_srea_dev_d,
+                   ER (*)(ID, D, void *, SZ, SZ *): 1,
+                   default: 0),
+               "tk_srea_dev_d() must return ER and take a mutable buffer");
+_Static_assert(_Generic(&tk_swri_dev_d,
+                   ER (*)(ID, D, CONST void *, SZ, SZ *): 1,
+                   default: 0),
+               "tk_swri_dev_d() must return ER and take a const buffer");
+_Static_assert(_Generic(&tk_wai_dev_u,
+                   ID (*)(ID, ID, SZ *, ER *, TMO_U): 1,
+                   default: 0),
+               "tk_wai_dev_u() must return ID and take two mutable results");
 _Static_assert(_Generic(&tk_sus_dev, INT (*)(UINT): 1, default: 0),
                "tk_sus_dev() must return INT and take a UINT");
 _Static_assert(_Generic(&tk_evt_dev, INT (*)(ID, INT, void *): 1, default: 0),
