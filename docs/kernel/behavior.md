@@ -1802,9 +1802,9 @@ quasi-task part, while the subsystems are told, that an event function can
 register a device, that a caller with interrupts disabled does not take it, that
 a refused call (an unknown name, a bad parameter, a full table) leaves it free,
 and the `E_LIMIT` of a task that must wait and finds no semaphore, that a
-task which ends while a nested wait of its task exception handler is counted
-leaves no count, and that a task which ends in an event function leaves the lock free (both in `test_device.c`
-and in the `device` suite, where the waiting task goes on).
+task that waits for the lock is in the quasi-task part, and that a task which
+ends in an event function leaves the lock free (both in `test_device.c` and in
+the `device` suite, where the waiting task goes on).
 
 ## Device I/O
 
