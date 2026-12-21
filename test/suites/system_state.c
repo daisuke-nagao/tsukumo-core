@@ -133,7 +133,8 @@ static void poison_version(T_RVER *ver) {
 }
 
 static void
-tk_ref_ver_reports_specification_version_3_00_and_zero_elsewhere(void) {
+tk_ref_ver_reports_specification_version_3_00_reference_code_ids_and_zero_elsewhere(
+    void) {
   T_RVER ver;
   poison_version(&ver);
 
@@ -142,6 +143,8 @@ tk_ref_ver_reports_specification_version_3_00_and_zero_elsewhere(void) {
   // value. 6 is the number of the specification family (uT-Kernel), 3.00 the
   // version.
   TEST_ASSERT_EQUAL_HEX16(0x6300, ver.spver);
+  // This suite sets no TKM_VER_MAKER or TKM_VER_PRID, so the packet holds the
+  // defaults: the maker code and product ID of the TRON Forum reference code.
   TEST_ASSERT_EQUAL_HEX16(0, ver.maker);
   TEST_ASSERT_EQUAL_HEX16(0, ver.prid);
   TEST_ASSERT_EQUAL_HEX16(0, ver.prver);
@@ -600,7 +603,8 @@ tk_dis_dsp_and_tk_ena_dsp_refuse_alarm_handler_and_keep_dispatch_state(void) {
 static const test_case_t s_cases[] = {
     CASE(tk_get_tid_returns_id_of_calling_task),
     CASE(tk_get_tid_and_tk_ref_sys_in_alarm_handler_report_task_it_interrupts),
-    CASE(tk_ref_ver_reports_specification_version_3_00_and_zero_elsewhere),
+    CASE(
+        tk_ref_ver_reports_specification_version_3_00_reference_code_ids_and_zero_elsewhere),
     CASE(tk_ref_ver_refuses_alarm_handler_and_writes_nothing),
     CASE(tk_ref_sys_reports_dispatch_and_interrupt_state_of_task),
     CASE(tk_rot_rdq_of_running_priority_runs_next_task_before_it_returns),

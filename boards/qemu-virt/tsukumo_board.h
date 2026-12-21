@@ -31,6 +31,13 @@
 /* Highest PLIC priority. The priorities are 1 to this value. */
 #define TKM_BOARD_PLIC_MAX_PRIORITY 7
 
+/* The one block of RAM of the machine, as the machine has it (QEMU gives 128
+ * MiB to virt by default), not as the linker script uses it. SetCacheMode()
+ * with CM_CONT reads it as the extent of contiguous memory. The block must end
+ * below 4 GiB. */
+#define TKM_BOARD_RAM_BASE_ADDRESS 0x80000000
+#define TKM_BOARD_RAM_SIZE 0x8000000
+
 /* Frequency of mtime in Hz. A multiple of 100, because the kernel tick is
  * 10 ms. */
 #define TKM_BOARD_MTIME_FREQUENCY 10000000
