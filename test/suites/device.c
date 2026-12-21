@@ -242,6 +242,73 @@ the_lock_of_a_task_that_ends_in_an_event_function_is_released(void) {
   TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsc", NULL, NULL));
 }
 
+typedef struct {
+  const char *name;
+  volatile BOOL done;
+} named_registrant_t;
+
+static void named_registrant(void *arg) {
+  named_registrant_t *r = arg;
+  T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)r->name, &ddev, NULL));
+  r->done = TRUE;
+  test_checkpoint();
+}
+
+// A task that waited for the lock, woke up, ran and ended leaves nothing in the
+// count of waiters. A count that stayed one too low makes a later release
+// signal one waiter too few, and a task of a later contention sleeps for good
+// although the lock is free. A hang ends the case with a message: the waiter is
+// ended instead of being waited for.
+static void a_waiter_that_ran_and_ended_does_not_starve_a_later_waiter(void) {
+  static named_registrant_t first_owner = {"rsa", FALSE};
+  static named_registrant_t first_waiter = {"rsb", FALSE};
+  static named_registrant_t second_owner = {"rsc", FALSE};
+  static named_registrant_t second_waiter = {"rsd", FALSE};
+  first_owner.done = first_waiter.done = FALSE;
+  second_owner.done = second_waiter.done = FALSE;
+  s_log_count = 0;
+  s_gate = tk_cre_sem(
+      &(T_CSEM){.exinf = NULL, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_gate);
+  T_DSSY dssy = {
+      .ssyatr = 0, .ssypri = 1, .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, &dssy));
+
+  test_spawn(named_registrant, SECOND_PRIORITY, &first_owner);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count); // Its event waits for the gate
+  const ID waiter =
+      test_spawn(named_registrant, SECOND_PRIORITY, &first_waiter);
+  TEST_ASSERT_TRUE(
+      TEST_WAIT_UNTIL((test_task_state(waiter) & TTS_WAI) != 0, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_gate, 1));
+  test_join_expect(2); // The waiter woke up, registered and ended
+  TEST_ASSERT_TRUE(first_owner.done && first_waiter.done);
+
+  s_log_count = 0;
+  test_spawn(named_registrant, SECOND_PRIORITY, &second_owner);
+  TEST_ASSERT_EQUAL_UINT(1, s_log_count);
+  const ID later =
+      test_spawn(named_registrant, SECOND_PRIORITY, &second_waiter);
+  TEST_ASSERT_TRUE(
+      TEST_WAIT_UNTIL((test_task_state(later) & TTS_WAI) != 0, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_gate, 1));
+  const BOOL woke = TEST_WAIT_UNTIL(second_waiter.done, 1000);
+  if (!woke) {
+    tk_ter_tsk(later);
+    tk_del_tsk(later); // test_join() waits for it
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_def_ssy(SSYID, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(s_gate));
+  TEST_ASSERT_TRUE_MESSAGE(woke,
+                           "a waiter of a later contention stayed asleep");
+  test_join_expect(4); // Counts the first two as well
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsa", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsb", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsc", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"rsd", NULL, NULL));
+}
+
 static volatile BOOL s_raised;
 static volatile BOOL s_handler_ran;
 static volatile BOOL s_returned_from_def;
@@ -420,6 +487,7 @@ static const test_case_t s_cases[] = {
     CASE(a_registration_and_a_delete_call_the_event_function),
     CASE(the_events_arrive_in_the_order_of_the_changes),
     CASE(a_waiter_that_is_refused_does_not_stop_the_next_waiter),
+    CASE(a_waiter_that_ran_and_ended_does_not_starve_a_later_waiter),
     CASE(the_lock_of_a_task_that_ends_in_an_event_function_is_released),
     CASE(a_task_exception_raised_in_an_event_function_runs_after_the_call),
     CASE(the_initial_information_is_the_same_from_both_calls),
