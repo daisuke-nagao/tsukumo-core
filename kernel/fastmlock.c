@@ -11,8 +11,10 @@
 #include "timer.h"
 
 // The fast multi-lock: one lock for each bit of UINT, held in flg, and an event
-// flag that a task waits on while its bit is held. wai counts the tasks in
-// MLock*(), so that MUnlock() sets the event flag only if one may be waiting.
+// flag that a task waits on while its bit is held. wai counts the tasks that
+// wait in MLock*(), so that MUnlock() sets the event flag only if one may be
+// waiting; the kernel adds the task as the wait begins and takes it off as the
+// wait ends, however it ends, as the task may never run again.
 // When one may, MUnlock() keeps the bit held and sets the same bit of the event
 // flag: the bit of the event flag is a token that the first task to wait for
 // that number takes (TWF_BITCLR), and that task holds the number without
