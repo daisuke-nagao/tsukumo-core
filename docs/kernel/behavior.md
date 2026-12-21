@@ -304,9 +304,9 @@ then waiting and suspended. When a task with interrupts disabled calls
 `tk_sta_alm` with an `almtim` of 0, the alarm handler runs at once and may
 suspend that task, which then goes on running, suspended, until it enables
 interrupts, where the switch is made; the specification leaves calls made with
-interrupts disabled to the implementation. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
-`E_CTX` in a handler and change nothing, as the specification marks the
-task-independent portion × for them.
+interrupts disabled to the implementation. `tk_can_wup`, `tk_rsm_tsk` and
+`tk_frsm_tsk` return `E_CTX` in a handler and change nothing, as the
+specification marks the task-independent portion × for them.
 
 The calls check, in this order, the ID (`E_ID`), the context (`E_CTX`, for
 `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk`), whether the task exists
