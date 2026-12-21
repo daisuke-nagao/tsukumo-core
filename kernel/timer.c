@@ -727,6 +727,9 @@ static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms,
   }
   *tim_u = us - (SYSTIM_U)(epoch_ms * 1000);
   if (ofs != NULL) {
+    *ofs = last_tick ? 0
+                     : (UW)tkmc_divide((UD)counts * 1000000000u,
+                                       TKM_BOARD_MTIME_FREQUENCY, NULL);
     *ofs = last_tick ? 0 : counts_to_ns(counts);
   }
   return E_OK;
