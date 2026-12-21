@@ -25,14 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as its quasi-task part, `tk_cls_dev` aborts the tasks that are in the driver and waits until they have left, and a
   delete of a device that has an open descriptor is `E_BUSY`. A task exception does not end the requests of a task.
   A task that ends in `tk_opn_dev` or `tk_cls_dev` leaves no descriptor behind: the kernel frees it. `tk_sus_dev` makes
-  `TK_SUPPORT_LOWPOWER` true, which the specification ties to it. The calls with a 64-bit start number or a
-  microsecond time limit are not provided yet. See [device I/O](docs/kernel/behavior.md#device-io)
-  See [device I/O](docs/kernel/behavior.md#device-io)
+  `TK_SUPPORT_LOWPOWER` true, which the specification ties to it. See [device I/O](docs/kernel/behavior.md#device-io)
 - Add the device I/O calls with a 64-bit start number or a time limit in microseconds: `tk_rea_dev_du`, `tk_wri_dev_du`,
   `tk_srea_dev_d`, `tk_swri_dev_d` and `tk_wai_dev_u`, and declare `TK_SUPPORT_LARGEDEV` true, so `tk_def_dev` accepts
   `TDA_DEV_D` and the driver functions of such a device get `T_DEVREQ_D`. A driver without `TDA_DEV_D` gets a start
   number that fits a W (`E_PAR` otherwise), and one without `TDA_TMO_U` gets the limit in whole ms, rounded up. An
   update that adds or removes `TDA_DEV_D` while the device is open is `E_BUSY`. See
+  [device I/O](docs/kernel/behavior.md#device-io)
 - Add the task register calls `tk_get_reg` and `tk_set_reg`, the packets `T_REGS`, `T_EIT` and `T_CREGS`, and declare
   `TK_SUPPORT_REGOPS` true. They read and write the registers that a task that is not running has saved: the general
   registers, the pc and the sp. A dormant task, a pc with bit 0 set and a sp other than the task's are refused.
@@ -76,7 +75,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weak and execute `wfi`, so a board defines its own. `TK_SUPPORT_LOWPOWER` stays false until `tk_sus_dev`, which the
   specification ties to it, exists. The kernel links `tk_set_pow` only when the application calls it. See
   [power saving](docs/kernel/behavior.md#power-saving)
-  masked. Both functions are weak and execute `wfi`, so a board defines its own. The
 - Add `SetCacheMode` and `ControlCache`, and declare `TK_SUPPORT_CACHECTRL` and `TK_SUPPORT_SETCACHEMODE` true.
   The target has no cache: `ControlCache` does nothing and returns the size of the area, and `SetCacheMode` sets
   `CM_OFF` only (`CM_WB` and `CM_WT` return `E_NOSPT`, and `TK_SUPPORT_WBCACHE` and `TK_SUPPORT_WTCACHE` stay false).
