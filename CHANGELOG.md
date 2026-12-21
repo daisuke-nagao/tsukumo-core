@@ -465,7 +465,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requests that task had marked count as not aborted, so a `tk_cls_dev` (a later one, or one that is already
   waiting) or a `tk_ras_tex` calls the abort function again for a task that is still in the driver. A `tk_cls_dev` whose
   own task ends inside an abort function it called is not taken over: the calls not yet aborted get no abort, and the
-  descriptor is freed when the last call has left the driver. See [device I/O](docs/kernel/behavior.md#device-io)
+  descriptor is freed when the last call has left the driver or its task has ended. See
+  [device I/O](docs/kernel/behavior.md#device-io)
 
 ## [0.0.1] - 2026-11-11
 
