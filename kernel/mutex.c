@@ -70,7 +70,7 @@ PRI tkmc_mtx_priority(TCB *tcb) {
 
 // The holder of the TA_INHERIT mutex that the task waits for, or NULL.
 static TCB *inherited_holder(const TCB *tcb) {
-  if (tcb->tskstat != TTS_WAI || tcb->tskwait != TTW_MTX) {
+  if (!tkmc_is_waiting(tcb) || tcb->tskwait != TTW_MTX) {
     return NULL;
   }
   const MTXCB *mtxcb = tcb->winfo.mutex.mtxcb;
@@ -84,7 +84,7 @@ BOOL tkmc_mtx_allows_base_priority(TCB *tcb, PRI bpri) {
       return FALSE;
     }
   }
-  if (tcb->tskstat == TTS_WAI && tcb->tskwait == TTW_MTX) {
+  if (tkmc_is_waiting(tcb) && tcb->tskwait == TTW_MTX) {
     mtxcb = tcb->winfo.mutex.mtxcb;
     if (has_ceiling(mtxcb) && bpri < mtxcb->ceilpri) {
       return FALSE;
@@ -129,9 +129,9 @@ static void lock(MTXCB *mtxcb, TCB *tcb) {
 }
 
 // Takes the mutex from its holder, and gives it to the first waiter, if any,
-// which becomes ready. Interrupts must be disabled. The caller schedules. The
-// holder gets the priority of the mutexes it still holds, unless it is ending
-// (reprice FALSE).
+// whose wait ends (it is ready, or suspended if it is also suspended).
+// Interrupts must be disabled. The caller schedules. The holder gets the
+// priority of the mutexes it still holds, unless it is ending (reprice FALSE).
 static void unlock(MTXCB *mtxcb, BOOL reprice) {
   TCB *const holder = mtxcb->holder;
   tkmc_list_del(&mtxcb->held_link);

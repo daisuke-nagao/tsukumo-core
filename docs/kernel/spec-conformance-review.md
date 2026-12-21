@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 71 APIs that tsukumo-core implements with the official
+This review compares the 75 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 71 entries checked in [API support status](API_Support_Status.md)
+- The 75 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
@@ -54,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 71 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 75 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
@@ -129,14 +129,18 @@ and the [scheduling rules](https://tron-forum.github.io/mtk3_spec_jp/task_states
 | `tk_slp_tsk` | Checked | `kernel/timer.c`, `test/host/test_wait.c`, `task-timer`, `wait-context`. A queued wakeup request is used up instead of sleeping; polling, finite and endless waits; timeout and release causes; refusal where the call cannot wait. |
 | `tk_rel_wai` | Checked (Difference corrected 2026-11-10) | `kernel/task.c`, `test/host/test_wait.c`, `semaphore-wait-release`. State errors, unlinking from the timer and the object queue, `E_RLWAI`, queued wakeup requests kept, and ready-queue scheduling. An ISR can release the task it interrupted once that task is waiting ([history](spec-conformance-history.md#an-isr-could-not-release-the-task-it-interrupted)). |
 | `tk_wup_tsk` | Checked | `kernel/task.c`, `test/host/test_task.c`, `task-timer`, `wakeup-context`. Refuses the calling task itself, accepts a request from an ISR for the task it interrupted, releases only a `tk_slp_tsk` wait, and checks the queued-request limit (`TK_WAKEUP_MAXCNT`), overflow and scheduling. |
-| `tk_ref_tsk` | Checked / Defined choice | `kernel/task.c`, `test/host/test_task_ref.c`, `test/host/test_task_priority.c`, `task-priority`. The order of the `E_ID`, `E_PAR` and `E_NOEXS` checks with nothing written on a refusal, the state, the wait factor and the object of every kind of wait, the current and the base priority, the queued wakeup requests, `TSK_SELF` in each context, and a call from a handler. The fields of features that the kernel lacks (`suscnt`, `waitmask`, `texmask`, `tskevent`) are 0. |
+| `tk_can_wup` | Checked / Defined choice | `kernel/task.c`, `test/host/test_task.c`, `test/host/test_object_id.c`, `task-timer`. The order of the `E_ID`, `E_CTX`, `E_NOEXS` and `E_OBJ` checks, with nothing changed by a refusal; `TSK_SELF` in each context; the count that it returns and clears for a ready, running, waiting and suspended task; the room that this gives `tk_wup_tsk` again, and that the next `tk_slp_tsk` waits. A call from an ISR is a [defined choice](#defined-choices). |
+| `tk_sus_tsk` | Checked | `kernel/task.c`, `test/host/test_task_suspend.c`, `test/host/test_object_id.c`, `test/host/test_task_terminate.c`, `test/host/test_task_priority.c`, `test/host/test_mutex.c`, `task-suspend`. The order of the `E_ID`, `E_NOEXS`, `E_OBJ` and `E_QOVR` checks, with nothing changed by a refusal; `TSK_SELF` in each context; the calling task and a dormant task refused; the limit of 4095 requests; a ready task, and the running task that an ISR interrupted, stop and leave their ready queue; a task that waits keeps its wait, its queues and its time limit (WAITING-SUSPENDED), and when the wait ends, for any cause, it is suspended and not ready. The `E_CTX` that the specification gives for a handler that names the running task while dispatching is disabled cannot arise until `tk_dis_dsp` exists. |
+| `tk_rsm_tsk` | Checked / Defined choice | `kernel/task.c`, `test/host/test_task_suspend.c`, `test/host/test_object_id.c`, `task-suspend`. The order of the `E_ID`, `E_CTX`, `E_NOEXS` and `E_OBJ` checks, with nothing changed by a refusal; `TSK_SELF` in each context; one request undone at a time; the task goes to the end of the ready queue of its priority, and runs before the call returns when it outranks the caller; a task that waits and is suspended waits again, and a task that is not suspended is refused, as is the calling task, also when an alarm handler has suspended it while its interrupts are off. A call from an ISR is a [defined choice](#defined-choices). |
+| `tk_frsm_tsk` | Checked / Defined choice | As `tk_rsm_tsk`, with every request undone at once. |
+| `tk_ref_tsk` | Checked / Defined choice | `kernel/task.c`, `test/host/test_task_ref.c`, `test/host/test_task_priority.c`, `task-priority`. The order of the `E_ID`, `E_PAR` and `E_NOEXS` checks with nothing written on a refusal, the state, the wait factor and the object of every kind of wait, the current and the base priority, the queued wakeup requests, the requests of `tk_sus_tsk` in `suscnt`, `TSK_SELF` in each context, and a call from a handler. The fields of features that the kernel lacks (`waitmask`, `texmask`, `tskevent`) are 0. |
 | `tk_chg_pri` | Checked | `kernel/task.c`, `test/host/test_task_priority.c`, `test/host/test_mutex.c`, `task-priority`. The order of the `E_ID`, `E_PAR`, `E_CTX`, `E_NOEXS` and `E_ILUSE` checks, `TSK_SELF` and `TPRI_INI`, a change of a dormant task that the next start uses and that the end of the task undoes, the move to the end of the ready queue (with a peer, without one, and for the calling task), the order in the wait queues of the priority-ordered semaphores, event flags, mailboxes and message buffer sends and the sends that this lets through, and the effect on a task that a mutex lifts. |
 
 An additional PC queue check confirmed the order of equal-priority tasks
 after a start or a wakeup. The QEMU suites cover the restart frames and the
-values a task returns from a wait. Combinations with the SUSPENDED state
-depend on the suspension APIs, which are unimplemented (see
-[API support status](API_Support_Status.md)).
+values a task returns from a wait. Combinations with the SUSPENDED state are
+checked with the suspension calls, `tk_sus_tsk`, `tk_rsm_tsk` and
+`tk_frsm_tsk`, in the rows above.
 
 ### Synchronization and communication
 
@@ -326,6 +330,7 @@ the review found the kernel's choice permitted.
 | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm` | A call to `tk_cre_alm` or `tk_del_alm` from an ISR returns `E_CTX` after the argument and ID checks. The timer trap calls a due handler once, with interrupts disabled, after the waits that end at the same tick and after the cyclic handlers due at it. `tk_sta_alm` with an `almtim` of 0 calls the handler before it returns, on the stack of its caller, and leaves the alarm stopped. Every `almtim` up to `UINT_MAX` ms is accepted. `TA_ASM` handlers are called as functions that take `exinf`. A handler must not turn interrupts on. See [kernel behavior](behavior.md#alarm-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` makes the same choices for an `almtim` of 0 and the extra tick, and clears the started state before it calls a handler. It refuses an `almtim` of 2^31 ms or more, and enables the interrupts above the timer's level while a handler runs, which this kernel does not. |
 | `tk_ref_alm` | `lfttim` is counted to the due time from the next tick edge, because the handler is called at a tick, and is 0 once that edge is at or after it. A stopped handler reports 0, which the specification leaves undefined. A handler is stopped before its call, so one that refers to itself sees `TALM_STP`. See [kernel behavior](behavior.md#alarm-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` subtracts the same tick and returns 0 the same way, also for a stopped handler. |
 | `tk_del_tsk`, `tk_ter_tsk` | A call from an ISR returns `E_CTX` after the ID check, before the kernel looks at the task, and changes nothing; an ID out of range and `TSK_SELF` are `E_ID`. The specification marks the task-independent portion × for both calls. For `tk_ter_tsk` there is also a defect to avoid: the task that the handler interrupted could be the target, and the switch at the end of the handler would save the context of the ended task over a restart. See [kernel behavior](behavior.md#deleting-a-task-and-ending-another-task). | [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html), [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion); the reference implementation's `task_manage.c` makes no check of the context in either call, so a handler can delete a task and end one there. |
+| `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | A call from an ISR returns `E_CTX` after the ID check, before the kernel looks at the task, and changes nothing; an ID out of range and `TSK_SELF` are `E_ID`. The specification marks the task-independent portion × for all three, which makes their availability there implementation-dependent. See [kernel behavior](behavior.md#cancelling-wake-up-requests-and-suspending-tasks). | [Task-synchronization chapter](https://tron-forum.github.io/mtk3_spec_jp/task_dependent_synchronization_functions.html), [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion); the reference implementation's `task_sync.c` makes no check of the context in any of them, so a handler can call them there. |
 | `tk_del_flg`, `tk_ref_flg`, `tk_ref_sem`, `tk_ref_mbx` | A call from an ISR, with interrupts disabled or before the first task is allowed and behaves as in a task. The specification marks the task-independent portion × for all four, which makes their availability there implementation-dependent, and the kernel has no reason to refuse them (see [implementation-dependent calls from a handler](../developer/notes/isr-api-evaluation.md)). A refusal writes nothing into the packet. See [kernel behavior](behavior.md#deleting-and-referring-to-event-flags-semaphores-and-mailboxes). | [Synchronization and communication chapter](https://tron-forum.github.io/mtk3_spec_jp/synchronzation_and_communication_functions.html), [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion) |
 | Mutex calls | A call from an ISR returns `E_CTX` after the argument checks and changes nothing; `tk_loc_mtx` also returns it with interrupts disabled or before the first task, as the wait calls do. The specification marks all five calls as not allowed in the task-independent portion. | [Mutex section](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html), [error-code adaptation rules](https://tron-forum.github.io/mtk3_spec_jp/list_of_error_codes.html) |
 | Mutex priority order | When a mutex changes the priority of a task, the specification leaves the order among tasks of the new priority open. A running task keeps the first place of its level, and other tasks go to the end. Two tasks that wait for each other's mutex deadlock, and the kernel does not detect it. See [locking and unlocking mutexes](behavior.md#locking-and-unlocking-mutexes). | [Mutex section](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html) |
@@ -384,7 +389,7 @@ presets and test commands in more detail.
    `task-create`, `task-restart`, `task-timer`, `wakeup-context`, `semaphore`,
    `event-flag`, `mailbox`, `message-buffer`, `interrupt`, `task-context`,
    `wait-context`, `system-time`, `task-priority`, `task-terminate`,
-   `mbf-cost`, `mutex` and `mutex-cost`.
+   `task-suspend`, `mbf-cost`, `mutex` and `mutex-cost`.
    Pass `ctest -R` a regular expression that matches their CTest names
    (`qemu-<name>`). With the default instruction-count clock, each suite but
    `mbf-cost` and `mutex-cost`, which count instructions, also has a

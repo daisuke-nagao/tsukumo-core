@@ -34,21 +34,17 @@ static ID create_dormant_or_error(void) {
                               .bufptr = stack});
 }
 
-static T_RTSK refer(ID tskid) {
-  T_RTSK state;
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(tskid, &state));
-  return state;
-}
-
 // What a task that has ended looks like: dormant, at the priority of
-// tk_cre_tsk(), waiting for nothing. where names the case in a failure.
+// tk_cre_tsk(), waiting for nothing and with no forced-wait request. where
+// names the case in a failure.
 static void assert_dormant(ID tskid, PRI itskpri, const char *where) {
-  const T_RTSK state = refer(tskid);
+  const T_RTSK state = host_refer(tskid);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_DMT, state.tskstat, where);
   TEST_ASSERT_EQUAL_INT_MESSAGE(itskpri, state.tskpri, where);
   TEST_ASSERT_EQUAL_INT_MESSAGE(itskpri, state.tskbpri, where);
   TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, state.tskwait, where);
   TEST_ASSERT_EQUAL_INT_MESSAGE(0, state.wid, where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, state.suscnt, where);
 }
 
 // The entry of a deleted task goes back to the table: a table that was full has
@@ -88,47 +84,6 @@ static void test_tk_del_tsk_keeps_interrupts_off_in_task_di(void) {
   host_check_kernel_state();
 }
 
-typedef enum { CALLER_TASK, CALLER_ISR, CALLER_NONE } caller_t;
-typedef enum { LITERAL, RUNNING, READY, WAITING, DORMANT, MISSING } target_t;
-
-typedef struct {
-  ID running, ready, waiting, dormant, missing;
-} scene_t;
-
-// One task in each state, the running one being the caller: the caller of
-// CALLER_ISR is the task that the ISR interrupted. CALLER_NONE has no task yet,
-// so no task is running or waiting.
-static scene_t build_scene(caller_t caller) {
-  scene_t scene = {0};
-  scene.dormant = host_create_dormant_task(LEVEL_C, NULL);
-  scene.ready = host_make_task(LEVEL_C);
-  scene.missing = CFN_MAX_TSKID;
-  if (caller != CALLER_NONE) {
-    scene.waiting = host_sleep_for(5);
-    scene.running = host_make_task(LEVEL_B);
-    host_set_current(scene.running);
-  }
-  return scene;
-}
-
-static ID target_id(const scene_t *scene, target_t target, ID literal) {
-  switch (target) {
-  case RUNNING:
-    return scene->running;
-  case READY:
-    return scene->ready;
-  case WAITING:
-    return scene->waiting;
-  case DORMANT:
-    return scene->dormant;
-  case MISSING:
-    return scene->missing;
-  case LITERAL:
-    break;
-  }
-  return literal;
-}
-
 // A call that is no refusal for the target in the row: the table does not check
 // it, and the tests of the success cases do.
 enum { SUCCEEDS = E_OK };
@@ -147,50 +102,94 @@ static void test_task_end_calls_refuse_bad_calls_and_change_nothing(void) {
   };
   static const struct {
     const char *name;
-    caller_t caller;
-    target_t target;
-    ID literal;     // Used by LITERAL
+    host_caller_t caller;
+    host_target_t target;
+    ID literal;     // Used by HOST_TARGET_LITERAL
     ER expected[2]; // For tk_del_tsk and tk_ter_tsk
   } rows[] = {
-      {"a negative ID", CALLER_TASK, LITERAL, -1, {E_ID, E_ID}},
-      {"the smallest ID", CALLER_TASK, LITERAL, INT_MIN, {E_ID, E_ID}},
+      {"a negative ID",
+       HOST_CALLER_TASK,
+       HOST_TARGET_LITERAL,
+       -1,
+       {E_ID, E_ID}},
+      {"the smallest ID",
+       HOST_CALLER_TASK,
+       HOST_TARGET_LITERAL,
+       INT_MIN,
+       {E_ID, E_ID}},
       {"an ID past the table",
-       CALLER_TASK,
-       LITERAL,
+       HOST_CALLER_TASK,
+       HOST_TARGET_LITERAL,
        CFN_MAX_TSKID + 1,
        {E_ID, E_ID}},
-      {"TSK_SELF from a task", CALLER_TASK, LITERAL, TSK_SELF, {E_OBJ, E_OBJ}},
-      {"the ID of the calling task", CALLER_TASK, RUNNING, 0, {E_OBJ, E_OBJ}},
+      {"TSK_SELF from a task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_LITERAL,
+       TSK_SELF,
+       {E_OBJ, E_OBJ}},
+      {"the ID of the calling task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_RUNNING,
+       0,
+       {E_OBJ, E_OBJ}},
       {"a task that does not exist",
-       CALLER_TASK,
-       MISSING,
+       HOST_CALLER_TASK,
+       HOST_TARGET_MISSING,
        0,
        {E_NOEXS, E_NOEXS}},
-      {"a dormant task", CALLER_TASK, DORMANT, 0, {SUCCEEDS, E_OBJ}},
-      {"a ready task", CALLER_TASK, READY, 0, {E_OBJ, SUCCEEDS}},
-      {"a waiting task", CALLER_TASK, WAITING, 0, {E_OBJ, SUCCEEDS}},
-      {"TSK_SELF from an ISR", CALLER_ISR, LITERAL, TSK_SELF, {E_ID, E_ID}},
+      {"a dormant task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_DORMANT,
+       0,
+       {SUCCEEDS, E_OBJ}},
+      {"a ready task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_READY,
+       0,
+       {E_OBJ, SUCCEEDS}},
+      {"a waiting task",
+       HOST_CALLER_TASK,
+       HOST_TARGET_WAITING,
+       0,
+       {E_OBJ, SUCCEEDS}},
+      {"TSK_SELF from an ISR",
+       HOST_CALLER_ISR,
+       HOST_TARGET_LITERAL,
+       TSK_SELF,
+       {E_ID, E_ID}},
       {"an ID past the table from an ISR",
-       CALLER_ISR,
-       LITERAL,
+       HOST_CALLER_ISR,
+       HOST_TARGET_LITERAL,
        CFN_MAX_TSKID + 1,
        {E_ID, E_ID}},
-      {"a dormant task from an ISR", CALLER_ISR, DORMANT, 0, {E_CTX, E_CTX}},
-      {"a ready task from an ISR", CALLER_ISR, READY, 0, {E_CTX, E_CTX}},
-      {"a waiting task from an ISR", CALLER_ISR, WAITING, 0, {E_CTX, E_CTX}},
+      {"a dormant task from an ISR",
+       HOST_CALLER_ISR,
+       HOST_TARGET_DORMANT,
+       0,
+       {E_CTX, E_CTX}},
+      {"a ready task from an ISR",
+       HOST_CALLER_ISR,
+       HOST_TARGET_READY,
+       0,
+       {E_CTX, E_CTX}},
+      {"a waiting task from an ISR",
+       HOST_CALLER_ISR,
+       HOST_TARGET_WAITING,
+       0,
+       {E_CTX, E_CTX}},
       {"a task that does not exist from an ISR",
-       CALLER_ISR,
-       MISSING,
+       HOST_CALLER_ISR,
+       HOST_TARGET_MISSING,
        0,
        {E_CTX, E_CTX}},
       {"the interrupted task from an ISR",
-       CALLER_ISR,
-       RUNNING,
+       HOST_CALLER_ISR,
+       HOST_TARGET_RUNNING,
        0,
        {E_CTX, E_CTX}},
       {"TSK_SELF before the first task",
-       CALLER_NONE,
-       LITERAL,
+       HOST_CALLER_NONE,
+       HOST_TARGET_LITERAL,
        TSK_SELF,
        {E_ID, E_ID}},
   };
@@ -206,13 +205,13 @@ static void test_task_end_calls_refuse_bad_calls_and_change_nothing(void) {
              rows[row].name, interrupts_off ? "off" : "on");
 
     host_reset();
-    const scene_t scene = build_scene(rows[row].caller);
-    const ID id = target_id(&scene, rows[row].target, rows[row].literal);
+    const host_scene_t scene = host_build_scene(rows[row].caller);
+    const ID id = host_target_id(&scene, rows[row].target, rows[row].literal);
     host_snapshot_t before;
     host_take_snapshot(&before);
 
     host_context_t context =
-        host_enter(rows[row].caller == CALLER_ISR, interrupts_off);
+        host_enter(rows[row].caller == HOST_CALLER_ISR, interrupts_off);
     const ER result = calls[call].call(id);
     const BOOL left_off = !host_interrupts_enabled();
     host_leave(context);
@@ -242,9 +241,32 @@ static void test_tk_ter_tsk_makes_ready_task_dormant_and_startable(void) {
   host_check_kernel_state();
 
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(target, 0));
-  const T_RTSK restarted = refer(target);
+  const T_RTSK restarted = host_refer(target);
   TEST_ASSERT_EQUAL_UINT(TTS_RDY, restarted.tskstat);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, restarted.tskpri);
+  host_check_kernel_state();
+}
+
+// A suspended task that ends is no longer suspended, however many requests were
+// nested: it is dormant, and when it starts again it is an ordinary ready task.
+static void
+test_tk_ter_tsk_ends_suspended_task_with_all_its_forced_wait_requests(void) {
+  const ID caller = host_make_task(LEVEL_A);
+  const ID target = host_make_task(LEVEL_C);
+  host_set_current(caller);
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(target));
+  }
+  TEST_ASSERT_EQUAL_INT(3, host_refer(target).suscnt);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(target));
+  assert_dormant(target, LEVEL_C, "a suspended task that ended");
+  host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(target, 0));
+  const T_RTSK restarted = host_refer(target);
+  TEST_ASSERT_EQUAL_UINT(TTS_RDY, restarted.tskstat);
+  TEST_ASSERT_EQUAL_INT(0, restarted.suscnt);
   host_check_kernel_state();
 }
 
@@ -378,7 +400,7 @@ static void test_tk_ter_tsk_unlocks_every_mutex_task_holds(void) {
   const ID fifo_waiter = wait_as(LEVEL_B, fifo);
   const ID inherit_waiter = wait_as(LEVEL_B, inherit);
   host_set_current(host_make_task(LEVEL_A));
-  TEST_ASSERT_EQUAL_INT(LEVEL_B, refer(target).tskpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_B, host_refer(target).tskpri);
   host_tcb(fifo_waiter)->wupcause = E_SYS;
   host_tcb(inherit_waiter)->wupcause = E_SYS;
 
@@ -540,9 +562,10 @@ static void wait_for_the_mutex(const wait_objects_t *objects, TMO tmout) {
   HOST_EXPECT_WAIT(tk_loc_mtx(objects->mtxid, tmout));
 }
 
-// Whatever the task waits for, it leaves the wait for good: dormant at the
-// priority of tk_cre_tsk(), on no queue of the object and not on the timer
-// queue, so that the time limit passing does not make it ready.
+// Whatever the task waits for, and whether or not it is also suspended, it
+// leaves the wait for good: dormant at the priority of tk_cre_tsk(), on no
+// queue of the object and not on the timer queue, so that the time limit
+// passing does not make it ready.
 static void test_tk_ter_tsk_ends_every_kind_of_wait(void) {
   static const struct {
     const char *name;
@@ -565,27 +588,36 @@ static void test_tk_ter_tsk_ends_every_kind_of_wait(void) {
       if (limits[j] == TMO_FEVR && kinds[i].needs_limit) {
         continue;
       }
-      char where[64];
-      snprintf(where, sizeof(where), "%s, %s", kinds[i].name,
-               limits[j] == TMO_FEVR ? "no time limit" : "a time limit");
+      for (UINT k = 0; k < 2; ++k) {
+        const BOOL suspended = k == 1;
+        char where[80];
+        snprintf(where, sizeof(where), "%s, %s, %s", kinds[i].name,
+                 limits[j] == TMO_FEVR ? "no time limit" : "a time limit",
+                 suspended ? "suspended" : "not suspended");
 
-      host_reset();
-      const wait_objects_t objects = make_wait_objects();
-      const ID waiter = host_make_task(LEVEL_B);
-      const ID caller = host_make_task(LEVEL_A);
-      host_set_current(waiter);
-      kinds[i].wait(&objects, limits[j]);
-      host_set_current(caller);
-      TEST_ASSERT_EQUAL_UINT32_MESSAGE(kinds[i].tskwait, refer(waiter).tskwait,
-                                       where);
+        host_reset();
+        const wait_objects_t objects = make_wait_objects();
+        const ID waiter = host_make_task(LEVEL_B);
+        const ID caller = host_make_task(LEVEL_A);
+        host_set_current(waiter);
+        kinds[i].wait(&objects, limits[j]);
+        host_set_current(caller);
+        if (suspended) {
+          TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_sus_tsk(waiter), where);
+        }
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(suspended ? TTS_WAS : TTS_WAI,
+                                       host_refer(waiter).tskstat, where);
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(kinds[i].tskwait,
+                                         host_refer(waiter).tskwait, where);
 
-      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ter_tsk(waiter), where);
-      assert_dormant(waiter, LEVEL_B, where);
-      host_check_kernel_state();
+        TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ter_tsk(waiter), where);
+        assert_dormant(waiter, LEVEL_B, where);
+        host_check_kernel_state();
 
-      host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
-      assert_dormant(waiter, LEVEL_B, where);
-      host_check_kernel_state();
+        host_tick(tkmc_ms_to_ticks(HOST_WAIT_MS));
+        assert_dormant(waiter, LEVEL_B, where);
+        host_check_kernel_state();
+      }
     }
   }
 }
@@ -669,11 +701,11 @@ static void test_tk_ter_tsk_takes_back_priority_that_mutex_waiter_lent(void) {
   const ID holder = lock_as(LEVEL_C, mtxid);
   const ID waiter = wait_as(LEVEL_A, mtxid);
   host_set_current(host_make_task(LEVEL_B));
-  TEST_ASSERT_EQUAL_INT(LEVEL_A, refer(holder).tskpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, host_refer(holder).tskpri);
 
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(waiter));
   assert_dormant(waiter, LEVEL_A, "the waiter that lent its priority");
-  const T_RTSK state = refer(holder);
+  const T_RTSK state = host_refer(holder);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskpri);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskbpri);
   TEST_ASSERT_EQUAL_INT(holder, refer_mutex(mtxid).htsk);
@@ -693,12 +725,12 @@ static void test_tk_ter_tsk_breaks_deadlock_of_two_mutexes(void) {
   wait_with(other, first);
   host_set_current(host_make_task(LEVEL_B));
   TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(other)->tskstat);
-  TEST_ASSERT_EQUAL_INT(LEVEL_A, refer(other).tskpri);
+  TEST_ASSERT_EQUAL_INT(LEVEL_A, host_refer(other).tskpri);
   host_tcb(other)->wupcause = E_SYS;
 
   TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(stuck));
   assert_dormant(stuck, LEVEL_A, "the task that ended");
-  const T_RTSK state = refer(other);
+  const T_RTSK state = host_refer(other);
   TEST_ASSERT_EQUAL_UINT(TTS_RDY, state.tskstat);
   TEST_ASSERT_EQUAL_INT(LEVEL_C, state.tskpri);
   TEST_ASSERT_EQUAL(E_OK, host_tcb(other)->wupcause);
@@ -715,6 +747,8 @@ void run_task_terminate_tests(void) {
   RUN_TEST(test_tk_del_tsk_keeps_interrupts_off_in_task_di);
   RUN_TEST(test_task_end_calls_refuse_bad_calls_and_change_nothing);
   RUN_TEST(test_tk_ter_tsk_makes_ready_task_dormant_and_startable);
+  RUN_TEST(
+      test_tk_ter_tsk_ends_suspended_task_with_all_its_forced_wait_requests);
   RUN_TEST(test_tk_ter_tsk_leaves_task_that_tk_del_tsk_deletes);
   RUN_TEST(test_tk_ter_tsk_picks_next_task_again_when_it_ends_chosen_one);
   RUN_TEST(

@@ -277,12 +277,15 @@ implements and applies the policy in the table to the others:
 | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx` | Return `E_CTX` after validating the creation packet, the ID, or the ID and the state packet, and change nothing. Task-context calls with interrupts disabled are allowed. |
 | `tk_chg_pri` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`, as its text says; a priority out of range is `E_PAR`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
 | `tk_del_tsk`, `tk_ter_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. The task that the handler interrupted could be the target of `tk_ter_tsk` (see [behavior.md](behavior.md#deleting-a-task-and-ending-another-task)). |
+| `tk_sus_tsk` | Required callable API; allowed by this kernel. A handler may suspend the task it interrupted: the task stops, and the switch at the end of the handler goes to the next ready task (see [behavior.md](behavior.md#cancelling-wake-up-requests-and-suspending-tasks)). |
+| `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
 | `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
 | `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm` | Required callable APIs; allowed by this kernel. |
 
 Every rule in this table is verified for calls from a single-level handler,
-except those of `tk_ref_tsk`, `tk_chg_pri` and the five mutex calls, and the
-`E_ID` of `tk_del_tsk` and `tk_ter_tsk`, which only the PC tests check. Apart
+except those of `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup` and the five mutex
+calls, and the `E_ID` of `tk_del_tsk`, `tk_ter_tsk`, `tk_rsm_tsk` and
+`tk_frsm_tsk`, which only the PC tests check. Apart
 from them, the calls of the first, second and fourth
 rows, and the waits of the third row, are also verified from the inner handler
 of a nest of two levels, a
@@ -296,10 +299,12 @@ For `tk_cre_mbf`, `tk_del_mbf` and `tk_ref_mbf` that check uses valid
 arguments; the PC tests check that the packets and IDs are validated before
 `E_CTX`.
 `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`,
-`tk_get_otm`, `tk_ext_tsk`, `tk_exd_tsk`, `tk_del_tsk`, `tk_ter_tsk` and the
-cyclic and alarm handler calls are verified only from a single-level handler:
-the cyclic handler calls from a cyclic handler, and the alarm handler calls,
-`tk_del_tsk` and `tk_ter_tsk` from an alarm handler, which the timer trap runs.
+`tk_get_otm`, `tk_ext_tsk`, `tk_exd_tsk`, `tk_del_tsk`, `tk_ter_tsk`,
+`tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` and the cyclic and alarm handler calls
+are verified only from a single-level handler: the cyclic handler calls from a
+cyclic handler, and the alarm handler calls, `tk_del_tsk`, `tk_ter_tsk`,
+`tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk` from an alarm handler, which the
+timer trap runs.
 Calls from a handler nested more deeply, or from a `TA_ASM`
 handler, also need separate validation.
 This kernel has no quasi-task portion,

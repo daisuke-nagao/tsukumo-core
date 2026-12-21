@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Tests of task sleeping, waking, releasing a wait and delaying (tk_slp_tsk,
-// tk_wup_tsk, tk_rel_wai, tk_dly_tsk).
+// Tests of task sleeping, waking, cancelling wake-up requests, releasing a wait
+// and delaying (tk_slp_tsk, tk_wup_tsk, tk_can_wup, tk_rel_wai, tk_dly_tsk).
 //
 // Most cases below spawn a child at priority 2 while the case itself runs at
 // priority 4. The child therefore runs first and is already blocked in its
@@ -252,6 +252,56 @@ static void task_calls_refuse_tsk_self_from_task_with_e_obj(void) {
   }
 }
 
+// The child runs below the case, so it polls only after the case has queued
+// three requests and cancelled them: none is left for it.
+static void polling_child(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_slp_tsk(TMO_POL));
+  test_checkpoint();
+}
+
+static void tk_can_wup_returns_queued_requests_and_cancels_them(void) {
+  ID child = test_spawn(polling_child, LATE_CHILD_PRIORITY, 0);
+  ER first = tk_wup_tsk(child);
+  ER second = tk_wup_tsk(child);
+  ER third = tk_wup_tsk(child);
+  INT cancelled = tk_can_wup(child);
+  INT again = tk_can_wup(child);
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, first);
+  TEST_ASSERT_EQUAL(E_OK, second);
+  TEST_ASSERT_EQUAL(E_OK, third);
+  TEST_ASSERT_EQUAL(3, cancelled);
+  TEST_ASSERT_EQUAL(0, again);
+}
+
+// The child, which preempts the case, queues three requests for the case, whose
+// ID it gets as its argument, and ends.
+static void waker_of_case(void *arg) {
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk((ID)(UINT)arg));
+  }
+  test_checkpoint();
+}
+
+// TSK_SELF names the calling task, the case here, whose requests come from
+// another task: the call returns them and cancels them, and the poll that
+// follows finds none.
+static void tk_can_wup_with_tsk_self_cancels_requests_of_calling_task(void) {
+  UINT intsts;
+  DI(intsts);
+  ID self = current->tskid;
+  EI(intsts);
+  test_spawn(waker_of_case, CHILD_PRIORITY, (void *)(UINT)self);
+  INT cancelled = tk_can_wup(TSK_SELF);
+  INT again = tk_can_wup(TSK_SELF);
+  ER poll = tk_slp_tsk(TMO_POL);
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(3, cancelled);
+  TEST_ASSERT_EQUAL(0, again);
+  TEST_ASSERT_EQUAL(E_TMOUT, poll);
+}
+
 // A timer interrupt held back for ten periods still counts all ten: the child's
 // 100 ms sleep (11 ticks) ends about 105 ms after it began, not 195 ms as when
 // each interrupt counted one tick. Unlike the other cases this one has an upper
@@ -294,6 +344,8 @@ static const test_case_t s_cases[] = {
     CASE(tk_rel_wai_keeps_queued_wakeup),
     CASE(tk_wup_tsk_refuses_task_waking_itself),
     CASE(task_calls_refuse_tsk_self_from_task_with_e_obj),
+    CASE(tk_can_wup_returns_queued_requests_and_cancels_them),
+    CASE(tk_can_wup_with_tsk_self_cancels_requests_of_calling_task),
     CASE(timer_held_back_interrupt_counts_every_period),
 };
 

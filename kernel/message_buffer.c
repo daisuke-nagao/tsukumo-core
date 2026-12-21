@@ -243,7 +243,7 @@ static BOOL may_send_at_once(CONST MBFCB *mbfcb, INT msgsz) {
  * @brief Send a message to a message buffer.
  *
  * When a task waits to receive, copies the message straight into the buffer
- * of the first one, whatever the size of the ring, and makes it ready.
+ * of the first one, whatever the size of the ring, and ends its wait.
  * Otherwise copies msgsz bytes from msg into the ring, after its size, when
  * they fit and no task waits to send before this one (under TA_TPRI, none of
  * the same or a higher priority). Otherwise the task waits to send, in the

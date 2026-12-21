@@ -7,13 +7,14 @@
 // Every call in the table below that takes the ID of a task or object refuses
 // an ID outside 1 to the maximum of its kind with E_ID, before it forms the
 // address of an entry in the kernel's table, and changes nothing. One
-// exception: from a task, the task calls in the table refuse 0, TSK_SELF, with
-// E_OBJ, as a request on the calling task (tk_ref_tsk and tk_chg_pri accept it;
-// their ID checks are in test_task_ref.c and test_task_priority.c). The
-// IDs at both ends of the range get past the check: with no object there they
-// are E_NOEXS. That also catches a check against the maximum of another kind,
-// except between semaphores and event flags, and between mailboxes and message
-// buffers, whose maxima are the same.
+// exception: from a task, 0, TSK_SELF, names the calling task. The task calls
+// in the table refuse it with E_OBJ, as a request on the calling task, except
+// tk_can_wup, which takes it. (tk_ref_tsk and tk_chg_pri accept it too; their
+// ID checks are in test_task_ref.c and test_task_priority.c, and those of
+// tk_can_wup for 0 in test_task.c.) The IDs at both ends of the range get past
+// the check: with no object there they are E_NOEXS. That also catches a check
+// against the maximum of another kind, except between semaphores and event
+// flags, and between mailboxes and message buffers, whose maxima are the same.
 //
 // The other arguments are valid, so the ID is the only reason for a refusal,
 // and a wait call polls, so it cannot block.
@@ -39,6 +40,10 @@ static ER call_rel_wai(ID id) { return tk_rel_wai(id); }
 static ER call_wup_tsk(ID id) { return tk_wup_tsk(id); }
 static ER call_del_tsk(ID id) { return tk_del_tsk(id); }
 static ER call_ter_tsk(ID id) { return tk_ter_tsk(id); }
+static ER call_can_wup(ID id) { return tk_can_wup(id); }
+static ER call_sus_tsk(ID id) { return tk_sus_tsk(id); }
+static ER call_rsm_tsk(ID id) { return tk_rsm_tsk(id); }
+static ER call_frsm_tsk(ID id) { return tk_frsm_tsk(id); }
 static ER call_wai_sem(ID id) { return tk_wai_sem(id, 1, TMO_POL); }
 static ER call_sig_sem(ID id) { return tk_sig_sem(id, 1); }
 static ER call_del_sem(ID id) { return tk_del_sem(id); }
@@ -82,6 +87,8 @@ typedef struct {
   BOOL from_a_task;
   // A future API that takes a task ID needs this mark.
   BOOL takes_task_id;
+  // A task call that takes TSK_SELF from a task as the calling task.
+  BOOL accepts_tsk_self;
 } api_t;
 
 static const api_t s_apis[] = {
@@ -90,6 +97,11 @@ static const api_t s_apis[] = {
     {"tk_wup_tsk", call_wup_tsk, CFN_MAX_TSKID, FALSE, TRUE},
     {"tk_del_tsk", call_del_tsk, CFN_MAX_TSKID, FALSE, TRUE},
     {"tk_ter_tsk", call_ter_tsk, CFN_MAX_TSKID, FALSE, TRUE},
+    {"tk_can_wup", call_can_wup, CFN_MAX_TSKID, FALSE, TRUE,
+     .accepts_tsk_self = TRUE},
+    {"tk_sus_tsk", call_sus_tsk, CFN_MAX_TSKID, FALSE, TRUE},
+    {"tk_rsm_tsk", call_rsm_tsk, CFN_MAX_TSKID, FALSE, TRUE},
+    {"tk_frsm_tsk", call_frsm_tsk, CFN_MAX_TSKID, FALSE, TRUE},
     {"tk_wai_sem", call_wai_sem, CFN_MAX_SEMID, TRUE, FALSE},
     {"tk_sig_sem", call_sig_sem, CFN_MAX_SEMID, FALSE, FALSE},
     {"tk_del_sem", call_del_sem, CFN_MAX_SEMID, FALSE, FALSE},
@@ -181,11 +193,11 @@ static void test_object_id_at_both_ends_of_range_passes_id_check(void) {
   }
 }
 
-// None of the task calls in the table accepts TSK_SELF. From a task, with
-// interrupts on or off, 0 names the calling task, which none of them may act
-// on: E_OBJ, as the reference implementation returns. An ISR and the code
-// before the first task have no task of their own, so there 0 is an invalid ID:
-// E_ID.
+// None of the task calls in the table but tk_can_wup accepts TSK_SELF. From a
+// task, with interrupts on or off, 0 names the calling task, which none of them
+// may act on: E_OBJ, as the reference implementation returns. An ISR and the
+// code before the first task have no task of their own, so there 0 is an
+// invalid ID: E_ID.
 static void
 test_object_id_tsk_self_is_e_obj_from_task_and_e_id_from_isr_or_before_first_task(
     void) {
@@ -200,7 +212,7 @@ test_object_id_tsk_self_is_e_obj_from_task_and_e_id_from_isr_or_before_first_tas
       {{" before the first task", FALSE, FALSE, FALSE}, E_ID},
   };
   for (UINT i = 0; i < HOST_COUNT(s_apis); ++i) {
-    if (!s_apis[i].takes_task_id) {
+    if (!s_apis[i].takes_task_id || s_apis[i].accepts_tsk_self) {
       continue;
     }
     for (UINT j = 0; j < HOST_COUNT(rows); ++j) {

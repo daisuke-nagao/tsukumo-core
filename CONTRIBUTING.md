@@ -104,7 +104,8 @@ When you add an API that accepts `TSK_SELF`, the alias for the calling task:
 - Check separately that a current task exists and that the API is allowed in
   the calling context.
 
-`tk_sta_tsk`, `tk_wup_tsk` and `tk_rel_wai` do not accept `TSK_SELF`. They
+`tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`,
+`tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk` do not accept `TSK_SELF`. They
 refuse 0 from a task with `E_OBJ`, as a request on the calling task, and with
 `E_ID` from an ISR or before the first task, as the reference implementation
 does.

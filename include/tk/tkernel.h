@@ -63,10 +63,10 @@ extern "C" {
 #define TA_MPRI 0x00000002  /* Manage messages in order of priority */
 
 /*
- * TSK_SELF is 0. Only tk_ref_tsk and tk_chg_pri accept it. tk_sta_tsk,
- * tk_wup_tsk, tk_rel_wai, tk_del_tsk and tk_ter_tsk refuse 0 from a task with
- * E_OBJ, as a request on the calling task, and with E_ID from an ISR or before
- * the first task;
+ * TSK_SELF is 0. Only tk_ref_tsk, tk_chg_pri and tk_can_wup accept it.
+ * tk_sta_tsk, tk_wup_tsk, tk_rel_wai, tk_del_tsk, tk_ter_tsk, tk_sus_tsk,
+ * tk_rsm_tsk and tk_frsm_tsk refuse 0 from a task with E_OBJ, as a request on
+ * the calling task, and with E_ID from an ISR or before the first task;
  * everywhere else 0 is an invalid ID (E_ID). See
  * docs/kernel/API_Support_Status.md.
  */
@@ -141,9 +141,13 @@ extern ER tk_dly_tsk(RELTIM dlytm);
 extern ER tk_slp_tsk(TMO tmout);
 extern ER tk_rel_wai(ID tskid);
 extern ER tk_wup_tsk(ID tskid);
+extern INT tk_can_wup(ID tskid);
+extern ER tk_sus_tsk(ID tskid);
+extern ER tk_rsm_tsk(ID tskid);
+extern ER tk_frsm_tsk(ID tskid);
 
-// What tk_ref_tsk returns. The kernel has no forced wait, wait disabling, task
-// exception or task event, so suscnt, waitmask, texmask and tskevent are 0.
+// What tk_ref_tsk returns. The kernel has no wait disabling, task exception or
+// task event, so waitmask, texmask and tskevent are 0.
 typedef struct T_RTSK {
   void *exinf;   /* Extended information */
   PRI tskpri;    /* Current priority */

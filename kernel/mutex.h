@@ -59,9 +59,9 @@ extern void tkmc_mtx_wait_left(MTXCB *mtxcb);
 // disabled.
 extern BOOL tkmc_mtx_allows_base_priority(struct TCB *tcb, PRI bpri);
 
-// Unlocks every mutex the task holds, each going to its first waiter (which
-// becomes ready). Called when a task ends. Interrupts must be disabled. The
-// caller schedules.
+// Unlocks every mutex the task holds, each going to its first waiter (whose
+// wait ends). Called when a task ends. Interrupts must be disabled. The caller
+// schedules.
 extern void tkmc_mtx_unlock_all(struct TCB *tcb);
 
 #ifdef __cplusplus

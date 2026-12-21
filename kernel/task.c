@@ -83,6 +83,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->delay_ticks = 0;
   tcb->wupcause = E_OK;
   tcb->wupcnt = 0;
+  tcb->suscnt = 0;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
@@ -90,15 +91,26 @@ static void reset_tcb(TCB *tcb) {
   tkmc_init_list_head(&tcb->held_mtx);
 }
 
-// Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk()
-// and tk_ter_tsk(), none of which accepts TSK_SELF. From a task, with
-// interrupts on or off, 0 names the calling task, which none of them may act
-// on: E_OBJ, as CHECK_TSKID of the reference implementation returns. An ISR and
-// the code before the first task have no task of their own, so there 0 is out
-// of range: E_ID.
+// Checks the task ID of tk_sta_tsk(), tk_wup_tsk(), tk_rel_wai(), tk_del_tsk(),
+// tk_ter_tsk(), tk_sus_tsk(), tk_rsm_tsk() and tk_frsm_tsk(), none of which
+// accepts TSK_SELF. From a task, with interrupts on or off, 0 names the calling
+// task, which none of them may act on: E_OBJ, as CHECK_TSKID of the reference
+// implementation returns. An ISR and the code before the first task have no
+// task of their own, so there 0 is out of range: E_ID.
 static ER check_tskid(ID tskid) {
   if (tskid == TSK_SELF && current != NULL && !tkmc_in_isr()) {
     return E_OBJ;
+  }
+  return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
+}
+
+// Checks the task ID of tk_ref_tsk(), tk_chg_pri() and tk_can_wup(), which
+// accept TSK_SELF: from a task, 0 names the calling task. An ISR and the code
+// before the first task have no task of their own, so there 0 is out of range:
+// E_ID.
+static ER check_tskid_or_self(ID tskid) {
+  if (tskid == TSK_SELF) {
+    return current != NULL && !tkmc_in_isr() ? E_OK : E_ID;
   }
   return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
 }
@@ -328,7 +340,7 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
     }
     return;
   }
-  if (tcb->tskstat != TTS_WAI || tkmc_list_empty(&tcb->winfo.wait_queue) ||
+  if (!tkmc_is_waiting(tcb) || tkmc_list_empty(&tcb->winfo.wait_queue) ||
       !tcb->winfo.by_priority) {
     return; // A dormant task, or a wait that has no order of priority.
   }
@@ -349,11 +361,12 @@ void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end) {
 }
 
 /*
- * End the wait of a task and make it ready (see task.h).
+ * End the wait of a task and make it ready, or suspended if it was waiting and
+ * suspended (see task.h).
  *
  * Every way a wait ends goes through here: the time limit, a signal or a set,
  * a delete, tk_rel_wai(), tk_wup_tsk(). The task must leave every queue the
- * wait put it on at the moment it becomes ready. If it stayed on the wait queue
+ * wait put it on at the moment the wait ends. If it stayed on the wait queue
  * of an object, a signal that comes before the task runs again would find it
  * there and make it ready a second time.
  *
@@ -384,8 +397,15 @@ void tkmc_complete_wait(TCB *tcb, ER cause) {
   tcb->delay_ticks = 0;
   tcb->tskwait = 0;
   tcb->wupcause = cause;
-  tcb->tskstat = TTS_RDY;
-  tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->tskpri - 1]);
+  if (tcb->tskstat == TTS_WAS) {
+    // A task that is suspended is on no queue, with a ring of its own for
+    // tk_ter_tsk() to leave (see tk_sus_tsk()).
+    tcb->tskstat = TTS_SUS;
+    tkmc_init_list_head(&tcb->head);
+  } else {
+    tcb->tskstat = TTS_RDY;
+    tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->tskpri - 1]);
+  }
 
   // A semaphore waiter that leaves without its units may have held back the
   // waiters behind it (TA_FIRST); they get the units now. Not after E_OK: the
@@ -641,8 +661,9 @@ void tk_exd_tsk(void) {
  *
  * The task becomes dormant at the priority of tk_cre_tsk(), whatever state it
  * was in. A waiting task leaves what it waits for and its time limit, as for
- * tk_rel_wai(), and then goes no further. What the task took (units of a
- * semaphore, memory) stays taken.
+ * tk_rel_wai(), and then goes no further. A suspended task loses its
+ * forced-wait requests. What the task took (units of a semaphore, memory) stays
+ * taken.
  *
  * The specification's context table marks the task-independent portion ×, and
  * an ISR gets E_CTX after the ID check. The interrupted task could be the
@@ -675,10 +696,11 @@ ER tk_ter_tsk(ID tskid) {
              tskid == tkmc_idle_id) {
     ercd = E_OBJ;
   } else {
-    if (tcb->tskstat == TTS_WAI) {
+    if (tkmc_is_waiting(tcb)) {
       // With E_RLWAI, the cause tk_rel_wai() gives, so that a waiter that held
       // others back (a semaphore request, a message of a message buffer) lets
-      // them go on. The task is ready for a moment, and leaves the queue below.
+      // them go on. The task is ready for a moment, or suspended if it was
+      // waiting and suspended, and is taken off its ring below.
       tkmc_complete_wait(tcb, E_RLWAI);
     }
     tkmc_list_del(&tcb->head);
@@ -687,6 +709,7 @@ ER tk_ter_tsk(ID tskid) {
     tkmc_mtx_unlock_all(tcb);
     tcb->tskstat = TTS_DMT;
     tcb->tskpri = tcb->bpri = tcb->itskpri;
+    tcb->suscnt = 0;
     // The task may have been the one chosen for a switch that is pending.
     tkmc_dispatch_if_needed();
   }
@@ -696,9 +719,10 @@ ER tk_ter_tsk(ID tskid) {
 
 /*
  * Release a waiting task.
- * - Moves the specified task from the TTS_WAI state to the TTS_RDY state.
+ * - Moves the specified task from the TTS_WAI state to the TTS_RDY state, or
+ *   from TTS_WAS to TTS_SUS: a task that is also suspended is not ready.
  * - Removes the task from the waiting queue and adds it to the appropriate
- *   ready queue.
+ *   ready queue (not for a task that stays suspended).
  * - Triggers a context switch if a higher-priority task is ready.
  * - Leaves the task's queued wakeup requests for its next tk_slp_tsk().
  * - Releasing the first sender of a message buffer sends the messages behind
@@ -712,8 +736,8 @@ ER tk_ter_tsk(ID tskid) {
  * - E_ID if the task ID is invalid, or is TSK_SELF (0) from an ISR or before
  *   the first task.
  * - E_NOEXS if the task does not exist.
- * - E_OBJ for TSK_SELF from a task, and if the task is not in the TTS_WAI
- *   state, or is the running task and the caller is not an ISR. An ISR may
+ * - E_OBJ for TSK_SELF from a task, and if the task does not wait (TTS_WAI or
+ *   TTS_WAS), or is the running task and the caller is not an ISR. An ISR may
  *   release the task it interrupted: that task can already be waiting, if the
  *   ISR came after its wait call asked for the switch and before the switch was
  *   taken (see tk_wup_tsk()).
@@ -736,7 +760,7 @@ ER tk_rel_wai(ID tskid) {
     ercd = E_NOEXS; // Task does not exist
   } else if (tcb == current && !tkmc_in_isr()) {
     ercd = E_OBJ; // A task cannot release itself
-  } else if (tcb->tskstat != TTS_WAI) {
+  } else if (!tkmc_is_waiting(tcb)) {
     ercd = E_OBJ; // Task is not in a waiting state
   }
 
@@ -754,11 +778,12 @@ ER tk_rel_wai(ID tskid) {
 
 /*
  * Wake up another task.
- * - Makes a task waiting in tk_slp_tsk ready without queuing a request.
- * - Otherwise queues one request for a ready, running or waiting task, up to
- *   TK_WAKEUP_MAXCNT. Other kinds of wait are not released.
- * - Queued requests are cleared only when the task is created or started, and
- *   used up one at a time by tk_slp_tsk(); there is no tk_can_wup().
+ * - Ends the wait of a task that sleeps in tk_slp_tsk without queuing a
+ *   request: the task is ready, or suspended if it was waiting and suspended.
+ * - Otherwise queues one request for a ready, running, suspended or waiting
+ *   task, up to TK_WAKEUP_MAXCNT. Other kinds of wait are not released.
+ * - Queued requests are cleared when the task is created or started, and by
+ *   tk_can_wup(), and used up one at a time by tk_slp_tsk().
  *
  * Parameters:
  * - tskid: ID of the task to wake up. TSK_SELF (0) is not accepted (see
@@ -797,23 +822,22 @@ ER tk_wup_tsk(ID tskid) {
   UINT tskstat = tcb->tskstat;
   if (tcb == current && !tkmc_in_isr()) {
     ercd = E_OBJ; // A task cannot wake itself, with interrupts on or off
-  } else if (tskstat == TTS_WAI && tcb->tskwait == TTW_SLP) {
-    // If the task is waiting to sleep, make it ready (normal wake-up)
+  } else if (tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS; // Task does not exist
+  } else if (tskstat == TTS_DMT) {
+    ercd = E_OBJ; // A dormant task takes no request
+  } else if (tkmc_is_waiting(tcb) && tcb->tskwait == TTW_SLP) {
+    // If the task is waiting to sleep, end its wait (normal wake-up): it is
+    // ready, or stays suspended if it was waiting and suspended
     tkmc_complete_wait(tcb, E_OK);
 
     tkmc_dispatch_if_needed();
-  } else if (tskstat == TTS_RDY || tskstat == TTS_RUN || tskstat == TTS_WAI) {
-    // Queue a wake-up for ready, running, or non-sleep waiting tasks
-    if (tcb->wupcnt < TK_WAKEUP_MAXCNT) {
-      tcb->wupcnt += 1;
-      ercd = E_OK;
-    } else {
-      ercd = E_QOVR; // Wakeup count overflow
-    }
-  } else if (tskstat == TTS_NOEXS) {
-    ercd = E_NOEXS; // Task does not exist
+  } else if (tcb->wupcnt < TK_WAKEUP_MAXCNT) {
+    // Queue a wake-up for every other task: ready, running, suspended, or
+    // waiting for something but sleep
+    tcb->wupcnt += 1;
   } else {
-    ercd = E_OBJ; // Invalid state for waking up
+    ercd = E_QOVR; // Wakeup count overflow
   }
 
   // Re-enable interrupts
@@ -823,14 +847,191 @@ ER tk_wup_tsk(ID tskid) {
 }
 
 /**
+ * @brief Cancel the queued wake-up requests of a task.
+ *
+ * Returns how many requests tk_wup_tsk() has queued for the task, and sets the
+ * count to 0: the next tk_slp_tsk() of the task waits, and tk_wup_tsk() has the
+ * whole room for requests again. It changes nothing else, so the task keeps its
+ * state and no task switch follows.
+ *
+ * The specification's context table marks the task-independent portion ×, and
+ * an ISR gets E_CTX after the ID check, as for tk_chg_pri().
+ *
+ * @param tskid The task, or TSK_SELF from a task.
+ * @return The number of requests that were queued; E_ID for an ID out of range,
+ *         and for TSK_SELF from an ISR or before the first task; E_CTX in an
+ *         ISR; E_NOEXS; E_OBJ for a dormant task. The checks run in this order.
+ *         A refusal changes nothing.
+ */
+INT tk_can_wup(ID tskid) {
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  UINT intsts = 0;
+  DI(intsts);
+  TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
+  INT result;
+  if (tcb->tskstat == TTS_NOEXS) {
+    result = E_NOEXS;
+  } else if (tcb->tskstat == TTS_DMT) {
+    result = E_OBJ;
+  } else {
+    result = (INT)tcb->wupcnt;
+    tcb->wupcnt = 0;
+  }
+  EI(intsts);
+  return result;
+}
+
+/**
+ * @brief Suspend a task other than the caller.
+ *
+ * The task enters the forced wait state (SUSPENDED): a ready or running task
+ * leaves its ready queue, so no switch chooses it. A task that waits enters
+ * WAITING-SUSPENDED (TTS_WAS): it keeps its wait, its queues and its time
+ * limit, and when the wait ends it is suspended, not ready. Its priorities and
+ * its queued wake-up requests do not change. Each call adds a request, up to
+ * TK_SUSPEND_MAXCNT.
+ *
+ * Any context may call it. An ISR may suspend the task it interrupted, and the
+ * switch at the end of the handler then goes to the next ready task. That task
+ * may have called a wait call whose switch is not taken yet (see
+ * tk_wup_tsk()): it is then waiting and suspended.
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_NOEXS; E_OBJ for TSK_SELF from a task, for
+ *         the calling task, idle or a dormant task; E_QOVR when
+ *         TK_SUSPEND_MAXCNT requests are queued. The checks run in this order.
+ *         A refusal changes nothing.
+ */
+ER tk_sus_tsk(ID tskid) {
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  TCB *tcb = &tkmc_tcbs[tskid - 1];
+
+  ER ercd = E_OK;
+  UINT intsts = 0;
+  DI(intsts);
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if (tcb->tskstat == TTS_DMT || tskid == tkmc_idle_id ||
+             (tcb == current && !tkmc_in_isr())) {
+    ercd = E_OBJ;
+  } else if (tcb->suscnt >= TK_SUSPEND_MAXCNT) {
+    ercd = E_QOVR;
+  } else {
+    if (tcb->tskstat == TTS_RDY || tcb->tskstat == TTS_RUN) {
+      // A suspended task is on no queue. It keeps a ring of its own, which
+      // tk_ter_tsk() leaves, as tkmc_list_del() poisons the node.
+      tkmc_list_del(&tcb->head);
+      tkmc_init_list_head(&tcb->head);
+      tcb->tskstat = TTS_SUS;
+      // The task may have been the one chosen for a switch that is pending, or
+      // the one that an ISR has interrupted.
+      tkmc_dispatch_if_needed();
+    } else if (tcb->tskstat == TTS_WAI) {
+      // The wait goes on, on the queues it is on: no switch is needed, as the
+      // task is not ready. The end of the wait leaves the task suspended.
+      tcb->tskstat = TTS_WAS;
+    }
+    tcb->suscnt += 1;
+  }
+  EI(intsts);
+  return ercd;
+}
+
+// tk_rsm_tsk() and tk_frsm_tsk() differ only in how many requests they undo.
+static ER resume_task(ID tskid, BOOL all_requests) {
+  const ER idcheck = check_tskid(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+  TCB *tcb = &tkmc_tcbs[tskid - 1];
+
+  ER ercd = E_OK;
+  UINT intsts = 0;
+  DI(intsts);
+  if (tcb->tskstat == TTS_NOEXS) {
+    ercd = E_NOEXS;
+  } else if (tcb == current || (tcb->tskstat & TTS_SUS) == 0) {
+    // The calling task is refused even when an alarm handler has suspended it
+    // while its interrupts were off, and it still runs. A dormant task is too.
+    ercd = E_OBJ;
+  } else {
+    tcb->suscnt = all_requests ? 0 : tcb->suscnt - 1;
+    if (tcb->suscnt == 0) {
+      if (tcb->tskstat == TTS_WAS) {
+        tcb->tskstat = TTS_WAI; // Still on its queues: the wait goes on.
+      } else {
+        tcb->tskstat = TTS_RDY;
+        tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tcb->tskpri - 1]);
+        tkmc_dispatch_if_needed();
+      }
+    }
+  }
+  EI(intsts);
+  return ercd;
+}
+
+/**
+ * @brief Undo one forced-wait request of a task.
+ *
+ * The task stays suspended while requests remain. After the last one it is
+ * ready again, at the end of the ready queue of its priority: it ranks behind
+ * the ready tasks of that level, as the specification says of a resumed task.
+ * Its priorities and its queued wake-up requests are what the suspension left,
+ * and a resumed task that outranks the caller gets the processor. A task that
+ * waits and is suspended waits again, as it did, if its wait has not ended: it
+ * was never ready, so no switch follows.
+ *
+ * An ISR may not call it (the specification's context table). It still gets
+ * the specification's E_ID for TSK_SELF, and the arguments are checked before
+ * E_CTX, as for the other calls that an ISR may not make.
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return E_OK; E_ID for an ID out of range, and for TSK_SELF from an ISR or
+ *         before the first task; E_CTX in an ISR; E_NOEXS; E_OBJ for TSK_SELF
+ *         from a task, for the calling task named by its ID, and for a task
+ *         that is not suspended (a dormant task, a ready one, one that waits
+ *         and is not suspended).
+ *         The checks run in this order. A refusal changes nothing.
+ */
+ER tk_rsm_tsk(ID tskid) { return resume_task(tskid, FALSE); }
+
+/**
+ * @brief Undo every forced-wait request of a task.
+ *
+ * As tk_rsm_tsk(), but the task is ready again whatever number of requests it
+ * had.
+ *
+ * @param tskid The task. TSK_SELF is not accepted (see check_tskid()).
+ * @return As tk_rsm_tsk().
+ */
+ER tk_frsm_tsk(ID tskid) { return resume_task(tskid, TRUE); }
+
+/**
  * @brief Refer to the state of a task.
  *
- * Writes into pk_rtsk the state the packet T_RTSK describes. The kernel has no
- * forced wait, wait disabling, task exception or task event, so suscnt,
- * waitmask, texmask and tskevent are 0. tskwait and wid are 0 unless the task
- * waits, and wupcnt is 0 for a dormant task. An ISR that asks about the task it
- * interrupted gets TTS_RUN, even if that task has called a wait call that asked
- * for the switch and is not yet switched out (see tk_wup_tsk()).
+ * Writes into pk_rtsk the state the packet T_RTSK describes. suscnt is the
+ * number of forced-wait requests, 0 unless the task is suspended. The kernel
+ * has no wait disabling, task exception or task event, so waitmask, texmask and
+ * tskevent are 0. tskwait and wid are 0 unless the task waits (TTS_WAI, or
+ * TTS_WAS for one that is also suspended), and wupcnt is 0 for a dormant task.
+ * An ISR that asks about the task it interrupted gets
+ * TTS_RUN, even if that task has called a wait call that asked for the switch
+ * and is not yet switched out (see tk_wup_tsk()), but not when the task is
+ * suspended.
  *
  * Not a wait call: any context may call it, with interrupts disabled too; it
  * changes nothing.
@@ -842,18 +1043,15 @@ ER tk_wup_tsk(ID tskid) {
  *         that does not exist. A refusal writes nothing into pk_rtsk.
  */
 ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
-  const BOOL in_isr = tkmc_in_isr();
-  if (tskid == TSK_SELF) {
-    if (current == NULL || in_isr) {
-      return E_ID;
-    }
-  } else if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
-    return E_ID;
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
   }
   if (pk_rtsk == NULL) {
     return E_PAR;
   }
 
+  const BOOL in_isr = tkmc_in_isr();
   UINT intsts = 0;
   DI(intsts);
   const TCB *tcb = tskid == TSK_SELF ? current : &tkmc_tcbs[tskid - 1];
@@ -862,17 +1060,18 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
     EI(intsts);
     return E_NOEXS;
   }
-  if (in_isr && tcb == current) {
+  if (in_isr && tcb == current && (tskstat & TTS_SUS) == 0) {
     tskstat = TTS_RUN;
   }
   pk_rtsk->exinf = tcb->exinf;
   pk_rtsk->tskpri = tcb->tskpri;
   pk_rtsk->tskbpri = tcb->bpri;
   pk_rtsk->tskstat = tskstat;
-  pk_rtsk->tskwait = tskstat == TTS_WAI ? tcb->tskwait : 0;
-  pk_rtsk->wid = tskstat == TTS_WAI ? tcb->wid : 0;
+  const BOOL waits = (tskstat & TTS_WAI) != 0;
+  pk_rtsk->tskwait = waits ? tcb->tskwait : 0;
+  pk_rtsk->wid = waits ? tcb->wid : 0;
   pk_rtsk->wupcnt = tskstat == TTS_DMT ? 0 : (INT)tcb->wupcnt;
-  pk_rtsk->suscnt = 0;
+  pk_rtsk->suscnt = (INT)tcb->suscnt;
   pk_rtsk->waitmask = 0;
   pk_rtsk->texmask = 0;
   pk_rtsk->tskevent = 0;
@@ -907,12 +1106,9 @@ ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk) {
  *         in this order. A refusal changes nothing.
  */
 ER tk_chg_pri(ID tskid, PRI tskpri) {
-  if (tskid == TSK_SELF) {
-    if (current == NULL || tkmc_in_isr()) {
-      return E_ID;
-    }
-  } else if (!tkmc_id_in_range(tskid, CFN_MAX_TSKID)) {
-    return E_ID;
+  const ER idcheck = check_tskid_or_self(tskid);
+  if (idcheck != E_OK) {
+    return idcheck;
   }
   if (tskpri != TPRI_INI && (tskpri < 1 || tskpri > CFN_MAX_PRI)) {
     return E_PAR;

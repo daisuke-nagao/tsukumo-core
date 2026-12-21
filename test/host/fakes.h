@@ -129,7 +129,9 @@ extern void host_assert_unchanged(const host_snapshot_t *s, const char *what);
 // or RUNNING task is on the ready queue of its priority, waits for nothing,
 // is on no wait queue and has no time limit, a waiting task is on no ready
 // queue and is on the timer queue exactly when it has a time limit, every task
-// on the wait queue of an object is waiting for that kind of object, and a
+// on the wait queue of an object is waiting for that kind of object, a task has
+// forced-wait requests exactly when it is suspended, a suspended task that does
+// not wait is on no queue, waits for nothing and has no time limit, and a
 // message buffer with a waiting receiver holds no message.
 extern void host_check_kernel_queues(void);
 
@@ -191,6 +193,11 @@ static inline TCB *host_tcb(ID tskid) { return &tkmc_tcbs[tskid - 1]; }
 extern BOOL host_in_queue(const tkmc_list_head *head,
                           const tkmc_list_head *node);
 
+// The task at the head and at the end of the ready queue of a priority. The
+// queue must not be empty.
+extern TCB *host_first_ready(PRI tskpri);
+extern TCB *host_last_ready(PRI tskpri);
+
 // Makes a task at HOST_HIGH_PRIORITY the running one and lets it sleep for
 // ticks (2 or more), counted as tkmc_ms_to_ticks() does. Returns its ID.
 extern ID host_sleep_for(UINT ticks);
@@ -202,6 +209,37 @@ extern void host_run_idle_task(void);
 /// Creates a task that never runs, in the DORMANT state, and returns its ID.
 /// All such tasks share one stack, so start at most one of them.
 extern ID host_create_dormant_task(PRI itskpri, void *exinf);
+
+// Who makes the call in a table of calls that act on another task. The caller
+// of HOST_CALLER_ISR is the task that the ISR interrupted. HOST_CALLER_NONE has
+// no task yet, so no task is running or waiting.
+typedef enum {
+  HOST_CALLER_TASK,
+  HOST_CALLER_ISR,
+  HOST_CALLER_NONE
+} host_caller_t;
+
+// One task in each state: ready and dormant, and for a caller that is not
+// HOST_CALLER_NONE a task that waits to sleep (host_sleep_for()) and the
+// running one, which host_set_current() made the current task. missing is an ID
+// in range that no task has.
+typedef struct {
+  ID running, ready, waiting, dormant, missing;
+} host_scene_t;
+extern host_scene_t host_build_scene(host_caller_t caller);
+
+// The task of a scene that a row of a table names; HOST_TARGET_LITERAL names
+// none, and then literal is the ID.
+typedef enum {
+  HOST_TARGET_LITERAL,
+  HOST_TARGET_RUNNING,
+  HOST_TARGET_READY,
+  HOST_TARGET_WAITING,
+  HOST_TARGET_DORMANT,
+  HOST_TARGET_MISSING
+} host_target_t;
+extern ID host_target_id(const host_scene_t *scene, host_target_t target,
+                         ID literal);
 
 /// Runs `fn` once, at the next DI() and before it disables interrupts: what an
 /// interrupt that arrives just before the DI() would do. The hook is dropped
@@ -251,6 +289,15 @@ typedef struct {
 } host_context_t;
 extern host_context_t host_enter(BOOL in_isr, BOOL interrupts_off);
 extern void host_leave(host_context_t context);
+
+// Calls call(target) in the given context and returns its result. Fails the
+// running test if the call changes the interrupt flag or the ISR state.
+extern ER host_call_in_context(ER (*call)(ID), ID target, BOOL interrupts_off,
+                               BOOL in_isr);
+
+// What tk_ref_tsk() writes for a task that exists; fails the running test if it
+// refuses.
+extern T_RTSK host_refer(ID tskid);
 
 // Advances the machine timer by n kernel ticks (HOST_TICK counts each), running
 // the timer interrupt handler after each.

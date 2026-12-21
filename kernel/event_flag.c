@@ -304,8 +304,8 @@ ER tk_set_flg(ID flgid, UINT setptn) {
           flgcb->flgptn &= ~(tcb->winfo.event_flag.waiptn);
         }
 
-        // Take the task off the wait queue and the timer queue, and make it
-        // ready.
+        // Take the task off the wait queue and the timer queue, and end its
+        // wait (ready, or suspended if it is also suspended).
         tkmc_complete_wait(tcb, E_OK);
       }
     }

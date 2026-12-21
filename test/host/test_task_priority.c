@@ -18,26 +18,10 @@ static T_MSG s_msg;
 static unsigned char s_bytes[8];
 static unsigned char s_ring[12];
 
-static T_RTSK refer(ID tskid) {
-  T_RTSK packet;
-  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(tskid, &packet));
-  return packet;
-}
-
 static void assert_priorities(ID tskid, PRI tskpri, PRI tskbpri) {
-  T_RTSK packet = refer(tskid);
+  T_RTSK packet = host_refer(tskid);
   TEST_ASSERT_EQUAL_INT(tskpri, packet.tskpri);
   TEST_ASSERT_EQUAL_INT(tskbpri, packet.tskbpri);
-}
-
-// The task at the head of the ready queue of a priority.
-static TCB *first_ready(PRI tskpri) {
-  return tkmc_list_first_entry(&tkmc_ready_queue[tskpri - 1], TCB, head);
-}
-
-// The task at the end of the ready queue of a priority.
-static TCB *last_ready(PRI tskpri) {
-  return tkmc_list_entry(tkmc_ready_queue[tskpri - 1].prev, TCB, head);
 }
 
 static void
@@ -117,11 +101,37 @@ static void test_tk_chg_pri_moves_a_ready_task_behind_its_new_peers(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(mover, LEVEL_A));
   assert_priorities(mover, LEVEL_A, LEVEL_A);
   TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_ready_queue[LEVEL_B - 1]));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_one), first_ready(LEVEL_A));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), last_ready(LEVEL_A));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_one), host_first_ready(LEVEL_A));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), host_last_ready(LEVEL_A));
   TEST_ASSERT_EQUAL_PTR(
       host_tcb(peer_two),
       tkmc_list_entry(host_tcb(peer_one)->head.next, TCB, head));
+  host_check_kernel_state();
+}
+
+// A suspended task is on no ready queue, so a new priority only changes what it
+// is: the task joins the queue of that priority when it resumes.
+static void
+test_tk_chg_pri_on_suspended_task_takes_effect_when_it_resumes(void) {
+  ID caller = host_make_task(LEVEL_B);
+  ID target = host_make_task(LEVEL_C);
+  host_set_current(caller);
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(target));
+  const UINT requests = host_write_count(HOST_MSIP);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(target, LEVEL_A));
+  assert_priorities(target, LEVEL_A, LEVEL_A);
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, host_refer(target).tskstat);
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_ready_queue[LEVEL_A - 1]));
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_ready_queue[LEVEL_C - 1]));
+  TEST_ASSERT_EQUAL_UINT(requests, host_write_count(HOST_MSIP));
+  host_check_kernel_state();
+
+  TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(target));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(target), host_first_ready(LEVEL_A));
+  TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_ready_queue[LEVEL_C - 1]));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(target), next);
+  TEST_ASSERT_EQUAL_UINT(requests + 1, host_write_count(HOST_MSIP));
   host_check_kernel_state();
 }
 
@@ -233,11 +243,11 @@ static void test_tk_chg_pri_on_a_dormant_task_is_used_by_the_next_start(void) {
   host_run_idle_task();
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(id, LEVEL_A));
   assert_priorities(id, LEVEL_A, LEVEL_A);
-  TEST_ASSERT_EQUAL_UINT(TTS_DMT, refer(id).tskstat);
+  TEST_ASSERT_EQUAL_UINT(TTS_DMT, host_refer(id).tskstat);
 
   TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
   assert_priorities(id, LEVEL_A, LEVEL_A);
-  TEST_ASSERT_EQUAL_PTR(host_tcb(id), first_ready(LEVEL_A));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(id), host_first_ready(LEVEL_A));
   host_check_kernel_state();
 }
 
@@ -333,6 +343,26 @@ static void test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue(void) {
     TEST_ASSERT_EQUAL_MESSAGE(!rows[i].second_wakes, is_ready(first),
                               rows[i].name);
   }
+}
+
+// A waiter that is also suspended keeps its place in a queue of priority order,
+// and moves with its priority. The signal serves the one that now heads the
+// queue, and that one leaves the wait suspended, not ready.
+static void
+test_tk_chg_pri_reorders_semaphore_queue_with_waiting_suspended_task(void) {
+  const ID semid = create_semaphore(TA_TPRI, 0);
+  const ID first = wait_as(LEVEL_B, wait_for_one_unit, semid);
+  const ID second = wait_as(LEVEL_C, wait_for_one_unit, semid);
+  host_set_current(host_make_task(CFN_MAX_PRI));
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(second));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAS, host_refer(second).tskstat);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(second, LEVEL_A));
+  host_check_kernel_state();
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(semid, 1));
+  TEST_ASSERT_EQUAL_UINT(TTS_SUS, host_refer(second).tskstat);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_refer(first).tskstat);
+  host_check_kernel_state();
 }
 
 static void test_tk_chg_pri_leaves_a_fifo_semaphore_queue_alone(void) {
@@ -745,11 +775,11 @@ static void test_tk_chg_pri_accepts_the_highest_and_the_lowest_priority(void) {
 
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(mover, 1));
   assert_priorities(mover, 1, 1);
-  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), last_ready(1));
-  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_top), first_ready(1));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), host_last_ready(1));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(peer_top), host_first_ready(1));
   TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(mover, CFN_MAX_PRI));
   assert_priorities(mover, CFN_MAX_PRI, CFN_MAX_PRI);
-  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), last_ready(CFN_MAX_PRI));
+  TEST_ASSERT_EQUAL_PTR(host_tcb(mover), host_last_ready(CFN_MAX_PRI));
   TEST_ASSERT_TRUE(host_in_queue(&tkmc_ready_queue[CFN_MAX_PRI - 1],
                                  &host_tcb(peer_bottom)->head));
   host_check_kernel_state();
@@ -800,6 +830,7 @@ void run_task_priority_tests(void) {
   RUN_TEST(test_tk_chg_pri_refuses_in_order_id_then_priority_then_existence);
   RUN_TEST(test_tk_chg_pri_accepts_tsk_self_only_from_a_task);
   RUN_TEST(test_tk_chg_pri_moves_a_ready_task_behind_its_new_peers);
+  RUN_TEST(test_tk_chg_pri_on_suspended_task_takes_effect_when_it_resumes);
   RUN_TEST(test_tk_chg_pri_raising_a_ready_task_above_the_running_one_switches);
   RUN_TEST(
       test_tk_chg_pri_lowering_the_running_task_below_a_ready_one_switches);
@@ -809,6 +840,8 @@ void run_task_priority_tests(void) {
   RUN_TEST(test_tk_chg_pri_on_a_dormant_task_is_used_by_the_next_start);
   RUN_TEST(test_tk_chg_pri_with_tpri_ini_restores_the_creation_priority);
   RUN_TEST(test_tk_chg_pri_reorders_a_priority_ordered_semaphore_queue);
+  RUN_TEST(
+      test_tk_chg_pri_reorders_semaphore_queue_with_waiting_suspended_task);
   RUN_TEST(test_tk_chg_pri_leaves_a_fifo_semaphore_queue_alone);
   RUN_TEST(test_tk_chg_pri_serves_a_semaphore_waiter_that_now_comes_first);
   RUN_TEST(

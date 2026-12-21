@@ -82,6 +82,7 @@ add_executable(
   test_task.c
   test_task_priority.c
   test_task_ref.c
+  test_task_suspend.c
   test_task_terminate.c
   test_timeout_ticks.c
   test_timer.c

@@ -81,9 +81,18 @@ typedef struct TCB {
   UINT delay_ticks;
   ER wupcause;
   UINT wupcnt;
+  UINT suscnt; // The tk_sus_tsk() calls that no tk_rsm_tsk() has undone: not 0
+               // exactly when the state is TTS_SUS or TTS_WAS.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
+
+// Whether the task waits for something, a time or an object. TTS_WAS is TTS_WAI
+// with the bit of TTS_SUS added, and waits in the same way: it is on the same
+// queues, and the same calls end its wait.
+static inline BOOL tkmc_is_waiting(const TCB *tcb) {
+  return (tcb->tskstat & TTS_WAI) != 0;
+}
 
 // Called with interrupts disabled for the resumed task.
 static inline ER tkmc_take_wakeup_cause(TCB *tcb) {
@@ -142,7 +151,7 @@ extern void tkmc_insert_waiter(tkmc_list_head *queue, TCB *tcb,
  *
  * A wait queue that has a new first task may serve it (a semaphore waiter under
  * TA_FIRST whose request now fits, a message buffer sender whose message now
- * fits), which can make tasks ready. The caller owns the rest: the base
+ * fits), which can end the wait of tasks. The caller owns the rest: the base
  * priority, and the scheduling (tkmc_dispatch_if_needed()). Interrupts must be
  * disabled.
  *
@@ -155,13 +164,15 @@ extern void tkmc_change_priority(TCB *tcb, PRI tskpri, BOOL to_the_end);
 // Ends the wait of a task and makes it ready, with the given wake-up cause. It
 // takes the task off the timer queue and off the wait queue of the object it
 // waited for, clears what it waited for and its time limit, and puts it on its
-// ready queue once. The caller owns the rest: what the wait was for (units of a
-// semaphore, a flag pattern, a message), and the scheduling. Two exceptions,
-// for a task that leaves with E_TMOUT or E_RLWAI: a semaphore waiter took no
-// units, so the waiters behind it are served here (tkmc_sem_serve_waiters()),
-// and a message buffer sender sent nothing, so the messages of the senders
-// behind it are sent here (tkmc_mbf_send_waiting_messages()). Either may make
-// more tasks ready. Interrupts must be disabled.
+// ready queue once. A task that is also suspended (TTS_WAS) becomes suspended
+// (TTS_SUS) instead, on no queue, and is not ready until it is resumed. The
+// caller owns the rest: what the wait was for (units of a semaphore, a flag
+// pattern, a message), and the scheduling. Two exceptions, for a task that
+// leaves with E_TMOUT or E_RLWAI: a semaphore waiter took no units, so the
+// waiters behind it are served here (tkmc_sem_serve_waiters()), and a message
+// buffer sender sent nothing, so the messages of the senders behind it are
+// sent here (tkmc_mbf_send_waiting_messages()). Either may end the wait of
+// more tasks. Interrupts must be disabled.
 extern void tkmc_complete_wait(TCB *tcb, ER cause);
 // Called only by idle, with interrupts disabled until after the possible WFI.
 extern BOOL tkmc_idle_can_halt(void);

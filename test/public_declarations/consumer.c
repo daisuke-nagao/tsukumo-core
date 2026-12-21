@@ -100,6 +100,14 @@ _Static_assert(_Generic(&tk_del_tsk, ER (*)(ID): 1, default: 0),
                "tk_del_tsk() must return ER and take an ID");
 _Static_assert(_Generic(&tk_ter_tsk, ER (*)(ID): 1, default: 0),
                "tk_ter_tsk() must return ER and take an ID");
+_Static_assert(_Generic(&tk_can_wup, INT (*)(ID): 1, default: 0),
+               "tk_can_wup() must return INT and take an ID");
+_Static_assert(_Generic(&tk_sus_tsk, ER (*)(ID): 1, default: 0),
+               "tk_sus_tsk() must return ER and take an ID");
+_Static_assert(_Generic(&tk_rsm_tsk, ER (*)(ID): 1, default: 0),
+               "tk_rsm_tsk() must return ER and take an ID");
+_Static_assert(_Generic(&tk_frsm_tsk, ER (*)(ID): 1, default: 0),
+               "tk_frsm_tsk() must return ER and take an ID");
 _Static_assert(TPRI_INI == 0, "TPRI_INI changed");
 _Static_assert(_Generic(&tk_del_mtx, ER (*)(ID): 1, default: 0),
                "tk_del_mtx() must return ER and take an ID");

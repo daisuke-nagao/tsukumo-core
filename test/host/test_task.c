@@ -459,6 +459,9 @@ static ID make_wakeup_target(UINT state) {
   ID target = host_make_task(state == TTS_WAI ? HOST_HIGH_PRIORITY - 1
                                               : HOST_HIGH_PRIORITY + 1);
   host_set_current(caller);
+  if (state == TTS_SUS) {
+    TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(target));
+  }
   if (state == TTS_WAI) {
     ID semid =
         tk_cre_sem(&(T_CSEM){.sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
@@ -471,21 +474,8 @@ static ID make_wakeup_target(UINT state) {
   return target;
 }
 
-// Calls tk_wup_tsk(target) in the given context and returns its result. The
-// host cannot take a trap, so an ISR is the state the RV32 trap entries set
-// (tkmc_isr_depth), whatever the interrupt flag says; the interrupt flag is
-// the task's own DI() or the MIE a handler left on or off. Neither the flag nor
-// the ISR state may be changed by the call.
 static ER wake_in_context(ID target, BOOL interrupts_off, BOOL in_isr) {
-  const host_context_t entered = host_enter(in_isr, interrupts_off);
-  ER ercd = tk_wup_tsk(target);
-  BOOL enabled = host_interrupts_enabled();
-  BOOL still_in_isr = tkmc_in_isr();
-  host_leave(entered);
-  TEST_ASSERT_EQUAL(!interrupts_off, enabled);
-  TEST_ASSERT_TRUE(host_interrupts_enabled());
-  TEST_ASSERT_EQUAL(in_isr, still_in_isr);
-  return ercd;
+  return host_call_in_context(tk_wup_tsk, target, interrupts_off, in_isr);
 }
 
 // Only wupcnt may change on success; a refusal must leave the snapshot intact.
@@ -510,9 +500,9 @@ static void check_wakeup_limit(UINT state, UINT count, BOOL interrupts_off,
 }
 
 static void
-test_tk_wup_tsk_bounds_wakeup_count_for_ready_and_non_sleep_waiting_tasks(
+test_tk_wup_tsk_bounds_wakeup_count_for_ready_suspended_and_non_sleep_waiting_tasks(
     void) {
-  const UINT states[] = {TTS_RDY, TTS_WAI};
+  const UINT states[] = {TTS_RDY, TTS_SUS, TTS_WAI};
   const UINT counts[] = {0, WAKEUP_LIMIT - 1, WAKEUP_LIMIT};
   // Another task may be woken from a task or an ISR, with interrupts on or off.
   for (UINT s = 0; s < HOST_COUNT(states); ++s) {
@@ -523,6 +513,28 @@ test_tk_wup_tsk_bounds_wakeup_count_for_ready_and_non_sleep_waiting_tasks(
         }
       }
     }
+  }
+}
+
+// A dormant task takes no request, whoever asks and with interrupts on or off.
+static void test_tk_wup_tsk_refuses_dormant_task_and_changes_nothing(void) {
+  for (UINT i = 0; i < 4; ++i) {
+    const BOOL interrupts_off = (i & 1) != 0;
+    const BOOL in_isr = (i & 2) != 0;
+    char where[64];
+    snprintf(where, sizeof(where), "%s, interrupts %s", in_isr ? "ISR" : "task",
+             interrupts_off ? "off" : "on");
+
+    host_reset();
+    const host_scene_t scene = host_build_scene(HOST_CALLER_TASK);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const ER result = wake_in_context(scene.dormant, interrupts_off, in_isr);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OBJ, result, where);
+    host_assert_unchanged(&before, where);
+    host_check_kernel_state();
   }
 }
 
@@ -611,6 +623,144 @@ static void test_tk_wup_tsk_refuses_self_wake_with_interrupts_on_or_off(void) {
   }
 }
 
+// The count comes back, and only the count changes: for a ready, a waiting, a
+// suspended and a running task, from a task with interrupts on or off. The
+// running task is the caller, named by its ID or by TSK_SELF.
+static void check_can_wup(UINT state, BOOL by_tsk_self, UINT count,
+                          BOOL interrupts_off) {
+  char where[96];
+  snprintf(where, sizeof(where), "state %u by %s, count %u, interrupts %s",
+           (unsigned)state, by_tsk_self ? "TSK_SELF" : "ID", (unsigned)count,
+           interrupts_off ? "off" : "on");
+  host_reset();
+  const ID target = make_wakeup_target(state);
+  TCB *tcb = &tkmc_tcbs[target - 1];
+  tcb->wupcnt = count;
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+
+  const ER result = host_call_in_context(
+      tk_can_wup, by_tsk_self ? TSK_SELF : target, interrupts_off, FALSE);
+
+  TEST_ASSERT_EQUAL_INT_MESSAGE((INT)count, result, where);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, tcb->wupcnt, where);
+  tcb->wupcnt = count;
+  host_assert_unchanged(&before, where);
+  tcb->wupcnt = 0;
+  host_check_kernel_queues();
+}
+
+static void
+test_tk_can_wup_returns_count_and_clears_it_for_ready_waiting_suspended_and_running_tasks(
+    void) {
+  const UINT counts[] = {0, 1, WAKEUP_LIMIT};
+  for (UINT c = 0; c < HOST_COUNT(counts); ++c) {
+    for (UINT off = 0; off < 2; ++off) {
+      check_can_wup(TTS_RDY, FALSE, counts[c], off);
+      check_can_wup(TTS_WAI, FALSE, counts[c], off);
+      check_can_wup(TTS_SUS, FALSE, counts[c], off);
+      check_can_wup(TTS_RUN, FALSE, counts[c], off);
+      check_can_wup(TTS_RUN, TRUE, counts[c], off);
+    }
+  }
+}
+
+// A task that has the most requests queued has room for two new ones after
+// tk_can_wup(), and its own tk_can_wup() then leaves none for its next poll.
+static void
+test_tk_can_wup_makes_room_for_tk_wup_tsk_and_leaves_no_request_for_tk_slp_tsk(
+    void) {
+  const ID caller = host_make_task(HOST_HIGH_PRIORITY);
+  const ID target = host_make_task(HOST_HIGH_PRIORITY + 1);
+  host_set_current(caller);
+  tkmc_tcbs[target - 1].wupcnt = WAKEUP_LIMIT;
+  TEST_ASSERT_EQUAL(E_QOVR, tk_wup_tsk(target));
+
+  TEST_ASSERT_EQUAL_INT(WAKEUP_LIMIT, tk_can_wup(target));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(target));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(target));
+
+  // The target takes the processor and asks for itself.
+  tkmc_tcbs[caller - 1].tskstat = TTS_RDY;
+  host_set_current(target);
+  TEST_ASSERT_EQUAL_INT(2, tk_can_wup(TSK_SELF));
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_slp_tsk(TMO_POL));
+  host_check_kernel_queues();
+}
+
+// A queued request on every task a row can name, so that a refusal that
+// cancelled it would show.
+static void queue_requests(const host_scene_t *scene) {
+  const ID tasks[] = {scene->running, scene->ready, scene->waiting,
+                      scene->dormant};
+  for (UINT i = 0; i < HOST_COUNT(tasks); ++i) {
+    if (tasks[i] != 0) {
+      tkmc_tcbs[tasks[i] - 1].wupcnt = 3;
+    }
+  }
+}
+
+// A call is refused in this order: the ID (E_ID, TSK_SELF from an ISR
+// included), then the context (E_CTX, in an ISR), then the task (E_NOEXS,
+// E_OBJ). A refusal leaves the requests, the interrupt flag and the kernel as
+// the caller had them.
+static void test_tk_can_wup_refuses_bad_calls_and_changes_nothing(void) {
+  static const struct {
+    const char *name;
+    host_caller_t caller;
+    host_target_t target;
+    ID literal; // Used by HOST_TARGET_LITERAL
+    ER expected;
+  } rows[] = {
+      {"a negative ID", HOST_CALLER_TASK, HOST_TARGET_LITERAL, -1, E_ID},
+      {"the smallest ID", HOST_CALLER_TASK, HOST_TARGET_LITERAL, INT_MIN, E_ID},
+      {"an ID past the table", HOST_CALLER_TASK, HOST_TARGET_LITERAL,
+       CFN_MAX_TSKID + 1, E_ID},
+      {"a task that does not exist", HOST_CALLER_TASK, HOST_TARGET_MISSING, 0,
+       E_NOEXS},
+      {"a dormant task", HOST_CALLER_TASK, HOST_TARGET_DORMANT, 0, E_OBJ},
+      {"TSK_SELF from an ISR", HOST_CALLER_ISR, HOST_TARGET_LITERAL, TSK_SELF,
+       E_ID},
+      {"an ID past the table from an ISR", HOST_CALLER_ISR, HOST_TARGET_LITERAL,
+       CFN_MAX_TSKID + 1, E_ID},
+      {"a dormant task from an ISR", HOST_CALLER_ISR, HOST_TARGET_DORMANT, 0,
+       E_CTX},
+      {"a ready task from an ISR", HOST_CALLER_ISR, HOST_TARGET_READY, 0,
+       E_CTX},
+      {"a waiting task from an ISR", HOST_CALLER_ISR, HOST_TARGET_WAITING, 0,
+       E_CTX},
+      {"a task that does not exist from an ISR", HOST_CALLER_ISR,
+       HOST_TARGET_MISSING, 0, E_CTX},
+      {"the interrupted task from an ISR", HOST_CALLER_ISR, HOST_TARGET_RUNNING,
+       0, E_CTX},
+      {"TSK_SELF before the first task", HOST_CALLER_NONE, HOST_TARGET_LITERAL,
+       TSK_SELF, E_ID},
+      {"a dormant task before the first task", HOST_CALLER_NONE,
+       HOST_TARGET_DORMANT, 0, E_OBJ},
+  };
+  for (UINT i = 0; i < 2 * HOST_COUNT(rows); ++i) {
+    const BOOL interrupts_off = i >= HOST_COUNT(rows);
+    const UINT row = i % HOST_COUNT(rows);
+    char where[96];
+    snprintf(where, sizeof(where), "%s, interrupts %s", rows[row].name,
+             interrupts_off ? "off" : "on");
+
+    host_reset();
+    const host_scene_t scene = host_build_scene(rows[row].caller);
+    queue_requests(&scene);
+    const ID id = host_target_id(&scene, rows[row].target, rows[row].literal);
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+
+    const ER result = host_call_in_context(tk_can_wup, id, interrupts_off,
+                                           rows[row].caller == HOST_CALLER_ISR);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(rows[row].expected, result, where);
+    host_assert_unchanged(&before, where);
+    host_check_kernel_state();
+  }
+}
+
 static void
 test_tk_ext_tsk_and_tk_exd_tsk_stop_in_invalid_context_before_changing_tasks(
     void) {
@@ -665,11 +815,17 @@ void run_task_tests(void) {
       test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error);
   RUN_TEST(test_tk_cre_tsk_refusals_do_not_use_up_task_capacity);
   RUN_TEST(
-      test_tk_wup_tsk_bounds_wakeup_count_for_ready_and_non_sleep_waiting_tasks);
+      test_tk_wup_tsk_bounds_wakeup_count_for_ready_suspended_and_non_sleep_waiting_tasks);
+  RUN_TEST(test_tk_wup_tsk_refuses_dormant_task_and_changes_nothing);
   RUN_TEST(test_tk_wup_tsk_bounds_wakeup_count_for_running_task_in_isr);
   RUN_TEST(test_tk_wup_tsk_wakes_sleeper_in_every_context);
   RUN_TEST(test_tk_slp_tsk_consuming_wakeup_makes_room_for_one_more_tk_wup_tsk);
   RUN_TEST(test_tk_wup_tsk_refuses_self_wake_with_interrupts_on_or_off);
+  RUN_TEST(
+      test_tk_can_wup_returns_count_and_clears_it_for_ready_waiting_suspended_and_running_tasks);
+  RUN_TEST(
+      test_tk_can_wup_makes_room_for_tk_wup_tsk_and_leaves_no_request_for_tk_slp_tsk);
+  RUN_TEST(test_tk_can_wup_refuses_bad_calls_and_changes_nothing);
   RUN_TEST(
       test_tk_ext_tsk_and_tk_exd_tsk_stop_in_invalid_context_before_changing_tasks);
 }
