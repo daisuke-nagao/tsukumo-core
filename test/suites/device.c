@@ -445,6 +445,8 @@ static void a_task_that_ends_in_nested_waits_leaves_no_token_behind(void) {
   TEST_ASSERT_TRUE(
       TEST_WAIT_UNTIL((test_task_state(nested) & TTS_WAI) != 0, 1000));
   TEST_ASSERT_FALSE(s_nested_done);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(2, tkmc_devlock.waiters,
+                                "the waits did not nest");
 
   TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_gate, 1));
   TEST_ASSERT_TRUE_MESSAGE(TEST_WAIT_UNTIL(s_nested_done, 1000),
