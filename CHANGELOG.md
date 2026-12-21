@@ -431,8 +431,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Keep a task that ends while it waits for the `tk_def_dev` lock from being counted as a waiter for good. The count made
   every later release signal the semaphore too often, until a signal that would overflow it changed nothing and the
-  tasks that really waited slept for ever. The kernel now takes the task out of the count when it ends, once for each
-  wait that has not ended, so a nested wait that a task exception handler starts leaves no count either. See
+  tasks that really waited slept for ever. The kernel now takes the task out of the count when it ends, and keeps the
+  waiting task in the quasi-task part, so a task exception handler that ends the task or leaves the call with `longjmp`
+  starts only after the call and leaves no count either. See
   [device registration](docs/kernel/behavior.md#device-registration)
 - Keep a task that ends while the first `tk_def_dev` wait makes the semaphore of the lock from losing it. The kernel now
   makes the semaphore and publishes its ID in one critical section, so no task can end between the two and leave a
