@@ -69,8 +69,9 @@ enum {
   // broken wake ends as E_TMOUT or E_OK, not as a hang.
   PROBE_WAKE_MS = 1000,
   PROBE_STACD = 0x57a1,
-  // The tasks that the required calls make ready: started, woken, released.
-  PROBE_READIED_TASKS = 3,
+  // The tasks that the required calls make ready: started, woken, released, and
+  // the one whose flag is deleted.
+  PROBE_READIED_TASKS = 4,
 };
 
 _Static_assert(PROBE_PRIORITY < TEST_CASE_PRIORITY,
@@ -108,8 +109,11 @@ static UB probe_mbf_buffer[PROBE_MBF_BYTES],
     probe_next_mbf_buffer[PROBE_MBF_BYTES];
 static T_MSG probe_message;
 // The tasks that the handler wakes or starts, and what they saw once they ran.
-static ID probe_start_task, probe_sleeper, probe_waiter;
-static volatile ER probe_sleeper_result, probe_waiter_result;
+static ID probe_start_task, probe_sleeper, probe_waiter, probe_flag_waiter;
+static volatile ER probe_sleeper_result, probe_waiter_result,
+    probe_flag_waiter_result;
+// The flag that probe_flag_waiter waits on for ever, and the handler deletes.
+static ID probe_waited_flag;
 static volatile INT probe_started_stacd;
 static volatile UINT probe_woken_ran;
 
@@ -433,6 +437,13 @@ static inline const char *isr_probes_required_calls(void) {
       !isr_probes_take_dispatch_request()) {
     return "tk_rel_wai failed, changed IRQ state or requested no dispatch";
   }
+  // The waiter of the flag leaves with E_DLT, as it outranks the interrupted
+  // task.
+  result = tk_del_flg(probe_waited_flag);
+  if (!isr_probes_call_ok(result, FALSE) ||
+      !isr_probes_take_dispatch_request()) {
+    return "tk_del_flg failed, changed IRQ state or requested no dispatch";
+  }
   // No task waits on the flag: this call makes no task ready.
   if (!isr_probes_call_ok(tk_set_flg(probe_flgid, 2), FALSE)) {
     return "tk_set_flg failed or changed IRQ state";
@@ -487,6 +498,14 @@ static inline void isr_probes_waiter(void *arg) {
   ++probe_woken_ran;
 }
 
+static inline void isr_probes_flag_waiter(void *arg) {
+  (void)arg;
+  UINT pattern = PROBE_SENTINEL;
+  probe_flag_waiter_result =
+      tk_wai_flg(probe_waited_flag, 1, TWF_ORW, &pattern, TMO_FEVR);
+  ++probe_woken_ran;
+}
+
 static inline void isr_probes_started(INT stacd, void *exinf) {
   (void)exinf;
   probe_started_stacd = stacd;
@@ -497,9 +516,9 @@ static inline void isr_probes_started(INT stacd, void *exinf) {
 
 /// Makes what the handler calls need: a message buffer for it to fail to
 /// delete, a pending wake-up for the task that the trap interrupts, a task for
-/// it to start, one asleep and one in a delay for it to wake. The tasks take
-/// priority, which must be above the case's, so that the sleeper and the waiter
-/// wait before this returns.
+/// it to start, one asleep and one in a delay for it to wake, and one that
+/// waits for ever on a flag for it to delete. The tasks take priority, which
+/// must be above the case's, so that they wait before this returns.
 static inline const char *isr_probes_prepare(PRI priority) {
   T_CMBF packet = isr_probes_mbf_packet(probe_mbf_buffer);
   probe_mbf = tk_cre_mbf(&packet);
@@ -518,13 +537,18 @@ static inline const char *isr_probes_prepare(PRI priority) {
   // or never woke up fails the checks.
   probe_sleeper_result = E_SYS;
   probe_waiter_result = E_SYS;
+  probe_flag_waiter_result = E_SYS;
   probe_started_stacd = 0;
   probe_woken_ran = 0;
+  probe_waited_flag = tk_cre_flg(&(T_CFLG){.flgatr = TA_WSGL, .iflgptn = 0});
   probe_sleeper = test_spawn(isr_probes_sleeper, priority, NULL);
   probe_waiter = test_spawn(isr_probes_waiter, priority, NULL);
-  if (probe_start_task <= 0 || probe_sleeper <= 0 || probe_waiter <= 0 ||
+  probe_flag_waiter = test_spawn(isr_probes_flag_waiter, priority, NULL);
+  if (probe_start_task <= 0 || probe_waited_flag <= 0 || probe_sleeper <= 0 ||
+      probe_waiter <= 0 || probe_flag_waiter <= 0 ||
       test_task_state(probe_sleeper) != TTS_WAI ||
-      test_task_state(probe_waiter) != TTS_WAI) {
+      test_task_state(probe_waiter) != TTS_WAI ||
+      test_task_state(probe_flag_waiter) != TTS_WAI) {
     return "the tasks the handler wakes are not waiting";
   }
   return NULL;
@@ -573,6 +597,8 @@ static inline void isr_probes_assert_effects(void) {
   TEST_ASSERT_EQUAL_INT(PROBE_STACD, probe_started_stacd);
   TEST_ASSERT_EQUAL(E_OK, probe_sleeper_result);
   TEST_ASSERT_EQUAL(E_RLWAI, probe_waiter_result);
+  TEST_ASSERT_EQUAL(E_DLT, probe_flag_waiter_result);
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_set_flg(probe_waited_flag, 1));
   TEST_ASSERT_EQUAL_UINT(1, current->wupcnt);
   TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_POL));
   // The handler left the task it created dormant; started, it frees its TCB.
