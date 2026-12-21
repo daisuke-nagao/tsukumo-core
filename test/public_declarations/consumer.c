@@ -18,7 +18,7 @@ _Static_assert(TK_SUPPORT_TASKEVENT == TRUE, "task event profile changed");
 _Static_assert(TK_SUPPORT_TASKEXCEPTION == TRUE,
                "task exception profile changed");
 _Static_assert(TK_SUPPORT_SUBSYSTEM == FALSE, "subsystem profile changed");
-_Static_assert(TK_SUPPORT_SSYEVENT == TRUE, "subsystem event profile changed");
+_Static_assert(TK_SUPPORT_SSYEVENT == FALSE, "subsystem event profile changed");
 _Static_assert(TK_SUPPORT_MICROWAIT == TRUE, "micro wait profile changed");
 _Static_assert(_Generic(&WaitUsec, void (*)(UW): 1, default: 0),
                "WaitUsec() signature changed");
