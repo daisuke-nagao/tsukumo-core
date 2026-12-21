@@ -370,9 +370,14 @@ void tkmc_detach_device_calls(ID tskid) {
   }
   // The task never returns from tkmc_abort_device_requests(), which would end
   // the aborts it started: those whose abort function it was in, and those
-  // that it had still to call.
+  // that it had still to call. What the abort function did is unknown or never
+  // happened, so the requests count as not aborted: tk_cls_dev() and the next
+  // task exception call the abort function again for a task still in the
+  // driver. The abort flag of the packet stays: the abort was asked for, and
+  // the next call sets it anyway.
   for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
     if (tkmc_reqcbs[i].aborting == tskid) {
+      tkmc_reqcbs[i].aborted = FALSE;
       finish_abort(&tkmc_reqcbs[i]);
     }
   }

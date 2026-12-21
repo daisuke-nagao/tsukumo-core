@@ -888,6 +888,9 @@ test_a_close_whose_task_ends_in_the_wait_function_keeps_the_accepted_packet(
   assert_the_held_packet_is_never_reused(held, semaphores);
 }
 
+// Whether the abort function below blocks, or returns at once.
+static BOOL s_abort_blocks;
+
 static ER blocking_abort_function(ID tskid, T_DEVREQ *devreq, INT nreq,
                                   void *exinf) {
   (void)devreq;
@@ -895,7 +898,9 @@ static ER blocking_abort_function(ID tskid, T_DEVREQ *devreq, INT nreq,
   (void)exinf;
   m.aborts += 1;
   m.abort_tskid = tskid;
-  tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  if (s_abort_blocks) {
+    tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  }
   return E_OK;
 }
 
@@ -913,6 +918,7 @@ static void a_raiser_blocks_in_the_abort_function(void) {
   start();
   host_use_ring(TA_RNG1);
   const ID user = current->tskid;
+  s_abort_blocks = TRUE;
   use_blocking_driver((FP)open_function, (FP)close_function, (FP)exec_function);
   T_DDEV ddev = driver(3, 0);
   ddev.abortfn = (FP)blocking_abort_function;
@@ -939,12 +945,17 @@ static void a_raiser_blocks_in_the_abort_function(void) {
   TEST_ASSERT_EQUAL_INT(1, m.aborts);
 }
 
-// The raiser ends, and the target's calls return. The driver of the first
-// request finished it while the abort function ran, if first_done.
-static void a_raiser_ends_in_the_abort_function(BOOL first_done) {
-  a_raiser_blocks_in_the_abort_function();
+// The raiser ends, and the target's calls stay in the driver. The driver of the
+// first request finished it while the abort function ran, if first_done.
+static void the_raiser_ends(BOOL first_done) {
   tkmc_reqcbs[s_aborted_reqid[0] - 1].done = first_done;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(s_raiser));
+}
+
+// The raiser ends, and the target's calls return.
+static void a_raiser_ends_in_the_abort_function(BOOL first_done) {
+  a_raiser_blocks_in_the_abort_function();
+  the_raiser_ends(first_done);
   for (INT i = 0; i < ABORTED_REQUESTS; ++i) {
     tkmc_reqcbs[s_aborted_reqid[i] - 1].tskid = 0;
   }
@@ -1019,6 +1030,57 @@ test_a_waiting_close_goes_on_when_the_task_that_aborted_a_request_ends_in_the_ab
   TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, host_tcb(closer)->tskstat,
                                  "the close still waits for the ended raiser");
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(closer));
+  host_check_kernel_state();
+}
+
+// The abort function of the raiser was cut short by its end, and the one it had
+// still to call never ran: the target is still in the driver (the test does not
+// undo that), so the abort of both calls must be possible again. A driver whose
+// exec function returns only when its abort function has run would otherwise
+// keep the close waiting. The abort function no longer blocks.
+static void
+test_a_close_calls_the_abort_function_for_every_call_that_the_ended_raiser_had_marked(
+    void) {
+  a_raiser_blocks_in_the_abort_function();
+  const ID user = current->tskid;
+  the_raiser_ends(FALSE);
+  TEST_ASSERT_EQUAL_INT(1, m.aborts);
+  s_abort_blocks = FALSE;
+
+  const ID closer = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(closer);
+  HOST_EXPECT_WAIT(tk_cls_dev(s_aborted_dd, 0)); // For the target's calls
+  host_set_current(user);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(
+      1 + ABORTED_REQUESTS, m.aborts,
+      "the close did not call the abort function for each call of the target");
+  TEST_ASSERT_EQUAL_INT(s_target, m.abort_tskid);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(closer));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(s_target));
+  host_check_kernel_state();
+}
+
+// The same for a second task exception, which aborts what the first one left.
+static void
+test_a_task_exception_calls_the_abort_function_for_every_call_that_the_ended_raiser_had_marked(
+    void) {
+  a_raiser_blocks_in_the_abort_function();
+  const ID user = current->tskid;
+  the_raiser_ends(FALSE);
+  TEST_ASSERT_EQUAL_INT(1, m.aborts);
+  s_abort_blocks = FALSE;
+
+  const ID second_raiser = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(second_raiser);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(s_target, 2));
+  host_set_current(user);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(
+      1 + ABORTED_REQUESTS, m.aborts,
+      "the task exception did not call the abort function for each call");
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(second_raiser));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(s_target));
   host_check_kernel_state();
 }
 
@@ -2017,6 +2079,10 @@ void run_deviceio_tests(void) {
       test_a_finished_request_is_freed_when_the_task_that_aborted_it_ends_in_the_abort_function);
   RUN_TEST(
       test_a_waiting_close_goes_on_when_the_task_that_aborted_a_request_ends_in_the_abort_function);
+  RUN_TEST(
+      test_a_close_calls_the_abort_function_for_every_call_that_the_ended_raiser_had_marked);
+  RUN_TEST(
+      test_a_task_exception_calls_the_abort_function_for_every_call_that_the_ended_raiser_had_marked);
   RUN_TEST(test_a_name_longer_than_l_devnm_is_e_noexs_though_its_parts_fit);
   RUN_TEST(test_a_read_hands_the_driver_a_packet_with_the_call_parameters);
   RUN_TEST(
