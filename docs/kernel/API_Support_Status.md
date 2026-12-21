@@ -8,7 +8,7 @@ not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-215 provided APIs against the official
+217 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,9 +39,9 @@ when reserved-attribute checking is enabled.
 | Part | Provided | Listed |
 | --- | --- | --- |
 | μT-Kernel/OS | 111 | 113 |
-| μT-Kernel/DS | 43 | 48 |
+| μT-Kernel/DS | 45 | 48 |
 | μT-Kernel/SM | 61 | 75 |
-| Total | 215 | 236 |
+| Total | 217 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -197,7 +197,7 @@ specification supports each call only when the profile item is true (see the
 * [x] `td_ref_alm_u` - Reference alarm handler state (microsecond unit)
 * [x] `td_ref_cyc` - Reference cyclic handler state
 * [x] `td_ref_cyc_u` - Reference cyclic handler state (microsecond unit)
-* [ ] `td_ref_dsname` - Reference DS object name
+* [x] `td_ref_dsname` - Reference DS object name
 * [x] `td_ref_flg` - Reference event flag state
 * [x] `td_ref_mbf` - Reference message buffer state
 * [x] `td_ref_mbx` - Reference mailbox state
@@ -211,7 +211,7 @@ specification supports each call only when the profile item is true (see the
 * [x] `td_ref_tsk` - Reference task state
 * [x] `td_rmbf_que` - Reference message buffer receive wait queue
 * [x] `td_sem_que` - Reference semaphore wait queue
-* [ ] `td_set_dsname` - Set DS object name
+* [x] `td_set_dsname` - Set DS object name
 * [x] `td_set_reg` - Set task register
 * [x] `td_smbf_que` - Reference message buffer send wait queue
 

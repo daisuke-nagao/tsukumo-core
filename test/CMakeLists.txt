@@ -943,6 +943,9 @@ if(QEMU_EXECUTABLE)
     td_mpf_que
     td_mpl_que)
 
+  # The DS object name calls are in kernel/system.c, likewise.
+  list(APPEND unused_module_symbols td_ref_dsname td_set_dsname)
+
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
       tk_cre_mpf
