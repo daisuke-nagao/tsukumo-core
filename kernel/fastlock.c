@@ -65,7 +65,7 @@ void Lock(FastLock *lock) {
   UINT intsts;
   DI(intsts);
   if (++lock->cnt > 0) {
-    tkmc_wait_lock(lock->id, intsts);
+    tkmc_wait_lock(lock, intsts);
   } else {
     EI(intsts);
   }
