@@ -334,9 +334,11 @@ typedef struct t_devreq_d {
 extern ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev);
 extern ER tk_ref_idv(T_IDEV *idev);
 
-// What tk_ref_ver returns. The kernel has no maker code, product ID, product
-// version or product number to report, so those fields are 0. spver holds
-// TK_SPECVER_MAGIC in bits 15 to 12 and TK_SPECVER in bits 11 to 0.
+// What tk_ref_ver returns. maker and prid are TKM_VER_MAKER and TKM_VER_PRID
+// (sys/config.h), 0 unless the application sets them; 0 and 0 identify the
+// reference code of TRON Forum, so a product sets its own. The kernel has no
+// product version or product number to report, so those fields are 0. spver
+// holds TK_SPECVER_MAGIC in bits 15 to 12 and TK_SPECVER in bits 11 to 0.
 typedef struct T_RVER {
   UH maker;   /* Maker code */
   UH prid;    /* Product ID */

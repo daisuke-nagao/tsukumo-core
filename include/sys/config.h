@@ -109,6 +109,22 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
 #define TKM_KMALLOC_SIZE 8192
 #endif
 
+/* The maker code and the product ID that tk_ref_ver() reports in T_RVER, 16
+ * bits each. The defaults, 0 and 0, are the identity of the reference code that
+ * TRON Forum provides (see the specification of tk_ref_ver): a product built on
+ * this kernel sets the maker code that TRON Forum assigned to its provider, and
+ * a product ID of its own. */
+#ifndef TKM_VER_MAKER
+#define TKM_VER_MAKER 0
+#endif
+#ifndef TKM_VER_PRID
+#define TKM_VER_PRID 0
+#endif
+_Static_assert(TKM_VER_MAKER >= 0 && TKM_VER_MAKER <= 0xFFFF,
+               "TKM_VER_MAKER must fit the 16 bits of T_RVER.maker.");
+_Static_assert(TKM_VER_PRID >= 0 && TKM_VER_PRID <= 0xFFFF,
+               "TKM_VER_PRID must fit the 16 bits of T_RVER.prid.");
+
 /* Settings defined by the specification but not yet implemented by this
  * kernel. Defining these has no effect. */
 /* Lowest address of the area dynamically managed by uT-Kernel memory management
