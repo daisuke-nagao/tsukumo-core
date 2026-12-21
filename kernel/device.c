@@ -108,9 +108,11 @@ static ER make_registry_semaphore(void) {
 // its wait) never takes the count back. A count that stays too high makes every
 // release signal the semaphore too often, until the signal would overflow it
 // and changes nothing, and the real waiters sleep for good. So the task is
-// taken out of the count here. A task that ended after the release signaled it
-// and before it ran leaves that one token in the semaphore, and the next waiter
-// to run may find it and look at the lock again, which is harmless.
+// taken out of the count here. A release hands its tokens to the tasks that
+// already wait in tk_wai_sem(), so a task that ends after that leaves nothing.
+// A task that counted itself and has not entered tk_wai_sem() yet leaves one
+// token, and the next waiter to run may find it and look at the lock again,
+// which is harmless.
 //
 // The task that holds the registry lock ended in an event function, so it never
 // releases the lock: release it for the task, with every level of depth, and
