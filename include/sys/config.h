@@ -93,6 +93,16 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
                                      "equal to 16, as the specification "
                                      "requires.");
 
+/* Size in bytes of the area that Kmalloc, Kcalloc and Krealloc allocate from.
+ * A multiple of 8, at least 32. The area is in the kernel's data and is
+ * managed by one variable-size memory pool, which takes one of the
+ * CFN_MAX_MPLID pools at the first call. It is not a CFN_ setting because the
+ * specification's CFN_SYSTEMAREA_TOP and CFN_SYSTEMAREA_END are addresses of
+ * an area that this kernel does not manage. */
+#ifndef TKM_KMALLOC_SIZE
+#define TKM_KMALLOC_SIZE 8192
+#endif
+
 /* The maker code and the product ID that tk_ref_ver() reports in T_RVER, 16
  * bits each. The defaults, 0 and 0, are the identity of the reference code that
  * TRON Forum provides (see the specification of tk_ref_ver): a product built on

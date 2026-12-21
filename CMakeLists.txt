@@ -110,6 +110,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/sysconf.c
     kernel/fastlock.c
     kernel/fastmlock.c
+    kernel/kmalloc.c
     kernel/intctl.c
     kernel/panic.c)
 

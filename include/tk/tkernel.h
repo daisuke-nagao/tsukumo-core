@@ -290,6 +290,15 @@ extern ER MLockTmo(FastMLock *lock, INT no, TMO tmout);
 extern ER MLockTmo_u(FastMLock *lock, INT no, TMO_U tmout_u);
 extern ER MUnlock(FastMLock *lock, INT no);
 
+// The system memory allocation library (see
+// docs/kernel/behavior.md#system-memory-allocation). The specification names
+// size_t, which the kernel headers do not otherwise need.
+typedef __SIZE_TYPE__ size_t;
+extern void *Kmalloc(size_t size);
+extern void *Kcalloc(size_t nmemb, size_t size);
+extern void *Krealloc(void *ptr, size_t size);
+extern void Kfree(void *ptr);
+
 // sysstat of tk_ref_sys. The kernel reports TSS_QTSK only for the event
 // function of tk_evt_ssy(), the one quasi-task part it has.
 #define TSS_TSK 0  /* A task part is running */

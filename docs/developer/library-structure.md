@@ -135,6 +135,7 @@ kernel uses this to leave out the modules that the application does not use:
 | System configuration information (`sysconf.c`) | `tk_get_cfn` or `tk_get_cfs` |
 | Fast locks (`fastlock.c`) | `CreateLock`, `DeleteLock`, `Lock` or `Unlock` |
 | Fast multi-locks (`fastmlock.c`) | `CreateMLock`, `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u` or `MUnlock` |
+| System memory allocation (`kmalloc.c`) | `Kmalloc`, `Kcalloc`, `Krealloc` or `Kfree`; also the area of `TKM_KMALLOC_SIZE` bytes and `variable_memory_pool.c` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u` or `tk_ref_cyc_u` |
 | Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u` or `tk_ref_alm_u` |
 | Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` or `GetCtrlIntLevel` |
@@ -200,7 +201,8 @@ maker code and product ID that `tk_ref_ver` reports (16 bits each). Their
 defaults, 0 and 0, are the identity of the TRON Forum reference code, so a
 product sets the maker code that TRON Forum assigned to it. The kernel keeps its range checks: a `CFN_MAX_PRI` below
 16, or a `CFN_MAX_INTNO` above the number of PLIC sources of the board, is a
-compile error.
+compile error. `TKM_KMALLOC_SIZE` (8192 by default) is the size in bytes of the
+area of the memory allocation library; it is not a `CFN_` setting.
 
 ## What is not built yet
 

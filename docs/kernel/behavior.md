@@ -1642,6 +1642,59 @@ event flags of the system and the counts that `tk_ter_tsk()` leaves. The
 of a lock and of a number, the time limit, the end of a wait and a lock that is
 created again, with real tasks.
 
+## System memory allocation
+
+`Kmalloc()`, `Kcalloc()`, `Krealloc()` and `Kfree()` allocate from one area of
+`TKM_KMALLOC_SIZE` bytes (8192 unless the build sets it) in the data of the
+kernel. The kernel has no other memory management, so the area is the system
+memory. A variable-size memory pool manages it. The first call that gets as far
+as taking a block creates the pool, so the pool takes one of the
+`CFN_MAX_MPLID` pools of the system from then on, and with none left the
+allocation calls return NULL. A program that calls none of the four does not
+link the library and keeps all its pools. `TK_SUPPORT_AUTOBUF` stays false: the
+kernel objects do not take their memory from this area.
+
+- The address of a block is a multiple of 8. Each block takes 8 bytes more than
+  asked for, for its header, and the pool rounds the sum up to a multiple of 8
+  and takes 8 bytes of the area for itself. The largest block is therefore
+  `TKM_KMALLOC_SIZE - 16` bytes. `Kmalloc()` leaves the block as it was;
+  `Kcalloc()` clears it.
+- The calls never wait. `Kmalloc()` and `Kcalloc()` return NULL for a size of 0
+  (also a `nmemb` of 0), for a size that the area cannot hold (a product of
+  `nmemb` and `size` that does not fit `size_t` too), when no free area is big
+  enough, and when no pool is left for the library.
+- `Krealloc()` of NULL is `Kmalloc()`. A size of 0, or a block that cannot be
+  made, frees the old block and returns NULL, as the specification says; this
+  differs from `realloc()` of the C library, which keeps the old block.
+  A size no bigger than the block has returns the block at the same address. A
+  smaller size also gives the end of the block back to the area at once, as the
+  specification says, so it works when the area is full; the block keeps only
+  what it was shrunk to, and a later growth takes a new block. In the
+  task-independent portion the end is not given back, as for `Kfree()`, and the
+  block stays as it was. A bigger size takes a new block, copies the contents
+  and frees the old one, so both blocks must fit in the area at once.
+- The specification allows the calls in tasks and quasi-tasks only and leaves
+  the task-independent portion and the states with dispatch or interrupts
+  disabled undefined. `Kmalloc()`, `Kcalloc()` and a `Krealloc()` that needs a
+  new block return NULL there, because the pool call that takes a block returns
+  `E_CTX`; such a `Krealloc()` frees the old block when dispatch or interrupts
+  are disabled, as it does for any failure. A call that is refused there can
+  still have created the pool. `Kfree()` in the task-independent portion frees
+  nothing, as it has no error to report. The pool has `TA_NODISWAI`: a task that
+  banned memory pool waits with `tk_dis_wai()` still gets its blocks, since the
+  calls never wait. The library does not check a pointer: a pointer that
+  `Kmalloc()`, `Kcalloc()` or `Krealloc()` did not return is undefined, and so
+  is a pool that the application did not create and deletes.
+
+Tests: `test/host/test_kmalloc.c` checks the sizes and addresses of the blocks,
+every NULL result, the contents that `Krealloc()` keeps, the memory that a
+shrink gives back, the pool that the library takes, the contexts, and a long
+random run that checks that no two blocks overlap and that all the memory comes
+back. The `kmalloc` QEMU suite
+checks tasks that hold blocks together, a block that `Krealloc()` moves among
+other tasks, a block that another task frees, and a task with dispatch
+disabled, with real tasks.
+
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and

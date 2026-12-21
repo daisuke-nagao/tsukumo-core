@@ -67,6 +67,15 @@ _Static_assert(_Generic(&MLockTmo_u,
                "MLockTmo_u() signature changed");
 _Static_assert(_Generic(&MUnlock, ER (*)(FastMLock *, INT): 1, default: 0),
                "MUnlock() signature changed");
+_Static_assert(_Generic(&Kmalloc, void *(*)(size_t): 1, default: 0),
+               "Kmalloc() signature changed");
+_Static_assert(_Generic(&Kcalloc, void *(*)(size_t, size_t): 1, default: 0),
+               "Kcalloc() signature changed");
+_Static_assert(_Generic(&Krealloc, void *(*)(void *, size_t): 1, default: 0),
+               "Krealloc() signature changed");
+_Static_assert(_Generic(&Kfree, void (*)(void *): 1, default: 0),
+               "Kfree() signature changed");
+_Static_assert(TK_SUPPORT_MEMLIB == TRUE, "memory library profile changed");
 _Static_assert(TK_SUPPORT_CACHECTRL == TRUE, "cache control profile changed");
 _Static_assert(TK_SUPPORT_SETCACHEMODE == TRUE, "cache mode profile changed");
 _Static_assert(TK_SUPPORT_WBCACHE == FALSE && TK_SUPPORT_WTCACHE == FALSE,

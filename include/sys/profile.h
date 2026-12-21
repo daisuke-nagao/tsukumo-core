@@ -23,7 +23,7 @@
 #define TK_SUPPORT_AUTOBUF                                                     \
   FALSE /* Support of automatic buffer allocation (No TA_USERBUF               \
            specification) */
-#define TK_SUPPORT_MEMLIB FALSE /* Support of memory allocation library */
+#define TK_SUPPORT_MEMLIB TRUE /* Support of memory allocation library */
 
 /* Task Exception Handling Functions */
 #define TK_SUPPORT_TASKEXCEPTION                                               \
