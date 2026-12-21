@@ -12,6 +12,7 @@
 #include "mutex.h"
 #include "object_id.h"
 #include "panic.h"
+#include "power.h"
 #include "semaphore.h"
 #include "variable_memory_pool.h"
 
@@ -579,11 +580,14 @@ ER tk_del_tsk(ID tskid) {
   return ercd;
 }
 
+UINT tkmc_lowpow_disables;
+
 BOOL tkmc_idle_can_halt(void) {
   // tk_chg_pri may move idle off CFN_MAX_PRI, so use its current priority.
   // The queue contains idle; matching ends mean it contains no peer.
   const tkmc_list_head *queue = &tkmc_ready_queue[current->tskpri - 1];
-  return tkmc_get_highest_priority_task() == current &&
+  return tkmc_lowpow_disables == 0 &&
+         tkmc_get_highest_priority_task() == current &&
          queue->next == queue->prev;
 }
 

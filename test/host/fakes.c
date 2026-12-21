@@ -19,6 +19,7 @@
 #include "event_flag.h"
 #include "intctl.h"
 #include "mailbox.h"
+#include "power.h"
 #include "semaphore.h"
 #include "task.h"
 #include "timer.h"
@@ -28,6 +29,10 @@ UINT host_log_count;
 UD host_mtime;
 UD host_mtime_advance_after_low_read;
 UD host_mtime_step;
+UINT host_off_pow_calls;
+BOOL host_off_pow_saw_interrupts_enabled;
+BOOL host_off_pow_saw_timer_interrupt_enabled;
+BOOL host_timer_interrupt_enabled;
 
 // Compatibility C entry used by host tests. The RV32 trap entry uses
 // prepare/finish directly so TA_ASM handlers are entered without a live C
@@ -235,6 +240,24 @@ BOOL host_capture_ei(host_ei_fn restore, UINT intsts) {
 }
 
 BOOL host_interrupts_enabled(void) { return s_interrupts_enabled != 0; }
+
+void off_pow(void) {
+  host_off_pow_calls += 1;
+  host_off_pow_saw_interrupts_enabled = host_interrupts_enabled();
+  host_off_pow_saw_timer_interrupt_enabled = host_timer_interrupt_enabled;
+}
+
+BOOL tkmc_mask_timer_interrupt(void) {
+  const BOOL was_enabled = host_timer_interrupt_enabled;
+  host_timer_interrupt_enabled = FALSE;
+  return was_enabled;
+}
+
+void tkmc_restore_timer_interrupt(BOOL was_enabled) {
+  if (was_enabled) {
+    host_timer_interrupt_enabled = TRUE;
+  }
+}
 
 static UINT s_external_interrupt_enables;
 UINT host_external_interrupt_enable_count(void) {
@@ -713,6 +736,10 @@ void host_reset(void) {
   host_mtime = 0;
   host_mtime_advance_after_low_read = 0;
   host_mtime_step = 0;
+  host_off_pow_calls = 0;
+  host_off_pow_saw_interrupts_enabled = FALSE;
+  host_off_pow_saw_timer_interrupt_enabled = FALSE;
+  host_timer_interrupt_enabled = TRUE;
   s_active_capture = NULL;
   host_handler_calls = 0;
   host_handler_intno = 0;
@@ -732,6 +759,7 @@ void host_reset(void) {
   tkmc_init_almcb();
   // The subsystem table has no initializer: all zero is "none defined".
   memset(tkmc_ssycbs, 0, sizeof(tkmc_ssycbs));
+  tkmc_lowpow_disables = 0;
   tkmc_init_intctl();
   tkmc_init_timer();
   tkmc_start_timer(); // Sets the first timer compare value, as the kernel does

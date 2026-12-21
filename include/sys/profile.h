@@ -13,7 +13,8 @@
 #define TK_SUPPORT_IOPORT TRUE    /* Support of I/O port access */
 #define TK_SUPPORT_MICROWAIT TRUE /* Support of micro wait */
 
-/* Power Management Functions */
+/* Power Management Functions. FALSE until tk_sus_dev exists: the specification
+ * ties the profile to it as well as to tk_set_pow, low_pow and off_pow. */
 #define TK_SUPPORT_LOWPOWER FALSE /* Support of power management functions */
 
 /* Static/dynamic Memory Management Functions */

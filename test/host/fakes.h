@@ -76,6 +76,13 @@ extern UD host_mtime_advance_after_low_read;
 // timer are left out of the access log, as a busy loop would fill it.
 extern UD host_mtime_step;
 
+// The power-saving fakes (kernel/low_pow.c is RV32 only). off_pow() notes what
+// it finds, and the timer interrupt mask is a flag.
+extern UINT host_off_pow_calls;
+extern BOOL host_off_pow_saw_interrupts_enabled;
+extern BOOL host_off_pow_saw_timer_interrupt_enabled;
+extern BOOL host_timer_interrupt_enabled;
+
 // Whether interrupts are enabled. Every kernel call must leave them as it
 // found them, on every path out.
 extern BOOL host_interrupts_enabled(void);

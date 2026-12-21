@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-128 provided APIs against the official
+131 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 108 | 113 |
+| μT-Kernel/OS | 109 | 113 |
 | μT-Kernel/DS | 0 | 48 |
-| μT-Kernel/SM | 20 | 75 |
-| Total | 128 | 236 |
+| μT-Kernel/SM | 22 | 75 |
+| Total | 131 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -128,7 +128,7 @@ when reserved-attribute checking is enabled.
 * [x] `tk_rsm_tsk` - Resume task in forced wait state
 * [ ] `tk_set_cpr` - Set coprocessor register
 * [x] `tk_set_flg` - Set event flag
-* [ ] `tk_set_pow` - Set power-saving mode
+* [x] `tk_set_pow` - Set power-saving mode
 * [ ] `tk_set_reg` - Set task register
 * [x] `tk_set_tim` - Set system time (TRON expression)
 * [x] `tk_set_tim_u` - Set system time (TRON expression, microsecond unit)
@@ -242,12 +242,12 @@ when reserved-attribute checking is enabled.
 * [ ] `Kmalloc` - Allocate memory
 * [ ] `Krealloc` - Reallocate memory
 * [ ] `Lock` - Lock fast lock
-* [ ] `low_pow` - Transition system to low power mode
+* [x] `low_pow` - Transition system to low power mode
 * [ ] `MLock` - Lock fast multi-lock
 * [ ] `MLockTmo` - Lock fast multi-lock (with timeout)
 * [ ] `MLockTmo_u` - Lock fast multi-lock (with timeout, microsecond unit)
 * [ ] `MUnlock` - Unlock fast multi-lock
-* [ ] `off_pow` - Transition system to suspend state
+* [x] `off_pow` - Transition system to suspend state
 * [ ] `openfn` - Open function
 * [x] `out_b` - Write I/O port (byte)
 * [x] `out_d` - Write I/O port (double word)

@@ -504,6 +504,7 @@ add_test_suite(alarm SOURCES suites/alarm.c)
 add_test_suite(usec SOURCES suites/usec.c)
 add_test_suite(micro-wait SOURCES suites/micro_wait.c)
 add_test_suite(cache SOURCES suites/cache.c)
+add_test_suite(power SOURCES suites/power.c)
 add_test_suite(event-flag SOURCES suites/event_flag.c)
 add_test_suite(semaphore SOURCES suites/semaphore.c)
 add_test_suite(semaphore-wait-release SOURCES suites/semaphore_wait_release.c)
@@ -820,6 +821,9 @@ if(QEMU_EXECUTABLE)
   # kernel/cache.c
   list(APPEND unused_module_symbols SetCacheMode ControlCache)
 
+  # kernel/power.c
+  list(APPEND unused_module_symbols tk_set_pow)
+
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
       tk_cre_mpf
@@ -920,6 +924,7 @@ if(QEMU_EXECUTABLE)
       "subsystem|tk_def_ssy;tk_evt_ssy;tk_ref_ssy;tkmc_ssycbs"
       "micro-wait|WaitUsec;WaitNsec"
       "cache|SetCacheMode;ControlCache"
+      "power|tk_set_pow"
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"
