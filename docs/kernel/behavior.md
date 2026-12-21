@@ -1950,11 +1950,10 @@ those calls only.
   kernel releases it for the task with every level of its depth and wakes the
   waiters. The event function is not unwound, and the subsystems after it do not
   get the event of that change. A task that ends while it counts as a waiter
-  (`tk_ter_tsk()`, `tk_ext_tsk()` or `tk_exd_tsk()`, in the wait or just before
-  or after it) is taken out of the count, once for each wait that has not ended:
-  a task exception handler starts whenever the task is dispatched, also between
-  the count and the end of a wait, and its `tk_def_dev()` can wait again, so the
-  task can count more than once. A count that stayed too high would
+  (`tk_ter_tsk()` from another task, in the wait or just before or after it) is
+  taken out of the count. The task cannot end itself then: it runs no code of
+  its own until the call returns, and its task exception handler is held back
+  until then. A count that stayed too high would
   make every later release signal the semaphore too often until a signal that
   would overflow it (`E_QOVR`) changes nothing, and the real waiters would sleep
   for good. A task that ends after a release woke it leaves no token, because the
