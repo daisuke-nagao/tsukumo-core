@@ -134,9 +134,11 @@ typedef struct TCB {
   UINT qtskcnt;  // Quasi-task calls that have not returned
                  // (they nest). The task runs in a quasi-task part while it is
                  // not 0. A task that becomes dormant loses it.
-  BOOL devlock_waiting; // The task counts in tkmc_devlock.waiters. Set and
-                        // cleared with that count, and cleared when the task
-                        // ends.
+  UINT devlock_waits; // How many times the task counts in
+                      // tkmc_devlock.waiters: one for each wait for the lock
+                      // that has not ended, and a task exception handler can
+                      // start a nested one. Changed with that count, and
+                      // cleared when the task ends.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
   UINT svc_hook_depth; // A blocked hook must not suppress another task's calls.
