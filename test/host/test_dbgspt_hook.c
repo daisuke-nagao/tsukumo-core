@@ -232,6 +232,35 @@ static void test_leave_without_enter_gets_a_null_cookie(void) {
   TEST_ASSERT_NULL(s_svc.cookie);
 }
 
+// An interrupt handler that installs a pair and then the original pair again
+// leaves the hooks as they were, but the leave is not the one that saw the
+// enter of this call, so it gets NULL.
+static TD_HSVC s_reinstall_a;
+
+static void *reinstalling_enter(FN code, TD_CALINF *info, ...) {
+  (void)code;
+  (void)info;
+  td_hok_svc(&(TD_HSVC){.leave = (FP)svc_leave});
+  td_hok_svc(&s_reinstall_a);
+  return &s_svc;
+}
+
+static void
+test_the_same_pair_installed_again_during_a_call_gets_a_null_cookie(void) {
+  const ID caller = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(caller);
+  s_svc.cookie = &s_svc;
+  s_svc.leaves = 0;
+  s_reinstall_a =
+      (TD_HSVC){.enter = (FP)reinstalling_enter, .leave = (FP)svc_leave};
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(&s_reinstall_a));
+  const ID id = tk_get_tid();
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(NULL));
+  TEST_ASSERT_EQUAL_INT(caller, id);
+  TEST_ASSERT_EQUAL_UINT(1, s_svc.leaves);
+  TEST_ASSERT_NULL(s_svc.cookie);
+}
+
 // The hook calls work from a task, an ISR and with interrupts disabled, and
 // leave the interrupt state as they found it.
 static void test_the_hook_calls_work_in_every_context(void) {
@@ -391,4 +420,5 @@ void run_dbgspt_hook_tests(void) {
   RUN_TEST(test_the_hook_calls_work_in_every_context);
   RUN_TEST(test_the_svc_hook_sees_the_public_call_and_its_result_once);
   RUN_TEST(test_leave_without_enter_gets_a_null_cookie);
+  RUN_TEST(test_the_same_pair_installed_again_during_a_call_gets_a_null_cookie);
 }

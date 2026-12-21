@@ -11,6 +11,9 @@
 
 extern volatile FP tkmc_svc_hook_enter;
 extern volatile FP tkmc_svc_hook_leave;
+// Counts the calls of td_hok_svc, so that a wrapper can tell whether a pair
+// was installed while it ran.
+extern volatile UINT tkmc_svc_hook_gen;
 
 extern void tkmc_svc_hook_init(void);
 extern BOOL tkmc_svc_hook_suppressed(void);
@@ -20,13 +23,17 @@ extern void tkmc_svc_public_tk_ext_tsk(void) __asm__("tk_ext_tsk");
 
 #define TKMC_SVC_WRAP(ret, name, fncd, formal, ...)                            \
   ret name formal {                                                            \
-    const FP tkmc_enter = tkmc_svc_hook_enter;                                 \
-    if (tkmc_enter == NULL && tkmc_svc_hook_leave == NULL) {                   \
+    if (tkmc_svc_hook_enter == NULL && tkmc_svc_hook_leave == NULL) {          \
       __attribute__((musttail)) return tkmc_impl_##name(__VA_ARGS__);          \
     }                                                                          \
     if (tkmc_svc_hook_suppressed()) {                                          \
       __attribute__((musttail)) return tkmc_impl_##name(__VA_ARGS__);          \
     }                                                                          \
+    /* The cookie goes only to the leave of the installation whose enter */    \
+    /* made it. gen is read before enter and again after leave, so any */      \
+    /* td_hok_svc in between, even of the same pair, gives leave NULL. */      \
+    const UINT tkmc_gen = tkmc_svc_hook_gen;                                   \
+    const FP tkmc_enter = tkmc_svc_hook_enter;                                 \
     TD_CALINF tkmc_calinf;                                                     \
     void *tkmc_exinf = NULL;                                                   \
     if (tkmc_enter != NULL) {                                                  \
@@ -40,12 +47,8 @@ extern void tkmc_svc_public_tk_ext_tsk(void) __asm__("tk_ext_tsk");
     ret tkmc_result = tkmc_impl_##name(__VA_ARGS__);                           \
     const FP tkmc_leave = tkmc_svc_hook_leave;                                 \
     if (tkmc_leave != NULL) {                                                  \
-      /* The cookie belongs to the enter that made it. A leave of another */   \
-      /* pair never saw that enter and gets NULL. A pair installed again */    \
-      /* with the same enter keeps it. leave is read first, so a pair */       \
-      /* that an interrupt installs in between is never given the cookie. */   \
       void *const tkmc_cookie =                                                \
-          tkmc_enter == tkmc_svc_hook_enter ? tkmc_exinf : NULL;               \
+          tkmc_gen == tkmc_svc_hook_gen ? tkmc_exinf : NULL;                   \
       tkmc_svc_hook_callback_begin();                                          \
       ((void (*)(FN, INT, void *))tkmc_leave)(fncd, (INT)tkmc_result,          \
                                               tkmc_cookie);                    \

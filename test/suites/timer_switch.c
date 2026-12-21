@@ -371,9 +371,9 @@ static void svc_hook_keeps_the_cookie_across_a_task_switch(void) {
 }
 
 // A hook that replaces the pair during a call is the one that gets its leave.
-// The cookie belongs to the enter that made it: a pair with another enter never
-// saw that call's enter and gets NULL, and a pair installed again with the same
-// enter keeps the cookie.
+// The cookie belongs to the installation that made it: a pair installed during
+// the call never saw that call's enter and gets NULL, even when its enter is
+// the same one.
 static volatile UINT s_replacement_leaves;
 static void *volatile s_replacement_cookie;
 static TD_HSVC s_replacement;
@@ -430,17 +430,17 @@ svc_hook_replaced_with_another_enter_during_a_call_gets_no_cookie(void) {
 }
 
 static void
-svc_hook_replaced_with_the_same_enter_during_a_call_keeps_the_cookie(void) {
+svc_hook_replaced_with_the_same_enter_during_a_call_gets_no_cookie(void) {
   delay_while_the_hook_is_replaced((FP)delay_enter);
-  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_delay_cookie, s_replacement_cookie,
-                                "the pair with the same enter lost the cookie");
+  TEST_ASSERT_NULL_MESSAGE(s_replacement_cookie,
+                           "the pair installed again got the old cookie");
 }
 
 static const test_case_t s_cases[] = {
     CASE(dispatch_hook_reports_each_switch),
     CASE(svc_hook_keeps_the_cookie_across_a_task_switch),
     CASE(svc_hook_replaced_with_another_enter_during_a_call_gets_no_cookie),
-    CASE(svc_hook_replaced_with_the_same_enter_during_a_call_keeps_the_cookie),
+    CASE(svc_hook_replaced_with_the_same_enter_during_a_call_gets_no_cookie),
     CASE(timer_wake_switches_inside_timer_trap),
     CASE(tk_wup_tsk_dispatch_still_switches_in_software_interrupt),
     CASE(timer_preempted_task_resumes_intact),

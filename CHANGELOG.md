@@ -66,7 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the debugger calls `td_hok_dsp` and `td_hok_int`, which set the routines that run when a task stops and
   another starts and before and after each `TA_HLNG` interrupt handler, and `td_hok_svc`, which sets the routines
   that run before and after each public `tk_` call except `tk_ret_int`. The kernel has no extended SVC entry. With
-  these, all 48 μT-Kernel/DS calls exist and `TK_SUPPORT_DBGSPT` is true. See
+  these, all 48 μT-Kernel/DS calls exist and `TK_SUPPORT_DBGSPT` is true. A `leave` gets the pointer of `enter` only
+  if no `td_hok_svc` call ran during the system call; otherwise it gets NULL, even when the pair is the same. See
   [trace hooks](docs/kernel/behavior.md#td_hok_svc-td_hok_dsp-and-td_hok_int)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
