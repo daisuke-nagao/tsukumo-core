@@ -34,6 +34,8 @@ _Static_assert(_Generic(&tk_snd_mbf,
                "CONST must make the tk_snd_mbf() message const");
 _Static_assert(_Generic(&tk_cre_cyc, ID (*)(const T_CCYC *): 1, default: 0),
                "CONST must make the tk_cre_cyc() parameter const");
+_Static_assert(_Generic(&tk_cre_alm, ID (*)(const T_CALM *): 1, default: 0),
+               "CONST must make the tk_cre_alm() parameter const");
 #else
 _Static_assert(_Generic(&tk_cre_tsk, ID (*)(T_CTSK *): 1, default: 0),
                "disabled CONST must leave the public parameter mutable");
@@ -51,6 +53,8 @@ _Static_assert(_Generic(&tk_snd_mbf,
                "disabled CONST must leave the tk_snd_mbf() message mutable");
 _Static_assert(_Generic(&tk_cre_cyc, ID (*)(T_CCYC *): 1, default: 0),
                "disabled CONST must leave the tk_cre_cyc() parameter mutable");
+_Static_assert(_Generic(&tk_cre_alm, ID (*)(T_CALM *): 1, default: 0),
+               "disabled CONST must leave the tk_cre_alm() parameter mutable");
 #endif
 _Static_assert(_Generic(&tk_del_cyc, ER (*)(ID): 1, default: 0),
                "tk_del_cyc() must return ER and take an ID");
@@ -64,6 +68,16 @@ _Static_assert(_Generic(&tk_ref_cyc, ER (*)(ID, T_RCYC *): 1, default: 0),
                "tk_ref_cyc() must return ER and take a mutable packet");
 _Static_assert(TCYC_STP == 0x00 && TCYC_STA == 0x01,
                "cyclic handler status values changed");
+_Static_assert(_Generic(&tk_del_alm, ER (*)(ID): 1, default: 0),
+               "tk_del_alm() must return ER and take an ID");
+_Static_assert(_Generic(&tk_sta_alm, ER (*)(ID, RELTIM): 1, default: 0),
+               "tk_sta_alm() must return ER and take an ID and a RELTIM");
+_Static_assert(_Generic(&tk_stp_alm, ER (*)(ID): 1, default: 0),
+               "tk_stp_alm() must return ER and take an ID");
+_Static_assert(_Generic(&tk_ref_alm, ER (*)(ID, T_RALM *): 1, default: 0),
+               "tk_ref_alm() must return ER and take a mutable packet");
+_Static_assert(TALM_STP == 0x00 && TALM_STA == 0x01,
+               "alarm handler status values changed");
 _Static_assert(_Generic(&tk_del_flg, ER (*)(ID): 1, default: 0),
                "tk_del_flg() must return ER and take an ID");
 _Static_assert(_Generic(&tk_ref_flg, ER (*)(ID, T_RFLG *): 1, default: 0),
@@ -141,6 +155,14 @@ _Static_assert(sizeof(T_RCYC) == 12 && offsetof(T_RCYC, exinf) == 0 &&
                    offsetof(T_RCYC, lfttim) == 4 &&
                    offsetof(T_RCYC, cycstat) == 8,
                "RV32 T_RCYC layout changed");
+_Static_assert(sizeof(T_CALM) == 12 && offsetof(T_CALM, exinf) == 0 &&
+                   offsetof(T_CALM, almatr) == 4 &&
+                   offsetof(T_CALM, almhdr) == 8,
+               "RV32 T_CALM layout changed");
+_Static_assert(sizeof(T_RALM) == 12 && offsetof(T_RALM, exinf) == 0 &&
+                   offsetof(T_RALM, lfttim) == 4 &&
+                   offsetof(T_RALM, almstat) == 8,
+               "RV32 T_RALM layout changed");
 #endif
 _Static_assert(_Generic(&tk_get_utc, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_utc() must take a mutable SYSTIM pointer");

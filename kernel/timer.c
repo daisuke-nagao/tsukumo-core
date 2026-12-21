@@ -8,6 +8,7 @@
 #include <tk/tkernel.h>
 // clang-format on
 #include "timer.h"
+#include "alarm.h"
 #include "asm/rv32/address.h"
 #include "context.h"
 #include "cyclic.h"
@@ -127,18 +128,19 @@ static TCB *first_deadline(void) {
 }
 
 /*
- * Default of the call that the timer handler makes into the cyclic handler
- * module. The module is linked only when the application calls one of its APIs
- * (see tkmc_init_flgcb() in start.c), and this weak definition lets timer.c
- * refer to it without linking the module: when the module is linked, its
- * strong definition replaces the default here. Without the module, no cyclic
- * handler exists, so the call has nothing to do.
+ * Defaults of the calls that the timer handler makes into the cyclic and alarm
+ * handler modules. A module is linked only when the application calls one of
+ * its APIs (see tkmc_init_flgcb() in start.c), and these weak definitions let
+ * timer.c refer to them without linking the module: when the module is linked,
+ * its strong definition replaces the default here. Without the module, no
+ * handler of its kind exists, so the call has nothing to do.
  *
- * Do not make this definition strong, or move it out of this file: a default
- * in another object file is itself taken out of the library, in an order that
- * decides which definition the linker keeps.
+ * Do not make these definitions strong, or move them out of this file: a
+ * default in another object file is itself taken out of the library, in an
+ * order that decides which definition the linker keeps.
  */
 __attribute__((weak)) void tkmc_run_cyclic_handlers(UD now_ms) { (void)now_ms; }
+__attribute__((weak)) void tkmc_run_alarm_handlers(UD now_ms) { (void)now_ms; }
 
 /*
  * Timer interrupt handler.
@@ -147,9 +149,10 @@ __attribute__((weak)) void tkmc_run_cyclic_handlers(UD now_ms) { (void)now_ms; }
  *   counts every edge it missed.
  * - Takes that count off the wait of every task on the timer queue, and makes
  *   ready each task whose wait it reaches.
- * - Then calls the cyclic handlers that are due (see cyclic.h). The time of
- *   the handlers, and of the calls that a late interrupt or a cycle shorter
- *   than a tick makes, is outside the instruction budget of this handler.
+ * - Then calls the cyclic handlers that are due (see cyclic.h), and after them
+ *   the alarm handlers that are due (see alarm.h). The time of the handlers,
+ *   and of the calls that a late interrupt or a cycle shorter than a tick
+ *   makes, is outside the instruction budget of this handler.
  * - Does nothing if no edge has passed, as for the extra interrupt that can
  *   come when MTIP is cleared late after a compare write.
  */
@@ -199,7 +202,9 @@ void tkmc_timer_handler(void) {
   if (ended) {
     tkmc_dispatch_if_needed();
   }
-  tkmc_run_cyclic_handlers(s_tick * TKMC_TICK_MS);
+  const UD now_ms = s_tick * TKMC_TICK_MS;
+  tkmc_run_cyclic_handlers(now_ms);
+  tkmc_run_alarm_handlers(now_ms);
 }
 
 /*

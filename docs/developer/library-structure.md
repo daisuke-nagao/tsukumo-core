@@ -123,6 +123,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` or `tk_ref_mbf` |
 | Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` or `tk_ref_mtx` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc` or `tk_ref_cyc` |
+| Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm` or `tk_ref_alm` |
 | Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` or `EndOfInt` |
 
 The application needs no setting for this, and its CMake stays
@@ -135,8 +136,8 @@ modules too (to serve the waiters after a time-out, to release the mutexes of an
 ending task, and to change a priority); `kernel/task.c` defines a weak default
 of each call, which does nothing, or answers for a task that holds no mutex, so
 that task.c does not link the modules. The timer handler calls into the cyclic
-handler module on every tick; `kernel/timer.c` defines a weak default of that
-call, which does nothing, so that timer.c does not link the module. The
+and alarm handler modules on every tick; `kernel/timer.c` defines a weak default
+of each call, which does nothing, so that timer.c does not link the modules. The
 external-interrupt entry in `kernel/asm/rv32/start.S` calls into the interrupt
 management module; `start.S` defines a weak default of each call, which stops
 the system, and `tk_ret_int` has an object file of its own (`ret_int.S`) so that
@@ -160,7 +161,8 @@ only has none of these modules' symbols (see
 
 The limits of the kernel are the `CFN_*` macros of
 [include/sys/config.h](../../include/sys/config.h), such as `CFN_MAX_TSKID`
-(tasks) and `CFN_MAX_CYCID` (cyclic handlers). To change one, put a
+(tasks), `CFN_MAX_CYCID` (cyclic handlers) and `CFN_MAX_ALMID` (alarm
+handlers). To change one, put a
 `tsukumo_config.h` in a directory, name it with `TSUKUMO_CONFIG_DIR`, and define
 the values there (the path is absolute, like `TSUKUMO_BOARD_DIR`):
 

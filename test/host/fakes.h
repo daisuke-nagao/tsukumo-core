@@ -26,6 +26,7 @@
 
 #include <tk/tkernel.h>
 
+#include "alarm.h"
 #include "asm/rv32/address.h"
 #include "cyclic.h"
 #include "event_flag.h"
@@ -88,10 +89,11 @@ extern SEMCB tkmc_semcbs[CFN_MAX_SEMID];
 extern FLGCB tkmc_flgcbs[CFN_MAX_FLGID];
 extern MBXCB tkmc_mbxcbs[CFN_MAX_MBXID];
 extern CYCCB tkmc_cyccbs[CFN_MAX_CYCID];
+extern ALMCB tkmc_almcbs[CFN_MAX_ALMID];
 
 // Everything the kernel keeps, as bytes: every task, ready queue, the timer
-// queue, every semaphore, event flag, mailbox, message buffer, mutex and cyclic
-// handler, the current
+// queue, every semaphore, event flag, mailbox, message buffer, mutex, cyclic
+// handler and alarm handler, the current
 // and next task, and the number of context switch requests (writes to the
 // software interrupt register; its level is no use, setup may have left it
 // set). host_check_kernel_queues() is not enough to show that a call changed
@@ -108,6 +110,7 @@ typedef struct {
   unsigned char mtxs[sizeof(tkmc_mtxcbs)];
   unsigned char free_mtx[sizeof(tkmc_free_mtxcb)];
   unsigned char cycs[sizeof(tkmc_cyccbs)];
+  unsigned char alms[sizeof(tkmc_almcbs)];
   TCB *current;
   TCB *next;
   UINT switch_requests;

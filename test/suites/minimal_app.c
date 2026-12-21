@@ -12,9 +12,9 @@
 // does not accept external interrupts: the interrupt management module is not
 // linked, so nothing could handle one. That the kernel modules it does not use
 // (event flags, mailboxes, semaphores, message buffers, mutexes, cyclic
-// handlers, interrupt management) are not linked into its ELF is checked by the
-// ctests minimal-app-symbols and minimal-app-symbols-control*, which read the
-// symbol table of this ELF.
+// handlers, alarm handlers, interrupt management) are not linked into its ELF
+// is checked by the ctests minimal-app-symbols and
+// minimal-app-symbols-control*, which read the symbol table of this ELF.
 
 #include <tk/tkernel.h>
 

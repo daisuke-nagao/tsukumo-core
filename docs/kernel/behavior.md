@@ -585,6 +585,82 @@ trap and from `tk_cre_cyc`, the delayed task switch, the refusals in a
 handler, a handler that stops itself or starts another, `TA_PHS` on a start,
 and `tk_ref_cyc` from a task and from a handler.
 
+## Alarm handlers
+
+`tk_cre_alm` creates one of `CFN_MAX_ALMID` (8) alarm handlers, stopped, and
+`tk_del_alm` deletes one. `tk_sta_alm` starts a handler, and the kernel calls it
+once from the timer interrupt. As for the cyclic handlers, the kernel counts
+the time in milliseconds of operating time (see `tk_get_otm`), at the 10 ms
+tick resolution:
+
+- A start can come at any time before the next tick edge, so the call is due
+  `almtim` ms after that edge: at the first tick at least `almtim` + 10 ms
+  after the tick count read at the start, ticks still pending included. The
+  reference implementation adds the same tick.
+- The due time is kept in 64 bits, so any `almtim` up to `UINT_MAX` ms is
+  accepted. The reference implementation refuses 2^31 ms or more.
+- A start of a handler that is started already replaces its time.
+- A handler is called once for a start, also when the timer interrupt comes
+  late.
+- `tk_stp_alm` cancels the time; for a handler that is stopped already it
+  returns `E_OK` and changes nothing. A deleted handler is not called, and a
+  handler created in its slot is stopped.
+- With an `almtim` of 0, `tk_sta_alm` calls the handler before it returns,
+  and the handler is stopped: a time set before is cancelled.
+
+The timer trap calls the due handlers after the waits that end at the same tick
+and after the cyclic handlers due at it, the alarm handlers in the order of
+their IDs. A handler is stopped when its call begins, so it can start itself
+again with `tk_sta_alm`, and `tk_ref_alm` called in the handler for its own
+alarm reports `TALM_STP`.
+
+A handler runs in the task-independent portion with interrupts disabled, both
+from the timer trap and from `tk_sta_alm` with an `almtim` of 0. A task that a
+call in the handler makes ready runs after the handler returns. `TA_ASM`
+handlers are called the same way as `TA_HLNG` ones, as a function that takes
+`exinf`.
+
+Like a cyclic handler, an alarm handler must not turn interrupts on (see
+[nested interrupts](interrupts.md#nested-interrupts)). The call that
+`tk_sta_alm` makes runs on the stack of its caller, a task or an ISR, so that
+stack must have room for the handler. A handler that starts an alarm with an
+`almtim` of 0 runs that alarm's handler nested in itself, on its stack; for its
+own alarm it needs a condition that ends the calls, or it calls itself until the
+stack is used up. The time the handlers take is outside the instruction budget
+of the timer handler.
+
+`tk_cre_alm` checks, in this order, and changes nothing when it refuses:
+
+1. `pk_calm` is NULL: `E_PAR`.
+2. `almatr` has a bit other than `TA_HLNG` (`TA_ASM` is 0), `TA_DSNAME`
+   included: `E_RSATR`.
+3. `almhdr` is NULL: `E_PAR`.
+4. The call comes from an ISR: `E_CTX`.
+5. All handlers exist: `E_LIMIT`.
+
+`tk_del_alm` returns `E_ID` for an ID out of range, then `E_CTX` from an ISR,
+then `E_NOEXS`. `tk_sta_alm` and `tk_stp_alm` return `E_ID`, then `E_NOEXS`;
+an ISR, an alarm handler included, may call them. A refusal changes nothing.
+
+`tk_ref_alm` returns `E_ID`, then `E_PAR` for a NULL `pk_ralm`, then
+`E_NOEXS`, and writes nothing when it refuses; an ISR may call it. `almstat` is
+`TALM_STA` for a started handler and `TALM_STP` for a stopped one. `lfttim` of
+a started handler is the time from the next tick edge, a pending tick included,
+to its due time, and 0 once that edge is at or after the due time, as the next
+timer interrupt calls it. Right after `tk_sta_alm` it is `almtim`. The
+specification leaves `lfttim` of a stopped handler undefined; this kernel
+reports 0, as the reference implementation does.
+
+Tests: `test/host/test_alarm.c` covers the refusals, slot reuse, the call
+schedule of several handlers, a late interrupt, pending ticks, times past 32
+bits, the order after the waits and the cyclic handlers of the same tick, starts
+and stops from a task, an ISR and a handler, and the state that `tk_ref_alm`
+reports; the `alarm` QEMU suite checks calls from the real timer trap and from
+`tk_sta_alm` with an `almtim` of 0, the delayed task switch, the refusals in a
+handler, a handler that starts itself again or stops another alarm, a start that
+replaces the time of a started alarm, a start made while ticks are pending, and
+`tk_ref_alm` from a task and from a handler.
+
 ## Interrupt-disabled time of mailbox calls
 
 Most mailbox calls keep interrupts disabled for a time that does not depend on

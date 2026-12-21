@@ -64,6 +64,14 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 #ifndef CFN_MAX_MBFID
 #define CFN_MAX_MBFID 8
 #endif
+/* Maximum number of cyclic handlers */
+#ifndef CFN_MAX_CYCID
+#define CFN_MAX_CYCID 4
+#endif
+/* Maximum number of alarm handlers */
+#ifndef CFN_MAX_ALMID
+#define CFN_MAX_ALMID 8
+#endif
 
 /* Settings defined by the specification but not yet implemented by this
  * kernel. Defining these has no effect. */
@@ -80,12 +88,6 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 // #define CFN_MAX_MPFID 8
 /* Maximum number of variable-size memory pools */
 // #define CFN_MAX_MPLID 4
-/* Maximum number of cyclic handlers */
-#ifndef CFN_MAX_CYCID
-#define CFN_MAX_CYCID 4
-#endif
-/* Maximum number of alarm handlers */
-// #define CFN_MAX_ALMID 8
 /* Maximum number of subsystems */
 // #define CFN_MAX_SSYID      // Undefined
 /* Maximum number of subsystem priorities */

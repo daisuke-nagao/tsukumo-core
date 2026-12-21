@@ -96,6 +96,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/message_buffer.c
     kernel/mutex.c
     kernel/cyclic.c
+    kernel/alarm.c
     kernel/intctl.c
     kernel/panic.c)
 
