@@ -1751,9 +1751,14 @@ those calls only.
   event, for example in an event function, never releases the lock, so the
   kernel releases it for the task with every level of its depth and wakes the
   waiters. The event function is not unwound, and the subsystems after it do not
-  get the event of that change. A task that `tk_ter_tsk()` ends while it waits
-  leaves a count of waiters that is too high for good, so every later release
-  leaves a spare wake-up.
+  get the event of that change. A task that ends while it counts as a waiter
+  (`tk_ter_tsk()`, `tk_ext_tsk()` or `tk_exd_tsk()`, in the wait or just before
+  or after it) is taken out of the count. A count that stayed too high would
+  make every later release signal the semaphore too often until a signal that
+  would overflow it (`E_QOVR`) changes nothing, and the real waiters would sleep
+  for good. A task that ends after a release signaled for it and before it ran
+  leaves that one token in the semaphore, a spare wake-up that costs a later
+  waiter one more look at the lock, and no more.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a

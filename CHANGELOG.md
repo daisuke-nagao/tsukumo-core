@@ -411,6 +411,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep a task that ends while it waits for the `tk_def_dev` lock from being counted as a waiter for good. The count made
+  every later release signal the semaphore too often, until a signal that would overflow it changed nothing and the
+  tasks that really waited slept for ever. The kernel now takes the task out of the count when it ends. See
+  [device registration](docs/kernel/behavior.md#device-registration)
 - Make `SetCacheMode` with `CM_CONT` return only the part of the area inside the RAM of the board, and 0 for an address
   outside it (it returned `len` for an area that ran into unmapped space). The board header gains
   `TKM_BOARD_RAM_BASE_ADDRESS` and `TKM_BOARD_RAM_SIZE`; a board with its own `tsukumo_board.h` must define them (see
