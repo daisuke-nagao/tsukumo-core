@@ -124,9 +124,10 @@ static void reset_tcb(TCB *tcb) {
 
 static void release_task_resources(TCB *tcb) {
   tkmc_mtx_unlock_all(tcb);
-  if (tcb->qtskcnt != 0) {
-    tkmc_detach_device_calls(tcb->tskid);
-  }
+  // Not only for a task in a driver function: a task that is between two of
+  // them can own a descriptor that tk_opn_dev() or tk_cls_dev() has not
+  // finished.
+  tkmc_detach_device_calls(tcb->tskid);
 }
 
 // What a task gives up when it becomes dormant: the handler of its task

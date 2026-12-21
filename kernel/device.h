@@ -48,7 +48,11 @@ typedef struct OPNCB {
   INT nwaireq; // The requests that a task in tk_wai_dev(dd, 0) waits for
   T_DEVREQ *waireqlst; // and their list, or NULL
   INT abort_cnt;  // The calls of driver functions that tk_cls_dev() waits for
-  ID abort_semid; // The semaphore it waits on
+  ID abort_semid; // The semaphore it waits on, or 0 once it is deleted
+  ID owner; // The task in tk_opn_dev() (OPENING) or tk_cls_dev() (CLOSING,
+            // RETIRED). 0 for a CLOSING descriptor whose task ended while
+            // calls were still in driver functions: the last one to
+            // return frees it.
 } OPNCB;
 
 extern OPNCB tkmc_opncbs[CFN_MAX_OPNDEV];

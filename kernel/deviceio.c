@@ -243,7 +243,8 @@ ID tk_opn_dev(CONST UB *devnm, UINT omode) {
   *opncb = (OPNCB){.state = TKMC_OPN_OPENING,
                    .devcb = devcb,
                    .unitno = unitno,
-                   .omode = omode};
+                   .omode = omode,
+                   .owner = current->tskid};
   EI(intsts);
 
   T_CSEM csem = {.exinf = NULL,
@@ -263,14 +264,14 @@ ID tk_opn_dev(CONST UB *devnm, UINT omode) {
   if (call_open) {
     enter_driver(caller);
     ercd = ((OPEN_FN)ddev.openfn)(devid_of(devcb, unitno), omode, ddev.exinf);
-    if (ercd < E_OK) {
-      tk_del_sem(semid);
-    }
   }
 
   DI(intsts);
   const ID dd = ercd < E_OK ? ercd : dd_of(opncb);
   if (ercd < E_OK) {
+    // With the descriptor, so that the hook of a task that ends here finds the
+    // semaphore deleted or the descriptor still holding it, never both.
+    tk_del_sem(semid);
     *opncb = (OPNCB){0};
   } else {
     opncb->state = TKMC_OPN_OPEN;
@@ -280,15 +281,6 @@ ID tk_opn_dev(CONST UB *devnm, UINT omode) {
   }
   EI(intsts);
   return dd;
-}
-
-// Called with interrupts disabled by a task that has left a driver function:
-// tells the task in tk_cls_dev() that one call returned. abort_cnt is the
-// count of that close, and a descriptor that is not closing has none.
-static void notify_abort_done(OPNCB *opncb) {
-  if (opncb->state == TKMC_OPN_CLOSING && --opncb->abort_cnt == 0) {
-    tk_sig_sem(opncb->abort_semid, 1);
-  }
 }
 
 // Called with interrupts disabled. Takes the request off its open device and
@@ -310,6 +302,33 @@ static void free_request(REQCB *reqcb) {
   *reqcb = (REQCB){0};
 }
 
+// Called with interrupts disabled. Frees a descriptor that no task is going to
+// close any more, with the requests it still holds and its semaphore.
+static void release_opncb(OPNCB *opncb) {
+  while (opncb->first_req != NULL) {
+    free_request(opncb->first_req);
+  }
+  if (opncb->abort_semid != 0) {
+    tk_del_sem(opncb->abort_semid);
+  }
+  *opncb = (OPNCB){0};
+}
+
+// Called with interrupts disabled by a task that has left a driver function:
+// tells the task in tk_cls_dev() that one call returned, or frees the
+// descriptor if that task has ended. abort_cnt is the count of that close, and
+// a descriptor that is not closing has none.
+static void notify_abort_done(OPNCB *opncb) {
+  if (opncb->state != TKMC_OPN_CLOSING || --opncb->abort_cnt != 0) {
+    return;
+  }
+  if (opncb->owner == 0) {
+    release_opncb(opncb);
+  } else {
+    tk_sig_sem(opncb->abort_semid, 1);
+  }
+}
+
 // Whether a task waits for the request with tk_wai_dev(dd, 0): the abort
 // function is called once for that whole wait. Called with interrupts disabled.
 static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
@@ -321,8 +340,14 @@ static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
   return FALSE;
 }
 
-// A terminated task cannot return from the driver. Drop its wait ownership
-// before the ID can be reused, but keep driver-owned packets until completion.
+// A terminated task cannot return from the driver, nor finish tk_opn_dev() or
+// tk_cls_dev(). Drop its wait ownership before the ID can be reused, but keep
+// driver-owned packets until completion. The descriptors it was opening or
+// closing are out of the application's reach (tk_cls_dev() is E_ID for them),
+// so they are freed here, or by the last call in a driver function when there
+// are any. The driver functions are not called for the ended task, nor
+// unwound: the driver sees an open or a close that never finished. Open
+// descriptors stay. Called for every ended task, with interrupts disabled.
 void tkmc_detach_device_calls(ID tskid) {
   for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
     REQCB *const r = &tkmc_reqcbs[i];
@@ -344,6 +369,18 @@ void tkmc_detach_device_calls(ID tskid) {
       r->tskid = 0;
     }
     notify_abort_done(opncb);
+  }
+  for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
+    OPNCB *const opncb = &tkmc_opncbs[i];
+    if (opncb->owner != tskid || opncb->state == TKMC_OPN_FREE ||
+        opncb->state == TKMC_OPN_OPEN) {
+      continue;
+    }
+    if (opncb->state == TKMC_OPN_CLOSING && opncb->abort_cnt > 0) {
+      opncb->owner = 0;
+    } else {
+      release_opncb(opncb);
+    }
   }
 }
 
@@ -419,9 +456,9 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
   // Counts every call that is in a driver function now, before interrupts go
   // on. The state is CLOSING, so no other call can start: each task that leaves
   // while the abort functions run is one of those counted, and the count does
-  // not reach 0 before all of them have left.
-  opncb->abort_cnt = 1; // The caller itself, so that the count cannot reach 0
-                        // before the last call below.
+  // not reach 0 before all of them have left. The caller is not counted, so
+  // that a close whose task ends has exactly the calls that others still make.
+  opncb->abort_cnt = 0;
   BOOL abort_any_wait = FALSE;
   T_DEVREQ *const list = opncb->waireqlst;
   const INT nreq = opncb->nwaireq;
@@ -468,7 +505,6 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
       ((ABORT_FN)ddev.abortfn)(tskid, &next->req, 1, ddev.exinf);
     }
   }
-  --opncb->abort_cnt;
   // tk_rel_wai() ends the wait without the count being 0: the tasks in driver
   // functions are still using the requests and this descriptor, so wait again.
   while (opncb->abort_cnt > 0) {
@@ -530,6 +566,7 @@ ER tk_cls_dev(ID dd, UINT option) {
   }
   opncb->state = TKMC_OPN_CLOSING;
   TCB *const caller = current;
+  opncb->owner = caller->tskid;
   ++caller->qtskcnt; // Until the descriptor is free: see abort_all_requests()
   abort_all_requests(opncb, intsts);
 
@@ -538,7 +575,6 @@ ER tk_cls_dev(ID dd, UINT option) {
   const INT unitno = opncb->unitno;
   const T_DDEV ddev = devcb->ddev;
   const ID devid = devid_of(devcb, unitno);
-  const ID semid = opncb->abort_semid;
   opncb->state = TKMC_OPN_RETIRED;
   CLOSE_FN closefn = (CLOSE_FN)ddev.closefn;
   if (is_open_elsewhere(devcb, unitno)) {
@@ -547,9 +583,12 @@ ER tk_cls_dev(ID dd, UINT option) {
       closefn = NULL;
     }
   }
+  // Deleted with the state change: the hook of a task that ends in the close
+  // function does not delete it again.
+  tk_del_sem(opncb->abort_semid);
+  opncb->abort_semid = 0;
   EI(intsts);
 
-  tk_del_sem(semid);
   ER ercd = E_OK;
   if (closefn != NULL) {
     ercd = closefn(devid, option, ddev.exinf);

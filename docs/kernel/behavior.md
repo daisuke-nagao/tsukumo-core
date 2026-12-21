@@ -1819,13 +1819,23 @@ or a microsecond time limit are not provided yet.
   `breakfn` mechanism for subsystems is not implemented (see
   [Subsystems](#subsystems)).
   Termination detaches a task from its active requests before its ID can be
-  reused. It cannot unwind arbitrary driver code. Avoid terminating a task
-  inside a driver, especially during open, abort or close.
+  reused. It cannot unwind driver code: the driver sees a function that never
+  returns, and the kernel never calls the open or close function for the ended
+  task. What the application cannot repair, the kernel frees. A task that ends
+  in `tk_opn_dev()` (also in the open function) or in `tk_cls_dev()` (in the
+  abort wait or in the close function) leaves no descriptor behind: the
+  descriptor and its semaphore are freed at once, or, for a close that has
+  tasks in driver functions of the descriptor, when the last of them has
+  returned or ended. Its requests go with it. A descriptor that is open stays
+  open, and any task can close it. The open or close function that never
+  returned has left the driver in a state that the driver must repair itself.
 
 Tests: `test/host/test_deviceio.c` checks every table of the descriptors,
 Table 1 of the open modes, the order of the checks, the contexts, the packets,
 the waits and their errors, the time limits of `TDA_TMO_U`, the close with
-requests left, the calls on a descriptor that is closing (`E_ID`), a driver with no
+requests left, a task that ends in the open function, in the close function or
+in the abort wait of a close, a name longer than `L_DEVNM`, the calls on a
+descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
 checks, between real tasks, a wait that a completion ends, the abort of a task
 in the wait function, in a wait for any request and in the start function and
