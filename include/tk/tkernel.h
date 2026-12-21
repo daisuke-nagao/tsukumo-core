@@ -210,11 +210,19 @@ typedef struct T_CFLG {
   UINT iflgptn; /* Initial EventFlag Pattern */
 } T_CFLG;
 
+typedef struct T_RFLG {
+  void *exinf; // Extended information
+  ID wtsk;     // First task waiting for the flag, or 0
+  UINT flgptn; // Current bit pattern
+} T_RFLG;
+
 extern ID tk_cre_flg(CONST T_CFLG *pk_cflg);
+extern ER tk_del_flg(ID flgid);
 extern ER tk_set_flg(ID flgid, UINT setptn);
 extern ER tk_clr_flg(ID flgid, UINT clrptn);
 extern ER tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
                      TMO tmout);
+extern ER tk_ref_flg(ID flgid, T_RFLG *pk_rflg);
 
 typedef struct T_CSEM {
   void *exinf; // Extended information
@@ -223,10 +231,17 @@ typedef struct T_CSEM {
   INT maxsem;  // Maximum semaphore count
 } T_CSEM;
 
+typedef struct T_RSEM {
+  void *exinf; // Extended information
+  ID wtsk;     // First task waiting for the semaphore, or 0
+  INT semcnt;  // Current count
+} T_RSEM;
+
 extern ID tk_cre_sem(CONST T_CSEM *pk_csem);
 extern ER tk_wai_sem(ID semid, INT cnt, TMO tmout);
 extern ER tk_sig_sem(ID semid, INT cnt);
 extern ER tk_del_sem(ID semid);
+extern ER tk_ref_sem(ID semid, T_RSEM *pk_rsem);
 
 typedef struct T_CMBX {
   void *exinf; // Extended information
@@ -251,10 +266,17 @@ typedef struct T_MSG_PRI {
   PRI msgpri;   // Message priority
 } T_MSG_PRI;
 
+typedef struct T_RMBX {
+  void *exinf;   // Extended information
+  ID wtsk;       // First task waiting for a message, or 0
+  T_MSG *pk_msg; // The message tk_rcv_mbx() takes next, or NULL
+} T_RMBX;
+
 extern ID tk_cre_mbx(CONST T_CMBX *pk_cmbx);
 extern ER tk_del_mbx(ID mbxid);
 extern ER tk_snd_mbx(ID mbxid, T_MSG *pk_msg);
 extern ER tk_rcv_mbx(ID mbxid, T_MSG **ppk_msg, TMO tmout);
+extern ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx);
 
 // ceilpri is read only under TA_CEILING. The two low bits of mtxatr are the
 // protocol (TA_TFIFO, TA_TPRI, TA_INHERIT, TA_CEILING); TA_DSNAME and

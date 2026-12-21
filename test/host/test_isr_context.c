@@ -50,8 +50,24 @@ static ER create_mailbox(void) {
   return tk_cre_mbx(&(T_CMBX){.exinf = 0, .mbxatr = TA_TFIFO});
 }
 static ER delete_sem(void) { return tk_del_sem(s_obj.semid); }
+static T_RSEM s_rsem;
+static ER refer_sem(void) {
+  s_rsem = (T_RSEM){.exinf = &s_rsem, .wtsk = -1, .semcnt = -1};
+  return tk_ref_sem(s_obj.semid, &s_rsem);
+}
 static ER delete_mailbox(void) { return tk_del_mbx(s_obj.mbxid); }
+static T_RMBX s_rmbx;
+static ER refer_mailbox(void) {
+  s_rmbx = (T_RMBX){.exinf = &s_rmbx, .wtsk = -1, .pk_msg = &s_message};
+  return tk_ref_mbx(s_obj.mbxid, &s_rmbx);
+}
 static ER clear_flag(void) { return tk_clr_flg(s_obj.flgid, 0); }
+static ER delete_flag(void) { return tk_del_flg(s_obj.flgid); }
+static T_RFLG s_rflg;
+static ER refer_flag(void) {
+  s_rflg = (T_RFLG){.exinf = &s_rflg, .wtsk = -1, .flgptn = 0};
+  return tk_ref_flg(s_obj.flgid, &s_rflg);
+}
 static ER send_mailbox(void) { return tk_snd_mbx(s_obj.mbxid, &s_message); }
 
 // What each call left behind, checked after the ISR has been left.
@@ -73,13 +89,40 @@ static void check_sem_deleted(ER result) {
   (void)result;
   TEST_ASSERT_EQUAL(E_NOEXS, tk_sig_sem(s_obj.semid, 1));
 }
+// host_make_objects() creates the semaphore with no extended information and no
+// units.
+static void check_sem_referred(ER result) {
+  (void)result;
+  TEST_ASSERT_NULL(s_rsem.exinf);
+  TEST_ASSERT_EQUAL(0, s_rsem.wtsk);
+  TEST_ASSERT_EQUAL(0, s_rsem.semcnt);
+}
 static void check_mailbox_deleted(ER result) {
   (void)result;
   TEST_ASSERT_EQUAL(E_NOEXS, tk_snd_mbx(s_obj.mbxid, &s_message));
 }
+// host_make_objects() creates the mailbox with no extended information, and
+// nothing is queued or waiting.
+static void check_mailbox_referred(ER result) {
+  (void)result;
+  TEST_ASSERT_NULL(s_rmbx.exinf);
+  TEST_ASSERT_EQUAL(0, s_rmbx.wtsk);
+  TEST_ASSERT_NULL(s_rmbx.pk_msg);
+}
 static void check_flag_cleared(ER result) {
   (void)result;
   TEST_ASSERT_EQUAL_UINT(0, tkmc_flgcbs[s_obj.flgid - 1].flgptn);
+}
+static void check_flag_deleted(ER result) {
+  (void)result;
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_set_flg(s_obj.flgid, 1));
+}
+// fresh() creates the flag with no extended information and sets bits 0 and 2.
+static void check_flag_referred(ER result) {
+  (void)result;
+  TEST_ASSERT_NULL(s_rflg.exinf);
+  TEST_ASSERT_EQUAL(0, s_rflg.wtsk);
+  TEST_ASSERT_EQUAL_HEX32(5, s_rflg.flgptn);
 }
 static void check_message_sent(ER result) {
   (void)result;
@@ -101,8 +144,12 @@ static const api_case_t s_calls[] = {
     {"tk_cre_flg", create_flag, TRUE, check_flag_created},
     {"tk_cre_mbx", create_mailbox, TRUE, check_mailbox_created},
     {"tk_del_sem", delete_sem, FALSE, check_sem_deleted},
+    {"tk_ref_sem", refer_sem, FALSE, check_sem_referred},
     {"tk_del_mbx", delete_mailbox, FALSE, check_mailbox_deleted},
+    {"tk_ref_mbx", refer_mailbox, FALSE, check_mailbox_referred},
     {"tk_clr_flg", clear_flag, FALSE, check_flag_cleared},
+    {"tk_del_flg", delete_flag, FALSE, check_flag_deleted},
+    {"tk_ref_flg", refer_flag, FALSE, check_flag_referred},
     {"tk_snd_mbx", send_mailbox, FALSE, check_message_sent},
 };
 

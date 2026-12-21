@@ -69,8 +69,9 @@ enum {
   // broken wake ends as E_TMOUT or E_OK, not as a hang.
   PROBE_WAKE_MS = 1000,
   PROBE_STACD = 0x57a1,
-  // The tasks that the required calls make ready: started, woken, released.
-  PROBE_READIED_TASKS = 3,
+  // The tasks that the required calls make ready: started, woken, released, and
+  // the one whose flag is deleted.
+  PROBE_READIED_TASKS = 4,
 };
 
 _Static_assert(PROBE_PRIORITY < TEST_CASE_PRIORITY,
@@ -95,15 +96,24 @@ static UB probe_wait_mbf_ring[PROBE_WAIT_MBF_BYTES],
     probe_wait_mbf_ring_before[PROBE_WAIT_MBF_BYTES];
 static UB probe_wait_mbf_message[PROBE_WAIT_MBF_MAX_MESSAGE];
 static UB probe_wait_mbf_received[PROBE_WAIT_MBF_MAX_MESSAGE];
-static volatile ID probe_task, probe_sem, probe_flag, probe_mbx,
-    probe_deleted_mbx;
+static volatile ID probe_task, probe_sem, probe_flag, probe_deleted_flag,
+    probe_mbx, probe_deleted_mbx;
+// What the handler's tk_ref_xxx() calls reported. Each packet starts with
+// values the kernel never reports, so a call that writes nothing is seen.
+static int probe_unwritten;
+static T_RFLG probe_flag_state;
+static T_RSEM probe_sem_state;
+static T_RMBX probe_mbx_state;
 static ID probe_mbf;
 static UB probe_mbf_buffer[PROBE_MBF_BYTES],
     probe_next_mbf_buffer[PROBE_MBF_BYTES];
 static T_MSG probe_message;
 // The tasks that the handler wakes or starts, and what they saw once they ran.
-static ID probe_start_task, probe_sleeper, probe_waiter;
-static volatile ER probe_sleeper_result, probe_waiter_result;
+static ID probe_start_task, probe_sleeper, probe_waiter, probe_flag_waiter;
+static volatile ER probe_sleeper_result, probe_waiter_result,
+    probe_flag_waiter_result;
+// The flag that probe_flag_waiter waits on for ever, and the handler deletes.
+static ID probe_waited_flag;
 static volatile INT probe_started_stacd;
 static volatile UINT probe_woken_ran;
 
@@ -181,6 +191,7 @@ static inline const char *isr_probes_make_objects(void) {
 
 static inline const char *isr_probes_delete_objects(void) {
   ER sem_deleted = tk_del_sem(probe_semid);
+  ER flg_deleted = tk_del_flg(probe_flgid);
   ER mbx_deleted = tk_del_mbx(probe_mbxid);
   ER mbf_deleted = tk_del_mbf(probe_mbfid);
   if (mbf_deleted != E_OK) {
@@ -188,6 +199,9 @@ static inline const char *isr_probes_delete_objects(void) {
   }
   if (sem_deleted != E_OK) {
     return "could not delete the fixture semaphore";
+  }
+  if (flg_deleted != E_OK) {
+    return "could not delete the fixture event flag";
   }
   if (mbx_deleted != E_OK) {
     return "could not delete the fixture mailbox";
@@ -298,6 +312,11 @@ static inline const char *isr_probes_compatible_calls(void) {
     return "tk_cre_flg failed or changed IRQ state";
   }
 
+  probe_deleted_flag = tk_cre_flg(&(T_CFLG){.flgatr = TA_WSGL, .iflgptn = 1});
+  if (!isr_probes_call_ok(probe_deleted_flag, TRUE)) {
+    return "second tk_cre_flg failed or changed IRQ state";
+  }
+
   probe_mbx = tk_cre_mbx(&(T_CMBX){.mbxatr = TA_TFIFO});
   if (!isr_probes_call_ok(probe_mbx, TRUE)) {
     return "tk_cre_mbx failed or changed IRQ state";
@@ -312,6 +331,23 @@ static inline const char *isr_probes_compatible_calls(void) {
     return "tk_clr_flg failed or changed IRQ state";
   }
 
+  // After tk_clr_flg(): the pattern that the call reports is the cleared one.
+  probe_flag_state =
+      (T_RFLG){.exinf = &probe_unwritten, .wtsk = -1, .flgptn = PROBE_SENTINEL};
+  if (!isr_probes_call_ok(tk_ref_flg(probe_flag, &probe_flag_state), FALSE)) {
+    return "tk_ref_flg failed or changed IRQ state";
+  }
+
+  if (!isr_probes_call_ok(tk_del_flg(probe_deleted_flag), FALSE)) {
+    return "tk_del_flg failed or changed IRQ state";
+  }
+
+  probe_sem_state =
+      (T_RSEM){.exinf = &probe_unwritten, .wtsk = -1, .semcnt = -1};
+  if (!isr_probes_call_ok(tk_ref_sem(probe_sem, &probe_sem_state), FALSE)) {
+    return "tk_ref_sem failed or changed IRQ state";
+  }
+
   if (!isr_probes_call_ok(tk_del_sem(probe_sem), FALSE)) {
     return "tk_del_sem failed or changed IRQ state";
   }
@@ -322,6 +358,13 @@ static inline const char *isr_probes_compatible_calls(void) {
 
   if (!isr_probes_call_ok(tk_snd_mbx(probe_mbx, &probe_message), FALSE)) {
     return "tk_snd_mbx failed or changed IRQ state";
+  }
+
+  // After tk_snd_mbx(): the message that the call queued is the next one.
+  probe_mbx_state = (T_RMBX){
+      .exinf = &probe_unwritten, .wtsk = -1, .pk_msg = &probe_sentinel};
+  if (!isr_probes_call_ok(tk_ref_mbx(probe_mbx, &probe_mbx_state), FALSE)) {
+    return "tk_ref_mbx failed or changed IRQ state";
   }
   return NULL;
 }
@@ -394,6 +437,13 @@ static inline const char *isr_probes_required_calls(void) {
       !isr_probes_take_dispatch_request()) {
     return "tk_rel_wai failed, changed IRQ state or requested no dispatch";
   }
+  // The waiter of the flag leaves with E_DLT, as it outranks the interrupted
+  // task.
+  result = tk_del_flg(probe_waited_flag);
+  if (!isr_probes_call_ok(result, FALSE) ||
+      !isr_probes_take_dispatch_request()) {
+    return "tk_del_flg failed, changed IRQ state or requested no dispatch";
+  }
   // No task waits on the flag: this call makes no task ready.
   if (!isr_probes_call_ok(tk_set_flg(probe_flgid, 2), FALSE)) {
     return "tk_set_flg failed or changed IRQ state";
@@ -448,6 +498,14 @@ static inline void isr_probes_waiter(void *arg) {
   ++probe_woken_ran;
 }
 
+static inline void isr_probes_flag_waiter(void *arg) {
+  (void)arg;
+  UINT pattern = PROBE_SENTINEL;
+  probe_flag_waiter_result =
+      tk_wai_flg(probe_waited_flag, 1, TWF_ORW, &pattern, TMO_FEVR);
+  ++probe_woken_ran;
+}
+
 static inline void isr_probes_started(INT stacd, void *exinf) {
   (void)exinf;
   probe_started_stacd = stacd;
@@ -458,9 +516,9 @@ static inline void isr_probes_started(INT stacd, void *exinf) {
 
 /// Makes what the handler calls need: a message buffer for it to fail to
 /// delete, a pending wake-up for the task that the trap interrupts, a task for
-/// it to start, one asleep and one in a delay for it to wake. The tasks take
-/// priority, which must be above the case's, so that the sleeper and the waiter
-/// wait before this returns.
+/// it to start, one asleep and one in a delay for it to wake, and one that
+/// waits for ever on a flag for it to delete. The tasks take priority, which
+/// must be above the case's, so that they wait before this returns.
 static inline const char *isr_probes_prepare(PRI priority) {
   T_CMBF packet = isr_probes_mbf_packet(probe_mbf_buffer);
   probe_mbf = tk_cre_mbf(&packet);
@@ -479,30 +537,48 @@ static inline const char *isr_probes_prepare(PRI priority) {
   // or never woke up fails the checks.
   probe_sleeper_result = E_SYS;
   probe_waiter_result = E_SYS;
+  probe_flag_waiter_result = E_SYS;
   probe_started_stacd = 0;
   probe_woken_ran = 0;
+  probe_waited_flag = tk_cre_flg(&(T_CFLG){.flgatr = TA_WSGL, .iflgptn = 0});
   probe_sleeper = test_spawn(isr_probes_sleeper, priority, NULL);
   probe_waiter = test_spawn(isr_probes_waiter, priority, NULL);
-  if (probe_start_task <= 0 || probe_sleeper <= 0 || probe_waiter <= 0 ||
+  probe_flag_waiter = test_spawn(isr_probes_flag_waiter, priority, NULL);
+  if (probe_start_task <= 0 || probe_waited_flag <= 0 || probe_sleeper <= 0 ||
+      probe_waiter <= 0 || probe_flag_waiter <= 0 ||
       test_task_state(probe_sleeper) != TTS_WAI ||
-      test_task_state(probe_waiter) != TTS_WAI) {
+      test_task_state(probe_waiter) != TTS_WAI ||
+      test_task_state(probe_flag_waiter) != TTS_WAI) {
     return "the tasks the handler wakes are not waiting";
   }
   return NULL;
 }
 
 /// What the handler's calls left behind, once the tasks they made ready ran.
-/// Deletes the message buffers that prepare() and the probes made, and ends
-/// the task the probes created. The two event flags stay: the kernel has no
-/// tk_del_flg().
+/// Deletes the message buffers that prepare() and the probes made, the event
+/// flag the probes made, and ends the task the probes created.
 static inline void isr_probes_assert_effects(void) {
   // The handler checked the result of each call where it made it; this checks
   // what the calls left behind.
   TEST_ASSERT_EQUAL(E_NOEXS, tk_sig_sem(probe_sem, 1));
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_set_flg(probe_deleted_flag, 1));
   TEST_ASSERT_EQUAL(E_NOEXS, tk_snd_mbx(probe_deleted_mbx, &probe_message));
   UINT pattern = 1;
   TEST_ASSERT_EQUAL(E_TMOUT,
                     tk_wai_flg(probe_flag, 1, TWF_ORW, &pattern, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_flg(probe_flag));
+
+  // What the three tk_ref_xxx() calls reported: the cleared pattern of the
+  // flag, the semaphore with no unit, and the message that the handler sent.
+  TEST_ASSERT_NULL(probe_flag_state.exinf);
+  TEST_ASSERT_EQUAL(0, probe_flag_state.wtsk);
+  TEST_ASSERT_EQUAL_HEX32(0, probe_flag_state.flgptn);
+  TEST_ASSERT_NULL(probe_sem_state.exinf);
+  TEST_ASSERT_EQUAL(0, probe_sem_state.wtsk);
+  TEST_ASSERT_EQUAL(0, probe_sem_state.semcnt);
+  TEST_ASSERT_NULL(probe_mbx_state.exinf);
+  TEST_ASSERT_EQUAL(0, probe_mbx_state.wtsk);
+  TEST_ASSERT_EQUAL_PTR(&probe_message, probe_mbx_state.pk_msg);
   T_MSG *received = NULL;
   TEST_ASSERT_EQUAL(E_OK, tk_rcv_mbx(probe_mbx, &received, TMO_POL));
   TEST_ASSERT_EQUAL_PTR(&probe_message, received);
@@ -521,6 +597,8 @@ static inline void isr_probes_assert_effects(void) {
   TEST_ASSERT_EQUAL_INT(PROBE_STACD, probe_started_stacd);
   TEST_ASSERT_EQUAL(E_OK, probe_sleeper_result);
   TEST_ASSERT_EQUAL(E_RLWAI, probe_waiter_result);
+  TEST_ASSERT_EQUAL(E_DLT, probe_flag_waiter_result);
+  TEST_ASSERT_EQUAL(E_NOEXS, tk_set_flg(probe_waited_flag, 1));
   TEST_ASSERT_EQUAL_UINT(1, current->wupcnt);
   TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(TMO_POL));
   // The handler left the task it created dormant; started, it frees its TCB.

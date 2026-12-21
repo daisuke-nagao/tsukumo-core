@@ -95,6 +95,51 @@ ID tk_cre_flg(CONST T_CFLG *pk_cflg) {
 }
 
 /**
+ * @brief Delete an event flag.
+ *
+ * Tasks that wait for the flag are released with E_DLT, and a task switch is
+ * requested if one of them should run before the caller. The call is allowed
+ * from a handler and with interrupts disabled.
+ */
+ER tk_del_flg(ID flgid) {
+  if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
+    return E_ID;
+  }
+  FLGCB *flgcb = &tkmc_flgcbs[flgid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+
+  if ((flgcb->flgid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  // Release the waiters first: the wait queue head is about to become a link
+  // of the free list, and a waiter still linked to it would later be unlinked
+  // from the free list (by its time limit, for one), which corrupts it.
+  BOOL released = FALSE;
+  while (!tkmc_list_empty(&flgcb->wait_queue)) {
+    tkmc_complete_wait(
+        tkmc_list_first_entry(&flgcb->wait_queue, TCB, winfo.wait_queue),
+        E_DLT);
+    released = TRUE;
+  }
+
+  flgcb->flgid |= TKMC_NOEXS_MASK;
+  flgcb->exinf = NULL;
+  flgcb->flgatr = 0;
+  flgcb->flgptn = 0;
+  tkmc_list_add_tail(&flgcb->wait_queue, &tkmc_free_flgcb);
+
+  if (released) {
+    tkmc_dispatch_if_needed();
+  }
+
+  EI(intsts);
+  return E_OK;
+}
+
+/**
  * @brief Check if the flag pattern matches the waiting pattern and mode.
  *
  * @param flgptn Current flag pattern
@@ -294,6 +339,41 @@ ER tk_clr_flg(ID flgid, UINT clrptn) {
 
   flgcb->flgptn &= clrptn;
 
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief Refer to the state of an event flag.
+ *
+ * Writes into pk_rflg: exinf as created, wtsk (the task at the head of the wait
+ * queue, or 0) and flgptn (the current pattern). Not a wait call: a task with
+ * interrupts disabled, a handler and start-up code before the first task may
+ * call it.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rflg,
+ *         then E_NOEXS if the flag does not exist. A refusal writes nothing
+ *         into pk_rflg.
+ */
+ER tk_ref_flg(ID flgid, T_RFLG *pk_rflg) {
+  if (!tkmc_id_in_range(flgid, CFN_MAX_FLGID)) {
+    return E_ID;
+  }
+  if (pk_rflg == NULL) {
+    return E_PAR;
+  }
+  const FLGCB *flgcb = &tkmc_flgcbs[flgid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+
+  if ((flgcb->flgid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  pk_rflg->exinf = flgcb->exinf;
+  pk_rflg->wtsk = tkmc_first_waiter_id(&flgcb->wait_queue);
+  pk_rflg->flgptn = flgcb->flgptn;
   EI(intsts);
   return E_OK;
 }

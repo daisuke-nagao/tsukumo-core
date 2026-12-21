@@ -20,6 +20,7 @@
 
 #include <limits.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -44,6 +45,7 @@ static ER call_wai_flg(ID id) {
 }
 static ER call_set_flg(ID id) { return tk_set_flg(id, 1); }
 static ER call_clr_flg(ID id) { return tk_clr_flg(id, 0); }
+static ER call_del_flg(ID id) { return tk_del_flg(id); }
 static ER call_snd_mbx(ID id) { return tk_snd_mbx(id, &s_message); }
 static ER call_rcv_mbx(ID id) { return tk_rcv_mbx(id, &s_received, TMO_POL); }
 static ER call_del_mbx(ID id) { return tk_del_mbx(id); }
@@ -58,6 +60,17 @@ static ER call_snd_mbf(ID id) { return tk_snd_mbf(id, s_bytes, 1, TMO_POL); }
 static ER call_rcv_mbf(ID id) { return tk_rcv_mbf(id, s_bytes, TMO_POL); }
 static T_RMBF s_rmbf;
 static ER call_ref_mbf(ID id) { return tk_ref_mbf(id, &s_rmbf); }
+// The packet of the other tk_ref_xxx() calls in the table. check_call() fills
+// it with a byte no call writes.
+static union {
+  T_RFLG flg;
+  T_RSEM sem;
+  T_RMBX mbx;
+} s_packet;
+enum { UNWRITTEN = 0xa5 };
+static ER call_ref_flg(ID id) { return tk_ref_flg(id, &s_packet.flg); }
+static ER call_ref_sem(ID id) { return tk_ref_sem(id, &s_packet.sem); }
+static ER call_ref_mbx(ID id) { return tk_ref_mbx(id, &s_packet.mbx); }
 
 typedef struct {
   const char *name;
@@ -76,12 +89,16 @@ static const api_t s_apis[] = {
     {"tk_wai_sem", call_wai_sem, CFN_MAX_SEMID, TRUE, FALSE},
     {"tk_sig_sem", call_sig_sem, CFN_MAX_SEMID, FALSE, FALSE},
     {"tk_del_sem", call_del_sem, CFN_MAX_SEMID, FALSE, FALSE},
+    {"tk_ref_sem", call_ref_sem, CFN_MAX_SEMID, FALSE, FALSE},
     {"tk_wai_flg", call_wai_flg, CFN_MAX_FLGID, TRUE, FALSE},
     {"tk_set_flg", call_set_flg, CFN_MAX_FLGID, FALSE, FALSE},
     {"tk_clr_flg", call_clr_flg, CFN_MAX_FLGID, FALSE, FALSE},
+    {"tk_del_flg", call_del_flg, CFN_MAX_FLGID, FALSE, FALSE},
+    {"tk_ref_flg", call_ref_flg, CFN_MAX_FLGID, FALSE, FALSE},
     {"tk_snd_mbx", call_snd_mbx, CFN_MAX_MBXID, FALSE, FALSE},
     {"tk_rcv_mbx", call_rcv_mbx, CFN_MAX_MBXID, TRUE, FALSE},
     {"tk_del_mbx", call_del_mbx, CFN_MAX_MBXID, FALSE, FALSE},
+    {"tk_ref_mbx", call_ref_mbx, CFN_MAX_MBXID, FALSE, FALSE},
     {"tk_del_mtx", call_del_mtx, CFN_MAX_MTXID, FALSE, FALSE},
     {"tk_loc_mtx", call_loc_mtx, CFN_MAX_MTXID, TRUE, FALSE},
     {"tk_unl_mtx", call_unl_mtx, CFN_MAX_MTXID, FALSE, FALSE},
@@ -120,6 +137,7 @@ static void check_call(const api_t *api, ID id, ER expected,
   s_flgptn = FLAG_SENTINEL;
   s_received = &s_sentinel;
   s_rmbf.msgsz = -1;
+  memset(&s_packet, UNWRITTEN, sizeof(s_packet));
   host_snapshot_t before;
   host_take_snapshot(&before);
 
@@ -129,6 +147,10 @@ static void check_call(const api_t *api, ID id, ER expected,
   TEST_ASSERT_EQUAL_HEX_MESSAGE(FLAG_SENTINEL, s_flgptn, label);
   TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_sentinel, s_received, label);
   TEST_ASSERT_EQUAL_INT_MESSAGE(-1, s_rmbf.msgsz, label);
+  for (UINT i = 0; i < sizeof(s_packet); ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(
+        UNWRITTEN, ((const unsigned char *)&s_packet)[i], label);
+  }
   host_assert_unchanged(&before, label);
   host_leave(entered);
 }

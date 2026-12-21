@@ -235,6 +235,9 @@ extern UINT host_count_creatable_objects(host_create_object_fn create,
 // Existing semaphore-specific entry point, retained for its callers.
 extern UINT host_count_creatable_semaphores(void);
 
+// The same for TA_TFIFO event flags.
+extern UINT host_count_creatable_flags(void);
+
 // The execution context of a call: in_isr is the state the RV32 trap entries
 // set (tkmc_isr_depth), whatever the interrupt flag says; interrupts_off is a
 // task's own DI() or the MIE a handler left off. host_leave() goes back to a

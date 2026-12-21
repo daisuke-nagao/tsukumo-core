@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 58 APIs that tsukumo-core implements with the official
+This review compares the 62 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,16 +15,14 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 58 entries checked in [API support status](API_Support_Status.md)
+- The 62 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
   of them.
 
-The specification also defines APIs that are available in every profile, such
-as `tk_del_flg` and the object-reference calls (`tk_ref_*`) other than
-`tk_ref_cyc`, `tk_ref_mbf`, `tk_ref_mtx` and `tk_ref_tsk`, that the kernel does not
-implement.
+The specification also defines APIs, among them calls that are available in
+every profile, that the kernel does not implement.
 [API support status](API_Support_Status.md) shows them as missing; this
 review covers only the implemented subset and the contracts it shares
 ([API and profile availability](https://tron-forum.github.io/mtk3_spec_jp/list_of_api_and_service_profiles.html)).
@@ -56,7 +54,7 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 58 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 62 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
@@ -150,14 +148,18 @@ and the [extended synchronization and communication chapter](https://tron-forum.
 | `tk_wai_sem` | Checked / Defined choice | `kernel/semaphore.c`, `test/host/test_semaphore.c`, `semaphore`. The four attribute combinations (`TA_TFIFO` or `TA_TPRI`, with `TA_FIRST` or `TA_CNT`), polling, finite and endless waits, priorities, whether the count suffices, and cleanup. |
 | `tk_sig_sem` | Checked | `kernel/semaphore.c`, `test/host/test_semaphore.c`, `semaphore`. Overflow detected before any effect, allocation to waiters, count updates and dispatch. |
 | `tk_del_sem` | Checked | `kernel/semaphore.c`, `test/host/test_wait.c`, `semaphore-wait-release`. Waiters released with `E_DLT`, timer and queue cleanup, reuse and dispatch. |
+| `tk_ref_sem` | Checked | `kernel/semaphore.c`, `test/host/test_semaphore.c`, `test/host/test_isr_context.c`, `semaphore`, `task-context-isr`. The order of the `E_ID`, `E_PAR` and `E_NOEXS` checks with nothing written on a refusal, `exinf`, the count as a wait and a signal change it, the first waiter under `TA_TFIFO` and `TA_TPRI` and its move when that task leaves, and a call before the first task and from an ISR. |
 | `tk_cre_flg` | Checked | `kernel/event_flag.c`, `test/host/test_event_flag.c`, `event-flag`. Attributes, initial pattern, allocation, and refusal of optional features. |
 | `tk_wai_flg` | Checked | `kernel/event_flag.c`, `test/host/test_event_flag.c`, `event-flag`. AND and OR waits, the pattern returned before clearing, `TWF_CLR` and `TWF_BITCLR`, single and multiple waiters, order, timeout, and the pattern a resumed task receives. |
 | `tk_set_flg` | Checked | `kernel/event_flag.c`, `test/host/test_event_flag.c`, `event-flag`. Pattern update, release in order, and clearing between waiters. |
 | `tk_clr_flg` | Checked | `kernel/event_flag.c`, `test/host/test_event_flag.c`. Mask clearing, with waiters and scheduling left unchanged. |
+| `tk_del_flg` | Checked | `kernel/event_flag.c`, `test/host/test_event_flag.c`, `test/host/test_wait.c`, `test/host/test_isr_context.c`, `event-flag`, `task-context-isr`. The order of the `E_ID` and `E_NOEXS` checks, the end of every wait with `E_DLT` (timer and queue cleanup), the switch to a released task that outranks the caller, reuse of the control block and its ID, interrupts left as found, and a call from an ISR. |
+| `tk_ref_flg` | Checked | `kernel/event_flag.c`, `test/host/test_event_flag.c`, `test/host/test_isr_context.c`, `event-flag`, `task-context-isr`. The order of the `E_ID`, `E_PAR` and `E_NOEXS` checks with nothing written on a refusal, `exinf`, the pattern as `tk_set_flg`, `tk_clr_flg` and a clearing wait change it, the first waiter under `TA_TFIFO` and `TA_TPRI` and its move when that task leaves, and a call before the first task and from an ISR. |
 | `tk_cre_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `mailbox`. Attributes, packet initialization, allocation, and refusal of optional features. |
 | `tk_del_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `mailbox`. Release of waiting receivers, queued messages returned to the application, reuse and dispatch. |
 | `tk_snd_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `mailbox`. Direct delivery to a waiting receiver, FIFO and priority insertion, the positive priority range, and stable order for equal priorities. |
 | `tk_rcv_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `mailbox`. Removal of the first message, polling, finite and endless waits, and the return paths for timeout, deletion and success. |
+| `tk_ref_mbx` | Checked | `kernel/mailbox.c`, `test/host/test_mailbox.c`, `test/host/test_isr_context.c`, `mailbox`, `task-context-isr`. The order of the `E_ID`, `E_PAR` and `E_NOEXS` checks with nothing written on a refusal, `exinf`, the message that `tk_rcv_mbx` takes next (the oldest under `TA_MFIFO`, the first by priority under `TA_MPRI`), `pk_msg` NULL while a task waits, the first waiter, and a call before the first task and from an ISR. |
 | `tk_cre_mbf` | Checked / Defined choice | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `message-buffer`, `task-context-isr`. Caller-owned storage, attributes, packet validation, zero capacity, simulated interrupt context, and exhaustion. |
 | `tk_del_mbf` | Checked | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait.c`, `message-buffer`, `task-context-isr`. ID validation, simulated interrupt context, object deletion, ID reuse, and the release of waiting receivers and senders with `E_DLT`. |
 | `tk_snd_mbf` | Checked / Defined choice | `kernel/message_buffer.c`, `test/host/test_message_buffer.c`, `test/host/test_wait_context.c`, `test/host/test_wait.c`, `message-buffer`, `wait-context`, `task-context-isr`, `task-context-no-current-wait`, `mbf-cost`. Copy into the ring at every start position, the fit rule, `msgsz > maxmsz` after `E_NOEXS`, the context check, the copy straight to the first waiting receiver (also with a ring of size 0, a message larger than the ring, and `TMO_POL`), the send wait in FIFO or priority order, a send that goes at once only when it fits and would be first, the end of the wait by time-out, `tk_rel_wai` (also from an ISR) and deletion, and the messages of the senders behind a first sender that leaves sent while they fit (also from the timer interrupt and an ISR). |
@@ -169,7 +171,9 @@ Supplemental probes passed for a semaphore count of 32767, mailbox priority
 returned before clearing. RV32 size and member-order assertions passed for the
 packets `T_CSEM`, `T_CFLG`, `T_CMBX`, `T_MSG` and `T_MSG_PRI`.
 The public-declaration compile check also checks the RV32 `T_CMBF` and
-`T_RMBF` layouts and the five message buffer API signatures.
+`T_RMBF` layouts and the five message buffer API signatures. It checks the RV32
+`T_RFLG`, `T_RSEM` and `T_RMBX` layouts and the signatures of `tk_del_flg`,
+`tk_ref_flg`, `tk_ref_sem` and `tk_ref_mbx` the same way.
 
 ### Mutexes
 
@@ -310,6 +314,7 @@ the review found the kernel's choice permitted.
 | `tk_set_utc`, `tk_get_utc`, `tk_get_otm` | A call from an ISR, or before the first task starts, returns `E_CTX` after the argument checks and changes nothing. `tk_set_utc` returns `E_PAR` for a negative time, and the clock stops at 2^63 − 1 ms (see [kernel behavior](behavior.md#system-time-utc)). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); see [The system time calls](#the-system-time-calls) below. |
 | `tk_ref_cyc` | `lfttim` is counted to the due time from the next tick edge, because the handler is called at a tick, and is 0 once that edge is at or after it. See [kernel behavior](behavior.md#cyclic-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` subtracts the same tick and returns 0 the same way, and also counts a stopped handler to its first time after the current time. |
 | `tk_cre_cyc`, `tk_del_cyc` | A call from an ISR returns `E_CTX` after the argument and ID checks. The timer trap calls a due handler with interrupts disabled, after the waits that end at the same tick, and once for each of its times that is due, also several times at one tick. A cycle of 1 to `UINT_MAX` ms and any phase are accepted. `TA_ASM` handlers are called as functions that take `exinf`. A handler must not turn interrupts on, and the call inside `tk_cre_cyc` runs on the creating task's stack. See [kernel behavior](behavior.md#cyclic-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` makes the same choices for a phase of 0 and the extra tick, and also accepts a phase above the cycle. It refuses a cycle of 2^31 ms or more, and calls a handler that a late interrupt finds due once, skipping the times it missed; this kernel calls it for each of them, because the specification states that the calls average the cycle. |
+| `tk_del_flg`, `tk_ref_flg`, `tk_ref_sem`, `tk_ref_mbx` | A call from an ISR, with interrupts disabled or before the first task is allowed and behaves as in a task. The specification marks the task-independent portion × for all four, which makes their availability there implementation-dependent, and the kernel has no reason to refuse them (see [implementation-dependent calls from a handler](../developer/notes/isr-api-evaluation.md)). A refusal writes nothing into the packet. See [kernel behavior](behavior.md#deleting-and-referring-to-event-flags-semaphores-and-mailboxes). | [Synchronization and communication chapter](https://tron-forum.github.io/mtk3_spec_jp/synchronzation_and_communication_functions.html), [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion) |
 | Mutex calls | A call from an ISR returns `E_CTX` after the argument checks and changes nothing; `tk_loc_mtx` also returns it with interrupts disabled or before the first task, as the wait calls do. The specification marks all five calls as not allowed in the task-independent portion. | [Mutex section](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html), [error-code adaptation rules](https://tron-forum.github.io/mtk3_spec_jp/list_of_error_codes.html) |
 | Mutex priority order | When a mutex changes the priority of a task, the specification leaves the order among tasks of the new priority open. A running task keeps the first place of its level, and other tasks go to the end. Two tasks that wait for each other's mutex deadlock, and the kernel does not detect it. See [locking and unlocking mutexes](behavior.md#locking-and-unlocking-mutexes). | [Mutex section](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html) |
 

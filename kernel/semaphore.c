@@ -381,3 +381,38 @@ ER tk_del_sem(ID semid) {
   EI(intsts);
   return E_OK;
 }
+
+/**
+ * @brief Refer to the state of a semaphore.
+ *
+ * Writes into pk_rsem: exinf as created, wtsk (the task at the head of the wait
+ * queue, or 0) and semcnt (the current count). Not a wait call: a task with
+ * interrupts disabled, a handler and start-up code before the first task may
+ * call it.
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rsem,
+ *         then E_NOEXS if the semaphore does not exist. A refusal writes
+ *         nothing into pk_rsem.
+ */
+ER tk_ref_sem(ID semid, T_RSEM *pk_rsem) {
+  if (!tkmc_id_in_range(semid, CFN_MAX_SEMID)) {
+    return E_ID;
+  }
+  if (pk_rsem == NULL) {
+    return E_PAR;
+  }
+  const SEMCB *semcb = &tkmc_semcbs[semid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+
+  if ((semcb->semid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+
+  pk_rsem->exinf = semcb->exinf;
+  pk_rsem->wtsk = tkmc_first_waiter_id(&semcb->wait_queue);
+  pk_rsem->semcnt = semcb->semcnt;
+  EI(intsts);
+  return E_OK;
+}

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_del_flg`, which deletes an event flag: every task that waits for it ends its wait with `E_DLT`. A task with
+  interrupts disabled and an interrupt handler may call it (see
+  [deleting and referring to event flags, semaphores and mailboxes](docs/kernel/behavior.md#deleting-and-referring-to-event-flags-semaphores-and-mailboxes))
+- Add `tk_ref_flg`, `tk_ref_sem`, `tk_ref_mbx`, `T_RFLG`, `T_RSEM` and `T_RMBX`, which report the exinf of an event
+  flag, a semaphore or a mailbox, the first task that waits for it, and the flag pattern, the semaphore count or the
+  message that `tk_rcv_mbx` takes next; a task with interrupts disabled and an interrupt handler may call them
 - Add `tk_cre_mtx`, `tk_del_mtx`, `T_CMTX`, `TA_INHERIT`, `TA_CEILING` and `CFN_MAX_MTXID` (default 4), which create
   and delete mutexes with the four protocols (see
   [creating and deleting mutexes](docs/kernel/behavior.md#creating-and-deleting-mutexes))

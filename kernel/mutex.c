@@ -392,11 +392,7 @@ ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx) {
 
   pk_rmtx->exinf = mtxcb->exinf;
   pk_rmtx->htsk = mtxcb->holder != NULL ? mtxcb->holder->tskid : 0;
-  pk_rmtx->wtsk =
-      tkmc_list_empty(&mtxcb->wait_queue)
-          ? 0
-          : tkmc_list_first_entry(&mtxcb->wait_queue, TCB, winfo.wait_queue)
-                ->tskid;
+  pk_rmtx->wtsk = tkmc_first_waiter_id(&mtxcb->wait_queue);
   EI(intsts);
   return E_OK;
 }

@@ -665,6 +665,8 @@ if(QEMU_EXECUTABLE)
     APPEND
     unused_module_symbols
     tk_cre_flg
+    tk_del_flg
+    tk_ref_flg
     tk_set_flg
     tk_clr_flg
     tk_wai_flg
@@ -680,6 +682,7 @@ if(QEMU_EXECUTABLE)
     tk_del_mbx
     tk_snd_mbx
     tk_rcv_mbx
+    tk_ref_mbx
     tkmc_mbxcbs
     tkmc_free_mbxcb
     insert_msg_fifo
@@ -690,8 +693,14 @@ if(QEMU_EXECUTABLE)
     pop_waiting_receiver)
 
   # kernel/semaphore.c
-  set(semaphore_symbols tk_cre_sem tk_del_sem tk_sig_sem tk_wai_sem tkmc_semcbs
-                        tkmc_free_semcb)
+  set(semaphore_symbols
+      tk_cre_sem
+      tk_del_sem
+      tk_ref_sem
+      tk_sig_sem
+      tk_wai_sem
+      tkmc_semcbs
+      tkmc_free_semcb)
   list(APPEND unused_module_symbols ${semaphore_symbols})
 
   # kernel/message_buffer.c
@@ -704,7 +713,6 @@ if(QEMU_EXECUTABLE)
       tkmc_mbfcbs
       tkmc_free_mbfcb
       copy_bytes
-      first_task_id
       fits
       may_send_at_once
       release_all

@@ -7,7 +7,7 @@ box (`[ ]`) means it does not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-58 provided APIs against the official
+62 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -37,10 +37,10 @@ when reserved-attribute checking is enabled.
 
 | Part | Provided | Listed |
 | --- | --- | --- |
-| μT-Kernel/OS | 42 | 113 |
+| μT-Kernel/OS | 46 | 113 |
 | μT-Kernel/DS | 0 | 48 |
 | μT-Kernel/SM | 16 | 75 |
-| Total | 58 | 236 |
+| Total | 62 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -63,7 +63,7 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_def_tex` - Define task exception handler
 * [ ] `tk_del_alm` - Delete alarm handler
 * [x] `tk_del_cyc` - Delete cyclic handler
-* [ ] `tk_del_flg` - Delete event flag
+* [x] `tk_del_flg` - Delete event flag
 * [x] `tk_del_mbf` - Delete message buffer
 * [x] `tk_del_mbx` - Delete mailbox
 * [ ] `tk_del_mpf` - Delete fixed-size memory pool
@@ -108,13 +108,13 @@ when reserved-attribute checking is enabled.
 * [ ] `tk_ref_alm_u` - Refer alarm handler state (microsecond unit)
 * [x] `tk_ref_cyc` - Refer cyclic handler state
 * [ ] `tk_ref_cyc_u` - Refer cyclic handler state (microsecond unit)
-* [ ] `tk_ref_flg` - Refer event flag state
+* [x] `tk_ref_flg` - Refer event flag state
 * [x] `tk_ref_mbf` - Refer message buffer state
-* [ ] `tk_ref_mbx` - Refer mailbox state
+* [x] `tk_ref_mbx` - Refer mailbox state
 * [ ] `tk_ref_mpf` - Refer fixed-size memory pool state
 * [ ] `tk_ref_mpl` - Refer variable-size memory pool state
 * [x] `tk_ref_mtx` - Refer mutex state
-* [ ] `tk_ref_sem` - Refer semaphore state
+* [x] `tk_ref_sem` - Refer semaphore state
 * [ ] `tk_ref_ssy` - Refer subsystem definition information
 * [ ] `tk_ref_sys` - Refer system state
 * [ ] `tk_ref_tex` - Refer task exception state

@@ -15,10 +15,6 @@
 
 #include "fakes.h"
 
-static ID create_flag_for_count(void) {
-  return tk_cre_flg(&(T_CFLG){.exinf = 0, .flgatr = TA_TFIFO});
-}
-
 static ID create_mailbox_for_count(void) {
   return tk_cre_mbx(&(T_CMBX){.exinf = 0, .mbxatr = TA_TFIFO});
 }
@@ -33,9 +29,7 @@ static void use_up_the_kernel(void) {
     host_make_task(5);
   }
   TEST_ASSERT_EQUAL_UINT(CFN_MAX_SEMID, host_count_creatable_semaphores());
-  TEST_ASSERT_EQUAL_UINT(
-      CFN_MAX_FLGID,
-      host_count_creatable_objects(create_flag_for_count, CFN_MAX_FLGID));
+  TEST_ASSERT_EQUAL_UINT(CFN_MAX_FLGID, host_count_creatable_flags());
   TEST_ASSERT_EQUAL_UINT(
       CFN_MAX_MBXID,
       host_count_creatable_objects(create_mailbox_for_count, CFN_MAX_MBXID));
@@ -66,9 +60,7 @@ static void test_kernel_reset_gives_back_every_kernel_object(void) {
     host_make_task(5);
   }
   TEST_ASSERT_EQUAL_UINT(CFN_MAX_SEMID, host_count_creatable_semaphores());
-  TEST_ASSERT_EQUAL_UINT(
-      CFN_MAX_FLGID,
-      host_count_creatable_objects(create_flag_for_count, CFN_MAX_FLGID));
+  TEST_ASSERT_EQUAL_UINT(CFN_MAX_FLGID, host_count_creatable_flags());
   TEST_ASSERT_EQUAL_UINT(
       CFN_MAX_MBXID,
       host_count_creatable_objects(create_mailbox_for_count, CFN_MAX_MBXID));

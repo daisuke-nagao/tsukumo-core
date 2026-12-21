@@ -419,13 +419,6 @@ static INT ring_peek_size(CONST MBFCB *mbfcb) {
   return (INT)msgsz;
 }
 
-static ID first_task_id(tkmc_list_head *queue) {
-  if (tkmc_list_empty(queue)) {
-    return 0;
-  }
-  return tkmc_list_first_entry(queue, TCB, winfo.wait_queue)->tskid;
-}
-
 /**
  * @brief Refer to the state of a message buffer.
  *
@@ -469,8 +462,8 @@ ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf) {
                 ->winfo.message_buffer.msgsz;
   }
   pk_rmbf->exinf = mbfcb->exinf;
-  pk_rmbf->wtsk = first_task_id(&mbfcb->recv_queue);
-  pk_rmbf->stsk = first_task_id(&mbfcb->send_queue);
+  pk_rmbf->wtsk = tkmc_first_waiter_id(&mbfcb->recv_queue);
+  pk_rmbf->stsk = tkmc_first_waiter_id(&mbfcb->send_queue);
   pk_rmbf->msgsz = msgsz;
   pk_rmbf->frbufsz = mbfcb->frbufsz;
   pk_rmbf->maxmsz = mbfcb->maxmsz;

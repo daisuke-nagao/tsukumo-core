@@ -171,6 +171,47 @@ wait, or `TWF_BITCLR` to clear the bits in `waiptn`. Each may be used alone,
 but combining them returns `E_PAR`. The ID range check still takes precedence,
 so an out-of-range `flgid` returns `E_ID` first.
 
+## Deleting and referring to event flags, semaphores and mailboxes
+
+`tk_del_flg` deletes an event flag as `tk_del_sem` and `tk_del_mbx` delete
+theirs. Every task that waits for the flag ends its wait with `E_DLT`, and the
+call asks for a task switch when a released task outranks the caller. The
+control block goes back to the free list, so a later `tk_cre_flg` can return the
+same ID; until then a call that names it returns `E_NOEXS`.
+
+`tk_ref_flg`, `tk_ref_sem` and `tk_ref_mbx` fill a packet with the state of one
+object:
+
+| Call | Packet | Fields |
+| --- | --- | --- |
+| `tk_ref_flg` | `T_RFLG` | `exinf` as given to `tk_cre_flg`; `wtsk`; `flgptn`, the current bit pattern. |
+| `tk_ref_sem` | `T_RSEM` | `exinf` as given to `tk_cre_sem`; `wtsk`; `semcnt`, the number of free units. |
+| `tk_ref_mbx` | `T_RMBX` | `exinf` as given to `tk_cre_mbx`; `wtsk`; `pk_msg`, the message that `tk_rcv_mbx` takes next, or NULL when none is queued. |
+
+`wtsk` is the first task on the wait queue, or 0 when no task waits. That is the
+task that began waiting first under `TA_TFIFO` and the one of the highest
+priority under `TA_TPRI`. A mailbox holds no message while a task waits, so
+`pk_msg` is NULL whenever `wtsk` is not 0.
+
+The ID is checked first (`E_ID`), then the packet (`E_PAR` for NULL), then
+whether the object exists (`E_NOEXS`). A refusal writes nothing into the packet
+and changes nothing.
+
+None of the four is a wait call. A task may call them with interrupts disabled,
+which stay as they were, and so may the start-up code before the first task. An
+interrupt handler may call them too: the specification leaves their
+availability there to the implementation, and the kernel allows it (see
+[calls from a handler](interrupts.md#calls-from-a-handler)). From a handler,
+`tk_del_flg` asks for the switch to a released task, which happens when the
+outermost handler returns.
+
+Tests: `test/host/test_event_flag.c`, `test/host/test_semaphore.c` and
+`test/host/test_mailbox.c` on the PC, and the `event-flag`, `semaphore` and
+`mailbox` QEMU suites for the values a released task gets and for the switch
+that `tk_del_flg` asks for. The handler probes of `test/isr_probes.h` call the
+four from a real timer trap (`task-context-isr`) and from the inner handler of a
+nest of two levels (`interrupt-depth-<n>`).
+
 ## Ending a task from an invalid context
 
 `tk_ext_tsk` and `tk_exd_tsk` need the same context as the wait calls: a

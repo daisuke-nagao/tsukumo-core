@@ -11,6 +11,10 @@
 // (TK_SUPPORT_DSNAME and TK_SUPPORT_DISWAI are FALSE); like the other objects,
 // a mailbox refuses them with E_RSATR. tk_cre_mbx() used to accept and ignore
 // them.
+//
+// tk_ref_mbx() reports the extended information, the first waiter and the
+// message tk_rcv_mbx() takes next. It refuses an ID outside the table, a NULL
+// packet and a missing mailbox, in that order, and a refusal writes nothing.
 
 #include <stdio.h>
 
@@ -217,6 +221,169 @@ static void test_tk_rcv_mbx_wait_ended_early_leaves_no_time_limit(void) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Referring to a mailbox.
+
+static int s_extended_info;
+static int s_unwritten;
+static T_MSG s_unwritten_message;
+
+static ID create_referred_mailbox(ATR mbxatr) {
+  ID mbxid = tk_cre_mbx(&(T_CMBX){.exinf = &s_extended_info, .mbxatr = mbxatr});
+  TEST_ASSERT_GREATER_THAN(0, mbxid);
+  return mbxid;
+}
+
+static T_RMBX unwritten_packet(void) {
+  return (T_RMBX){
+      .exinf = &s_unwritten, .wtsk = -1, .pk_msg = &s_unwritten_message};
+}
+
+// Refers to the mailbox and checks the three fields, and that the call
+// changed nothing.
+static void check_reference(ID mbxid, ID wtsk, const T_MSG *pk_msg,
+                            const char *where) {
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  T_RMBX state = unwritten_packet();
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_mbx(mbxid, &state), where);
+  host_assert_unchanged(&before, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_extended_info, state.exinf, where);
+  TEST_ASSERT_EQUAL_MESSAGE(wtsk, state.wtsk, where);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(pk_msg, state.pk_msg, where);
+}
+
+// The checks come in this order: the ID, the packet, and then whether the
+// mailbox exists. Each row also has every later failure present. A refused
+// call writes nothing to the packet and changes nothing.
+static void test_tk_ref_mbx_checks_id_then_packet_then_existence(void) {
+  enum { EXISTING = 1, MISSING = 2 };
+  static const struct {
+    const char *name;
+    ID mbxid;
+    BOOL null_packet;
+    ER expected;
+  } rows[] = {
+      {"ID 0", 0, TRUE, E_ID},
+      {"an ID past the table", CFN_MAX_MBXID + 1, TRUE, E_ID},
+      {"ID 0 with a packet", 0, FALSE, E_ID},
+      {"a NULL packet and a deleted mailbox", MISSING, TRUE, E_PAR},
+      {"a NULL packet and an existing mailbox", EXISTING, TRUE, E_PAR},
+      {"a deleted mailbox", MISSING, FALSE, E_NOEXS},
+  };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  TEST_ASSERT_EQUAL(EXISTING, create_referred_mailbox(TA_TFIFO));
+  TEST_ASSERT_EQUAL(MISSING, create_referred_mailbox(TA_TFIFO));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mbx(MISSING));
+
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    T_RMBX state = unwritten_packet();
+
+    const ER result =
+        tk_ref_mbx(rows[i].mbxid, rows[i].null_packet ? NULL : &state);
+    TEST_ASSERT_EQUAL_MESSAGE(rows[i].expected, result, rows[i].name);
+    host_assert_unchanged(&before, rows[i].name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten, state.exinf, rows[i].name);
+    TEST_ASSERT_EQUAL_MESSAGE(-1, state.wtsk, rows[i].name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(&s_unwritten_message, state.pk_msg,
+                                  rows[i].name);
+  }
+  host_check_kernel_state();
+}
+
+// pk_msg is the message tk_rcv_mbx() takes next, whatever the order of the
+// queue (send order under TA_MFIFO, message priority under TA_MPRI), and NULL
+// once the queue is empty. Each reference is compared with the message the next
+// tk_rcv_mbx() then returns. exinf is as created. Start-up code may refer to a
+// mailbox before the first task exists, with or without messages queued.
+static void test_tk_ref_mbx_reports_the_message_tk_rcv_mbx_takes_next(void) {
+  enum { MESSAGES = 4 };
+  static const PRI priorities[MESSAGES] = {3, 1, 2, 1};
+  static const struct {
+    const char *name;
+    ATR mbxatr;
+    UINT order[MESSAGES]; // Indexes of the messages, in the order they leave.
+  } rows[] = {
+      {"TA_MFIFO", TA_TFIFO | TA_MFIFO, {0, 1, 2, 3}},
+      {"TA_MPRI", TA_TFIFO | TA_MPRI, {1, 3, 2, 0}},
+  };
+  static T_MSG_PRI messages[MESSAGES];
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID mbxid = create_referred_mailbox(rows[i].mbxatr);
+    check_reference(mbxid, 0, NULL, where);
+
+    for (UINT m = 0; m < MESSAGES; ++m) {
+      messages[m].msgpri = priorities[m];
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_snd_mbx(mbxid, &messages[m].msgque),
+                                where);
+    }
+    check_reference(mbxid, 0, &messages[rows[i].order[0]].msgque, where);
+
+    host_set_current(host_make_task(HOST_LOW_PRIORITY));
+    for (UINT step = 0; step < MESSAGES; ++step) {
+      T_MSG *const next = &messages[rows[i].order[step]].msgque;
+      check_reference(mbxid, 0, next, where);
+      T_MSG *received = NULL;
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rcv_mbx(mbxid, &received, TMO_POL),
+                                where);
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(next, received, where);
+    }
+    check_reference(mbxid, 0, NULL, where);
+    host_check_kernel_state();
+  }
+}
+
+// wtsk is the task at the head of the wait queue: the first to arrive under
+// TA_TFIFO, the one of the highest priority under TA_TPRI. It moves on when
+// that task is served or leaves, and is 0 once no task waits. Whenever a task
+// waits the queue holds no message, so pk_msg is NULL; a message sent to a
+// waiting task goes to it and is not queued, and one sent to a mailbox without
+// a waiting task is the one pk_msg reports.
+static void
+test_tk_ref_mbx_reports_first_waiter_and_no_message_while_tasks_wait(void) {
+  static const struct {
+    const char *name;
+    ATR mbxatr;
+    UINT first; // Which of the two receivers (0 or 1) is at the head.
+  } rows[] = {
+      {"TA_TFIFO", TA_TFIFO | TA_MFIFO, 0},
+      {"TA_TPRI", TA_TPRI | TA_MFIFO, 1},
+  };
+  static T_MSG messages[2];
+  for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+    const char *where = rows[i].name;
+    host_reset();
+    const ID mbxid = create_referred_mailbox(rows[i].mbxatr);
+    T_MSG *out[2] = {NULL, NULL};
+
+    const ID low = host_make_task(HOST_LOW_PRIORITY);
+    host_set_current(low);
+    HOST_EXPECT_WAIT(tk_rcv_mbx(mbxid, &out[0], TMO_FEVR));
+    check_reference(mbxid, low, NULL, where);
+    const ID high = host_make_task(HOST_HIGH_PRIORITY);
+    host_set_current(high);
+    HOST_EXPECT_WAIT(tk_rcv_mbx(mbxid, &out[1], TMO_FEVR));
+    const ID waiters[] = {low, high};
+    const ID first = waiters[rows[i].first];
+    const ID second = waiters[1 - rows[i].first];
+    check_reference(mbxid, first, NULL, where);
+
+    host_set_current(host_make_task(HOST_LOW_PRIORITY + 1));
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_snd_mbx(mbxid, &messages[0]), where);
+    check_reference(mbxid, second, NULL, where);
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_rel_wai(second), where);
+    check_reference(mbxid, 0, NULL, where);
+
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_snd_mbx(mbxid, &messages[1]), where);
+    check_reference(mbxid, 0, &messages[1], where);
+    host_check_kernel_state();
+  }
+}
+
 void run_mailbox_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mbx_refuses_attributes_of_features_kernel_lacks);
@@ -227,4 +394,8 @@ void run_mailbox_tests(void) {
       test_tk_snd_mbx_refuses_msgpri_0_on_priority_mailbox_before_receiver);
   RUN_TEST(test_tk_rcv_mbx_serves_fifo_mailbox_receivers_by_arrival);
   RUN_TEST(test_tk_rcv_mbx_wait_ended_early_leaves_no_time_limit);
+  RUN_TEST(test_tk_ref_mbx_checks_id_then_packet_then_existence);
+  RUN_TEST(test_tk_ref_mbx_reports_the_message_tk_rcv_mbx_takes_next);
+  RUN_TEST(
+      test_tk_ref_mbx_reports_first_waiter_and_no_message_while_tasks_wait);
 }
