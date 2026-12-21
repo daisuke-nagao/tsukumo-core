@@ -366,10 +366,10 @@ test_tk_rsm_tsk_and_tk_frsm_tsk_without_current_task_pick_no_next_and_request_no
 
 // A call is refused in this order: the ID (E_ID, and E_OBJ for the calling
 // task, as tk_sus_tsk() does), then the context (E_CTX in an ISR, which the
-// specification does not allow here), then the task (E_NOEXS, and E_OBJ for a
-// task that is not suspended: the calling task, a dormant one, a ready one and
-// one that waits). A refusal changes nothing and leaves interrupts as the
-// caller had them.
+// specification does not allow here), then the task (E_NOEXS, and E_OBJ for the
+// calling task, suspended or not, and for a task that is not suspended: a
+// dormant one, a ready one and one that waits). A refusal changes nothing and
+// leaves interrupts as the caller had them.
 static void
 test_tk_rsm_tsk_and_tk_frsm_tsk_refuse_bad_calls_and_change_nothing(void) {
   static const struct {
