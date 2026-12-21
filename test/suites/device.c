@@ -382,7 +382,8 @@ a_task_exception_raised_in_an_event_function_runs_after_the_call(void) {
 static volatile INT s_waiters_in_handler;
 static volatile ID s_owner_in_handler;
 
-// Ends the task, as a handler that leaves the call with longjmp leaves it.
+// Looks at the lock as a handler that left the call with longjmp would find
+// it, and ends the task.
 static void observing_handler(INT texcd) {
   (void)texcd;
   s_waiters_in_handler = tkmc_devlock.waiters;
