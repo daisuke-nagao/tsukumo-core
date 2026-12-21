@@ -125,7 +125,7 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
 }
 
 // FastLock passes its saved status to keep the generation check and wait
-// atomic, and itself, so that tk_ter_tsk() can take back its count. Public
+// atomic, and itself, so that the end of the wait takes back its count. Public
 // calls validate their arguments before disabling interrupts.
 static ER wai_sem_ticks(ID semid, INT cnt, D tmout, const UINT *saved,
                         FastLock *fastlock) {
@@ -216,9 +216,11 @@ void tkmc_wait_lock(FastLock *lock, UINT intsts) {
   }
   SEMCB *const cb = &tkmc_semcbs[semid - 1];
   const UD generation = cb->generation;
+  // The end of a released wait took the count of the task back; the retry adds
+  // it again, and finds the lock free if the holder gave it back meanwhile.
   while (wai_sem_ticks(semid, 1, TMO_FEVR, &intsts, lock) == E_RLWAI) {
     DI(intsts);
-    if (cb->generation != generation) {
+    if (cb->generation != generation || ++lock->cnt <= 0) {
       EI(intsts);
       return;
     }

@@ -1035,6 +1035,51 @@ static void a_task_that_ends_in_the_close_function_leaves_nothing_behind(void) {
   ends_in_a_driver_function(FALSE);
 }
 
+// The closer ends in the abort wait while another task is in the start
+// function; the driver has no abort function, so only that task's return lets
+// the close go on. The return frees what the closer left.
+static void
+a_close_whose_task_ended_is_freed_when_the_last_driver_call_returns(void) {
+  setup();
+  T_DDEV ddev = driver(TDK_DISK_RAM);
+  ddev.abortfn = NULL;
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qda", &ddev, NULL));
+  const UINT semaphores = creatable_semaphores();
+  s_dd = tk_opn_dev((UB *)"qda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  s_block_exec = TRUE;
+  s_child_result = E_SYS;
+  const ID child = test_spawn(starter, LATE_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(child) == TTS_WAI, 1000));
+  const ID closer =
+      tk_cre_tsk(&(T_CTSK){.exinf = NULL,
+                           .tskatr = TA_HLNG | TA_USERBUF | TA_RNG1,
+                           .task = (FP)stuck_caller,
+                           .itskpri = CHILD_PRIORITY,
+                           .stksz = sizeof(s_stack),
+                           .bufptr = s_stack});
+  TEST_ASSERT_GREATER_THAN(0, closer);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(closer, 0));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(closer) == TTS_WAI, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_ter_tsk(closer));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(closer));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(semaphores - 1, creatable_semaphores(),
+                                 "freed under a task in a driver function");
+
+  s_abort_pending = TRUE; // The start function refuses the request
+  TEST_ASSERT_EQUAL(E_OK, tk_sig_sem(s_sem, 1));
+  test_join_expect(1);
+  s_block_exec = FALSE;
+  TEST_ASSERT_EQUAL_INT(E_ABORT, s_child_result);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(semaphores, creatable_semaphores(),
+                                 "the semaphore of the descriptor was kept");
+  TEST_ASSERT_EQUAL_INT(E_ID, tk_cls_dev(s_dd, 0));
+  const ID dd = tk_opn_dev((UB *)"qda", TD_UPDATE | TD_EXCL);
+  TEST_ASSERT_GREATER_THAN(0, dd);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(dd, 0));
+  teardown(); // The device can be deleted: no descriptor is left.
+}
+
 // ---- A handler
 // ---------------------------------------------------------------
 
@@ -1279,6 +1324,7 @@ static const test_case_t s_cases[] = {
     CASE(a_handler_that_ends_the_task_after_a_start_leaves_nothing_behind),
     CASE(a_task_that_ends_in_the_open_function_leaves_nothing_behind),
     CASE(a_task_that_ends_in_the_close_function_leaves_nothing_behind),
+    CASE(a_close_whose_task_ended_is_freed_when_the_last_driver_call_returns),
     CASE(a_suspend_runs_the_events_and_off_pow_in_the_specified_order),
     CASE(an_exclusive_open_is_busy_for_another_task_until_it_is_closed),
     CASE(a_handler_of_the_task_independent_portion_is_refused),
