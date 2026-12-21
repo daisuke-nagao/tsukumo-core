@@ -639,10 +639,12 @@ these functions does not link the module.
 
 A subsystem is a set of functions that middleware registers under a subsystem
 ID. `tk_def_ssy` defines one, `tk_ref_ssy` reads its priority and `tk_evt_ssy`
-calls its event function. `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are
-true. The kernel keeps the definitions in a static table of `CFN_MAX_SSYID`
-(16) entries, so it needs no initialization and `tk_def_ssy` never returns
-`E_NOMEM`. A subsystem ID is 1 to `CFN_MAX_SSYID`; the specification reserves
+calls its event function. `TK_SUPPORT_SSYEVENT` is true. `TK_SUPPORT_SUBSYSTEM`
+is false: the service profile makes it mean that a registered extended SVC can
+be called, and the kernel has no extended SVC entry. The three APIs are still
+declared and work as described here. The kernel keeps the definitions in a
+static table of `CFN_MAX_SSYID` (16) entries, so it needs no initialization and
+`tk_def_ssy` never returns `E_NOMEM`. A subsystem ID is 1 to `CFN_MAX_SSYID`; the specification reserves
 1 to 9 for μT-Kernel, which uses none, so they can be defined. A priority is 1
 to `CFN_MAX_SSYPRI` (16), and a smaller number is a higher priority.
 
@@ -1190,9 +1192,13 @@ starts. A handler gets the task it interrupted, which stays the running task
 until the switch at the end of the handler.
 
 `tk_ref_ver` fills a `T_RVER` packet. `spver` is `0x6300`: the specification's
-magic number 6 in bits 15 to 12 and the version 3.00 below it. `maker`, `prid`,
-`prver` and the four `prno` values are 0, because the kernel has no information
-of its own to report. A NULL packet is `E_PAR`, which is checked first. A
+magic number 6 in bits 15 to 12 and the version 3.00 below it. `maker` and
+`prid` are `TKM_VER_MAKER` and `TKM_VER_PRID` of `include/sys/config.h`. Both
+default to 0, which the specification gives as the maker code and product ID of
+the reference code that TRON Forum provides, so a product built on this kernel
+sets its own maker code (assigned by TRON Forum) and product ID in its
+`tsukumo_config.h`. `prver` and the four `prno` values are 0, because the kernel
+has no information of its own to report. A NULL packet is `E_PAR`, which is checked first. A
 handler gets `E_CTX`, as the specification marks the task-independent portion ×
 for this call.
 
@@ -1392,7 +1398,9 @@ the set.
   are `E_PAR`.
 - The UTC clock and the operating time in microseconds stop at 2^63 − 1 µs
   (about 292,471 years); the millisecond clock goes on to 2^63 − 1 ms. The TRON
-  time stops with the UTC clock, at 2^63 − 1 µs less the 1985 offset.
+  time stops with the UTC clock, at 2^63 − 1 µs less the 1985 offset. In the
+  last 10 ms before the stop and after it, `ofs` is 0, so that the time plus
+  `ofs` never goes back when the clock reaches 2^63 − 1 µs.
 - The checks and their order are those of the millisecond calls: the get calls
   return `E_PAR` for a NULL pointer and the set calls for a time out of range,
   then all return `E_CTX` from an ISR or with no current task.
