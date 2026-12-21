@@ -402,12 +402,19 @@ void tkmc_detach_device_calls(ID tskid) {
   // that it had still to call. What the abort function did is unknown or never
   // happened, so the requests count as not aborted: tk_cls_dev() and the next
   // task exception call the abort function again for a task still in the
-  // driver. The abort flag of the packet stays: the abort was asked for, and
-  // the next call sets it anyway.
+  // driver. A tk_cls_dev() that is already waiting skipped those requests, so
+  // it is woken to scan again. The abort flag of the packet stays as the task
+  // left it.
   for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
-    if (tkmc_reqcbs[i].aborting == tskid) {
-      tkmc_reqcbs[i].aborted = FALSE;
-      finish_abort(&tkmc_reqcbs[i]);
+    REQCB *const r = &tkmc_reqcbs[i];
+    if (r->aborting == tskid) {
+      OPNCB *const opncb = r->opncb;
+      r->aborted = FALSE;
+      finish_abort(r);
+      if (opncb->state == TKMC_OPN_CLOSING && opncb->owner != 0 &&
+          opncb->abort_cnt > 0) {
+        tk_sig_sem(opncb->abort_semid, 1);
+      }
     }
   }
   for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
@@ -496,20 +503,8 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
   // not reach 0 before all of them have left. The caller is not counted, so
   // that a close whose task ends has exactly the calls that others still make.
   opncb->abort_cnt = 0;
-  BOOL abort_any_wait = FALSE;
-  T_DEVREQ *const list = opncb->waireqlst;
-  const INT nreq = opncb->nwaireq;
-  const ID waiter = nreq > 0 ? reqcb_of(list)->tskid : 0;
-  if (nreq > 0) {
+  if (opncb->nwaireq > 0) {
     ++opncb->abort_cnt; // The task in the wait for any request
-    if (nreq == 1) {
-      list->abort = TRUE;
-    }
-    for (T_DEVREQ *d = list; d != NULL; d = d->next) {
-      REQCB *const reqcb = reqcb_of(d);
-      abort_any_wait |= !reqcb->aborted;
-      reqcb->aborted = TRUE;
-    }
   }
   for (REQCB *r = opncb->first_req; r != NULL; r = r->link) {
     opncb->abort_cnt += r->aborting != 0;
@@ -517,36 +512,53 @@ static void abort_all_requests(OPNCB *opncb, UINT intsts) {
       ++opncb->abort_cnt;
     }
   }
-  EI(intsts);
 
-  if (nreq > 0 && abort_any_wait && ddev.abortfn != NULL) {
-    // A task waits for any of several requests: one call ends its wait.
-    ((ABORT_FN)ddev.abortfn)(waiter, list, nreq, ddev.exinf);
-  }
+  // Aborts every call that is not aborted. A task whose abort was under way
+  // ends while we wait (see tkmc_detach_device_calls()), and wakes the wait
+  // below to scan again: the calls it had marked are not aborted any more.
   for (;;) {
-    DI(intsts);
+    T_DEVREQ *const list = opncb->waireqlst;
+    const INT nreq = opncb->nwaireq;
+    BOOL abort_wait = FALSE;
+    for (T_DEVREQ *d = list; d != NULL; d = d->next) {
+      abort_wait |= !reqcb_of(d)->aborted;
+    }
     REQCB *next = NULL;
     for (REQCB *r = opncb->first_req; r != NULL && next == NULL; r = r->link) {
       if (r->tskid != 0 && !r->aborted && !is_in_wait_list(opncb, r)) {
         next = r;
       }
     }
-    if (next == NULL) {
+    if (abort_wait) {
+      // A task waits for any of several requests: one call ends its wait.
+      if (nreq == 1) {
+        list->abort = TRUE;
+      }
+      for (T_DEVREQ *d = list; d != NULL; d = d->next) {
+        reqcb_of(d)->aborted = TRUE;
+      }
+      const ID waiter = reqcb_of(list)->tskid;
+      EI(intsts);
+      if (ddev.abortfn != NULL) {
+        ((ABORT_FN)ddev.abortfn)(waiter, list, nreq, ddev.exinf);
+      }
+    } else if (next != NULL) {
+      next->req.abort = TRUE;
+      next->aborted = TRUE;
+      const ID tskid = next->tskid;
+      EI(intsts);
+      if (ddev.abortfn != NULL) {
+        ((ABORT_FN)ddev.abortfn)(tskid, &next->req, 1, ddev.exinf);
+      }
+    } else if (opncb->abort_cnt > 0) {
+      // tk_rel_wai() ends the wait without the count being 0: the tasks in
+      // driver functions are still using the requests and this descriptor, so
+      // wait again.
+      EI(intsts);
+      tk_wai_sem(opncb->abort_semid, 1, TMO_FEVR);
+    } else {
       break;
     }
-    next->req.abort = TRUE;
-    next->aborted = TRUE;
-    const ID tskid = next->tskid;
-    EI(intsts);
-    if (ddev.abortfn != NULL) {
-      ((ABORT_FN)ddev.abortfn)(tskid, &next->req, 1, ddev.exinf);
-    }
-  }
-  // tk_rel_wai() ends the wait without the count being 0: the tasks in driver
-  // functions are still using the requests and this descriptor, so wait again.
-  while (opncb->abort_cnt > 0) {
-    EI(intsts);
-    tk_wai_sem(opncb->abort_semid, 1, TMO_FEVR);
     DI(intsts);
   }
 
