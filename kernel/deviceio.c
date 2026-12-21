@@ -151,8 +151,8 @@ static ER check_open_mode(const DEVCB *devcb, INT unitno, UINT omode) {
 
 // Splits a device name into the physical name and the unit: the letters, then
 // the number n of a subunit, which makes the unit n + 1. FALSE for a name that
-// no registration can have: more than L_DEVNM letters, or anything
-// but up to three digits after them.
+// no registration can have: more than L_DEVNM characters in all, or anything
+// but up to three digits after the letters.
 static BOOL split_name(const UB *devnm, UB *physical, INT *unitno) {
   UINT n = 0;
   while (devnm[n] != '\0' && (devnm[n] < '0' || devnm[n] > '9')) {
@@ -170,6 +170,9 @@ static BOOL split_name(const UB *devnm, UB *physical, INT *unitno) {
       return FALSE;
     }
     unit = unit * 10 + (devnm[n] - '0');
+  }
+  if (n > L_DEVNM) {
+    return FALSE;
   }
   *unitno = digits > 0 ? unit + 1 : 0;
   return TRUE;

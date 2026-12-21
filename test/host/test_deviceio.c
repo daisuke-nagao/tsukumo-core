@@ -685,6 +685,33 @@ test_a_device_that_is_open_cannot_be_deleted_but_can_be_updated(void) {
   TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", NULL, NULL));
 }
 
+// ---- A device name is at most L_DEVNM characters
+// ----------------------------------
+
+static void
+test_a_name_longer_than_l_devnm_is_e_noexs_though_its_parts_fit(void) {
+  start();
+  const T_DDEV ten_units = driver(10, 0);
+  TEST_ASSERT_GREATER_THAN(
+      0, tk_def_dev((const UB *)"abcdefg", &ten_units, NULL)); // 7 letters
+  TEST_ASSERT_GREATER_THAN(
+      0, tk_def_dev((const UB *)"abcde", &ten_units, NULL)); // 5 letters
+  static const char *const too_long[] = {"abcdefg00", "abcdefg000",
+                                         "abcdefg09"};
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  for (UINT i = 0; i < sizeof too_long / sizeof too_long[0]; ++i) {
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        E_NOEXS, tk_opn_dev((const UB *)too_long[i], TD_UPDATE), too_long[i]);
+  }
+  host_assert_unchanged(&before, "a name longer than L_DEVNM");
+  // Eight characters, and leading zeros that fit, name units.
+  const ID last_fit = open_ok("abcdefg9", TD_UPDATE);
+  const ID zeros = open_ok("abcde003", TD_UPDATE);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(last_fit, 0));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(zeros, 0));
+}
+
 // ---- Starting a request
 // ----------------------------------------------------------
 
@@ -1637,6 +1664,7 @@ void run_deviceio_tests(void) {
       test_the_close_function_error_is_returned_and_the_descriptor_is_freed);
   RUN_TEST(test_a_descriptor_that_is_out_of_range_or_not_open_is_e_id);
   RUN_TEST(test_a_device_that_is_open_cannot_be_deleted_but_can_be_updated);
+  RUN_TEST(test_a_name_longer_than_l_devnm_is_e_noexs_though_its_parts_fit);
   RUN_TEST(test_a_read_hands_the_driver_a_packet_with_the_call_parameters);
   RUN_TEST(
       test_a_driver_that_counts_in_microseconds_gets_the_time_limit_in_microseconds);

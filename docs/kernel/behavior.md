@@ -1728,9 +1728,10 @@ or a microsecond time limit are not provided yet.
 - **Names.** The name is the physical name, or the physical name followed by
   the number `n` of a subunit (up to 3 digits). The unit is `n + 1`, and the
   device ID that the driver gets is the physical ID plus the unit, as in
-  `tk_def_dev()`. A name that is not registered, a subunit above `nsub - 1`, and
-  a name that has other characters than letters and digits in that order are
-  `E_NOEXS`.
+  `tk_def_dev()`. A name that is not registered, a subunit above `nsub - 1`, a
+  name that has other characters than letters and digits in that order, and a
+  name of more than `L_DEVNM` (8) characters in all (leading zeros of `n`
+  count) are `E_NOEXS`.
 - **Open modes.** `omode` needs `TD_READ`, `TD_WRITE` or `TD_UPDATE` (`E_PAR`
   otherwise); `TD_EXCL`, `TD_WEXCL` and `TD_REXCL` can be added, and no other
   bit of `omode` is checked. An open
