@@ -447,9 +447,10 @@ task-stack space for traps and the rules for nested interrupts.
 
 `tk_set_utc` sets and `tk_get_utc` reads the system time as a `SYSTIM`: the
 number of milliseconds since 1970-01-01 00:00:00 UTC, with the upper 32 bits in
-`hi` and the lower 32 bits in `lo`. The service profile declares
-`TK_SUPPORT_UTC` true, and `TK_SUPPORT_TRONTIME` and `TK_SUPPORT_USEC` false.
-The TRON-time and microsecond calls are not provided.
+`hi` and the lower 32 bits in `lo`. `tk_set_tim` and `tk_get_tim` set and read
+the same clock counted from 1985-01-01 00:00:00, the TRON time. The service
+profile declares `TK_SUPPORT_UTC` and `TK_SUPPORT_TRONTIME` true, and
+`TK_SUPPORT_USEC` false. The microsecond calls are not provided.
 
 - The clock reads 0 when the kernel starts its timer, whatever the machine
   timer reads at that point. The application sets the real date and time.
@@ -471,22 +472,42 @@ milliseconds since the kernel started its timer. It counts the same ticks as
 the system time, pending ticks included, with the same 10 ms resolution, and
 `tk_set_utc` never moves it.
 
+The TRON time is the system time counted from 1985-01-01 00:00:00, which is
+473385600000 ms (15 years with 4 leap days) after the UTC origin. `tk_set_tim`
+and `tk_get_tim` set and read the clock of `tk_set_utc` and `tk_get_utc`, so
+they share its ticks, its pending ticks and its waits.
+
+- `tk_get_tim` is negative while the clock reads a time before 1985, as the
+  two's complement across `hi` and `lo`, so `hi` is negative. That includes the
+  time after the timer starts and before the first set: the clock reads 1970,
+  and `tk_get_tim` reads −473385600000 ms.
+- `tk_set_tim` takes 0 to 2^63 − 1 − 473385600000 ms, the times that the clock
+  can hold. A time before 1985 (`hi` negative) is `E_PAR`, as in the reference
+  implementation; only `tk_set_utc` sets the years from 1970 to 1985.
+- A time past that range would put the clock past 2^63 − 1 ms. `tk_set_tim`
+  returns `E_PAR` and changes nothing, instead of wrapping around or stopping
+  the clock at its end. The reference implementation adds without a check. This
+  boundary behavior is this kernel's choice.
+
 The calls check their arguments in this order and change nothing when they
 refuse:
 
 1. `pk_tim` is NULL: `E_PAR`.
-2. For `tk_set_utc`, `pk_tim->hi` is negative: `E_PAR`.
-3. The call comes from an ISR or there is no current task: `E_CTX`.
+2. For `tk_set_utc` and `tk_set_tim`, `pk_tim->hi` is negative: `E_PAR`.
+3. For `tk_set_tim`, the time is past the end of the range above: `E_PAR`.
+4. The call comes from an ISR or there is no current task: `E_CTX`.
 
-`tk_get_otm` checks its pointer and its context in the same order. A task
-with interrupts disabled may call any of the three. They return with the
-interrupt state as the caller had it.
+`tk_get_tim` and `tk_get_otm` check their pointer and their context in the
+same order. A task with interrupts disabled may call any of the five. They
+return with the interrupt state as the caller had it.
 
 Tests: `test/host/test_system_time.c` covers the values, the ticks that are
 still pending, the range boundaries, every context with interrupts enabled and
 disabled, the five timed waits with the clock set forward and back, and the
-operating time while the clock is set. The `system-time` QEMU suite checks the
-values, the waits, the operating time after a delay and a call from a real
+operating time while the clock is set. For the TRON time it checks a table of
+moments whose TRON times come from the calendar, the negative times, the sign
+change at 1985 and both ends of the range. The `system-time` QEMU suite checks
+the values, the waits, the operating time after a delay and a call from a real
 timer interrupt.
 
 ## Cyclic handlers

@@ -162,7 +162,9 @@ extern ER tk_ref_tsk(ID tskid, T_RTSK *pk_rtsk);
 extern ER tk_chg_pri(ID tskid, PRI tskpri);
 
 extern ER tk_set_utc(CONST SYSTIM *pk_tim);
+extern ER tk_set_tim(CONST SYSTIM *pk_tim);
 extern ER tk_get_utc(SYSTIM *pk_tim);
+extern ER tk_get_tim(SYSTIM *pk_tim);
 extern ER tk_get_otm(SYSTIM *pk_tim);
 
 #define TA_STA 0x00000002UL /* Start the cyclic handler when it is created */

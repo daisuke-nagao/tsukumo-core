@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_get_tim` and `tk_set_tim`, which read and set the system time in the TRON representation, in milliseconds
+  since 1985-01-01 00:00:00, on the same clock as `tk_get_utc` and `tk_set_utc`, and declare `TK_SUPPORT_TRONTIME` true.
+  `tk_get_tim` is negative before 1985, and `tk_set_tim` refuses a negative time and a time past the end of the clock
+  with `E_PAR` (see [system time](docs/kernel/behavior.md#system-time-utc))
 - Add `tk_del_flg`, which deletes an event flag: every task that waits for it ends its wait with `E_DLT`. A task with
   interrupts disabled and an interrupt handler may call it (see
   [deleting and referring to event flags, semaphores and mailboxes](docs/kernel/behavior.md#deleting-and-referring-to-event-flags-semaphores-and-mailboxes))

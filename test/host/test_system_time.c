@@ -13,6 +13,12 @@
 // tk_get_otm(): the operating time, the same tick count read from 0 at the
 // start of the timer, which no set of the UTC clock moves.
 //
+// tk_get_tim(): the UTC clock counted from 1985-01-01 00:00:00 instead of
+// 1970-01-01 00:00:00, so 473385600000 ms less. Before 1985 it is negative.
+//
+// tk_set_tim(): sets that clock from a time counted the same way. It takes no
+// time before 1985, and none that the end of the UTC range leaves out.
+//
 // Values are written as (high word, low word). Time passes only where a test
 // moves host_mtime: host_tick() adds one tick and runs the handler, and a plain
 // host_mtime assignment leaves the interrupt pending, as a late one is. After
@@ -52,6 +58,11 @@ static void set_utc(W hi, UW lo) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_set_utc(&time));
 }
 
+static void set_tim(W hi, UW lo) {
+  const SYSTIM time = {.hi = hi, .lo = lo};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_set_tim(&time));
+}
+
 // Unity's own line number would be this helper's, so the caller's goes in.
 static void check_utc(UNITY_LINE_TYPE line, W hi, UW lo) {
   SYSTIM now = s_sentinel;
@@ -68,6 +79,14 @@ static void check_otm(UNITY_LINE_TYPE line, W hi, UW lo) {
   UNITY_TEST_ASSERT_EQUAL_HEX32(lo, now.lo, line, "low word");
 }
 #define EXPECT_OTM(hi, lo) check_otm(__LINE__, (hi), (lo))
+
+static void check_tim(UNITY_LINE_TYPE line, W hi, UW lo) {
+  SYSTIM now = s_sentinel;
+  UNITY_TEST_ASSERT_EQUAL_INT(E_OK, tk_get_tim(&now), line, "tk_get_tim()");
+  UNITY_TEST_ASSERT_EQUAL_HEX32((UW)hi, (UW)now.hi, line, "high word");
+  UNITY_TEST_ASSERT_EQUAL_HEX32(lo, now.lo, line, "low word");
+}
+#define EXPECT_TIM(hi, lo) check_tim(__LINE__, (hi), (lo))
 
 static void test_utc_clock_reads_zero_after_boot(void) {
   run_a_task();
@@ -167,6 +186,170 @@ static void test_tk_get_otm_counts_pending_and_missed_ticks_once(void) {
   host_log_count = 0;
   tkmc_timer_handler();
   EXPECT_OTM(0, 70);
+}
+
+// The same moments in the two representations. The TRON values come from the
+// calendar (days from 1970-01-01 to 1985-01-01, and 2026-12-16 from each
+// origin), not from the kernel's arithmetic, so a wrong origin shows. A moment
+// before 1985 is negative, and its high word is too.
+typedef struct {
+  SYSTIM utc;
+  SYSTIM tron;
+} moment_t;
+
+static const moment_t s_moments[] = {
+    // The clock at the start of the kernel.
+    {{0x0, 0x00000000u}, {-111, 0xc804fc00u}},
+    {{0x0, 0xffffffffu}, {-110, 0xc804fbffu}},
+    // The last millisecond of 1984, the first of 1985 and the second one.
+    {{0x6e, 0x37fb03ffu}, {-1, 0xffffffffu}},
+    {{0x6e, 0x37fb0400u}, {0x0, 0x00000000u}},
+    {{0x6e, 0x37fb0401u}, {0x0, 0x00000001u}},
+    // The low word of the UTC value is below the one of the origin: a borrow.
+    {{0x6f, 0x00000000u}, {0x0, 0xc804fc00u}},
+    // 2026-12-16 00:00:00.
+    {{0x1a2, 0x7c261400u}, {0x134, 0x442b1000u}},
+    {{0x12345678, 0x9abcdef0u}, {0x1234560a, 0x62c1daf0u}},
+    // The end of the UTC range.
+    {{HIGH_WORD_MAX, LOW_WORD_MAX}, {0x7fffff91, 0xc804fbffu}},
+};
+
+static void test_tk_get_tim_reads_utc_clock_counted_from_1985(void) {
+  run_a_task();
+  for (UINT i = 0; i < HOST_COUNT(s_moments); ++i) {
+    host_log_count = 0;
+    set_utc(s_moments[i].utc.hi, s_moments[i].utc.lo);
+    EXPECT_TIM(s_moments[i].tron.hi, s_moments[i].tron.lo);
+    EXPECT_UTC(s_moments[i].utc.hi, s_moments[i].utc.lo);
+  }
+}
+
+// The clock starts at 1970, so until the application sets it the TRON time is
+// the 15 years before 1985, below zero.
+static void test_tk_get_tim_reads_negative_time_after_boot(void) {
+  run_a_task();
+  EXPECT_TIM(-111, 0xc804fc00u);
+  tick(2);
+  EXPECT_TIM(-111, 0xc804fc14u);
+}
+
+// A tick adds 10 ms to a time below zero and to one above it, and the clock
+// goes through zero.
+static void test_tk_get_tim_goes_from_negative_to_positive_at_1985(void) {
+  run_a_task();
+  set_utc(0x6e, 0x37fb03f1u); // 15 ms before 1985.
+  EXPECT_TIM(-1, 0xfffffff1u);
+  tick(1);
+  EXPECT_TIM(-1, 0xfffffffbu);
+  tick(1);
+  EXPECT_TIM(0, 5);
+}
+
+// The read counts the ticks that the interrupt has not counted yet, as
+// tk_get_utc() does, and takes none of them off the handler.
+static void test_tk_get_tim_counts_ticks_whose_interrupt_is_pending(void) {
+  run_a_task();
+  set_utc(0x6e, 0x37fb0400u); // 1985-01-01 00:00:00.
+  host_mtime = 3 * HOST_TICK + 7;
+  host_log_count = 0;
+  EXPECT_TIM(0, 30);
+  EXPECT_TIM(0, 30);
+  EXPECT_UTC(0x6e, 0x37fb0400u + 30);
+
+  tkmc_timer_handler();
+  EXPECT_TIM(0, 30);
+  tick(1);
+  EXPECT_TIM(0, 40);
+}
+
+// The clock stops at the end of the UTC range, 473385600000 ms short of the
+// largest value that the representation can hold.
+static void test_tk_get_tim_stops_with_the_clock_at_end_of_range(void) {
+  run_a_task();
+  set_utc(HIGH_WORD_MAX, LOW_WORD_MAX - 10);
+  tick(1);
+  EXPECT_TIM(0x7fffff91, 0xc804fbffu);
+  tick(2);
+  EXPECT_TIM(0x7fffff91, 0xc804fbffu);
+}
+
+// The moments of the table from 1985 on, set in TRON time and read in both.
+// The ones before 1985 cannot be set that way, see the refusals below.
+static void test_tk_set_tim_sets_utc_clock_counted_from_1985(void) {
+  run_a_task();
+  for (UINT i = 0; i < HOST_COUNT(s_moments); ++i) {
+    if (s_moments[i].tron.hi < 0) {
+      continue;
+    }
+    host_log_count = 0;
+    set_tim(s_moments[i].tron.hi, s_moments[i].tron.lo);
+    EXPECT_UTC(s_moments[i].utc.hi, s_moments[i].utc.lo);
+    EXPECT_TIM(s_moments[i].tron.hi, s_moments[i].tron.lo);
+  }
+}
+
+// Edges that passed before the set are not part of the new time, and each edge
+// after it adds 10 ms, once, as after tk_set_utc().
+static void test_tk_set_tim_counts_from_the_moment_of_the_set(void) {
+  run_a_task();
+  host_mtime = 2 * HOST_TICK + 3000; // Edges 1 and 2 are pending.
+  set_tim(0, 50000);
+  EXPECT_TIM(0, 50000);
+  EXPECT_UTC(0x6e, 0x37fb0400u + 50000);
+
+  host_mtime += HOST_TICK; // One edge after the set.
+  host_log_count = 0;
+  EXPECT_TIM(0, 50010);
+  tkmc_timer_handler(); // Counting the edges now must not add them again.
+  EXPECT_TIM(0, 50010);
+  tick(1);
+  EXPECT_TIM(0, 50020);
+  EXPECT_UTC(0x6e, 0x37fb0400u + 50020);
+}
+
+// A time before 1985 has a negative high word and is refused, though the clock
+// can hold it: tk_set_utc() sets the years from 1970 to 1985. The refusal
+// leaves the clock alone, so it is checked with a clock that is not zero and
+// has ticked since the set.
+static void test_tk_set_tim_refuses_negative_high_word_and_keeps_clock(void) {
+  const SYSTIM refused[] = {{-1, 0},
+                            {-1, LOW_WORD_MAX},
+                            {-111, 0xc804fc00u}, // 1970-01-01 00:00:00.
+                            {-2147483647 - 1, 0},
+                            {-2147483647 - 1, 7}};
+  run_a_task();
+  set_utc(3, 1000);
+  tick(2);
+  for (UINT i = 0; i < HOST_COUNT(refused); ++i) {
+    TEST_ASSERT_EQUAL_INT(E_PAR, tk_set_tim(&refused[i]));
+    EXPECT_UTC(3, 1020);
+  }
+  tick(1);
+  EXPECT_UTC(3, 1030);
+}
+
+// The clock ends at 2^63 - 1 ms of UTC time, which is 473385600000 ms less as a
+// TRON time. A time past it is refused, instead of wrapping to a negative
+// time or stopping short, and the last one the clock can hold is accepted.
+static void
+test_tk_set_tim_refuses_time_past_end_of_utc_range_and_keeps_clock(void) {
+  const SYSTIM refused[] = {{0x7fffff91, 0xc804fc00u},
+                            {0x7fffff91, LOW_WORD_MAX},
+                            {0x7fffff92, 0},
+                            {HIGH_WORD_MAX, 0},
+                            {HIGH_WORD_MAX, LOW_WORD_MAX}};
+  run_a_task();
+  set_utc(3, 1000);
+  tick(2);
+  for (UINT i = 0; i < HOST_COUNT(refused); ++i) {
+    TEST_ASSERT_EQUAL_INT(E_PAR, tk_set_tim(&refused[i]));
+    EXPECT_UTC(3, 1020);
+  }
+  tick(1);
+  EXPECT_UTC(3, 1030);
+
+  set_tim(0x7fffff91, 0xc804fbffu);
+  EXPECT_UTC(HIGH_WORD_MAX, LOW_WORD_MAX);
 }
 
 // Time between two tick edges is not visible: the clock moves in steps.
@@ -463,8 +646,11 @@ static void test_time_calls_write_no_timer_compare_register(void) {
   host_log_count = 0;
   set_utc(0, 5);
   EXPECT_UTC(0, 5);
+  set_tim(1, 1);
+  EXPECT_TIM(1, 1);
   set_utc(4, 4);
   EXPECT_UTC(4, 4);
+  EXPECT_TIM(-107, 0xc804fc04u);
   EXPECT_OTM(0, 20);
   TEST_ASSERT_EQUAL_UINT(0, host_write_count(HOST_MTIMECMP_LOW));
   TEST_ASSERT_EQUAL_UINT(0, host_write_count(HOST_MTIMECMP_HIGH));
@@ -484,13 +670,26 @@ static void test_time_calls_write_no_timer_compare_register(void) {
 // output buffer, the clock, the kernel's tables and queues and the interrupt
 // flag are as the call's result says.
 
-typedef enum { API_SET, API_GET, API_OTM } api_t;
-typedef enum { INPUT_NULL, INPUT_NEGATIVE, INPUT_VALID } input_t;
+typedef enum {
+  API_SET,
+  API_GET,
+  API_OTM,
+  API_GET_TIM,
+  API_SET_TIM,
+  API_COUNT
+} api_t;
+typedef enum {
+  INPUT_NULL,
+  INPUT_NEGATIVE,
+  INPUT_PAST_RANGE,
+  INPUT_VALID
+} input_t;
 typedef enum { CTX_TASK, CTX_ISR, CTX_NO_TASK, CTX_ISR_NO_TASK } context_t;
 
-static const char *const s_api_name[] = {"tk_set_utc", "tk_get_utc",
-                                         "tk_get_otm"};
-static const char *const s_input_name[] = {"NULL", "negative", "valid"};
+static const char *const s_api_name[API_COUNT] = {
+    "tk_set_utc", "tk_get_utc", "tk_get_otm", "tk_get_tim", "tk_set_tim"};
+static const char *const s_input_name[] = {
+    "NULL", "negative", "past the end of the clock", "valid"};
 static const char *const s_context_name[] = {
     "a task", "an ISR", "no current task", "an ISR with no current task"};
 
@@ -500,9 +699,12 @@ static const char *const s_context_name[] = {
 // cannot be mistaken for a tick or for the old value.
 static const SYSTIM s_base = {.hi = 3, .lo = 1000};
 static const SYSTIM s_base_now = {.hi = 3, .lo = 1030};
+static const SYSTIM s_base_now_tim = {.hi = -108, .lo = 0xc8050006u};
 static const SYSTIM s_otm_now = {.hi = 0, .lo = 30};
 static const SYSTIM s_far = {.hi = 0x12345678, .lo = 0x9abcdef0u};
+static const SYSTIM s_far_utc = {.hi = 0x123456e6, .lo = 0xd2b7e2f0u};
 static const SYSTIM s_negative = {.hi = -5, .lo = 77};
+static const SYSTIM s_past_range = {.hi = 0x7fffff91, .lo = 0xc804fc00u};
 
 static void check_call(api_t api, input_t input, context_t context, BOOL mie,
                        ER expected) {
@@ -518,10 +720,13 @@ static void check_call(api_t api, input_t input, context_t context, BOOL mie,
   tick(2);
   host_mtime += HOST_TICK;
 
-  const SYSTIM request = input == INPUT_NEGATIVE ? s_negative : s_far;
+  const BOOL sets = api == API_SET || api == API_SET_TIM;
+  const SYSTIM request = input == INPUT_NEGATIVE     ? s_negative
+                         : input == INPUT_PAST_RANGE ? s_past_range
+                                                     : s_far;
   SYSTIM output = s_sentinel;
-  SYSTIM *buffer = api != API_SET ? &output : NULL;
-  const SYSTIM *value = api == API_SET ? &request : NULL;
+  SYSTIM *buffer = !sets ? &output : NULL;
+  const SYSTIM *value = sets ? &request : NULL;
   if (input == INPUT_NULL) {
     buffer = NULL;
     value = NULL;
@@ -537,9 +742,11 @@ static void check_call(api_t api, input_t input, context_t context, BOOL mie,
   host_snapshot_t before;
   host_take_snapshot(&before);
 
-  ER ercd = api == API_SET   ? tk_set_utc(value)
-            : api == API_GET ? tk_get_utc(buffer)
-                             : tk_get_otm(buffer);
+  ER ercd = api == API_SET       ? tk_set_utc(value)
+            : api == API_SET_TIM ? tk_set_tim(value)
+            : api == API_GET     ? tk_get_utc(buffer)
+            : api == API_GET_TIM ? tk_get_tim(buffer)
+                                 : tk_get_otm(buffer);
   BOOL interrupts_on = host_interrupts_enabled();
 
   host_assert_unchanged(&before, label);
@@ -549,15 +756,22 @@ static void check_call(api_t api, input_t input, context_t context, BOOL mie,
   TEST_ASSERT_EQUAL_INT_MESSAGE(expected, ercd, label);
   TEST_ASSERT_EQUAL_INT_MESSAGE(mie, interrupts_on, label);
   TEST_ASSERT_EQUAL_INT_MESSAGE(TRUE, host_interrupts_enabled(), label);
-  if (api != API_SET && ercd == E_OK) {
-    const SYSTIM *read = api == API_GET ? &s_base_now : &s_otm_now;
+  if (!sets && ercd == E_OK) {
+    const SYSTIM *read = api == API_GET       ? &s_base_now
+                         : api == API_GET_TIM ? &s_base_now_tim
+                                              : &s_otm_now;
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(read->hi, output.hi, label);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(read->lo, output.lo, label);
   } else {
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(s_sentinel.hi, output.hi, label);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(s_sentinel.lo, output.lo, label);
   }
-  const SYSTIM *now = api == API_SET && ercd == E_OK ? &s_far : &s_base_now;
+  const SYSTIM *now = &s_base_now;
+  if (ercd == E_OK && api == API_SET) {
+    now = &s_far;
+  } else if (ercd == E_OK && api == API_SET_TIM) {
+    now = &s_far_utc;
+  }
   SYSTIM clock = s_sentinel;
   TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, tk_get_utc(&clock), label);
   TEST_ASSERT_EQUAL_HEX32_MESSAGE(now->hi, clock.hi, label);
@@ -584,6 +798,8 @@ test_time_calls_refuse_null_pointer_with_e_par_in_every_context(void) {
   check_each_context(API_SET, INPUT_NULL, E_PAR);
   check_each_context(API_GET, INPUT_NULL, E_PAR);
   check_each_context(API_OTM, INPUT_NULL, E_PAR);
+  check_each_context(API_GET_TIM, INPUT_NULL, E_PAR);
+  check_each_context(API_SET_TIM, INPUT_NULL, E_PAR);
 }
 
 static void
@@ -591,10 +807,18 @@ test_utc_calls_refuse_negative_high_word_with_e_par_in_every_context(void) {
   check_each_context(API_SET, INPUT_NEGATIVE, E_PAR);
 }
 
+// The value is checked before the context, like the sign: a time that the
+// clock cannot hold is E_PAR even in an ISR.
+static void
+test_tk_set_tim_refuses_invalid_time_with_e_par_in_every_context(void) {
+  check_each_context(API_SET_TIM, INPUT_NEGATIVE, E_PAR);
+  check_each_context(API_SET_TIM, INPUT_PAST_RANGE, E_PAR);
+}
+
 // Only a task takes part: in an ISR or without a current task the call is
 // refused and nothing changes, the buffer included.
 static void test_time_calls_refuse_isr_or_no_task_with_e_ctx(void) {
-  for (api_t api = API_SET; api <= API_OTM; ++api) {
+  for (api_t api = API_SET; api < API_COUNT; ++api) {
     for (context_t context = CTX_ISR; context <= CTX_ISR_NO_TASK; ++context) {
       for (UINT mie = 0; mie < 2; ++mie) {
         check_call(api, INPUT_VALID, context, mie, E_CTX);
@@ -606,7 +830,7 @@ static void test_time_calls_refuse_isr_or_no_task_with_e_ctx(void) {
 // Interrupts off is no reason to refuse a task, and the call leaves them as
 // it found them.
 static void test_time_calls_succeed_from_task_with_interrupts_on_or_off(void) {
-  for (api_t api = API_SET; api <= API_OTM; ++api) {
+  for (api_t api = API_SET; api < API_COUNT; ++api) {
     for (UINT mie = 0; mie < 2; ++mie) {
       check_call(api, INPUT_VALID, CTX_TASK, mie, E_OK);
     }
@@ -713,6 +937,15 @@ void run_system_time_tests(void) {
   RUN_TEST(test_tk_get_otm_counts_ten_milliseconds_per_tick_from_timer_start);
   RUN_TEST(test_tk_get_otm_ignores_tk_set_utc);
   RUN_TEST(test_tk_get_otm_counts_pending_and_missed_ticks_once);
+  RUN_TEST(test_tk_get_tim_reads_utc_clock_counted_from_1985);
+  RUN_TEST(test_tk_get_tim_reads_negative_time_after_boot);
+  RUN_TEST(test_tk_get_tim_goes_from_negative_to_positive_at_1985);
+  RUN_TEST(test_tk_get_tim_counts_ticks_whose_interrupt_is_pending);
+  RUN_TEST(test_tk_get_tim_stops_with_the_clock_at_end_of_range);
+  RUN_TEST(test_tk_set_tim_sets_utc_clock_counted_from_1985);
+  RUN_TEST(test_tk_set_tim_counts_from_the_moment_of_the_set);
+  RUN_TEST(test_tk_set_tim_refuses_negative_high_word_and_keeps_clock);
+  RUN_TEST(test_tk_set_tim_refuses_time_past_end_of_utc_range_and_keeps_clock);
   RUN_TEST(test_tk_get_utc_returns_same_value_for_repeated_reads_within_tick);
   RUN_TEST(test_utc_clock_advances_ten_milliseconds_per_tick);
   RUN_TEST(test_utc_clock_advances_by_every_tick_late_timer_interrupt_missed);
@@ -735,6 +968,7 @@ void run_system_time_tests(void) {
   RUN_TEST(test_time_calls_refuse_null_pointer_with_e_par_in_every_context);
   RUN_TEST(
       test_utc_calls_refuse_negative_high_word_with_e_par_in_every_context);
+  RUN_TEST(test_tk_set_tim_refuses_invalid_time_with_e_par_in_every_context);
   RUN_TEST(test_time_calls_refuse_isr_or_no_task_with_e_ctx);
   RUN_TEST(test_time_calls_succeed_from_task_with_interrupts_on_or_off);
   RUN_TEST(test_relative_waits_end_at_same_tick_whatever_utc_is_set);
