@@ -261,6 +261,54 @@ test_the_same_pair_installed_again_during_a_call_gets_a_null_cookie(void) {
   TEST_ASSERT_NULL(s_svc.cookie);
 }
 
+// An interrupt that installs a new pair just before the wrapper reads the
+// hooks: the wrapper reads the pair and its generation together, so it sees
+// the new pair whole, and the new leave gets the cookie of the new enter.
+static int s_cookie_a, s_cookie_b;
+static UINT s_a_enters, s_b_enters;
+static UINT s_b_leaves;
+static void *s_b_cookie;
+
+static void *enter_a(FN code, TD_CALINF *info, ...) {
+  (void)code;
+  (void)info;
+  ++s_a_enters;
+  return &s_cookie_a;
+}
+static void *enter_b(FN code, TD_CALINF *info, ...) {
+  (void)code;
+  (void)info;
+  ++s_b_enters;
+  return &s_cookie_b;
+}
+static void leave_b(FN code, INT result, void *cookie) {
+  (void)code;
+  (void)result;
+  ++s_b_leaves;
+  s_b_cookie = cookie;
+}
+static void install_pair_b(void) {
+  td_hok_svc(&(TD_HSVC){.enter = (FP)enter_b, .leave = (FP)leave_b});
+}
+
+static void
+test_a_pair_installed_just_before_the_wrapper_reads_the_hooks_is_seen_whole(
+    void) {
+  const ID caller = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(caller);
+  s_a_enters = s_b_enters = s_b_leaves = 0;
+  s_b_cookie = NULL;
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(&(TD_HSVC){.enter = (FP)enter_a}));
+  host_run_before_next_di(install_pair_b);
+  const ID id = tk_get_tid();
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_svc(NULL));
+  TEST_ASSERT_EQUAL_INT(caller, id);
+  TEST_ASSERT_EQUAL_UINT(0, s_a_enters);
+  TEST_ASSERT_EQUAL_UINT(1, s_b_enters);
+  TEST_ASSERT_EQUAL_UINT(1, s_b_leaves);
+  TEST_ASSERT_EQUAL_PTR(&s_cookie_b, s_b_cookie);
+}
+
 // The hook calls work from a task, an ISR and with interrupts disabled, and
 // leave the interrupt state as they found it.
 static void test_the_hook_calls_work_in_every_context(void) {
@@ -421,4 +469,6 @@ void run_dbgspt_hook_tests(void) {
   RUN_TEST(test_the_svc_hook_sees_the_public_call_and_its_result_once);
   RUN_TEST(test_leave_without_enter_gets_a_null_cookie);
   RUN_TEST(test_the_same_pair_installed_again_during_a_call_gets_a_null_cookie);
+  RUN_TEST(
+      test_a_pair_installed_just_before_the_wrapper_reads_the_hooks_is_seen_whole);
 }

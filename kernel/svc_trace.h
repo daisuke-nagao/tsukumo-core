@@ -7,6 +7,7 @@
 #ifndef UUID_01B2E136_D2E0_7AE7_AFD0_5C1A1A9F09E1
 #define UUID_01B2E136_D2E0_7AE7_AFD0_5C1A1A9F09E1
 
+#include <sys/interrupt.h>
 #include <tk/dbgspt.h>
 
 extern volatile FP tkmc_svc_hook_enter;
@@ -30,10 +31,15 @@ extern void tkmc_svc_public_tk_ext_tsk(void) __asm__("tk_ext_tsk");
       __attribute__((musttail)) return tkmc_impl_##name(__VA_ARGS__);          \
     }                                                                          \
     /* The cookie goes only to the leave of the installation whose enter */    \
-    /* made it. gen is read before enter and again after leave, so any */      \
-    /* td_hok_svc in between, even of the same pair, gives leave NULL. */      \
+    /* made it. enter and gen are read together under DI, and leave and */     \
+    /* gen again, so td_hok_svc cannot fall between a pointer and its */       \
+    /* generation; any td_hok_svc in between, even of the same pair, */        \
+    /* gives leave NULL. */                                                    \
+    UINT tkmc_intsts = 0;                                                      \
+    DI(tkmc_intsts);                                                           \
     const UINT tkmc_gen = tkmc_svc_hook_gen;                                   \
     const FP tkmc_enter = tkmc_svc_hook_enter;                                 \
+    EI(tkmc_intsts);                                                           \
     TD_CALINF tkmc_calinf;                                                     \
     void *tkmc_exinf = NULL;                                                   \
     if (tkmc_enter != NULL) {                                                  \
@@ -45,10 +51,12 @@ extern void tkmc_svc_public_tk_ext_tsk(void) __asm__("tk_ext_tsk");
       tkmc_svc_hook_callback_end();                                            \
     }                                                                          \
     ret tkmc_result = tkmc_impl_##name(__VA_ARGS__);                           \
+    DI(tkmc_intsts);                                                           \
     const FP tkmc_leave = tkmc_svc_hook_leave;                                 \
+    void *const tkmc_cookie =                                                  \
+        tkmc_gen == tkmc_svc_hook_gen ? tkmc_exinf : NULL;                     \
+    EI(tkmc_intsts);                                                           \
     if (tkmc_leave != NULL) {                                                  \
-      void *const tkmc_cookie =                                                \
-          tkmc_gen == tkmc_svc_hook_gen ? tkmc_exinf : NULL;                   \
       tkmc_svc_hook_callback_begin();                                          \
       ((void (*)(FN, INT, void *))tkmc_leave)(fncd, (INT)tkmc_result,          \
                                               tkmc_cookie);                    \
