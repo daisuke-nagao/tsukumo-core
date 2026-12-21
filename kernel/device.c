@@ -189,7 +189,7 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   if (may_wait) {
     // The quasi-task part keeps a task exception from starting a handler, which
     // may end the task or leave the call with longjmp, before the call has
-    // counted its waits out and released the lock.
+    // counted its wait out and released the lock.
     ++caller->qtskcnt;
   }
   while (may_wait && tkmc_devlock.owner != 0 &&
