@@ -1577,10 +1577,12 @@ change its waiter count.
 
 - `Lock()` adds 1 to a count and enters the kernel only if the lock was held.
   It then waits on the semaphore, with no time limit and in the order of task
-  priority. `Unlock()` signals the semaphore if a task waits or is about to,
-  so a task that was woken has the lock. Any task may call `Unlock()`.
-- `Lock()` has no error return. After `tk_rel_wai()` it waits again without
-  incrementing the count. If the lock is deleted or the task cannot wait
+  priority. `Unlock()` signals the semaphore if a task waits, so the task that
+  was woken has the lock. Any task may call `Unlock()`.
+- `Lock()` has no error return. A wait that `tk_rel_wai()` ends takes the
+  task's 1 off the count as the wait ends; the task adds it again and waits
+  again when it runs, or takes the lock at once if the holder gave it back
+  meanwhile. If the lock is deleted or the task cannot wait
   because dispatch or interrupts are disabled, `Lock()` returns
   without the lock, and its count stays in the control block. A `Lock()` that
   finds the lock free calls no wait and works in every context.
@@ -1593,10 +1595,11 @@ change its waiter count.
   that task holds the number from then on, before it runs, so a task that locks
   the number next waits for it, as it does for a fast lock. A timed wait that
   has the number handed over returns `E_OK`, and the time limit never restarts.
-  `MUnlock()` frees the number only if no task is inside a multi-lock call of
-  that lock. Otherwise it keeps the number held for a task that waits for it
-  or, if none does (the tasks wait for other numbers, or timed out), for the
-  next task that finds it held.
+  `MUnlock()` frees the number only if no task waits in a multi-lock call of
+  that lock; the count of those tasks goes up as a wait begins and down as it
+  ends, however it ends. Otherwise `MUnlock()` keeps the number held for a task
+  that waits for it or, if none does (the tasks wait for other numbers), for
+  the next task that finds it held.
 - `DeleteMLock()` releases the waiting tasks with `E_DLT`, and `tk_rel_wai()`
   releases one with `E_RLWAI`; a wait that fails leaves the number with its
   holder. A task that `DeleteMLock()` released leaves the control block alone,
@@ -1605,20 +1608,16 @@ change its waiter count.
   that cannot wait (dispatch or interrupts disabled), gets the `E_CTX` of the
   event flag wait, even for a number that `MUnlock()` kept for a waiter. Such a
   call takes a number that nobody holds and that `MUnlock()` freed.
-- `tk_ter_tsk()` on a task that waits in `Lock()` or a multi-lock call, also one
-  that is suspended as well, takes the waiter's count back: the count of the
-  lock or the count of waiting tasks of the multi-lock goes down by 1. The
-  terminated task cannot do it, and a count left behind keeps the lock on the
-  slow path, where a `Lock()` that cannot wait (dispatch disabled) returns
-  without the lock and a multi-lock number stays held for a token that nobody
-  takes. The count is bookkeeping of the kernel, not a resource that the task
-  took. A lock or number that the task holds stays taken.
-- A task that is ready again when `tk_ter_tsk()` ends it is no longer waiting,
-  so its count stays: one that `Unlock()` or `MUnlock()` served, or that
-  `tk_rel_wai()` released and that is about to retry. The served one holds the
-  unit or the number, which stays taken like any resource of a terminated task.
-  The released one leaves a count that is never taken back. Do not terminate a
-  task in that window.
+- `tk_ter_tsk()` on a task in `Lock()` or a multi-lock call that does not hold
+  the lock leaves no count behind, whether the task waits, is suspended as
+  well, or is ready after `tk_rel_wai()` or a time limit ended its wait and has
+  not run yet: the kernel took the count back as the wait ended. A count left
+  behind would keep the lock on the slow path, where a `Lock()` that cannot
+  wait (dispatch disabled) returns without the lock and a multi-lock number
+  stays held for a token that nobody takes. The count is bookkeeping of the
+  kernel, not a resource that the task took. A task that `Unlock()` or
+  `MUnlock()` served holds the lock or the number, though it has not run, and
+  keeps it like any resource of a terminated task.
 - The multi-lock calls return `E_PAR` for a NULL lock, a lock that is not
   created or is deleted, a number outside 0 to 31 and a time limit below
   `TMO_FEVR`. `MUnlock()` returns it for the first three, though the
@@ -1627,8 +1626,9 @@ change its waiter count.
 
 Tests: `test/host/test_fastlock.c` checks the calls that do not wait, every
 refusal, the state and the end cause of a waiting task, the order of the
-waiters, the context rules, the ban of waits and the use of the semaphores and
-event flags of the system. The `fastlock` QEMU suite checks contest, hand-over
+waiters, the context rules, the ban of waits, the use of the semaphores and
+event flags of the system and the counts that `tk_ter_tsk()` leaves. The
+`fastlock` QEMU suite checks contest, hand-over
 of a lock and of a number, the time limit, the end of a wait and a lock that is
 created again, with real tasks.
 
@@ -1896,15 +1896,23 @@ or a microsecond time limit are not provided yet.
   abort wait or in the close function) leaves no descriptor behind: the
   descriptor and its semaphore are freed at once, or, for a close that has
   tasks in driver functions of the descriptor, when the last of them has
-  returned or ended. Its requests go with it. A descriptor that is open stays
+  returned or ended. Its requests go with it, except those whose packets the
+  driver still holds: a request that the driver accepted (or whose start
+  function never returned) and that no wait function has ended. The driver may
+  still write such a packet, so the request and its descriptor stay for good,
+  and only the semaphore is deleted. That request slot and that descriptor slot
+  are never handed out again, the unit cannot be opened again (`E_BUSY`), and
+  the device cannot be deleted (`E_BUSY`). A descriptor that is open stays
   open, and any task can close it. The open or close function that never
   returned has left the driver in a state that the driver must repair itself.
 
 Tests: `test/host/test_deviceio.c` checks every table of the descriptors,
 Table 1 of the open modes, the order of the checks, the contexts, the packets,
 the waits and their errors, the time limits of `TDA_TMO_U`, the close with
-requests left, a task that ends in the open function, in the close function or
-in the abort wait of a close, a name longer than `L_DEVNM`, the calls on a
+requests left, a task that ends in the open function, in the close function,
+in the abort wait of a close or in the wait function of a close (the packet
+that the driver holds is never handed out again), a name longer than
+`L_DEVNM`, the calls on a
 descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
 checks, between real tasks, a wait that a completion ends, the abort of a task
@@ -1913,7 +1921,9 @@ that `tk_cls_dev()` waits until it has left (also with two tasks of which one
 leaves during the abort, after a `tk_rel_wai()` on the closing task, and for a
 driver without an abort function), the requests that nobody waited for or that
 the driver completes or accepts during the close, a code raised in a driver
-function or for the closing task, a handler that ends the task, the order of `tk_sus_dev()` with the
+function or for the closing task, a handler that ends the task, a task that
+ends in the open function, in the close function or in the abort wait of a
+close whose last driver call then returns, the order of `tk_sus_dev()` with the
 board's `off_pow()`, an exclusive open between tasks and the refusals in a
 handler.
 

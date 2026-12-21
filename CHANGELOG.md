@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requests, and give `TMaxOpnDev` and `TMaxReqDev` a value in `tk_get_cfn`. A driver function runs in the calling task
   as its quasi-task part, `tk_cls_dev` aborts the tasks that are in the driver and waits until they have left, and a
   delete of a device that has an open descriptor is `E_BUSY`. A task exception does not end the requests of a task.
-  A task that ends in `tk_opn_dev` or `tk_cls_dev` leaves no descriptor behind: the kernel frees it. `tk_sus_dev` makes
-  `TK_SUPPORT_LOWPOWER` true, which the specification ties to it. The calls with a 64-bit start number or a
-  microsecond time limit are not provided yet. See [device I/O](docs/kernel/behavior.md#device-io)
+  A task that ends in `tk_opn_dev` or `tk_cls_dev` leaves no descriptor behind: the kernel frees it, unless the driver
+  still holds the packet of one of its requests, which then stays with the descriptor and is never handed out again.
+  `tk_sus_dev` makes `TK_SUPPORT_LOWPOWER` true, which the specification ties to it. The calls with a 64-bit start
+  number or a microsecond time limit are not provided yet. See [device I/O](docs/kernel/behavior.md#device-io)
 - Add the system memory allocation calls `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`, and declare `TK_SUPPORT_MEMLIB`
   true. The memory is one area of `TKM_KMALLOC_SIZE` bytes (8192 by default) that a variable-size memory pool manages,
   so the first call takes one of the `CFN_MAX_MPLID` pools. The calls never wait, `Krealloc` frees the old block when
@@ -32,8 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the fast lock and fast multi-lock calls `CreateLock`, `DeleteLock`, `Lock`, `Unlock`, `CreateMLock`,
   `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u` and `MUnlock`. A lock that is free costs no kernel call. Each lock
   takes a semaphore or an event flag of the system, so a full table is `E_LIMIT`, and the kernel links the calls only
-  when the application calls them. A task that `tk_ter_tsk` ends while it waits for a lock leaves no count behind, so
-  the lock stays usable. See [fast locks](docs/kernel/behavior.md#fast-locks)
+  when the application calls them. A task that `tk_ter_tsk` ends in a lock call that does not hold the lock, waiting or
+  released and not yet run, leaves no count behind, so the lock stays usable. See
+  [fast locks](docs/kernel/behavior.md#fast-locks)
 - Add `tk_get_cfn` and `tk_get_cfs`, and declare `TK_SUPPORT_SYSCONF` true. They read a constant table: the product
   name `TSysName`, the number of each kind of object (`TMax*Id`), `TMaxSsyPri`, `TMaxRegDev` and the tick
   `TTimPeriod`. `TSysStkSz`, `TSVCLimit` and `TDEvtMbfSz` are not defined and return
