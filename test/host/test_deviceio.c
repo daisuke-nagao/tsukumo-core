@@ -712,7 +712,7 @@ static ER blocking_close_function(ID devid, UINT option, void *exinf) {
 }
 
 static ER blocking_exec_function(T_DEVREQ *devreq, TMO tmout, void *exinf) {
-  (void)devreq;
+  m.exec_ptr = devreq;
   (void)tmout;
   (void)exinf;
   tk_wai_sem(s_block_sem, 1, TMO_FEVR);
@@ -798,10 +798,43 @@ test_a_task_that_ends_in_the_close_function_leaves_no_descriptor(void) {
   assert_nothing_is_left(semaphores);
 }
 
+static INT blocking_wait_function(T_DEVREQ *devreq, INT nreq, TMO tmout,
+                                  void *exinf) {
+  (void)devreq;
+  (void)nreq;
+  (void)tmout;
+  (void)exinf;
+  tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  return 0;
+}
+
+// The driver may still write the packet that it was handed and never finished
+// with, so the descriptor of a close whose task ended keeps that request: no
+// later request gets the packet. The semaphore goes, as nothing waits on it.
+static void assert_the_held_packet_is_never_reused(const T_DEVREQ *held,
+                                                   UINT semaphores) {
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(semaphores, free_semaphores(),
+                                 "the semaphore of the descriptor was kept");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
+  redefine(0);
+  const ID other = open_ok("hda1", TD_UPDATE);
+  for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
+    if (tk_rea_dev(other, 0, &s_exinf, 1, TMO_POL) < 0) {
+      break;
+    }
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(held, m.exec_ptr,
+                                  "a new request got the held packet");
+  }
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(other, 0));
+  host_check_kernel_state();
+}
+
 // A task in a driver function of the descriptor still uses it, so the
-// descriptor goes when that call has returned (here: its task ends too).
+// descriptor goes when that call has returned (here: its task ends too). The
+// start function never returned, so the driver may hold its packet.
 static void
-test_a_task_that_ends_in_the_abort_wait_of_a_close_leaves_no_descriptor(void) {
+test_a_close_whose_task_ends_in_the_abort_wait_keeps_a_packet_the_driver_holds(
+    void) {
   start();
   const ID user = current->tskid;
   use_blocking_driver((FP)open_function, (FP)close_function,
@@ -811,6 +844,7 @@ test_a_task_that_ends_in_the_abort_wait_of_a_close_leaves_no_descriptor(void) {
   const ID starter = host_make_task(HOST_LOW_PRIORITY);
   host_set_current(starter);
   HOST_EXPECT_WAIT(tk_rea_dev(dd, 0, &s_exinf, 1, TMO_FEVR));
+  const T_DEVREQ *const held = m.exec_ptr;
   const ID closer = host_make_task(HOST_LOW_PRIORITY);
   host_set_current(closer);
   HOST_EXPECT_WAIT(tk_cls_dev(dd, 0));
@@ -821,7 +855,31 @@ test_a_task_that_ends_in_the_abort_wait_of_a_close_leaves_no_descriptor(void) {
   TEST_ASSERT_EQUAL_UINT_MESSAGE(1, open_count(),
                                  "freed under a task in a driver function");
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(starter));
-  assert_nothing_is_left(semaphores);
+  assert_the_held_packet_is_never_reused(held, semaphores);
+}
+
+// The close waits in the wait function for a request that the driver accepted;
+// its task ends there, and the driver may still complete the packet.
+static void
+test_a_close_whose_task_ends_in_the_wait_function_keeps_the_accepted_packet(
+    void) {
+  start();
+  const ID user = current->tskid;
+  use_blocking_driver((FP)open_function, (FP)close_function, (FP)exec_function);
+  T_DDEV ddev = driver(3, 0);
+  ddev.waitfn = (FP)blocking_wait_function;
+  TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", &ddev, NULL));
+  const UINT semaphores = free_semaphores();
+  const ID dd = open_ok("hda", TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, tk_rea_dev(dd, 0, &s_exinf, 1, TMO_FEVR));
+  const T_DEVREQ *const held = m.exec_ptr;
+  const ID closer = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(closer);
+  HOST_EXPECT_WAIT(tk_cls_dev(dd, 0));
+  host_set_current(user);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(closer));
+  assert_the_held_packet_is_never_reused(held, semaphores);
 }
 
 // ---- A device name is at most L_DEVNM characters
@@ -1808,7 +1866,9 @@ void run_deviceio_tests(void) {
       test_an_opener_that_ends_outside_a_driver_function_leaves_no_descriptor);
   RUN_TEST(test_a_task_that_ends_in_the_close_function_leaves_no_descriptor);
   RUN_TEST(
-      test_a_task_that_ends_in_the_abort_wait_of_a_close_leaves_no_descriptor);
+      test_a_close_whose_task_ends_in_the_abort_wait_keeps_a_packet_the_driver_holds);
+  RUN_TEST(
+      test_a_close_whose_task_ends_in_the_wait_function_keeps_the_accepted_packet);
   RUN_TEST(test_a_name_longer_than_l_devnm_is_e_noexs_though_its_parts_fit);
   RUN_TEST(test_a_read_hands_the_driver_a_packet_with_the_call_parameters);
   RUN_TEST(

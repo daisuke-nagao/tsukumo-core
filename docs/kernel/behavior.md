@@ -1861,15 +1861,23 @@ or a microsecond time limit are not provided yet.
   abort wait or in the close function) leaves no descriptor behind: the
   descriptor and its semaphore are freed at once, or, for a close that has
   tasks in driver functions of the descriptor, when the last of them has
-  returned or ended. Its requests go with it. A descriptor that is open stays
+  returned or ended. Its requests go with it, except those whose packets the
+  driver still holds: a request that the driver accepted (or whose start
+  function never returned) and that no wait function has ended. The driver may
+  still write such a packet, so the request and its descriptor stay for good,
+  and only the semaphore is deleted. That request slot and that descriptor slot
+  are never handed out again, the unit cannot be opened again (`E_BUSY`), and
+  the device cannot be deleted (`E_BUSY`). A descriptor that is open stays
   open, and any task can close it. The open or close function that never
   returned has left the driver in a state that the driver must repair itself.
 
 Tests: `test/host/test_deviceio.c` checks every table of the descriptors,
 Table 1 of the open modes, the order of the checks, the contexts, the packets,
 the waits and their errors, the time limits of `TDA_TMO_U`, the close with
-requests left, a task that ends in the open function, in the close function or
-in the abort wait of a close, a name longer than `L_DEVNM`, the calls on a
+requests left, a task that ends in the open function, in the close function,
+in the abort wait of a close or in the wait function of a close (the packet
+that the driver holds is never handed out again), a name longer than
+`L_DEVNM`, the calls on a
 descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
 checks, between real tasks, a wait that a completion ends, the abort of a task
@@ -1878,7 +1886,9 @@ that `tk_cls_dev()` waits until it has left (also with two tasks of which one
 leaves during the abort, after a `tk_rel_wai()` on the closing task, and for a
 driver without an abort function), the requests that nobody waited for or that
 the driver completes or accepts during the close, a code raised in a driver
-function or for the closing task, a handler that ends the task, the order of `tk_sus_dev()` with the
+function or for the closing task, a handler that ends the task, a task that
+ends in the open function, in the close function or in the abort wait of a
+close whose last driver call then returns, the order of `tk_sus_dev()` with the
 board's `off_pow()`, an exclusive open between tasks and the refusals in a
 handler.
 

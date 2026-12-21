@@ -18,9 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requests, and give `TMaxOpnDev` and `TMaxReqDev` a value in `tk_get_cfn`. A driver function runs in the calling task
   as its quasi-task part, `tk_cls_dev` aborts the tasks that are in the driver and waits until they have left, and a
   delete of a device that has an open descriptor is `E_BUSY`. A task exception does not end the requests of a task.
-  A task that ends in `tk_opn_dev` or `tk_cls_dev` leaves no descriptor behind: the kernel frees it. `tk_sus_dev` makes
-  `TK_SUPPORT_LOWPOWER` true, which the specification ties to it. The calls with a 64-bit start number or a
-  microsecond time limit are not provided yet. See [device I/O](docs/kernel/behavior.md#device-io)
+  A task that ends in `tk_opn_dev` or `tk_cls_dev` leaves no descriptor behind: the kernel frees it, unless the driver
+  still holds the packet of one of its requests, which then stays with the descriptor and is never handed out again.
+  `tk_sus_dev` makes `TK_SUPPORT_LOWPOWER` true, which the specification ties to it. The calls with a 64-bit start
+  number or a microsecond time limit are not provided yet. See [device I/O](docs/kernel/behavior.md#device-io)
 - Add the system memory allocation calls `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`, and declare `TK_SUPPORT_MEMLIB`
   true. The memory is one area of `TKM_KMALLOC_SIZE` bytes (8192 by default) that a variable-size memory pool manages,
   so the first call takes one of the `CFN_MAX_MPLID` pools. The calls never wait, `Krealloc` frees the old block when

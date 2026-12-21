@@ -302,14 +302,28 @@ static void free_request(REQCB *reqcb) {
   *reqcb = (REQCB){0};
 }
 
-// Called with interrupts disabled. Frees a descriptor that no task is going to
-// close any more, with the requests it still holds and its semaphore.
+// Called with interrupts disabled, when no call is in a driver function of the
+// descriptor any more. Frees a descriptor that no task is going to close any
+// more, with its semaphore and the requests that are done. A request that is
+// not done may still be written by the driver, which got its packet and never
+// told the end, so it stays, and the descriptor with it, retired and with no
+// owner, for good: its slots are never handed out again.
 static void release_opncb(OPNCB *opncb) {
-  while (opncb->first_req != NULL) {
-    free_request(opncb->first_req);
-  }
   if (opncb->abort_semid != 0) {
     tk_del_sem(opncb->abort_semid);
+    opncb->abort_semid = 0;
+  }
+  for (REQCB *r = opncb->first_req; r != NULL;) {
+    REQCB *const next = r->link;
+    if (r->done) {
+      free_request(r);
+    }
+    r = next;
+  }
+  if (opncb->first_req != NULL) {
+    opncb->state = TKMC_OPN_RETIRED;
+    opncb->owner = 0;
+    return;
   }
   *opncb = (OPNCB){0};
 }
@@ -342,10 +356,11 @@ static BOOL is_in_wait_list(const OPNCB *opncb, const REQCB *reqcb) {
 
 // A terminated task cannot return from the driver, nor finish tk_opn_dev() or
 // tk_cls_dev(). Drop its wait ownership before the ID can be reused, but keep
-// driver-owned packets until completion. The descriptors it was opening or
-// closing are out of the application's reach (tk_cls_dev() is E_ID for them),
-// so they are freed here, or by the last call in a driver function when there
-// are any. The driver functions are not called for the ended task, nor
+// the requests whose packets the driver holds. The descriptors it was opening
+// or closing are out of the application's reach (tk_cls_dev() is E_ID for
+// them), so they are released here, or by the last call in a driver function
+// when there are any (see release_opncb()). The driver functions are not
+// called for the ended task, nor
 // unwound: the driver sees an open or a close that never finished. Open
 // descriptors stay. Called for every ended task, with interrupts disabled.
 void tkmc_detach_device_calls(ID tskid) {
