@@ -1535,6 +1535,40 @@ Tests: `test/host/test_power.c` checks the errors, the count and the suspend
 sequence; the `power` QEMU suite checks the idle task and the suspend on the
 target.
 
+## System configuration information
+
+`tk_get_cfn()` and `tk_get_cfs()` read a constant table of names. A name has an
+array of numbers or one string, and the kernel defines these:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `TSysName` | string | `tsukumo-core` |
+| `TMaxTskId`, `TMaxSemId`, `TMaxFlgId`, `TMaxMbxId`, `TMaxMtxId`, `TMaxMbfId`, `TMaxMpfId`, `TMaxMplId`, `TMaxCycId`, `TMaxAlmId`, `TMaxSsyId` | numbers | the `CFN_MAX_*ID` limit of the build |
+| `TMaxSsyPri` | numbers | `CFN_MAX_SSYPRI` |
+| `TTimPeriod` | numbers | 10, the tick in milliseconds |
+
+- The specification names `TSysStkSz`, `TSVCLimit` and the device names too.
+  They are not defined: a task brings its own stack, the kernel has no
+  protection levels and it has no device management.
+- The return value is the number of values, or the length of the string, even
+  if it exceeds `max`. A `max` of 0 only counts. Up to `max` values or
+  characters are stored, and `tk_get_cfs()` appends a `'\0'` only if the string
+  is shorter than `max`.
+- A name that is not defined, a NULL name, or a name that has the other kind of
+  data is `E_NOEXS`, and nothing is stored. A negative `max` or a NULL array
+  stores nothing, as a `max` of 0 does.
+- The calls read constant data, so they work in every context, including the
+  task-independent portion, which the specification marks as unavailable
+  without giving an error code.
+- The kernel links the calls only when a program uses them.
+
+Tests: `test/host/test_sysconf.c` checks every name, the rules for `max` and the
+NUL, the errors and the contexts. The default limits repeat (16 four times, 8
+four times, 4 three times), so `test/host/test_sysconf_limits.c` builds
+`kernel/sysconf.c` again with a different limit for every object. The `sysconf`
+QEMU suite checks the values on the target, the tick and a call in an alarm
+handler.
+
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and

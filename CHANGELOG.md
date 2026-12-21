@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `tk_get_cfn` and `tk_get_cfs`, and declare `TK_SUPPORT_SYSCONF` true. They read a constant table: the product
+  name `TSysName`, the number of each kind of object (`TMax*Id`), `TMaxSsyPri` and the tick `TTimPeriod`. `TSysStkSz`,
+  `TSVCLimit` and the device names are not defined and return `E_NOEXS`. The calls work in every context, and the
+  kernel links them only when the application calls them. See
+  [system configuration information](docs/kernel/behavior.md#system-configuration-information)
 - Add `SetCtrlIntLevel` and `GetCtrlIntLevel`, and declare `TK_SUPPORT_CTRLINTLEVEL` true. The level is the lowest PLIC
   priority that gets through, from `INTLEVEL_EI` to `INTLEVEL_DI`, and is kept in the PLIC threshold. A handler runs
   with the threshold at its source's priority, so a level that a handler sets ends when it returns, and it cannot go

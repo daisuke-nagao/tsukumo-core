@@ -107,6 +107,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/cache.c
     kernel/power.c
     kernel/low_pow.c
+    kernel/sysconf.c
     kernel/intctl.c
     kernel/panic.c)
 

@@ -119,6 +119,7 @@ jobs:
               "minimal-app-symbols-control-micro-wait",
               "minimal-app-symbols-control-cache",
               "minimal-app-symbols-control-power",
+              "minimal-app-symbols-control-sysconf",
               "minimal-app-symbols-control-fixed-memory-pool",
               "minimal-app-symbols-control-variable-memory-pool",
               "minimal-app-symbols-control-interrupt",

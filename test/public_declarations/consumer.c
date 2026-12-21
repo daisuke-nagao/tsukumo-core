@@ -29,6 +29,16 @@ _Static_assert(_Generic(&low_pow, void (*)(void): 1, default: 0),
                "low_pow() signature changed");
 _Static_assert(_Generic(&off_pow, void (*)(void): 1, default: 0),
                "off_pow() signature changed");
+_Static_assert(TK_SUPPORT_SYSCONF == TRUE,
+               "system configuration profile changed");
+_Static_assert(_Generic(&tk_get_cfn,
+                   INT (*)(CONST UB *, W *, INT): 1,
+                   default: 0),
+               "tk_get_cfn() signature changed");
+_Static_assert(_Generic(&tk_get_cfs,
+                   INT (*)(CONST UB *, UB *, INT): 1,
+                   default: 0),
+               "tk_get_cfs() signature changed");
 _Static_assert(TK_SUPPORT_CACHECTRL == TRUE, "cache control profile changed");
 _Static_assert(TK_SUPPORT_SETCACHEMODE == TRUE, "cache mode profile changed");
 _Static_assert(TK_SUPPORT_WBCACHE == FALSE && TK_SUPPORT_WTCACHE == FALSE,
