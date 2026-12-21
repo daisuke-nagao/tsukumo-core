@@ -239,34 +239,7 @@ static BOOL may_send_at_once(CONST MBFCB *mbfcb, INT msgsz) {
   return fits(mbfcb, msgsz);
 }
 
-/**
- * @brief Send a message to a message buffer.
- *
- * When a task waits to receive, copies the message straight into the buffer
- * of the first one, whatever the size of the ring, and ends its wait.
- * Otherwise copies msgsz bytes from msg into the ring, after its size, when
- * they fit and no task waits to send before this one (under TA_TPRI, none of
- * the same or a higher priority). Otherwise the task waits to send, in the
- * order it began or under TA_TPRI by priority, until its message goes on: a
- * receive takes it or makes room for it, or the senders before it leave. msg
- * must stay valid while the task waits.
- * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
- *
- * @return E_OK when the message was copied; E_ID; E_PAR for msgsz <= 0, a
- *         NULL msg or tmout below TMO_FEVR; E_CTX if there is no current
- *         task, execution is in an ISR, or interrupts are disabled (see
- *         tk_slp_tsk()), checked before the buffer is looked at; E_NOEXS;
- *         E_PAR for msgsz above maxmsz, after E_NOEXS because it needs the
- *         buffer; E_DISWAI if the caller disabled TTW_SMBF with tk_dis_wai()
- *         and the buffer was not made with TA_NODISWAI, checked after that
- *         E_PAR, so a message that a waiting receiver would take, one that fits
- *         into the ring and a poll are refused too, and a wait that
- *         tk_dis_wai() ends returns it as well; E_TMOUT at once for
- *         TMO_POL when the message would wait, or when tmout runs out; E_RLWAI
- *         after tk_rel_wai(); E_DLT when the buffer is deleted. Only E_OK sends
- *         the message, and a refusal changes nothing.
- */
-ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
+static ER snd_mbf_ticks(ID mbfid, CONST void *msg, INT msgsz, D tmout) {
   if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
     return E_ID;
   }
@@ -328,10 +301,41 @@ ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
   return ercd;
 }
 
+/**
+ * @brief Send a message to a message buffer.
+ *
+ * When a task waits to receive, copies the message straight into the buffer
+ * of the first one, whatever the size of the ring, and ends its wait.
+ * Otherwise copies msgsz bytes from msg into the ring, after its size, when
+ * they fit and no task waits to send before this one (under TA_TPRI, none of
+ * the same or a higher priority). Otherwise the task waits to send, in the
+ * order it began or under TA_TPRI by priority, until its message goes on: a
+ * receive takes it or makes room for it, or the senders before it leave. msg
+ * must stay valid while the task waits.
+ * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
+ *
+ * @return E_OK when the message was copied; E_ID; E_PAR for msgsz <= 0, a
+ *         NULL msg or tmout below TMO_FEVR; E_CTX if there is no current
+ *         task, execution is in an ISR, or interrupts are disabled (see
+ *         tk_slp_tsk()), checked before the buffer is looked at; E_NOEXS;
+ *         E_PAR for msgsz above maxmsz, after E_NOEXS because it needs the
+ *         buffer; E_DISWAI if the caller disabled TTW_SMBF with tk_dis_wai()
+ *         and the buffer was not made with TA_NODISWAI, checked after that
+ *         E_PAR, so a message that a waiting receiver would take, one that fits
+ *         into the ring and a poll are refused too, and a wait that
+ *         tk_dis_wai() ends returns it as well; E_TMOUT at once for
+ *         TMO_POL when the message would wait, or when tmout runs out; E_RLWAI
+ *         after tk_rel_wai(); E_DLT when the buffer is deleted. Only E_OK sends
+ *         the message, and a refusal changes nothing.
+ */
+ER tk_snd_mbf(ID mbfid, CONST void *msg, INT msgsz, TMO tmout) {
+  return snd_mbf_ticks(mbfid, msg, msgsz, tkmc_timeout_ticks(tmout));
+}
+
 // Waits until a send copies a message into msg, and returns its size or why
 // the wait ended. Interrupts are disabled on entry, and intsts is what DI()
 // saved; they are restored on return.
-static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
+static INT wait_to_receive(MBFCB *mbfcb, void *msg, D tmout, UINT intsts) {
   current->winfo.message_buffer.msg = msg;
   current->winfo.message_buffer.msgsz = 0;
   tkmc_insert_waiter(&mbfcb->recv_queue, current, FALSE);
@@ -346,30 +350,7 @@ static INT wait_to_receive(MBFCB *mbfcb, void *msg, TMO tmout, UINT intsts) {
   return ercd == E_OK ? msgsz : ercd;
 }
 
-/**
- * @brief Receive a message from a message buffer.
- *
- * Copies the oldest message into msg, which must hold maxmsz bytes; only the
- * bytes of the message are written. When the ring is empty and a task waits
- * to send, its message is the oldest: it is copied straight from the first
- * sender, whatever the size of the ring. When neither holds a message the task
- * waits, in the order it began, for a send to copy one into msg. A receive
- * then sends the messages of the waiting senders that fit into the ring, in
- * their order, up to the first that does not; interrupts are disabled for a
- * time that grows with the bytes and the number of those senders. tmout is
- * TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
- *
- * @return The size of the message; E_ID; E_PAR for a NULL msg or tmout below
- *         TMO_FEVR; E_CTX as for tk_snd_mbf(); E_NOEXS; E_DISWAI if the caller
- *         disabled TTW_RMBF with tk_dis_wai() and the buffer was not made with
- *         TA_NODISWAI, so a message in the ring, one that a waiting sender
- *         would give and a poll are refused too, and a wait that tk_dis_wai()
- *         ends returns it as well; E_TMOUT at once for TMO_POL
- *         when there is no message, or when tmout runs out; E_RLWAI after
- *         tk_rel_wai(); E_DLT when the buffer is deleted. Only a message that
- *         was received writes msg, and a refusal changes nothing.
- */
-INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
+static INT rcv_mbf_ticks(ID mbfid, void *msg, D tmout) {
   if (!tkmc_id_in_range(mbfid, CFN_MAX_MBFID)) {
     return E_ID;
   }
@@ -418,6 +399,33 @@ INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
   }
   EI(intsts);
   return msgsz;
+}
+
+/**
+ * @brief Receive a message from a message buffer.
+ *
+ * Copies the oldest message into msg, which must hold maxmsz bytes; only the
+ * bytes of the message are written. When the ring is empty and a task waits
+ * to send, its message is the oldest: it is copied straight from the first
+ * sender, whatever the size of the ring. When neither holds a message the task
+ * waits, in the order it began, for a send to copy one into msg. A receive
+ * then sends the messages of the waiting senders that fit into the ring, in
+ * their order, up to the first that does not; interrupts are disabled for a
+ * time that grows with the bytes and the number of those senders. tmout is
+ * TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
+ *
+ * @return The size of the message; E_ID; E_PAR for a NULL msg or tmout below
+ *         TMO_FEVR; E_CTX as for tk_snd_mbf(); E_NOEXS; E_DISWAI if the caller
+ *         disabled TTW_RMBF with tk_dis_wai() and the buffer was not made with
+ *         TA_NODISWAI, so a message in the ring, one that a waiting sender
+ *         would give and a poll are refused too, and a wait that tk_dis_wai()
+ *         ends returns it as well; E_TMOUT at once for TMO_POL
+ *         when there is no message, or when tmout runs out; E_RLWAI after
+ *         tk_rel_wai(); E_DLT when the buffer is deleted. Only a message that
+ *         was received writes msg, and a refusal changes nothing.
+ */
+INT tk_rcv_mbf(ID mbfid, void *msg, TMO tmout) {
+  return rcv_mbf_ticks(mbfid, msg, tkmc_timeout_ticks(tmout));
 }
 
 // The size of the oldest message in a ring that is not empty, read without
@@ -485,4 +493,16 @@ ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf) {
   pk_rmbf->maxmsz = mbfcb->maxmsz;
   EI(intsts);
   return E_OK;
+}
+
+/** @brief tk_snd_mbf() with a time limit in microseconds; see
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
+ER tk_snd_mbf_u(ID mbfid, CONST void *msg, INT msgsz, TMO_U tmout_u) {
+  return snd_mbf_ticks(mbfid, msg, msgsz, tkmc_timeout_ticks_u(tmout_u));
+}
+
+/** @brief tk_rcv_mbf() with a time limit in microseconds; see
+ * tkmc_timeout_ticks_u() for how the limit is counted. */
+INT tk_rcv_mbf_u(ID mbfid, void *msg, TMO_U tmout_u) {
+  return rcv_mbf_ticks(mbfid, msg, tkmc_timeout_ticks_u(tmout_u));
 }

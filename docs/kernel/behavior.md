@@ -1309,7 +1309,8 @@ number of milliseconds since 1970-01-01 00:00:00 UTC, with the upper 32 bits in
 `hi` and the lower 32 bits in `lo`. `tk_set_tim` and `tk_get_tim` set and read
 the same clock counted from 1985-01-01 00:00:00, the TRON time. The service
 profile declares `TK_SUPPORT_UTC` and `TK_SUPPORT_TRONTIME` true, and
-`TK_SUPPORT_USEC` false. The microsecond calls are not provided.
+`TK_SUPPORT_USEC` true. The microsecond calls are described under
+[microsecond calls](#microsecond-calls).
 
 - The clock reads 0 when the kernel starts its timer, whatever the machine
   timer reads at that point. The application sets the real date and time.
@@ -1369,11 +1370,75 @@ change at 1985 and both ends of the range. The `system-time` QEMU suite checks
 the values, the waits, the operating time after a delay and a call from a real
 timer interrupt.
 
+## Microsecond calls
+
+The 20 `_u` calls take and return times in microseconds. The tick stays 10 ms,
+so the kernel keeps the resolution of the millisecond calls: a time is counted
+in ticks, and only the offset that `tk_get_utc_u`, `tk_get_tim_u` and
+`tk_get_otm_u` write is finer.
+
+**Wait calls.** `tk_slp_tsk_u`, `tk_dly_tsk_u`, `tk_wai_sem_u`,
+`tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`,
+`tk_rcv_mbf_u`, `tk_loc_mtx_u`, `tk_get_mpf_u` and `tk_get_mpl_u` use the
+same argument, context and object checks as their millisecond forms.
+
+- `TMO_POL` (0) and `TMO_FEVR` (−1) pass through unchanged.
+- A `tmout_u` below `TMO_FEVR` is `E_PAR`.
+- A positive limit is rounded up to 10 ms ticks, plus one tick for the
+  partial tick at entry. The timer queue retains the full range of `TMO_U`
+  and the unsigned `RELTIM_U` of `tk_dly_tsk_u`.
+
+**Clock calls.** `tk_get_utc_u` and `tk_get_tim_u` read the clock of
+`tk_set_utc` and `tk_set_tim`, and `tk_get_otm_u` the operating time, in
+microseconds, with the ticks counted as the millisecond calls count them (a
+pending tick once). `ofs`, if not NULL, gets the nanoseconds from the last tick
+edge, pending ticks included, to the call, counted by the machine timer; it is
+less than one tick (10,000,000 ns). A set does not restart it: right after a
+set in the middle of a tick, `ofs` is the time since that tick edge, not since
+the set.
+
+- The clock reads whole milliseconds that grow 10 ms per tick, plus a part
+  below one millisecond (0 to 999 µs). Only `tk_set_utc_u` and `tk_set_tim_u`
+  set that part. A set by `tk_set_utc` or `tk_set_tim` clears it, and so does
+  the start of the timer. A tick adds whole milliseconds, so the part never
+  carries into the milliseconds.
+- `tk_set_utc_u` takes 0 to 2^63 − 1 µs, and `tk_set_tim_u` takes that range
+  less the 1985 offset in microseconds. A negative time and one past the range
+  are `E_PAR`.
+- The UTC clock and the operating time in microseconds stop at 2^63 − 1 µs
+  (about 292,471 years); the millisecond clock goes on to 2^63 − 1 ms. The TRON
+  time stops with the UTC clock, at 2^63 − 1 µs less the 1985 offset. In the
+  last 10 ms before the stop and after it, `ofs` is 0, so that the time plus
+  `ofs` never goes back when the clock reaches 2^63 − 1 µs.
+- The checks and their order are those of the millisecond calls: the get calls
+  return `E_PAR` for a NULL pointer and the set calls for a time out of range,
+  then all return `E_CTX` from an ISR or with no current task.
+
+**Handlers.** The kernel keeps the times of cyclic and alarm handlers in
+microseconds, and the millisecond calls multiply their times by 1000.
+
+- `tk_cre_cyc_u` takes `cyctim_u` of 1000 to 2^63 − 1 µs and `cycphs_u` of 0 to
+  2^63 − 1 µs, and returns `E_PAR` for others. The least cycle is the 1 ms of
+  `tk_cre_cyc`; a shorter cycle would make the timer trap call the handler up
+  to 10000 times at one tick to catch up.
+- `tk_sta_alm_u` takes any `almtim_u`. A time that puts the due time past the
+  range of the counter never comes due.
+- `tk_ref_cyc_u` and `tk_ref_alm_u` report the time left in microseconds, and
+  `tk_ref_cyc` and `tk_ref_alm` round the same time up to a whole millisecond,
+  cut at `UINT_MAX`.
+- Handlers are still called at a tick edge, so a time that is not a multiple of
+  10 ms is met at the next tick edge after it.
+
+Tests: `test/host/test_usec_wait.c`, `test/host/test_usec_clock.c` and
+`test/host/test_usec_timers.c` cover the conversion and its limits, the sub-ms
+part, the offset, the ranges and the schedule of the handlers; the `usec` QEMU
+suite checks the calls against the real timer.
+
 ## Cyclic handlers
 
 `tk_cre_cyc` creates one of `CFN_MAX_CYCID` (4) cyclic handlers and
-`tk_del_cyc` deletes one. The kernel counts their times in milliseconds of
-operating time (see `tk_get_otm`) and calls them from the timer interrupt, at
+`tk_del_cyc` deletes one. The kernel counts their times in microseconds of
+operating time (see `tk_get_otm_u`) and calls them from the timer interrupt, at
 the 10 ms tick resolution:
 
 - A creation can come at any time before the next tick edge, so the first call
@@ -1449,7 +1514,7 @@ and `tk_ref_cyc` from a task and from a handler.
 `tk_cre_alm` creates one of `CFN_MAX_ALMID` (8) alarm handlers, stopped, and
 `tk_del_alm` deletes one. `tk_sta_alm` starts a handler, and the kernel calls it
 once from the timer interrupt. As for the cyclic handlers, the kernel counts
-the time in milliseconds of operating time (see `tk_get_otm`), at the 10 ms
+the time in microseconds of operating time (see `tk_get_otm_u`), at the 10 ms
 tick resolution:
 
 - A start can come at any time before the next tick edge, so the call is due

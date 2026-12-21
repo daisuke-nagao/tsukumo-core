@@ -119,12 +119,12 @@ ER tk_del_alm(ID almid) {
 
 // See alarm.h. A started handler is stopped before its call, so that it can
 // start itself again.
-void tkmc_run_alarm_handlers(UD now_ms) {
+void tkmc_run_alarm_handlers(UD now_us) {
   for (UINT i = 0; i < CFN_MAX_ALMID; ++i) {
     // A block is read when the scan reaches it, after the calls for the slots
     // before it: those handlers can start or stop this alarm.
     ALMCB *almcb = &tkmc_almcbs[i];
-    if (exists(almcb) && almcb->active && almcb->due_ms <= now_ms) {
+    if (exists(almcb) && almcb->active && almcb->due_us <= now_us) {
       almcb->active = FALSE;
       call_handler(almcb);
     }
@@ -132,21 +132,22 @@ void tkmc_run_alarm_handlers(UD now_ms) {
 }
 
 /**
- * @brief Start an alarm handler: it is called once, almtim ms after the next
+ * @brief Start an alarm handler: it is called once, almtim_us after the next
  * tick edge, as the call can come at any time before that edge, and stopped.
  *
  * A started handler is started again: the time it has is replaced. With an
- * almtim of 0 the handler is stopped, and called before this returns, in the
- * task-independent portion with interrupts disabled, on the stack of the
+ * almtim_us of 0 the handler is stopped, and called before this returns, in
+ * the task-independent portion with interrupts disabled, on the stack of the
  * caller, which must have room for the handler. A handler must not turn
  * interrupts on: neither the timer trap that calls it nor this call can take a
- * nested trap. An ISR may call it.
+ * nested trap. An ISR may call it. A time that the operating time cannot reach
+ * (UD, with the edge added) is the last time there is: the handler is not
+ * called.
  *
- * @param almtim 0 to UINT_MAX ms.
  * @return E_OK; E_ID for an ID out of range, then E_NOEXS if it is not
  *         created. A refusal changes nothing.
  */
-ER tk_sta_alm(ID almid, RELTIM almtim) {
+static ER start_alarm(ID almid, UD almtim_us) {
   if (!tkmc_id_in_range(almid, CFN_MAX_ALMID)) {
     return E_ID;
   }
@@ -158,15 +159,28 @@ ER tk_sta_alm(ID almid, RELTIM almtim) {
     EI(intsts);
     return E_NOEXS;
   }
-  if (almtim == 0) {
+  if (almtim_us == 0) {
     almcb->active = FALSE;
     call_handler_as_isr(almcb);
   } else {
-    almcb->due_ms = tkmc_now_ms() + TKMC_TICK_MS + almtim;
+    const UD edge = tkmc_now_us() + TKMC_TICK_US;
+    const UD due = edge + almtim_us;
+    almcb->due_us = due < edge ? ~(UD)0 : due;
     almcb->active = TRUE;
   }
   EI(intsts);
   return E_OK;
+}
+
+/** @brief Start an alarm handler with a time of 0 to UINT_MAX ms; see
+ * start_alarm(). */
+ER tk_sta_alm(ID almid, RELTIM almtim) {
+  return start_alarm(almid, (UD)almtim * 1000);
+}
+
+/** @brief Start an alarm handler with a time in us; see start_alarm(). */
+ER tk_sta_alm_u(ID almid, RELTIM_U almtim_u) {
+  return start_alarm(almid, almtim_u);
 }
 
 /**
@@ -195,25 +209,18 @@ ER tk_stp_alm(ID almid) {
 }
 
 /**
- * @brief Refer to the state of an alarm handler.
+ * @brief Refer to the state of an alarm handler: its exinf, its status
+ * (TALM_STA or TALM_STP) and the time left, for a started handler the time
+ * from the next tick edge to its call, or 0 when that edge is at or after it,
+ * as the next timer interrupt calls it, and 0 for a stopped one. A handler is
+ * stopped before it is called, so one that refers to itself sees TALM_STP. An
+ * ISR may call it.
  *
- * Writes into pk_ralm: exinf as created; almstat, TALM_STA or TALM_STP; and
- * lfttim, for a started handler the ms from the next tick edge to its call, or
- * 0 when that edge is at or after it, as the next timer interrupt calls it,
- * and 0 for a stopped one. A handler is stopped before it is called, so one
- * that refers to itself sees TALM_STP. An ISR may call it.
- *
- * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_ralm,
- *         then E_NOEXS if it is not created. A refusal writes nothing into
- *         pk_ralm.
+ * @param left_us Where to write the time left, in us.
+ * @return E_OK; E_ID for an ID out of range, then E_NOEXS if it is not
+ *         created. A refusal writes nothing.
  */
-ER tk_ref_alm(ID almid, T_RALM *pk_ralm) {
-  if (!tkmc_id_in_range(almid, CFN_MAX_ALMID)) {
-    return E_ID;
-  }
-  if (pk_ralm == NULL) {
-    return E_PAR;
-  }
+static ER refer_alarm(ID almid, void **exinf, UD *left_us, UINT *almstat) {
   const ALMCB *almcb = &tkmc_almcbs[almid - 1];
 
   UINT intsts;
@@ -222,12 +229,59 @@ ER tk_ref_alm(ID almid, T_RALM *pk_ralm) {
     EI(intsts);
     return E_NOEXS;
   }
-  const UD edge = tkmc_now_ms() + TKMC_TICK_MS;
-  *pk_ralm = (T_RALM){.exinf = almcb->exinf,
-                      .lfttim = almcb->active && almcb->due_ms > edge
-                                    ? (RELTIM)(almcb->due_ms - edge)
-                                    : 0,
-                      .almstat = almcb->active ? TALM_STA : TALM_STP};
+  const UD edge = tkmc_now_us() + TKMC_TICK_US;
+  *exinf = almcb->exinf;
+  *left_us = almcb->active && almcb->due_us > edge ? almcb->due_us - edge : 0;
+  *almstat = almcb->active ? TALM_STA : TALM_STP;
   EI(intsts);
   return E_OK;
+}
+
+/**
+ * @brief Refer to an alarm handler, with the time left in ms: rounded up, and
+ * UINT_MAX if it is more. See refer_alarm().
+ *
+ * @return As refer_alarm(), with E_PAR for a NULL pk_ralm after E_ID.
+ */
+ER tk_ref_alm(ID almid, T_RALM *pk_ralm) {
+  if (!tkmc_id_in_range(almid, CFN_MAX_ALMID)) {
+    return E_ID;
+  }
+  if (pk_ralm == NULL) {
+    return E_PAR;
+  }
+  void *exinf;
+  UD left_us;
+  UINT almstat;
+  const ER ercd = refer_alarm(almid, &exinf, &left_us, &almstat);
+  if (ercd == E_OK) {
+    *pk_ralm = (T_RALM){.exinf = exinf,
+                        .lfttim = (RELTIM)tkmc_us_to_ms(left_us, 0xffffffffu),
+                        .almstat = almstat};
+  }
+  return ercd;
+}
+
+/**
+ * @brief Refer to an alarm handler, with the time left in us. See
+ * refer_alarm().
+ *
+ * @return As refer_alarm(), with E_PAR for a NULL pk_ralm_u after E_ID.
+ */
+ER tk_ref_alm_u(ID almid, T_RALM_U *pk_ralm_u) {
+  if (!tkmc_id_in_range(almid, CFN_MAX_ALMID)) {
+    return E_ID;
+  }
+  if (pk_ralm_u == NULL) {
+    return E_PAR;
+  }
+  void *exinf;
+  UD left_us;
+  UINT almstat;
+  const ER ercd = refer_alarm(almid, &exinf, &left_us, &almstat);
+  if (ercd == E_OK) {
+    *pk_ralm_u =
+        (T_RALM_U){.exinf = exinf, .lfttim_u = left_us, .almstat = almstat};
+  }
+  return ercd;
 }

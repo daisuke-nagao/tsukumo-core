@@ -117,18 +117,18 @@ kernel uses this to leave out the modules that the application does not use:
 
 | Module | Linked when the application calls |
 | --- | --- |
-| Event flags (`event_flag.c`) | `tk_cre_flg`, `tk_del_flg`, `tk_set_flg`, `tk_clr_flg`, `tk_wai_flg` or `tk_ref_flg` |
-| Mailboxes (`mailbox.c`) | `tk_cre_mbx`, `tk_del_mbx`, `tk_snd_mbx`, `tk_rcv_mbx` or `tk_ref_mbx` |
-| Semaphores (`semaphore.c`) | `tk_cre_sem`, `tk_del_sem`, `tk_sig_sem`, `tk_wai_sem` or `tk_ref_sem` |
-| Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_rcv_mbf` or `tk_ref_mbf` |
-| Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_unl_mtx` or `tk_ref_mtx` |
-| Fixed-size memory pools (`fixed_memory_pool.c`) | `tk_cre_mpf`, `tk_del_mpf`, `tk_get_mpf`, `tk_rel_mpf` or `tk_ref_mpf` |
-| Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_rel_mpl` or `tk_ref_mpl` |
-| Task events (`task_event.c`) | `tk_sig_tev` or `tk_wai_tev` |
+| Event flags (`event_flag.c`) | `tk_cre_flg`, `tk_del_flg`, `tk_set_flg`, `tk_clr_flg`, `tk_wai_flg`, `tk_wai_flg_u` or `tk_ref_flg` |
+| Mailboxes (`mailbox.c`) | `tk_cre_mbx`, `tk_del_mbx`, `tk_snd_mbx`, `tk_rcv_mbx`, `tk_rcv_mbx_u` or `tk_ref_mbx` |
+| Semaphores (`semaphore.c`) | `tk_cre_sem`, `tk_del_sem`, `tk_sig_sem`, `tk_wai_sem`, `tk_wai_sem_u` or `tk_ref_sem` |
+| Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_snd_mbf_u`, `tk_rcv_mbf`, `tk_rcv_mbf_u` or `tk_ref_mbf` |
+| Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_loc_mtx_u`, `tk_unl_mtx` or `tk_ref_mtx` |
+| Fixed-size memory pools (`fixed_memory_pool.c`) | `tk_cre_mpf`, `tk_del_mpf`, `tk_get_mpf`, `tk_get_mpf_u`, `tk_rel_mpf` or `tk_ref_mpf` |
+| Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_get_mpl_u`, `tk_rel_mpl` or `tk_ref_mpl` |
+| Task events (`task_event.c`) | `tk_sig_tev`, `tk_wai_tev` or `tk_wai_tev_u` |
 | Task exceptions (`task_exception.c`) | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` or `tk_end_tex` |
 | Subsystems (`subsystem.c`) | `tk_def_ssy`, `tk_ref_ssy` or `tk_evt_ssy` |
-| Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc` or `tk_ref_cyc` |
-| Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm` or `tk_ref_alm` |
+| Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u` or `tk_ref_cyc_u` |
+| Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u` or `tk_ref_alm_u` |
 | Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` or `EndOfInt` |
 
 The application needs no setting for this, and its CMake stays

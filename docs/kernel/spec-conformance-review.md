@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 104 APIs that tsukumo-core implements with the official
+This review compares the 124 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 Read it to learn what the kernel conforms to today, where it still differs,
@@ -15,7 +15,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 104 entries checked in [API support status](API_Support_Status.md)
+- The 124 entries checked in [API support status](API_Support_Status.md)
   (all provided APIs), cross-checked against their public declarations and
   their definitions.
   Findings about the shared declarations and the service profile apply to all
@@ -54,10 +54,11 @@ difference, the kernel was fixed on that date, and the entry now passes. The
 
 ## Current state
 
-- All 104 entries in scope were reviewed. `tk_ref_mbf` has a documented
+- All 124 entries in scope were reviewed. `tk_ref_mbf` has a documented
   difference for an empty message queue with a waiting sender, the task
   exception calls have one for where a handler starts, and the subsystem calls
-  have one for the functions that the kernel never calls.
+  have one for the functions that the kernel never calls. The microsecond wait
+  calls have one for the longest time limit.
 - Eight differences that the review found are corrected. `EI` did not restore a
   saved disabled state (fixed 2026-11-09). On 2026-11-10 the kernel was fixed
   so that an ended task can no longer resume its old run, an ISR can release
@@ -199,7 +200,8 @@ The requirements come from the
 [mutex section](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronization_and_communication_functions.html) of the
 extended synchronization and communication chapter and from the
 [scheduling rules](https://tron-forum.github.io/mtk3_spec_jp/task_states_and_scheduling_rules.html).
-The kernel does not provide `tk_loc_mtx_u`.
+The microsecond form `tk_loc_mtx_u` is listed under
+[time management](#time-management).
 
 | Entry | Assessment | Source and checked evidence |
 | --- | --- | --- |
@@ -215,7 +217,8 @@ The kernel does not provide `tk_loc_mtx_u`.
 The requirements come from the
 [fixed-size memory pool section](https://tron-forum.github.io/mtk3_spec_jp/memory_pool_management_functions.html)
 and the variable-size memory pool section of the memory pool management
-chapter. The kernel does not provide `tk_get_mpf_u` or `tk_get_mpl_u`.
+chapter. The microsecond forms `tk_get_mpf_u` and `tk_get_mpl_u` are listed
+under [time management](#time-management).
 
 | Entry | Assessment | Source and checked evidence |
 | --- | --- | --- |
@@ -254,6 +257,11 @@ and the
 | `tk_sta_alm` | Checked / Defined choice | `kernel/alarm.c`, `test/host/test_alarm.c`, `alarm`. `E_ID`, then `E_NOEXS`, with nothing changed, also in an ISR; the call due `almtim` ms after the next tick edge, pending ticks included, once, also when the timer interrupt is late; a start of a started handler replaces its time; an `almtim` of 0 calls the handler before the return, as task-independent, with the switch it asks for delayed until it returns; every `almtim` up to `UINT_MAX` ms, also a time that is due after the low word of the operating time wraps. |
 | `tk_stp_alm` | Checked | `kernel/alarm.c`, `test/host/test_alarm.c`, `alarm`. `E_ID`, then `E_NOEXS`, with nothing changed, also in an ISR; a stopped handler is not called, a second stop changes nothing, and a handler stops another alarm from the timer trap, also one that is due at the same tick. |
 | `tk_ref_alm` | Checked / Defined choice | `kernel/alarm.c`, `test/host/test_alarm.c`, `alarm`. `E_ID`, then `E_PAR` for a NULL packet, then `E_NOEXS`, with nothing written, also in an ISR; `exinf` as created, `almstat` `TALM_STA` or `TALM_STP` after starts, restarts, stops and the call; `lfttim` counted from the next tick edge, a pending tick included, to the due time, and 0 once that edge is at or after it; 0 for a stopped handler; a handler that refers to itself sees `TALM_STP`. |
+| `tk_slp_tsk_u`, `tk_dly_tsk_u`, `tk_wai_sem_u`, `tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`, `tk_rcv_mbf_u`, `tk_loc_mtx_u`, `tk_get_mpf_u`, `tk_get_mpl_u` | Checked / Defined choice | `kernel/timer.c` and the files of the millisecond forms, `test/host/test_usec_wait.c`, `usec`. Positive limits rounded up to ticks plus one over the full 64-bit range, the same checks as the millisecond forms, `TMO_POL` and `TMO_FEVR` unchanged, `E_PAR` below `TMO_FEVR`. |
+| `tk_set_utc_u`, `tk_set_tim_u` | Checked / Defined choice | `kernel/timer.c`, `test/host/test_usec_clock.c`, `usec`. Times of 0 to 2^63 − 1 µs (less the 1985 offset for `tk_set_tim_u`), `E_PAR` for a negative time or one past the range, `E_CTX` in an ISR or without a current task with nothing changed; the part below one millisecond kept until a set in milliseconds or the start of the timer clears it. |
+| `tk_get_utc_u`, `tk_get_tim_u`, `tk_get_otm_u` | Checked / Defined choice | `kernel/timer.c`, `test/host/test_usec_clock.c`, `usec`. The clocks of the millisecond calls in microseconds, pending ticks counted once, the UTC clock and the operating time stopping at 2^63 − 1 µs while the millisecond clock goes on, and the TRON time with the UTC clock, `ofs` (or NULL) the nanoseconds since the last tick edge from the machine timer and below one tick, except 0 in the last 10 ms before that stop and after it so that the time plus `ofs` never goes back, `E_PAR` for a NULL `tim_u` before `E_CTX`, and no write when a call refuses. |
+| `tk_cre_cyc_u`, `tk_ref_cyc_u` | Checked / Defined choice | `kernel/cyclic.c`, `test/host/test_usec_timers.c`, `usec`. The checks of `tk_cre_cyc` in the same order, with `E_PAR` for a `cyctim_u` below 1000 or above 2^63 − 1 and for a `cycphs_u` above 2^63 − 1; times kept in microseconds; `lfttim_u` the time left in microseconds, counted as `lfttim` is. |
+| `tk_sta_alm_u`, `tk_ref_alm_u` | Checked / Defined choice | `kernel/alarm.c`, `test/host/test_usec_timers.c`, `usec`. The checks of `tk_sta_alm` and `tk_ref_alm`; any `almtim_u`, with a due time past the counter never coming due; `lfttim_u` the time left in microseconds. |
 
 The refusal in an ISR, the refusal of negative times and of TRON times past the
 end of the clock, the saturation at 2^63 − 1 ms and the scheduling choices for
@@ -347,8 +355,10 @@ The specification defines these APIs in its
 
 The generated `<tk/typedef.h>` publishes `SYSTIM` as a millisecond system-time
 structure with signed 32-bit `W hi` at offset 0 and unsigned 32-bit `UW lo` at
-offset 4. Its RV32 size is 8 bytes. It is available when `TK_SUPPORT_USEC` is
-false and through the public umbrella header `<tk/tkernel.h>`.
+offset 4. Its RV32 size is 8 bytes. It is available through `<tk/typedef.h>`
+and the public umbrella header `<tk/tkernel.h>`. The same header publishes the
+microsecond types `TMO_U` and `SYSTIM_U` as signed 64-bit counts and
+`RELTIM_U` as an unsigned 64-bit count.
 
 The same header defines `LOCAL` as `static`, `EXPORT` as an empty replacement,
 and `IMPORT` as `extern`. C consumers use these macros for internal definitions,
@@ -428,6 +438,7 @@ the review found the kernel's choice permitted.
 | `tk_cre_cyc`, `tk_del_cyc` | A call from an ISR returns `E_CTX` after the argument and ID checks. The timer trap calls a due handler with interrupts disabled, after the waits that end at the same tick, and once for each of its times that is due, also several times at one tick. A cycle of 1 to `UINT_MAX` ms and any phase are accepted. `TA_ASM` handlers are called as functions that take `exinf`. A handler must not turn interrupts on, and the call inside `tk_cre_cyc` runs on the creating task's stack. See [kernel behavior](behavior.md#cyclic-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` makes the same choices for a phase of 0 and the extra tick, and also accepts a phase above the cycle. It refuses a cycle of 2^31 ms or more, and calls a handler that a late interrupt finds due once, skipping the times it missed; this kernel calls it for each of them, because the specification states that the calls average the cycle. |
 | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm` | A call to `tk_cre_alm` or `tk_del_alm` from an ISR returns `E_CTX` after the argument and ID checks. The timer trap calls a due handler once, with interrupts disabled, after the waits that end at the same tick and after the cyclic handlers due at it. `tk_sta_alm` with an `almtim` of 0 calls the handler before it returns, on the stack of its caller, and leaves the alarm stopped. Every `almtim` up to `UINT_MAX` ms is accepted. `TA_ASM` handlers are called as functions that take `exinf`. A handler must not turn interrupts on. See [kernel behavior](behavior.md#alarm-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` makes the same choices for an `almtim` of 0 and the extra tick, and clears the started state before it calls a handler. It refuses an `almtim` of 2^31 ms or more, and enables the interrupts above the timer's level while a handler runs, which this kernel does not. |
 | `tk_ref_alm` | `lfttim` is counted to the due time from the next tick edge, because the handler is called at a tick, and is 0 once that edge is at or after it. A stopped handler reports 0, which the specification leaves undefined. A handler is stopped before its call, so one that refers to itself sees `TALM_STP`. See [kernel behavior](behavior.md#alarm-handlers). | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html); the reference implementation's `time_calls.c` subtracts the same tick and returns 0 the same way, also for a stopped handler. |
+| Microsecond calls | Handlers and waits end at a tick edge, and the clock calls return the clock as of the last tick with the nanoseconds since it in `ofs`, because the tick is 10 ms; the specification gives `tim_u` the resolution of the timer interrupt interval and says a handler starts at the timer interrupt after its time. A wait rounds its limit up to a millisecond. The part of a time below one millisecond that `tk_set_utc_u` or `tk_set_tim_u` sets is read back by the microsecond calls only, and a set in milliseconds clears it. `ofs` counts from the last tick edge, also right after a set in the middle of a tick. `tk_set_utc_u` and `tk_set_tim_u` return `E_PAR` for a negative time and one past the range of the clock, and `tk_cre_cyc_u` for a `cyctim_u` or `cycphs_u` above 2^63 − 1 µs, which the `E_PAR` description allows (a parameter that is invalid or unavailable); a `tk_sta_alm_u` time that puts the due time past the range of the counter never comes due. A call from an ISR or before the first task returns `E_CTX` for the clock calls, as the millisecond ones do. `tk_ref_cyc` and `tk_ref_alm` round the time left up to a millisecond and cut it at `UINT_MAX`. `tk_cre_cyc_u` returns `E_PAR` for a `cyctim_u` below 1000 µs, the least cycle of `tk_cre_cyc`, which the `E_PAR` description of the specification (a parameter that is invalid or unavailable) allows; a shorter cycle would make the timer trap call the handler up to 10000 times at one tick. The UTC clock and the operating time in microseconds stop at 2^63 − 1 µs, the range of `SYSTIM_U`, and the TRON time with the UTC clock, while the clock in milliseconds goes on. | [Time-management chapter](https://tron-forum.github.io/mtk3_spec_jp/time_management_functions.html) |
 | `tk_del_tsk`, `tk_ter_tsk` | A call from an ISR returns `E_CTX` after the ID check, before the kernel looks at the task, and changes nothing; an ID out of range and `TSK_SELF` are `E_ID`. The specification marks the task-independent portion × for both calls. For `tk_ter_tsk` there is also a defect to avoid: the task that the handler interrupted could be the target, and the switch at the end of the handler would save the context of the ended task over a restart. See [kernel behavior](behavior.md#deleting-a-task-and-ending-another-task). | [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html), [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion); the reference implementation's `task_manage.c` makes no check of the context in either call, so a handler can delete a task and end one there. |
 | `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | A call from an ISR returns `E_CTX` after the ID check, before the kernel looks at the task, and changes nothing; an ID out of range and `TSK_SELF` are `E_ID`. The specification marks the task-independent portion × for all three, which makes their availability there implementation-dependent. See [kernel behavior](behavior.md#cancelling-wake-up-requests-and-suspending-tasks). | [Task-synchronization chapter](https://tron-forum.github.io/mtk3_spec_jp/task_dependent_synchronization_functions.html), [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion); the reference implementation's `task_sync.c` makes no check of the context in any of them, so a handler can call them there. |
 | `tk_del_flg`, `tk_ref_flg`, `tk_ref_sem`, `tk_ref_mbx` | A call from an ISR, with interrupts disabled or before the first task is allowed and behaves as in a task. The specification marks the task-independent portion × for all four, which makes their availability there implementation-dependent, and the kernel has no reason to refuse them (see [implementation-dependent calls from a handler](../developer/notes/isr-api-evaluation.md)). A refusal writes nothing into the packet. See [kernel behavior](behavior.md#deleting-and-referring-to-event-flags-semaphores-and-mailboxes). | [Synchronization and communication chapter](https://tron-forum.github.io/mtk3_spec_jp/synchronzation_and_communication_functions.html), [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion) |

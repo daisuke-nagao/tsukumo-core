@@ -36,11 +36,14 @@ static UD s_mtimecmp;
  * The UTC clock (see tk_get_utc()). Touched only with interrupts disabled or
  * in the timer handler.
  * - s_tick: ticks the handler has counted since the timer started.
- * - s_utc_base: the last value set, in ms (0 to 2^63 - 1).
+ * - s_utc_base: the last value set, in whole ms (0 to 2^63 - 1).
+ * - s_utc_base_us: the part of a ms that a set in us had below the ms (0 to
+ *   999). A tick adds whole ms, so it never carries into s_utc_base.
  * - s_utc_base_tick: the tick count, pending ticks included, at that set.
  */
 static UD s_tick;
 static UD s_utc_base;
+static UW s_utc_base_us;
 static UD s_utc_base_tick;
 
 #define UTC_MAX ((UD)0x7fffffffffffffffu)
@@ -49,6 +52,12 @@ static UD s_utc_base_tick;
  * 1970-01-01 to 1985-01-01, which is 15 years with 4 leap days.
  */
 #define TRON_EPOCH_MS ((UD)(15 * 365 + 4) * 24 * 60 * 60 * 1000)
+#define TRON_EPOCH_US (TRON_EPOCH_MS * 1000)
+
+/* The most whole ms that the us clock can hold: it reads as far as INT64_MAX
+ * us.
+ */
+#define US_CLOCK_MAX_MS ((D)(__INT64_MAX__ / 1000))
 
 static UD read_mtime(void) {
   UW high, low, next_high;
@@ -110,6 +119,7 @@ void tkmc_start_timer(void) {
   s_mtimecmp = mtimecmp;
   s_tick = 0;
   s_utc_base = 0;
+  s_utc_base_us = 0;
   s_utc_base_tick = 0;
   tkmc_compiler_barrier();
   write_mtimecmp(mtimecmp);
@@ -139,8 +149,8 @@ static TCB *first_deadline(void) {
  * default in another object file is itself taken out of the library, in an
  * order that decides which definition the linker keeps.
  */
-__attribute__((weak)) void tkmc_run_cyclic_handlers(UD now_ms) { (void)now_ms; }
-__attribute__((weak)) void tkmc_run_alarm_handlers(UD now_ms) { (void)now_ms; }
+__attribute__((weak)) void tkmc_run_cyclic_handlers(UD now_us) { (void)now_us; }
+__attribute__((weak)) void tkmc_run_alarm_handlers(UD now_us) { (void)now_us; }
 
 /*
  * Timer interrupt handler.
@@ -167,7 +177,7 @@ void tkmc_timer_handler(void) {
   tkmc_compiler_barrier();
   write_mtimecmp(mtimecmp);
 
-  /* Advance only to the next deadline before completing a wait: an earlier
+  /* Complete waits in deadline order before aging the survivors: an earlier
    * timeout can hand semaphore units, the room of a message buffer or the free
    * memory of a variable-size pool to a waiter with a later deadline. Re-scan
    * after each completion, which can remove other timer entries too.
@@ -188,26 +198,20 @@ void tkmc_timer_handler(void) {
    */
   BOOL ended = FALSE;
   TCB *first;
-  while ((first = first_deadline()) != NULL) {
-    const UINT ticks = first->delay_ticks;
-    const UINT step = ticks < periods ? ticks : periods;
-    TCB *tcb;
-    tkmc_list_for_each_entry(tcb, &tkmc_timer_queue, head) {
-      tcb->delay_ticks -= step;
-    }
-    periods -= step;
-    if (ticks > step) {
-      break;
-    }
+  while ((first = first_deadline()) != NULL && first->delay_ticks <= periods) {
     tkmc_complete_wait(first, E_TMOUT);
     ended = TRUE;
+  }
+  TCB *tcb;
+  tkmc_list_for_each_entry(tcb, &tkmc_timer_queue, head) {
+    tcb->delay_ticks -= periods;
   }
   if (ended) {
     tkmc_dispatch_if_needed();
   }
-  const UD now_ms = s_tick * TKMC_TICK_MS;
-  tkmc_run_cyclic_handlers(now_ms);
-  tkmc_run_alarm_handlers(now_ms);
+  const UD now_us = s_tick * TKMC_TICK_US;
+  tkmc_run_cyclic_handlers(now_us);
+  tkmc_run_alarm_handlers(now_us);
 }
 
 /*
@@ -224,7 +228,7 @@ void tkmc_timer_handler(void) {
  * is pending are added to the count: the handler takes them off every waiting
  * task when it runs, and they came before this wait began.
  */
-void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait, ID wid,
+void tkmc_schedule_timer(TCB *tcb, UD delay_ticks, UINT tskwait, ID wid,
                          ATR objatr) {
   UD mtimecmp = s_mtimecmp;
   tcb->tskstat = TTS_WAI;
@@ -242,10 +246,10 @@ void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait, ID wid,
 
 // See timer.h. Not inline: no cost suite measures a wait entry, so one copy of
 // the code beats a copy at each caller.
-void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr) {
+void tkmc_start_wait(D tmout, UINT tskwait, ID wid, ATR objatr) {
   TCB *tcb = current;
   if (tmout > 0) {
-    tkmc_schedule_timer(tcb, tkmc_ms_to_ticks(tmout), tskwait, wid, objatr);
+    tkmc_schedule_timer(tcb, (UD)tmout, tskwait, wid, objatr);
   } else {
     tcb->tskstat = TTS_WAI;
     tcb->tskwait = tskwait;
@@ -259,30 +263,51 @@ void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr) {
   }
 }
 
-/*
- * Delay the current task for a specified timeout.
- * - Moves the current task to the timer queue if the timeout is non-zero.
- * - Returns at once and changes nothing if it is zero, as the reference
- *   implementation does: it waits only for a positive delay.
- *
- * Not done: a yield to the tasks of the same priority for a zero delay. The
- * reference implementation does not make one, and the kernel follows it in
- * details the specification leaves open.
- *
- * Parameters:
- * - dlytm: 0, or a delay of 1 to UINT_MAX ms (about 49.7 days), counted as in
- *   tk_slp_tsk(). RELTIM is unsigned, so there is no invalid value.
- *
- * Returns:
- * - E_OK when the delay has passed.
- * - E_RLWAI if tk_rel_wai() ended the delay early.
- * - E_CTX if interrupts are disabled, no current task exists, or execution is
- *   in an ISR, even for dlytm == 0. Nothing is changed. See tk_slp_tsk().
- * - E_DISWAI if the caller disabled TTW_DLY with tk_dis_wai(), even for
- *   dlytm == 0. The check follows E_CTX, and nothing is changed. A delay that
- *   tk_dis_wai() ends returns E_DISWAI too.
- */
-ER tk_dly_tsk(RELTIM dlytm) {
+UD tkmc_divide(UD dividend, UW divisor, UW *remainder) {
+  UW high_quotient = (UW)(dividend >> 32) / divisor;
+  UD rest = (UW)(dividend >> 32) % divisor;
+  UW low = (UW)dividend;
+  UW low_quotient = 0;
+  // Long division of the low word, a bit at a time: rest stays below divisor,
+  // so it fits in 33 bits before the subtraction.
+  for (int bit = 31; bit >= 0; --bit) {
+    rest = (rest << 1) | ((low >> bit) & 1);
+    low_quotient <<= 1;
+    if (rest >= divisor) {
+      rest -= divisor;
+      low_quotient |= 1;
+    }
+  }
+  if (remainder != NULL) {
+    *remainder = (UW)rest;
+  }
+  return ((UD)high_quotient << 32) | low_quotient;
+}
+
+UD tkmc_us_to_ms(UD us, UD max_ms) {
+  if (us > max_ms * 1000) {
+    return max_ms;
+  }
+  UW rest;
+  UD ms = tkmc_divide(us, 1000, &rest);
+  return ms + (rest != 0);
+}
+
+// Divide before rounding so even the largest unsigned delay fits.
+static UD delay_ticks_u(UD us) {
+  if (us == 0) {
+    return 0;
+  }
+  UW rest;
+  const UD ticks = tkmc_divide(us, TKMC_TICK_US, &rest);
+  return ticks + (rest != 0) + 1;
+}
+
+D tkmc_timeout_ticks_u(TMO_U us) {
+  return us > 0 ? (D)delay_ticks_u((UD)us) : us;
+}
+
+static ER delay_ticks(UD dlytm) {
   UINT intsts;
   DI(intsts);
   if (!tkmc_can_block(intsts)) {
@@ -299,7 +324,7 @@ ER tk_dly_tsk(RELTIM dlytm) {
   }
 
   /* Move the task to the timer queue with the specified timeout */
-  tkmc_schedule_timer(current, tkmc_ms_to_ticks(dlytm), TTW_DLY, 0, 0);
+  tkmc_schedule_timer(current, dlytm, TTW_DLY, 0, 0);
   EI(intsts);
   // wait to be awaken
   DI(intsts);
@@ -311,31 +336,7 @@ ER tk_dly_tsk(RELTIM dlytm) {
   return ercd;
 }
 
-/*
- * Put the current task to sleep until it is woken up or tmout runs out.
- * A queued wakeup request, if any, is used up instead of sleeping, one per
- * call; nothing else in the kernel uses one up.
- *
- * Parameters:
- * - tmout: TMO_POL, TMO_FEVR, or a time limit of 1 to INT_MAX ms (about 24.9
- *   days). A time limit is counted in 10 ms ticks: rounded up, plus one tick,
- *   since the first tick comes at any time after the sleep begins. The other
- *   wait calls count theirs the same way.
- *
- * Returns:
- * - E_OK if the task was woken up or a wakeup request was queued.
- * - E_TMOUT if tmout ran out, or at once for TMO_POL without a queued wakeup.
- * - E_PAR if tmout is below TMO_FEVR.
- * - E_CTX if interrupts are disabled, no current task exists, or execution is
- *   in an ISR, even when a wakeup is queued. Nothing is changed. ISR state is
- *   recorded by the trap entry independently of MIE, so it also holds in a
- *   handler that has turned interrupts on.
- * - E_DISWAI if the caller disabled TTW_SLP with tk_dis_wai(), even when a
- *   wakeup is queued, and even for TMO_POL. The check follows E_PAR and E_CTX,
- *   and nothing is changed: the queued wakeup stays. A sleep that tk_dis_wai()
- *   ends returns E_DISWAI too.
- */
-ER tk_slp_tsk(TMO tmout) {
+static ER slp_tsk_ticks(D tmout) {
   if (tmout < TMO_FEVR) {
     return E_PAR;
   }
@@ -373,6 +374,71 @@ ER tk_slp_tsk(TMO tmout) {
 }
 
 /*
+ * Put the current task to sleep until it is woken up or tmout runs out.
+ * A queued wakeup request, if any, is used up instead of sleeping, one per
+ * call; nothing else in the kernel uses one up.
+ *
+ * Parameters:
+ * - tmout: TMO_POL, TMO_FEVR, or a time limit of 1 to INT_MAX ms (about 24.9
+ *   days). A time limit is counted in 10 ms ticks: rounded up, plus one tick,
+ *   since the first tick comes at any time after the sleep begins. The other
+ *   wait calls count theirs the same way.
+ *
+ * Returns:
+ * - E_OK if the task was woken up or a wakeup request was queued.
+ * - E_TMOUT if tmout ran out, or at once for TMO_POL without a queued wakeup.
+ * - E_PAR if tmout is below TMO_FEVR.
+ * - E_CTX if interrupts are disabled, no current task exists, or execution is
+ *   in an ISR, even when a wakeup is queued. Nothing is changed. ISR state is
+ *   recorded by the trap entry independently of MIE, so it also holds in a
+ *   handler that has turned interrupts on.
+ * - E_DISWAI if the caller disabled TTW_SLP with tk_dis_wai(), even when a
+ *   wakeup is queued, and even for TMO_POL. The check follows E_PAR and E_CTX,
+ *   and nothing is changed: the queued wakeup stays. A sleep that tk_dis_wai()
+ *   ends returns E_DISWAI too.
+ */
+ER tk_slp_tsk(TMO tmout) { return slp_tsk_ticks(tkmc_timeout_ticks(tmout)); }
+
+/*
+ * Delay the current task for a specified timeout.
+ * - Moves the current task to the timer queue if the timeout is non-zero.
+ * - Returns at once and changes nothing if it is zero, as the reference
+ *   implementation does: it waits only for a positive delay.
+ *
+ * Not done: a yield to the tasks of the same priority for a zero delay. The
+ * reference implementation does not make one, and the kernel follows it in
+ * details the specification leaves open.
+ *
+ * Parameters:
+ * - dlytm: 0, or a delay of 1 to UINT_MAX ms (about 49.7 days), counted as in
+ *   tk_slp_tsk(). RELTIM is unsigned, so there is no invalid value.
+ *
+ * Returns:
+ * - E_OK when the delay has passed.
+ * - E_RLWAI if tk_rel_wai() ended the delay early.
+ * - E_CTX if interrupts are disabled, no current task exists, or execution is
+ *   in an ISR, even for dlytm == 0. Nothing is changed. See tk_slp_tsk().
+ * - E_DISWAI if the caller disabled TTW_DLY with tk_dis_wai(), even for
+ *   dlytm == 0. The check follows E_CTX, and nothing is changed. A delay that
+ *   tk_dis_wai() ends returns E_DISWAI too.
+ */
+ER tk_dly_tsk(RELTIM dlytm) {
+  return delay_ticks(dlytm == 0 ? 0 : tkmc_ms_to_ticks(dlytm));
+}
+
+ER tk_dly_tsk_u(RELTIM_U dlytm_u) {
+  return delay_ticks(delay_ticks_u(dlytm_u));
+}
+
+/**
+ * @brief tk_slp_tsk() with a time limit in microseconds; see
+ * tkmc_timeout_ticks_u().
+ */
+ER tk_slp_tsk_u(TMO_U tmout_u) {
+  return slp_tsk_ticks(tkmc_timeout_ticks_u(tmout_u));
+}
+
+/*
  * The ticks since the timer started, pending ones included. Interrupts must be
  * disabled.
  *
@@ -385,7 +451,20 @@ static UD ticks_now(void) {
   return s_tick + pass_elapsed_periods(&mtimecmp);
 }
 
-UD tkmc_now_ms(void) { return ticks_now() * TKMC_TICK_MS; }
+UD tkmc_now_us(void) { return ticks_now() * TKMC_TICK_US; }
+
+/*
+ * The clock in ms, less epoch_ms: base plus elapsed ticks of 10 ms, stopped at
+ * UTC_MAX. A time before the epoch wraps to its two's complement.
+ */
+static UD clock_ms(UD elapsed, UD base, UD epoch_ms) {
+  // No 64 bit division: the kernel does not link the library for it.
+  UD value = UTC_MAX;
+  if (elapsed <= UTC_MAX / 10 && elapsed * 10 <= UTC_MAX - base) {
+    value = base + elapsed * 10;
+  }
+  return value - epoch_ms;
+}
 
 /*
  * Read the UTC clock if utc is TRUE, or the operating time otherwise, less
@@ -411,12 +490,7 @@ static ER read_ms_clock(SYSTIM *pk_tim, BOOL utc, UD epoch_ms) {
   }
   EI(intsts);
 
-  // No 64 bit division: the kernel does not link the library for it.
-  UD value = UTC_MAX;
-  if (elapsed <= UTC_MAX / 10 && elapsed * 10 <= UTC_MAX - base) {
-    value = base + elapsed * 10;
-  }
-  value -= epoch_ms; // A time before the epoch wraps to its two's complement.
+  const UD value = clock_ms(elapsed, base, epoch_ms);
   pk_tim->hi = (W)(value >> 32);
   pk_tim->lo = (UW)value;
   return E_OK;
@@ -507,6 +581,7 @@ static ER set_utc_clock(CONST SYSTIM *pk_tim, UD epoch_ms) {
   }
   s_utc_base_tick = ticks_now();
   s_utc_base = value + epoch_ms;
+  s_utc_base_us = 0;
   EI(intsts);
   return E_OK;
 }
@@ -547,4 +622,153 @@ ER tk_set_utc(CONST SYSTIM *pk_tim) { return set_utc_clock(pk_tim, 0); }
  */
 ER tk_set_tim(CONST SYSTIM *pk_tim) {
   return set_utc_clock(pk_tim, TRON_EPOCH_MS);
+}
+
+/*
+ * The tick count as ticks_now() counts it, and the machine time since the last
+ * tick edge, in timer counts, in *counts (less than one tick). Interrupts must
+ * be disabled.
+ */
+static UD ticks_and_phase(UW *counts) {
+  UD mtimecmp = s_mtimecmp;
+  UD ticks = s_tick;
+  UD mtime;
+  // The machine time moves on between the count of the edges and this read, and
+  // can pass one more edge.
+  do {
+    ticks += pass_elapsed_periods(&mtimecmp);
+    mtime = read_mtime();
+  } while (mtime >= mtimecmp);
+  *counts = (UW)(mtime - (mtimecmp - TICK_COUNTS));
+  return ticks;
+}
+
+/*
+ * Read the UTC clock if utc is TRUE, or the operating time otherwise, less
+ * epoch_ms, in us, for tk_get_utc_u(), tk_get_tim_u() and tk_get_otm_u(). The
+ * UTC clock and the operating time stop at INT64_MAX us, where the ms clock
+ * goes on, and the TRON time stops with the UTC clock.
+ */
+static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms) {
+  if (tim_u == NULL) {
+    return E_PAR;
+  }
+
+  UINT intsts;
+  DI(intsts);
+  if (current == NULL || tkmc_in_isr()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  UW counts;
+  UD elapsed = ticks_and_phase(&counts);
+  UD base = 0;
+  UW base_us = 0;
+  if (utc) {
+    elapsed -= s_utc_base_tick;
+    base = s_utc_base;
+    base_us = s_utc_base_us;
+  }
+  EI(intsts);
+
+  // The clock stops on the UTC scale, before the epoch is taken off, as the ms
+  // clock does, so that the TRON time stops together with the UTC time.
+  const D ms = (D)clock_ms(elapsed, base, 0);
+  SYSTIM_U us = __INT64_MAX__;
+  // In the last tick before the limit, and past it, the offset stays 0: the
+  // time stops at the limit, so a live offset on it would go back to 0 when the
+  // clock reaches the limit.
+  BOOL last_tick = TRUE;
+  if (ms <= US_CLOCK_MAX_MS) {
+    const UD unclamped = (UD)ms * 1000 + base_us;
+    if (unclamped <= (UD)__INT64_MAX__) {
+      us = (SYSTIM_U)unclamped;
+    }
+    last_tick = unclamped > (UD)__INT64_MAX__ - TKMC_TICK_US;
+  }
+  *tim_u = us - (SYSTIM_U)(epoch_ms * 1000);
+  if (ofs != NULL) {
+    *ofs = last_tick ? 0
+                     : (UW)tkmc_divide((UD)counts * 1000000000u,
+                                       TKM_BOARD_MTIME_FREQUENCY, NULL);
+  }
+  return E_OK;
+}
+
+/*
+ * Set the UTC clock to tim_u plus epoch_us, for tk_set_utc_u() and
+ * tk_set_tim_u().
+ */
+static ER set_utc_clock_us(SYSTIM_U tim_u, UD epoch_us) {
+  // A negative tim_u is a large UD, which this refuses too.
+  if ((UD)tim_u > (UD)__INT64_MAX__ - epoch_us) {
+    return E_PAR;
+  }
+  UW us;
+  const UD ms = tkmc_divide((UD)tim_u + epoch_us, 1000, &us);
+
+  UINT intsts;
+  DI(intsts);
+  if (current == NULL || tkmc_in_isr()) {
+    EI(intsts);
+    return E_CTX;
+  }
+  s_utc_base_tick = ticks_now();
+  s_utc_base = ms;
+  s_utc_base_us = us;
+  EI(intsts);
+  return E_OK;
+}
+
+/**
+ * @brief The UTC clock in us, with the time since the last tick edge.
+ *
+ * The clock is the one of tk_get_utc(), which counts in 10 ms ticks: *tim_u
+ * reads that clock in us, and *ofs the ns since the last tick edge, counted
+ * from the machine timer. The us clock stops at INT64_MAX us, which the ms
+ * clock goes past. In the last 10 ms before that, and after it, *ofs is 0, so
+ * that tim_u and *ofs together do not go back.
+ *
+ * @param tim_u Where to write the time.
+ * @param ofs Where to write the offset, or NULL.
+ * @return E_OK, with the same contexts as tk_get_utc(); E_PAR if tim_u is NULL;
+ *         E_CTX if no current task exists or execution is in an ISR. A refusal
+ *         writes nothing.
+ */
+ER tk_get_utc_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, TRUE, 0);
+}
+
+/**
+ * @brief tk_get_utc_u() for the clock counted from 1985-01-01 00:00:00, which
+ * is negative before then; see tk_get_tim().
+ */
+ER tk_get_tim_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, TRUE, TRON_EPOCH_MS);
+}
+
+/** @brief tk_get_utc_u() for the operating time; see tk_get_otm(). */
+ER tk_get_otm_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, FALSE, 0);
+}
+
+/**
+ * @brief Set the UTC clock to tim_u us; the clock counts on in ticks of 10 ms
+ * from the moment of the call, as tk_set_utc() sets it.
+ *
+ * @param tim_u 0 to INT64_MAX. A set in us keeps the part of a ms below it,
+ *        which the ms calls do not read; a set in ms drops it.
+ * @return E_OK; E_PAR if tim_u is negative; E_CTX if no current task exists or
+ *         execution is in an ISR. A refusal changes nothing.
+ */
+ER tk_set_utc_u(SYSTIM_U tim_u) { return set_utc_clock_us(tim_u, 0); }
+
+/**
+ * @brief tk_set_utc_u() for a time counted from 1985-01-01 00:00:00; see
+ * tk_set_tim().
+ *
+ * @param tim_u 0 to INT64_MAX less the us from 1970 to 1985.
+ */
+ER tk_set_tim_u(SYSTIM_U tim_u) {
+  return set_utc_clock_us(tim_u, TRON_EPOCH_US);
 }

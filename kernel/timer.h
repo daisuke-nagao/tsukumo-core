@@ -15,21 +15,21 @@
 extern "C" {
 #endif /* __cplusplus */
 
-/* One kernel tick in ms. */
-enum { TKMC_TICK_MS = 10 };
+/* One kernel tick in us. */
+enum { TKMC_TICK_US = 10000 };
 
 extern void tkmc_start_timer(void);
 
 /**
- * @brief The operating time: the ms the timer has counted since it started,
- * ticks whose interrupt is still pending included, in steps of TKMC_TICK_MS.
+ * @brief The operating time: the us the timer has counted since it started,
+ * ticks whose interrupt is still pending included, in steps of TKMC_TICK_US.
  *
  * Interrupts must be disabled.
  */
-extern UD tkmc_now_ms(void);
+extern UD tkmc_now_us(void);
 extern void tkmc_init_timer(void);
-extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait,
-                                ID wid, ATR objatr);
+extern void tkmc_schedule_timer(TCB *tcb, UD delay_ticks, UINT tskwait, ID wid,
+                                ATR objatr);
 
 /**
  * @brief Take the running task off the ready queue to wait as tskwait, on the
@@ -40,7 +40,7 @@ extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait,
  * wait has one, and has handled TMO_POL: this only begins the wait.
  * Interrupts must be disabled.
  *
- * @param tmout A time limit of 1 to INT_MAX ms, after which the timer handler
+ * @param tmout A positive tick count, after which the timer handler
  *        ends the wait with E_TMOUT, or TMO_FEVR to wait until something ends
  *        it.
  * @param tskwait The wait factor (TTW_xxx) the task waits with.
@@ -49,7 +49,28 @@ extern void tkmc_schedule_timer(TCB *tcb, UINT delay_ticks, UINT tskwait,
  * @param objatr The attributes of that object, 0 for a wait for none. The
  *        task keeps whether it has TA_NODISWAI while it waits.
  */
-extern void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr);
+extern void tkmc_start_wait(D tmout, UINT tskwait, ID wid, ATR objatr);
+
+/**
+ * @brief Divide a 64-bit number by a 32-bit one. The kernel does not link the
+ * library that a 64-bit division needs.
+ *
+ * @param divisor Not 0.
+ * @param remainder Where to write the remainder, or NULL.
+ * @return The quotient.
+ */
+extern UD tkmc_divide(UD dividend, UW divisor, UW *remainder);
+
+/**
+ * @brief A time in us in ms, rounded up, or max_ms if that is more.
+ *
+ * @param max_ms At most UD_MAX / 1000, so that max_ms * 1000 does not wrap.
+ */
+extern UD tkmc_us_to_ms(UD us, UD max_ms);
+
+// Preserve TMO_POL, TMO_FEVR and invalid negative values for the common
+// wait checks. Convert positive limits before disabling interrupts.
+extern D tkmc_timeout_ticks_u(TMO_U us);
 
 /**
  * @brief Convert a time limit or a delay in milliseconds to the ticks a wait
@@ -62,6 +83,10 @@ extern void tkmc_start_wait(TMO tmout, UINT tskwait, ID wid, ATR objatr);
 static inline UINT tkmc_ms_to_ticks(UINT ms) {
   // Not (ms + 9) / 10: the + 9 overflows for ms above UINT_MAX - 9.
   return ms / 10 + (ms % 10 != 0) + 1;
+}
+
+static inline D tkmc_timeout_ticks(TMO ms) {
+  return ms > 0 ? (D)tkmc_ms_to_ticks((UINT)ms) : ms;
 }
 
 #ifdef __cplusplus

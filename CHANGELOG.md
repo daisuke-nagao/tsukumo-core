@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the 20 microsecond forms of the OS calls and declare `TK_SUPPORT_USEC` true: `tk_slp_tsk_u`, `tk_dly_tsk_u`,
+  `tk_wai_sem_u`, `tk_wai_flg_u`, `tk_wai_tev_u`, `tk_rcv_mbx_u`, `tk_snd_mbf_u`, `tk_rcv_mbf_u`, `tk_loc_mtx_u`,
+  `tk_get_mpf_u`, `tk_get_mpl_u`, `tk_set_utc_u`, `tk_get_utc_u`, `tk_set_tim_u`, `tk_get_tim_u`, `tk_get_otm_u`,
+  `tk_cre_cyc_u`, `tk_ref_cyc_u`, `tk_sta_alm_u` and `tk_ref_alm_u`, with `T_CCYC_U`, `T_RCYC_U` and `T_RALM_U`. The tick
+  stays 10 ms, so a wait limit is rounded up to whole milliseconds and cut at `INT_MAX` ms (`UINT_MAX` ms for
+  `tk_dly_tsk_u`), the clock calls return the time as of the last tick and the nanoseconds since it in `ofs`, and
+  handlers are still called at a tick edge. `tk_cre_cyc_u` takes a cycle of at least 1000 µs. The UTC clock and the operating
+  time in microseconds stop at 2^63 − 1 µs, and the TRON time stops with the UTC clock. See [microsecond calls](docs/kernel/behavior.md#microsecond-calls)
 - Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, outside the service profile:
   `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` stay false, because the specification makes a subsystem's extended
   SVC handler take the requests of applications, and the kernel has no entry that calls it.
@@ -208,8 +216,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   size of the message the next receive takes (from the ring, or from the first
   sender when the ring is empty), and the free bytes of the ring
   (see [message buffer state](docs/kernel/API_Support_Status.md#message-buffer-state)).
-  All five message buffer APIs are now provided; their microsecond forms are
-  not.
+  All five message buffer APIs are now provided.
 
 - Add the public `TA_SSTKSZ` and `TA_USERSTACK` task attribute macros with the specification's values
 - Add the public `TSK_SELF` constant (value 0); an API accepts it only where
@@ -351,6 +358,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the time that `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return from going back near the end of the clock:
+  the microsecond time stops at 2^63 − 1 µs, so `ofs` is now 0 in the last 10 ms before that stop and after it (it was
+  the live time since the tick edge, which made the time plus `ofs` fall back at the next tick)
 - Return `E_OBJ` from `tk_rsm_tsk` and `tk_frsm_tsk` when a task names itself by its ID while an alarm handler has suspended
   it and its interrupts are disabled; the calls no longer undo that suspension
 - Return `E_PAR` when `tk_wai_flg` combines `TWF_CLR` and `TWF_BITCLR`
