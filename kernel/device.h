@@ -33,7 +33,7 @@ typedef struct {
   ID owner;    // The task that holds it, or 0
   UINT depth;  // The calls of tk_def_dev() of the owner that are not finished
   INT waiters; // The tasks that wait for it, are about to, or are woken and
-               // have not run yet
+               // have not run yet (TCB.devlock_waiting is set for each)
   ID semid;    // The semaphore they wait on; 0 until the first wait makes it
 } DEVLOCK;
 
@@ -82,7 +82,8 @@ typedef struct tkmc_reqcb {
                            // start function or the wait function), or 0
   BOOL waiting_one;        // In tk_wai_dev with a specific request ID
   BOOL aborted;            // The abort function was called for it
-  BOOL aborting;           // The abort function still uses the packet
+  ID aborting; // The task that raised the abort: its abort call still uses the
+               // packet. 0 if none. The kernel finishes the call when it ends.
   struct tkmc_reqcb *abort_next; // Next driver call to abort
   BOOL done;    // The driver finished with it; close frees it, or
                 // an abort function still has the packet

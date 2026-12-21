@@ -336,7 +336,11 @@ when the last request is undone. `tk_ref_tsk` reports the requests in `suscnt`.
 Any context may call `tk_sus_tsk`. A handler may suspend the task it
 interrupted, and the switch at the end of the handler goes to the next ready
 task. That task may have called a wait call whose switch is not taken yet: it is
-then waiting and suspended. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
+then waiting and suspended. A handler that `tk_sta_alm` with an `almtim` of 0
+runs for a task that has disabled interrupts may suspend that task, which then
+goes on running, suspended, until it enables interrupts, where the switch is
+made, as the specification leaves calls made with interrupts disabled to the
+implementation. `tk_can_wup`, `tk_rsm_tsk` and `tk_frsm_tsk` return
 `E_CTX` in a handler and change nothing, as the specification marks the
 task-independent portion × for them.
 
@@ -1751,9 +1755,14 @@ those calls only.
   event, for example in an event function, never releases the lock, so the
   kernel releases it for the task with every level of its depth and wakes the
   waiters. The event function is not unwound, and the subsystems after it do not
-  get the event of that change. A task that `tk_ter_tsk()` ends while it waits
-  leaves a count of waiters that is too high for good, so every later release
-  leaves a spare wake-up.
+  get the event of that change. A task that ends while it counts as a waiter
+  (`tk_ter_tsk()`, `tk_ext_tsk()` or `tk_exd_tsk()`, in the wait or just before
+  or after it) is taken out of the count. A count that stayed too high would
+  make every later release signal the semaphore too often until a signal that
+  would overflow it (`E_QOVR`) changes nothing, and the real waiters would sleep
+  for good. A task that ends after a release signaled for it and before it ran
+  leaves that one token in the semaphore, a spare wake-up that costs a later
+  waiter one more look at the lock, and no more.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
@@ -1951,6 +1960,12 @@ or a microsecond time limit are not provided yet.
   active driver function is not affected. The separate extended-SVC
   `breakfn` mechanism for subsystems is not implemented (see
   [Subsystems](#subsystems)).
+  A task that ends inside the abort function it called (it was terminated, or
+  it called `tk_ext_tsk()`) never returns to the code that finishes the abort.
+  The kernel finishes it when the task ends, for every request that the task
+  marked, also those whose abort function it had not called yet: the abort
+  mark goes, a request that is done on an open descriptor is freed, and the
+  `tk_cls_dev()` that counted the call stops waiting for it.
   Termination detaches a task from its active requests before its ID can be
   reused. It cannot unwind driver code: the driver sees a function that never
   returns, and the kernel never calls the open or close function for the ended
@@ -1974,7 +1989,9 @@ Table 1 of the open modes, the order of the checks, the contexts, the packets,
 the waits and their errors, the time limits of `TDA_TMO_U`, the close with
 requests left, a task that ends in the open function, in the close function,
 in the abort wait of a close or in the wait function of a close (the packet
-that the driver holds is never handed out again), a name longer than
+that the driver holds is never handed out again), a task that ends in the
+abort function that a task exception called (the request can be waited for and
+the close completes), a name longer than
 `L_DEVNM`, the calls on a
 descriptor that is closing (`E_ID`), a driver with no
 open, close or abort function, `tk_sus_dev()` and `tk_evt_dev()`. The `deviceio` QEMU suite
