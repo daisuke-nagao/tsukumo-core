@@ -202,6 +202,8 @@ ER tk_evt_ssy(ID ssid, INT evttyp, INT info) {
   return ercd;
 }
 
+static ER ref_ssy(ID ssid, T_RSSY *pk_rssy, BOOL isr_ok);
+
 /**
  * @brief Refer to the definition of a subsystem.
  *
@@ -216,6 +218,12 @@ ER tk_evt_ssy(ID ssid, INT evttyp, INT info) {
  *         nothing.
  */
 ER tk_ref_ssy(ID ssid, T_RSSY *pk_rssy) {
+  return ref_ssy(ssid, pk_rssy, FALSE);
+}
+
+// The work of tk_ref_ssy(), and of td_ref_ssy() when isr_ok: an ISR and the
+// code before the first task are refused only when it is not.
+static ER ref_ssy(ID ssid, T_RSSY *pk_rssy, BOOL isr_ok) {
   if (ssid < 1 || ssid > CFN_MAX_SSYID) {
     return E_ID;
   }
@@ -226,7 +234,7 @@ ER tk_ref_ssy(ID ssid, T_RSSY *pk_rssy) {
   UINT intsts = 0;
   DI(intsts);
   ER ercd = E_OK;
-  if (tkmc_in_isr() || current == NULL) {
+  if (!isr_ok && (tkmc_in_isr() || current == NULL)) {
     ercd = E_CTX;
   } else if (tkmc_ssycbs[ssid - 1].ssypri == 0) {
     ercd = E_NOEXS;
@@ -235,6 +243,13 @@ ER tk_ref_ssy(ID ssid, T_RSSY *pk_rssy) {
   }
   EI(intsts);
   return ercd;
+}
+
+// Refers to the definition of a subsystem as tk_ref_ssy() does, and an ISR and
+// the code before the first task may call it. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_ssy(ID ssid, TD_RSSY *pk_rssy) {
+  return ref_ssy(ssid, pk_rssy, TRUE);
 }
 
 // Refers to the subsystem IDs in use, in ascending order. See

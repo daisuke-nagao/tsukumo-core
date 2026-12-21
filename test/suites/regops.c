@@ -9,7 +9,8 @@
 // tk_get_reg() reads are the ones the task had when it stopped. The PC tests
 // check what the calls return and refuse, but never run a task on. The same
 // goes for td_get_reg() and td_set_reg() from a handler of the task-independent
-// portion, which a real interrupt calls. Every case ends the tasks it made.
+// portion, which a real interrupt calls, and for the td_ref_ calls that a
+// debugger makes there. Every case ends the tasks it made.
 
 #include <tk/dbgspt.h>
 #include <tk/tkernel.h>
@@ -237,11 +238,83 @@ a_handler_of_the_task_independent_portion_can_use_the_td_calls(void) {
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
+static volatile ER s_ref_tk_mtx;
+static volatile ER s_ref_mtx;
+static volatile ER s_ref_tsk;
+static volatile ER s_ref_self;
+static volatile ER s_ref_sys;
+static volatile ID s_ref_holder;
+static volatile ID s_ref_mtxid;
+static volatile UW s_ref_stksz;
+static volatile UW s_ref_istack;
+static volatile UW s_ref_task;
+static volatile UW s_ref_tskstat;
+static volatile UW s_ref_sysstat;
+
+static void state_handler(void *exinf) {
+  (void)exinf;
+  TD_RMTX rmtx = {0};
+  TD_RTSK rtsk = {0};
+  TD_RSYS rsys = {0};
+  s_ref_tk_mtx = tk_ref_mtx(s_ref_mtxid, &rmtx);
+  s_ref_mtx = td_ref_mtx(s_ref_mtxid, &rmtx);
+  s_ref_holder = rmtx.htsk;
+  s_ref_tsk = td_ref_tsk(s_handler_target, &rtsk);
+  s_ref_task = (UW)rtsk.task;
+  s_ref_stksz = (UW)rtsk.stksz;
+  s_ref_istack = (UW)rtsk.istack;
+  s_ref_tskstat = rtsk.tskstat;
+  s_ref_self = td_ref_tsk(TSK_SELF, &rtsk);
+  s_ref_sys = td_ref_sys(&rsys);
+  s_ref_sysstat = rsys.sysstat;
+}
+
+// A debugger calls td_ref_tsk(), td_ref_mtx() and td_ref_sys() from an
+// interrupt handler. tk_ref_mtx() refuses the handler and td_ref_mtx() does
+// not. The task that waits has the start address it was given and, as its
+// stack, the buffer it was given.
+static void
+a_handler_of_the_task_independent_portion_can_use_the_td_ref_calls(void) {
+  s_ref_tk_mtx = s_ref_mtx = s_ref_tsk = s_ref_self = s_ref_sys = E_SYS;
+  const ID mtxid = tk_cre_mtx(&(T_CMTX){.mtxatr = TA_TFIFO});
+  TEST_ASSERT_GREATER_THAN(0, mtxid);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(mtxid, TMO_FEVR));
+  s_ref_mtxid = mtxid;
+  s_seen = 0;
+  s_woke = 0;
+  const ID id = create_child((FP)sleeper, HIGH_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_tsk(id, 0));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, test_task_state(id));
+  s_handler_target = id;
+  const ID alm =
+      tk_cre_alm(&(T_CALM){.almatr = TA_HLNG, .almhdr = (FP)state_handler});
+  TEST_ASSERT_GREATER_THAN(0, alm);
+  TEST_ASSERT_EQUAL(E_OK, tk_sta_alm(alm, 10));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_ref_sys != E_SYS, 1000));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_alm(alm));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(id));
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(mtxid));
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(mtxid));
+  TEST_ASSERT_EQUAL_INT(E_CTX, s_ref_tk_mtx);
+  TEST_ASSERT_EQUAL_INT(E_OK, s_ref_mtx);
+  TEST_ASSERT_EQUAL_INT(tk_get_tid(), s_ref_holder);
+  TEST_ASSERT_EQUAL_INT(E_OK, s_ref_tsk);
+  TEST_ASSERT_EQUAL_HEX32((UW)sleeper, s_ref_task);
+  TEST_ASSERT_EQUAL_UINT(sizeof(s_stack), s_ref_stksz);
+  TEST_ASSERT_EQUAL_HEX32(stack_top(), s_ref_istack);
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, s_ref_tskstat);
+  TEST_ASSERT_EQUAL_INT(E_ID, s_ref_self);
+  TEST_ASSERT_EQUAL_INT(E_OK, s_ref_sys);
+  TEST_ASSERT_EQUAL_UINT(TSS_INDP, s_ref_sysstat);
+}
+
 static const test_case_t s_cases[] = {
     CASE(a_task_that_has_not_run_starts_where_and_with_what_it_was_given),
     CASE(a_task_that_sleeps_has_and_wakes_with_the_registers_it_is_given),
     CASE(a_handler_of_the_task_independent_portion_is_refused),
     CASE(a_handler_of_the_task_independent_portion_can_use_the_td_calls),
+    CASE(a_handler_of_the_task_independent_portion_can_use_the_td_ref_calls),
 };
 
 TEST_SUITE_MAIN("regops", s_cases, 5000)

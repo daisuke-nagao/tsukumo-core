@@ -7,6 +7,7 @@
 #include "context.h"
 #include "dispatch.h"
 #include "task.h"
+#include <tk/dbgspt.h>
 
 /**
  * @brief Refer to the ID of the running task.
@@ -191,3 +192,7 @@ ER tk_ena_dsp(void) {
   EI(intsts);
   return E_OK;
 }
+
+// Refers to the state of the system as tk_ref_sys() does. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_sys(TD_RSYS *pk_rsys) { return tk_ref_sys(pk_rsys); }

@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `td_lst_mpf`, `td_lst_mpl`, `td_lst_cyc`, `td_lst_alm` and `td_lst_ssy`, which list the IDs of the objects that
   exist in ascending order. A NULL list with room for entries is `E_PAR`. See
   [debugger support](docs/kernel/behavior.md#debugger-support)
+- Add the debugger calls `td_ref_tsk`, `td_ref_tex`, `td_ref_sem`, `td_ref_flg`, `td_ref_mbx`, `td_ref_mtx`,
+  `td_ref_mbf`, `td_ref_mpf`, `td_ref_mpl`, `td_ref_cyc`, `td_ref_cyc_u`, `td_ref_alm`, `td_ref_alm_u`, `td_ref_sys` and
+  `td_ref_ssy`, and the packet `TD_RTSK`. They give what the `tk_ref_` calls give and can also be called from an ISR,
+  which `tk_ref_tex`, `tk_ref_mtx`, `tk_ref_mbf`, `tk_ref_mpf`, `tk_ref_mpl` and `tk_ref_ssy` refuse. `td_ref_tsk` adds
+  the start address, the stack size and the end of the stack. See
+  [debugger support](docs/kernel/behavior.md#debugger-support)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
   See [object names](docs/kernel/behavior.md#object-names)

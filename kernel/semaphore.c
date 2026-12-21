@@ -482,3 +482,7 @@ INT td_lst_sem(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the state of the object as tk_ref_sem() does. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_sem(ID semid, TD_RSEM *pk_rsem) { return tk_ref_sem(semid, pk_rsem); }

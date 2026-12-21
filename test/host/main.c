@@ -37,6 +37,7 @@ void run_kmalloc_tests(void);
 void run_objname_tests(void);
 void run_regops_tests(void);
 void run_dbgspt_list_tests(void);
+void run_dbgspt_ref_tests(void);
 void run_device_tests(void);
 void run_deviceinfo_tests(void);
 void run_devicelarge_tests(void);
@@ -91,6 +92,7 @@ int main(void) {
   run_objname_tests();
   run_regops_tests();
   run_dbgspt_list_tests();
+  run_dbgspt_ref_tests();
   run_device_tests();
   run_deviceinfo_tests();
   run_devicelarge_tests();

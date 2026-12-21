@@ -104,6 +104,7 @@ add_executable(
   test_objname.c
   test_regops.c
   test_dbgspt_list.c
+  test_dbgspt_ref.c
   test_device.c
   test_deviceinfo.c
   test_devicelarge.c

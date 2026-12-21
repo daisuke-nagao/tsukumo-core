@@ -304,3 +304,13 @@ INT td_lst_alm(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the state of the object as tk_ref_alm() does. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_alm(ID almid, TD_RALM *pk_ralm) { return tk_ref_alm(almid, pk_ralm); }
+
+// Refers to the state of the object as tk_ref_alm_u() does. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_alm_u(ID almid, TD_RALM_U *pk_ralm_u) {
+  return tk_ref_alm_u(almid, pk_ralm_u);
+}

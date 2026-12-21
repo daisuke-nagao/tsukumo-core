@@ -376,3 +376,13 @@ INT td_lst_cyc(ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+// Refers to the state of the object as tk_ref_cyc() does. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_cyc(ID cycid, TD_RCYC *pk_rcyc) { return tk_ref_cyc(cycid, pk_rcyc); }
+
+// Refers to the state of the object as tk_ref_cyc_u() does. See
+// docs/kernel/behavior.md#debugger-support.
+ER td_ref_cyc_u(ID cycid, TD_RCYC_U *pk_rcyc_u) {
+  return tk_ref_cyc_u(cycid, pk_rcyc_u);
+}

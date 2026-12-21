@@ -1849,6 +1849,43 @@ list after objects are made and one is deleted, a full table, a list that is too
 short, a NULL list, and a call from a task, from an ISR and with interrupts
 disabled.
 
+### td_ref_tsk and the fourteen calls like it
+
+`td_ref_tsk()`, `td_ref_tex()`, `td_ref_sem()`, `td_ref_flg()`, `td_ref_mbx()`,
+`td_ref_mtx()`, `td_ref_mbf()`, `td_ref_mpf()`, `td_ref_mpl()`, `td_ref_cyc()`,
+`td_ref_cyc_u()`, `td_ref_alm()`, `td_ref_alm_u()`, `td_ref_sys()` and
+`td_ref_ssy()` refer to the state of one object. Each gives the packet of the
+`tk_ref_` call of the same object (`TD_RSEM` is `T_RSEM`, and so on), with the
+same errors in the same order, and writes nothing when it refuses.
+
+- They work from a task, from the task-independent portion and with interrupts
+  disabled. `tk_ref_tex()`, `tk_ref_mtx()`, `tk_ref_mbf()`, `tk_ref_mpf()`,
+  `tk_ref_mpl()` and `tk_ref_ssy()` return `E_CTX` to an ISR; the `td_` calls
+  do not. `td_ref_ssy()` also works before the first task starts.
+- TSK_SELF (0) from a task is that task. From an ISR it is `E_ID`, as no task is
+  the caller and 0 is no task ID. The ID is checked before the packet.
+- `td_ref_tsk()` adds to the packet of `tk_ref_tsk()` the start address of the
+  task (`task`), the size of its stack (`stksz`) and the end of it (`istack`).
+  The stack is the buffer that `tk_cre_tsk()` was given, so `istack` is
+  `bufptr + stksz` and the stack grows down from it. The frame on which
+  `tk_sta_tsk()` starts the task is the top of that stack, so `istack` is not
+  the stack pointer of the task: `td_get_reg()` gives that. The values stay while
+  the task exists, whatever its state. The kernel has no system stack, so
+  `sstksz` and `isstack` do not exist.
+- The packet and the layout come from one read with interrupts disabled, so
+  they belong to the same task state.
+
+Tests: `test/host/test_dbgspt_ref.c` checks, for the twelve calls that take an
+object ID, the packet from a task, from an ISR and with interrupts off against
+the `tk_ref_` call, and the refusals in order with nothing written (also for a
+deleted object); `td_ref_ssy()` before the first task; `td_ref_sys()` and
+`td_ref_tex()` in each context; and `td_ref_tsk()` for the added fields, for a
+task in every state, for a task whose fields all differ (a priority that a mutex
+raised, a wait for a semaphore, a suspension, queued wakeups, an event, a
+disabled wait factor, an enabled exception), and for TSK_SELF. The `regops` QEMU
+suite calls `td_ref_tsk()`, `td_ref_mtx()` and `td_ref_sys()` from an alarm
+handler, where `tk_ref_mtx()` gives `E_CTX`.
+
 ## Device registration
 
 `tk_def_dev()` registers, updates or deletes a device driver by the physical

@@ -909,6 +909,26 @@ if(QEMU_EXECUTABLE)
     td_lst_alm
     td_lst_ssy)
 
+  # The state calls of the debugger support, td_ref_*(), likewise. td_ref_tsk is
+  # not listed for the same reason as td_lst_tsk.
+  list(
+    APPEND
+    unused_module_symbols
+    td_ref_tex
+    td_ref_sem
+    td_ref_flg
+    td_ref_mbx
+    td_ref_mtx
+    td_ref_mbf
+    td_ref_mpf
+    td_ref_mpl
+    td_ref_cyc
+    td_ref_cyc_u
+    td_ref_alm
+    td_ref_alm_u
+    td_ref_sys
+    td_ref_ssy)
+
   # kernel/fixed_memory_pool.c
   set(fixed_memory_pool_symbols
       tk_cre_mpf
