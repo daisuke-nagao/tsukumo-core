@@ -828,6 +828,10 @@ static void assert_the_held_packet_is_never_reused(const T_DEVREQ *held,
                                   "a new request got the held packet");
   }
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(other, 0));
+  // The descriptor that keeps the request stays retired: its unit cannot be
+  // opened and the device cannot be deleted.
+  TEST_ASSERT_EQUAL_INT(E_BUSY, tk_opn_dev((const UB *)"hda", TD_READ));
+  TEST_ASSERT_EQUAL_INT(E_BUSY, tk_def_dev((const UB *)"hda", NULL, NULL));
   host_check_kernel_state();
 }
 
