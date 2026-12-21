@@ -118,6 +118,45 @@ static void unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet(void) {
   DeleteLock(&g_handover_lock);
 }
 
+static volatile BOOL g_retry_entered;
+
+static void retrying_critical_section(void *arg) {
+  (void)arg;
+  Lock(&g_handover_lock);
+  g_retry_entered = TRUE;
+  tk_dly_tsk(HOLD_MS);
+  g_handover_done = TRUE;
+  Unlock(&g_handover_lock);
+  test_checkpoint();
+}
+
+// The child is released while the case holds the lock and runs only after the
+// case gave the lock back, so its retry finds the lock free. The case checks
+// that the child entered before it locks: if the child waits again, nobody
+// would wake either of them.
+static void a_released_waiter_takes_a_lock_given_back_before_it_retries(void) {
+  g_retry_entered = FALSE;
+  g_handover_done = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_handover_lock, NULL));
+  Lock(&g_handover_lock);
+  const ID child = test_spawn(retrying_critical_section, LATE_PRIORITY, NULL);
+  tk_dly_tsk(PAUSE_MS); // The child runs and waits for the lock.
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(child));
+  Unlock(&g_handover_lock);
+  tk_dly_tsk(PAUSE_MS); // The child retries and holds the lock for HOLD_MS.
+  const BOOL entered = g_retry_entered;
+  BOOL done = FALSE;
+  if (entered) {
+    Lock(&g_handover_lock);
+    done = g_handover_done;
+    Unlock(&g_handover_lock);
+  }
+  DeleteLock(&g_handover_lock);
+  test_join_expect(1);
+  TEST_ASSERT_TRUE_MESSAGE(entered, "the retry did not take the free lock");
+  TEST_ASSERT_TRUE_MESSAGE(done, "the lock was taken from the released waiter");
+}
+
 static FastLock g_delete_lock;
 static volatile BOOL g_delete_released;
 
@@ -168,6 +207,42 @@ static void a_released_locker_does_not_wait_on_a_recreated_lock(void) {
   DeleteLock(&g_delete_lock);
   test_join_expect(1);
   TEST_ASSERT_TRUE_MESSAGE(returned, "the old waiter joined the new lock");
+}
+
+static volatile BOOL g_new_lock_got;
+
+static void new_locker(void *arg) {
+  (void)arg;
+  Lock(&g_delete_lock);
+  g_new_lock_got = TRUE;
+  Unlock(&g_delete_lock);
+  test_checkpoint();
+}
+
+// The free list hands out the other semaphores before the one just deleted, so
+// the new lock gets another ID, and the old semaphore stays deleted.
+static void
+a_released_locker_leaves_a_lock_recreated_under_another_id_alone(void) {
+  g_delete_released = FALSE;
+  g_new_lock_got = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_delete_lock, NULL));
+  const ID old_id = g_delete_lock.id;
+  Lock(&g_delete_lock);
+  const ID child = test_spawn(blocked_locker, LATE_PRIORITY, NULL);
+  tk_dly_tsk(PAUSE_MS);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(child));
+  DeleteLock(&g_delete_lock);
+  TEST_ASSERT_EQUAL(E_OK, CreateLock(&g_delete_lock, NULL));
+  const ID new_id = g_delete_lock.id;
+  tk_dly_tsk(PAUSE_MS); // The old waiter runs while the new lock is free.
+  const BOOL returned = g_delete_released;
+  test_spawn(new_locker, FIRST_PRIORITY, NULL);
+  const BOOL got = g_new_lock_got;
+  DeleteLock(&g_delete_lock);
+  test_join_expect(2);
+  TEST_ASSERT_NOT_EQUAL(old_id, new_id);
+  TEST_ASSERT_TRUE(returned);
+  TEST_ASSERT_TRUE_MESSAGE(got, "the old waiter took the new lock");
 }
 
 static FastLock g_release_lock;
@@ -486,8 +561,10 @@ static const test_case_t s_cases[] = {
     CASE(a_fast_lock_keeps_two_tasks_out_of_the_critical_section_together),
     CASE(unlock_serves_the_waiter_of_the_highest_priority_first),
     CASE(unlock_hands_the_lock_to_a_waiter_that_has_not_run_yet),
+    CASE(a_released_waiter_takes_a_lock_given_back_before_it_retries),
     CASE(delete_lock_releases_the_tasks_that_wait),
     CASE(a_released_locker_does_not_wait_on_a_recreated_lock),
+    CASE(a_released_locker_leaves_a_lock_recreated_under_another_id_alone),
     CASE(a_released_waiter_retries_before_entering_the_critical_section),
     CASE(any_task_may_unlock),
     CASE(a_number_of_a_multi_lock_keeps_two_tasks_out_together),
