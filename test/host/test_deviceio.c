@@ -888,6 +888,140 @@ test_a_close_whose_task_ends_in_the_wait_function_keeps_the_accepted_packet(
   assert_the_held_packet_is_never_reused(held, semaphores);
 }
 
+static ER blocking_abort_function(ID tskid, T_DEVREQ *devreq, INT nreq,
+                                  void *exinf) {
+  (void)devreq;
+  (void)nreq;
+  (void)exinf;
+  m.aborts += 1;
+  m.abort_tskid = tskid;
+  tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  return E_OK;
+}
+
+enum { ABORTED_REQUESTS = 2 };
+
+// The target is in a driver function for two requests, and the task that raises
+// the task exception for it blocks in the abort function of the first call. The
+// second call to the abort function never happens.
+static ID s_aborted_dd;
+static ID s_aborted_reqid[ABORTED_REQUESTS];
+static ID s_target;
+static ID s_raiser;
+
+static void a_raiser_blocks_in_the_abort_function(void) {
+  start();
+  host_use_ring(TA_RNG1);
+  const ID user = current->tskid;
+  use_blocking_driver((FP)open_function, (FP)close_function, (FP)exec_function);
+  T_DDEV ddev = driver(3, 0);
+  ddev.abortfn = (FP)blocking_abort_function;
+  TEST_ASSERT_EQUAL_INT(s_hda, tk_def_dev((const UB *)"hda", &ddev, NULL));
+  const ID target = host_make_task(HOST_LOW_PRIORITY);
+  s_target = target;
+  const T_DTEX dtex = {.texatr = TA_HLNG,
+                       .texhdr = (FP)no_task_exception_handler};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_tex(target, &dtex));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(target, 1U << 2));
+
+  s_aborted_dd = open_ok("hda", TD_UPDATE);
+  for (INT i = 0; i < ABORTED_REQUESTS; ++i) {
+    s_aborted_reqid[i] = tk_rea_dev(s_aborted_dd, 0, &s_exinf, 1, TMO_FEVR);
+    TEST_ASSERT_GREATER_THAN(0, s_aborted_reqid[i]);
+    tkmc_reqcbs[s_aborted_reqid[i] - 1].tskid = target;
+  }
+  host_tcb(target)->qtskcnt = 1;
+
+  s_raiser = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(s_raiser);
+  HOST_EXPECT_WAIT(tk_ras_tex(target, 2));
+  host_set_current(user);
+  TEST_ASSERT_EQUAL_INT(1, m.aborts);
+}
+
+// The raiser ends, and the target's calls return. The driver of the first
+// request finished it while the abort function ran, if first_done.
+static void a_raiser_ends_in_the_abort_function(BOOL first_done) {
+  a_raiser_blocks_in_the_abort_function();
+  tkmc_reqcbs[s_aborted_reqid[0] - 1].done = first_done;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(s_raiser));
+  for (INT i = 0; i < ABORTED_REQUESTS; ++i) {
+    tkmc_reqcbs[s_aborted_reqid[i] - 1].tskid = 0;
+  }
+  host_tcb(s_target)->qtskcnt = 0;
+}
+
+// The raiser never returns to the code that frees the requests it marked, so
+// the kernel does that when the raiser ends: tk_wai_dev() refuses a request
+// that an abort function still uses.
+static void
+test_a_request_is_waited_for_after_the_task_that_aborted_it_ended_in_the_abort_function(
+    void) {
+  a_raiser_ends_in_the_abort_function(FALSE);
+  for (INT i = 0; i < ABORTED_REQUESTS; ++i) {
+    SZ asize = 0;
+    ER ioer = 0;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(
+        s_aborted_reqid[i],
+        tk_wai_dev(s_aborted_dd, s_aborted_reqid[i], &asize, &ioer, TMO_FEVR),
+        "the request is still marked as in use by an abort function");
+  }
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(s_aborted_dd, 0));
+  host_check_kernel_state();
+}
+
+// tk_cls_dev() waits for every abort function that is running; the one whose
+// task ended never returns.
+static void
+test_a_close_completes_after_the_task_that_aborted_a_request_ended_in_the_abort_function(
+    void) {
+  a_raiser_ends_in_the_abort_function(FALSE);
+  const ID dd = s_aborted_dd;
+  BOOL waited = FALSE;
+  volatile ER ercd = E_SYS;
+  HOST_TRY_WAIT(waited, ercd = tk_cls_dev(dd, 0));
+  TEST_ASSERT_FALSE_MESSAGE(waited, "tk_cls_dev() waits for a task that ended");
+  TEST_ASSERT_EQUAL_INT(E_OK, ercd);
+  TEST_ASSERT_EQUAL_UINT(0, open_count());
+  TEST_ASSERT_EQUAL_UINT(0, request_count());
+  host_check_kernel_state();
+}
+
+// The driver finished the request while the abort function used its packet, so
+// the request that nobody waits for any more goes with the abort.
+static void
+test_a_finished_request_is_freed_when_the_task_that_aborted_it_ends_in_the_abort_function(
+    void) {
+  a_raiser_ends_in_the_abort_function(TRUE);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, request_count(), "the request was kept");
+  TEST_ASSERT_EQUAL_INT(E_ID, tk_wai_dev(s_aborted_dd, s_aborted_reqid[0],
+                                         &(SZ){0}, &(ER){0}, 0));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(s_aborted_dd, 0));
+  host_check_kernel_state();
+}
+
+// A close that already waits for the abort function of a task that then ends
+// stops waiting when the target's calls have returned too: the ending of the
+// raiser is one of the calls that the close counts.
+static void
+test_a_waiting_close_goes_on_when_the_task_that_aborted_a_request_ends_in_the_abort_function(
+    void) {
+  a_raiser_blocks_in_the_abort_function();
+  const ID user = current->tskid;
+  const ID closer = host_make_task(HOST_LOW_PRIORITY);
+  host_set_current(closer);
+  HOST_EXPECT_WAIT(tk_cls_dev(s_aborted_dd, 0));
+  host_set_current(user);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(s_target));
+  TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(closer)->tskstat);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(s_raiser));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RDY, host_tcb(closer)->tskstat,
+                                 "the close still waits for the ended raiser");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(closer));
+  host_check_kernel_state();
+}
+
 // ---- A device name is at most L_DEVNM characters
 // ----------------------------------
 
@@ -1875,6 +2009,14 @@ void run_deviceio_tests(void) {
       test_a_close_whose_task_ends_in_the_abort_wait_keeps_a_packet_the_driver_holds);
   RUN_TEST(
       test_a_close_whose_task_ends_in_the_wait_function_keeps_the_accepted_packet);
+  RUN_TEST(
+      test_a_request_is_waited_for_after_the_task_that_aborted_it_ended_in_the_abort_function);
+  RUN_TEST(
+      test_a_close_completes_after_the_task_that_aborted_a_request_ended_in_the_abort_function);
+  RUN_TEST(
+      test_a_finished_request_is_freed_when_the_task_that_aborted_it_ends_in_the_abort_function);
+  RUN_TEST(
+      test_a_waiting_close_goes_on_when_the_task_that_aborted_a_request_ends_in_the_abort_function);
   RUN_TEST(test_a_name_longer_than_l_devnm_is_e_noexs_though_its_parts_fit);
   RUN_TEST(test_a_read_hands_the_driver_a_packet_with_the_call_parameters);
   RUN_TEST(

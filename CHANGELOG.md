@@ -435,6 +435,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Make three PC tests of a wake-up fail when the kernel does not record the cause of the wake-up
 - Make eight PC tests check the kernel queues, reset handler counters per PC test and delete two leaked QEMU objects
 - Stop the QEMU tests from warning that they discard `const` when `TKERNEL_CHECK_CONST` is off
+- Keep a request, and the `tk_cls_dev` that waits for it, from stalling for good when the task that raised a task
+  exception ends inside the driver's abort function (`tk_ter_tsk` or `tk_ext_tsk`): the kernel now finishes the abort
+  calls that task had started, so `tk_wai_dev` takes the request and `tk_cls_dev` returns
 
 ## [0.0.1] - 2026-11-11
 
