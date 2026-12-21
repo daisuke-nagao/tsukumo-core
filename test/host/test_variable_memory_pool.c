@@ -2261,6 +2261,111 @@ test_tk_chg_pri_of_a_waiter_gives_the_new_first_waiter_its_turn(void) {
   }
 }
 
+// ---- tkmc_mpl_shrink(), which Krealloc() uses to give back the end of a block
+
+// A block of 200 bytes (area of 208) leaves a free area of 48 at the end. Cut
+// to 40 bytes (area of 48), its end and that free area become one area of 208,
+// so a block of 200 bytes fits again, right behind the first block.
+static void test_tkmc_mpl_shrink_frees_the_end_of_a_block_and_merges_it(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *block = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 200, &block, TMO_POL));
+  TEST_ASSERT_EQUAL_PTR(s_pools[0] + UNIT, block);
+  memset(block, 0x3C, 40);
+
+  TEST_ASSERT_EQUAL(E_OK, tkmc_mpl_shrink(mplid, block, 40));
+  check_state(mplid, &s_extended_info, 0, 200, 200, "the pool after the cut");
+  for (UINT i = 0; i < 40; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(0x3C, ((unsigned char *)block)[i],
+                                   "the kept bytes");
+  }
+  void *next = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 200, &next, TMO_POL));
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0] + 48 + UNIT, next,
+                                "the freed end was not offered");
+  // The cut block is still a block that can be given back.
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, block));
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, next));
+  check_state(mplid, &s_extended_info, 0, POOL_BYTES - UNIT, POOL_BYTES - UNIT,
+              "the pool after both blocks came back");
+  host_check_kernel_state();
+}
+
+// A rest of one unit holds a header and no block, so the area keeps it.
+static void test_tkmc_mpl_shrink_keeps_a_rest_that_holds_no_block(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *block = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 24, &block, TMO_POL)); // area of 32
+  const SZ free_bytes = POOL_BYTES - 32 - UNIT;
+
+  TEST_ASSERT_EQUAL(E_OK, tkmc_mpl_shrink(mplid, block, 16)); // area of 24
+  check_state(mplid, &s_extended_info, 0, free_bytes, free_bytes,
+              "a rest of one unit");
+  TEST_ASSERT_EQUAL(E_OK, tkmc_mpl_shrink(mplid, block, 24));
+  TEST_ASSERT_EQUAL(E_OK, tkmc_mpl_shrink(mplid, block, 200));
+  check_state(mplid, &s_extended_info, 0, free_bytes, free_bytes,
+              "a request that is not smaller");
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, block));
+  check_state(mplid, &s_extended_info, 0, POOL_BYTES - UNIT, POOL_BYTES - UNIT,
+              "the pool after the block came back");
+  host_check_kernel_state();
+}
+
+// The freed end serves the first waiter at once, as a tk_rel_mpl() does.
+static void
+test_tkmc_mpl_shrink_serves_a_waiter_that_the_freed_end_holds(void) {
+  const ID holder = host_make_task(HOST_LOW_PRIORITY + 2);
+  host_set_current(holder);
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *block = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 200, &block, TMO_POL));
+  void *got = &s_unwritten;
+  const ID waiter =
+      start_waiting_for_a_block(mplid, HOST_HIGH_PRIORITY, 150, &got, TMO_FEVR);
+  host_tcb(waiter)->wupcause = E_SYS;
+
+  host_set_current(holder);
+  TEST_ASSERT_EQUAL(E_OK, tkmc_mpl_shrink(mplid, block, 40));
+  TEST_ASSERT_EQUAL_PTR(s_pools[0] + 48 + UNIT, got);
+  TEST_ASSERT_EQUAL_HEX(TTS_RDY, host_refer(waiter).tskstat);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(waiter)->wupcause);
+  host_check_kernel_state();
+}
+
+static void test_tkmc_mpl_shrink_refuses_what_tk_rel_mpl_refuses(void) {
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *block = NULL;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 100, &block, TMO_POL));
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+
+  TEST_ASSERT_EQUAL(E_ID, tkmc_mpl_shrink(0, block, 8));
+  TEST_ASSERT_EQUAL(E_ID, tkmc_mpl_shrink(CFN_MAX_MPLID + 1, block, 8));
+  TEST_ASSERT_EQUAL(E_PAR, tkmc_mpl_shrink(mplid, NULL, 8));
+  TEST_ASSERT_EQUAL(E_PAR, tkmc_mpl_shrink(mplid, block, 0));
+  TEST_ASSERT_EQUAL(E_PAR, tkmc_mpl_shrink(mplid, block, POOL_BYTES));
+  TEST_ASSERT_EQUAL_MESSAGE(E_PAR,
+                            tkmc_mpl_shrink(mplid, (UB *)block + UNIT, 8),
+                            "an address inside the block");
+  TEST_ASSERT_EQUAL_MESSAGE(E_PAR,
+                            tkmc_mpl_shrink(mplid, s_pools[0] + 112 + UNIT, 8),
+                            "the start of the free area");
+  const host_context_t entered = host_enter(TRUE, FALSE);
+  TEST_ASSERT_EQUAL(E_CTX, tkmc_mpl_shrink(mplid, block, 8));
+  host_leave(entered);
+  TEST_ASSERT_EQUAL(E_NOEXS, tkmc_mpl_shrink(mplid + 1, block, 8));
+  host_assert_unchanged(&before, "the refusals");
+  check_state(mplid, &s_extended_info, 0, POOL_BYTES - 112 - UNIT,
+              POOL_BYTES - 112 - UNIT, "the pool after the refusals");
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -2314,4 +2419,8 @@ void run_variable_memory_pool_tests(void) {
       test_tk_get_mpl_first_waiter_that_leaves_lets_the_next_waiters_take_the_free_memory);
   RUN_TEST(test_tk_del_mpl_ends_the_wait_of_a_task_that_a_free_area_could_hold);
   RUN_TEST(test_tk_chg_pri_of_a_waiter_gives_the_new_first_waiter_its_turn);
+  RUN_TEST(test_tkmc_mpl_shrink_frees_the_end_of_a_block_and_merges_it);
+  RUN_TEST(test_tkmc_mpl_shrink_keeps_a_rest_that_holds_no_block);
+  RUN_TEST(test_tkmc_mpl_shrink_serves_a_waiter_that_the_freed_end_holds);
+  RUN_TEST(test_tkmc_mpl_shrink_refuses_what_tk_rel_mpl_refuses);
 }

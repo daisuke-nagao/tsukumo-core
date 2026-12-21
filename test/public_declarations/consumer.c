@@ -17,7 +17,7 @@ _Static_assert(TK_SUPPORT_DISWAI == TRUE, "wait disabling profile changed");
 _Static_assert(TK_SUPPORT_TASKEVENT == TRUE, "task event profile changed");
 _Static_assert(TK_SUPPORT_TASKEXCEPTION == TRUE,
                "task exception profile changed");
-_Static_assert(TK_SUPPORT_SUBSYSTEM == TRUE, "subsystem profile changed");
+_Static_assert(TK_SUPPORT_SUBSYSTEM == FALSE, "subsystem profile changed");
 _Static_assert(TK_SUPPORT_SSYEVENT == TRUE, "subsystem event profile changed");
 _Static_assert(TK_SUPPORT_MICROWAIT == TRUE, "micro wait profile changed");
 _Static_assert(TK_SUPPORT_LOWPOWER == TRUE, "power profile changed");

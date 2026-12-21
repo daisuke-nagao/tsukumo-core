@@ -455,6 +455,72 @@ ER tk_rel_mpl(ID mplid, void *blk) {
   return E_OK;
 }
 
+/**
+ * @brief Cuts the block of a pool down to blksz bytes in place, and frees the
+ * rest of its area.
+ *
+ * The freed bytes join the free area that follows the block, if one does, and
+ * go to the waiting tasks as tk_rel_mpl() does (the first waiter first, a task
+ * switch requested if one should run before the caller). The block keeps its
+ * address and the bytes below blksz. If the freed rest would be less than a
+ * header and the smallest block, the area keeps it and E_OK is returned. The
+ * rules for the context and for interrupts are those of tk_rel_mpl().
+ *
+ * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL blk or a
+ * blksz below 1, then E_CTX in an ISR, then E_NOEXS if the pool does not exist,
+ * then E_PAR for a blksz more than the pool can ever hold, or if blk is not the
+ * start of a block that is out. A refusal changes nothing.
+ */
+ER tkmc_mpl_shrink(ID mplid, void *blk, SZ blksz) {
+  if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
+    return E_ID;
+  }
+  if (blk == NULL || blksz < 1) {
+    return E_PAR;
+  }
+  if (tkmc_in_isr()) {
+    return E_CTX;
+  }
+
+  MPLCB *mplcb = &tkmc_mplcbs[mplid - 1];
+  UINT intsts = 0;
+  DI(intsts);
+  if ((mplcb->mplid & TKMC_NOEXS_MASK) != 0) {
+    EI(intsts);
+    return E_NOEXS;
+  }
+  if (blksz > mplcb->mplsz - TKMC_MPL_UNIT) {
+    EI(intsts);
+    return E_PAR;
+  }
+
+  tkmc_area *area = first_area(mplcb);
+  while (area != NULL && (UB *)area + TKMC_MPL_UNIT != (UB *)blk) {
+    area = next_area(mplcb, area);
+  }
+  if (area == NULL || area->used == 0) {
+    EI(intsts);
+    return E_PAR;
+  }
+
+  const UW size = area_size_for(blksz);
+  if (area->size >= size + 2 * TKMC_MPL_UNIT) {
+    tkmc_area *const next = next_area(mplcb, area);
+    UW rest = area->size - size;
+    if (next != NULL && next->used == 0) {
+      rest += next->size;
+    }
+    area->size = size;
+    *(tkmc_area *)((UB *)area + size) = (tkmc_area){.size = rest, .used = 0};
+    if (tkmc_mpl_serve_waiters(mplcb)) {
+      tkmc_dispatch_if_needed();
+    }
+  }
+
+  EI(intsts);
+  return E_OK;
+}
+
 /** @brief tk_get_mpl() with a time limit in microseconds; see
  * tkmc_timeout_ticks_u() for how the limit is counted. */
 ER tk_get_mpl_u(ID mplid, SZ blksz, void **p_blk, TMO_U tmout_u) {
