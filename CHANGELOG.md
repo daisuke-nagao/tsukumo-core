@@ -67,8 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler, whether dispatch and interrupts are disabled, the running task and the task that should run. An interrupt
   handler may call it
 - Add `tk_get_tid` and `tk_ref_ver`. `tk_get_tid` returns the ID of the running task, and an interrupt handler may call
-  it. `tk_ref_ver` reports specification version 3.00 in `T_RVER` and 0 in the other fields, and an interrupt handler
-  gets `E_CTX`
+  it. `tk_ref_ver` reports specification version 3.00 in `T_RVER`, the maker code and product ID that the application sets
+  with `TKM_VER_MAKER` and `TKM_VER_PRID` in its `tsukumo_config.h` (both default to 0, the identity of the TRON Forum
+  reference code, so a product sets its own) and 0 in the other fields, and an interrupt handler gets `E_CTX`
 - Add `tk_can_wup`, `tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk`. `tk_can_wup` returns and clears the queued wake-up
   requests of a task. `tk_sus_tsk` suspends another task, with up to `TK_SUSPEND_MAXCNT` (4095) nested requests, and
   `tk_rsm_tsk` and `tk_frsm_tsk` undo one request or all of them. A task that waits keeps its wait when it is suspended,
