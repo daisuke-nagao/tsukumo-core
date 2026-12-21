@@ -639,10 +639,12 @@ these functions does not link the module.
 
 A subsystem is a set of functions that middleware registers under a subsystem
 ID. `tk_def_ssy` defines one, `tk_ref_ssy` reads its priority and `tk_evt_ssy`
-calls its event function. `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are
-true. The kernel keeps the definitions in a static table of `CFN_MAX_SSYID`
-(16) entries, so it needs no initialization and `tk_def_ssy` never returns
-`E_NOMEM`. A subsystem ID is 1 to `CFN_MAX_SSYID`; the specification reserves
+calls its event function. `TK_SUPPORT_SSYEVENT` is true. `TK_SUPPORT_SUBSYSTEM`
+is false: the service profile makes it mean that a registered extended SVC can
+be called, and the kernel has no extended SVC entry. The three APIs are still
+declared and work as described here. The kernel keeps the definitions in a
+static table of `CFN_MAX_SSYID` (16) entries, so it needs no initialization and
+`tk_def_ssy` never returns `E_NOMEM`. A subsystem ID is 1 to `CFN_MAX_SSYID`; the specification reserves
 1 to 9 for μT-Kernel, which uses none, so they can be defined. A priority is 1
 to `CFN_MAX_SSYPRI` (16), and a smaller number is a higher priority.
 

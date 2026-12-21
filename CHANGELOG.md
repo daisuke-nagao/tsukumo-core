@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SUBSYSTEM` and
-  `TK_SUPPORT_SSYEVENT` true. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
+- Add `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `T_DSSY` and `T_RSSY`, and declare `TK_SUPPORT_SSYEVENT` true.
+  `TK_SUPPORT_SUBSYSTEM` stays false, because the kernel has no extended SVC entry through which a task could call a
+  registered handler. `tk_def_ssy` defines a subsystem with an ID from 1 to `CFN_MAX_SSYID` (16) and a priority
   from 1 to `CFN_MAX_SSYPRI` (16), and removes it when the packet is NULL. `tk_evt_ssy` calls the event function of a
   subsystem in the calling task, and with ssid 0 calls every subsystem by priority, the highest first for an odd event
   type and the lowest first for an even one. While a task is in an event function, `tk_ref_sys` reports `TSS_QTSK`, and
