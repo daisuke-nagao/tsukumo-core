@@ -140,6 +140,179 @@ extern ER td_get_otm_u(SYSTIM_U *tim_u, UW *ofs);
 #define TN_CYC 0x0a // Cyclic handler
 #define TN_ALM 0x0b // Alarm handler
 
+// Caller information passed to td_hok_svc()'s enter routine. sp is the stack
+// pointer at the C entry of the API wrapper; pc is the address to which the
+// caller returns after the API call.
+typedef struct td_calinf {
+  void *sp;
+  void *pc;
+} TD_CALINF;
+
+// Function codes for the implemented μT-Kernel/OS APIs passed to
+// td_hok_svc()'s enter and leave routines. These values are implementation
+// assigned; every OS function code is negative.
+enum {
+  TFN_CAN_WUP = -1,
+  TFN_CHG_PRI = -2,
+  TFN_CLR_FLG = -3,
+  TFN_CLS_DEV = -4,
+  TFN_CRE_ALM = -5,
+  TFN_CRE_CYC = -6,
+  TFN_CRE_CYC_U = -7,
+  TFN_CRE_FLG = -8,
+  TFN_CRE_MBF = -9,
+  TFN_CRE_MBX = -10,
+  TFN_CRE_MPF = -11,
+  TFN_CRE_MPL = -12,
+  TFN_CRE_MTX = -13,
+  TFN_CRE_SEM = -14,
+  TFN_CRE_TSK = -15,
+  TFN_DEF_DEV = -16,
+  TFN_DEF_INT = -17,
+  TFN_DEF_SSY = -18,
+  TFN_DEF_TEX = -19,
+  TFN_DEL_ALM = -20,
+  TFN_DEL_CYC = -21,
+  TFN_DEL_FLG = -22,
+  TFN_DEL_MBF = -23,
+  TFN_DEL_MBX = -24,
+  TFN_DEL_MPF = -25,
+  TFN_DEL_MPL = -26,
+  TFN_DEL_MTX = -27,
+  TFN_DEL_SEM = -28,
+  TFN_DEL_TSK = -29,
+  TFN_DIS_DSP = -30,
+  TFN_DIS_TEX = -31,
+  TFN_DIS_WAI = -32,
+  TFN_DLY_TSK = -33,
+  TFN_DLY_TSK_U = -34,
+  TFN_ENA_DSP = -35,
+  TFN_ENA_TEX = -36,
+  TFN_ENA_WAI = -37,
+  TFN_END_TEX = -38,
+  TFN_EVT_DEV = -39,
+  TFN_EVT_SSY = -40,
+  TFN_EXD_TSK = -41,
+  TFN_EXT_TSK = -42,
+  TFN_FRSM_TSK = -43,
+  TFN_GET_CFN = -44,
+  TFN_GET_CFS = -45,
+  TFN_GET_DEV = -46,
+  TFN_GET_MPF = -47,
+  TFN_GET_MPF_U = -48,
+  TFN_GET_MPL = -49,
+  TFN_GET_MPL_U = -50,
+  TFN_GET_OTM = -51,
+  TFN_GET_OTM_U = -52,
+  TFN_GET_REG = -53,
+  TFN_GET_TID = -54,
+  TFN_GET_TIM = -55,
+  TFN_GET_TIM_U = -56,
+  TFN_GET_UTC = -57,
+  TFN_GET_UTC_U = -58,
+  TFN_LOC_MTX = -59,
+  TFN_LOC_MTX_U = -60,
+  TFN_LST_DEV = -61,
+  TFN_OPN_DEV = -62,
+  TFN_OREF_DEV = -63,
+  TFN_RAS_TEX = -64,
+  TFN_RCV_MBF = -65,
+  TFN_RCV_MBF_U = -66,
+  TFN_RCV_MBX = -67,
+  TFN_RCV_MBX_U = -68,
+  TFN_REA_DEV = -69,
+  TFN_REA_DEV_DU = -70,
+  TFN_REF_ALM = -71,
+  TFN_REF_ALM_U = -72,
+  TFN_REF_CYC = -73,
+  TFN_REF_CYC_U = -74,
+  TFN_REF_DEV = -75,
+  TFN_REF_FLG = -76,
+  TFN_REF_IDV = -77,
+  TFN_REF_MBF = -78,
+  TFN_REF_MBX = -79,
+  TFN_REF_MPF = -80,
+  TFN_REF_MPL = -81,
+  TFN_REF_MTX = -82,
+  TFN_REF_SEM = -83,
+  TFN_REF_SSY = -84,
+  TFN_REF_SYS = -85,
+  TFN_REF_TEX = -86,
+  TFN_REF_TSK = -87,
+  TFN_REF_VER = -88,
+  TFN_REL_MPF = -89,
+  TFN_REL_MPL = -90,
+  TFN_REL_WAI = -91,
+  TFN_ROT_RDQ = -92,
+  TFN_RSM_TSK = -93,
+  TFN_SET_FLG = -94,
+  TFN_SET_POW = -95,
+  TFN_SET_REG = -96,
+  TFN_SET_TIM = -97,
+  TFN_SET_TIM_U = -98,
+  TFN_SET_UTC = -99,
+  TFN_SET_UTC_U = -100,
+  TFN_SIG_SEM = -101,
+  TFN_SIG_TEV = -102,
+  TFN_SLP_TSK = -103,
+  TFN_SLP_TSK_U = -104,
+  TFN_SND_MBF = -105,
+  TFN_SND_MBF_U = -106,
+  TFN_SND_MBX = -107,
+  TFN_SREA_DEV = -108,
+  TFN_SREA_DEV_D = -109,
+  TFN_STA_ALM = -110,
+  TFN_STA_ALM_U = -111,
+  TFN_STA_CYC = -112,
+  TFN_STA_TSK = -113,
+  TFN_STP_ALM = -114,
+  TFN_STP_CYC = -115,
+  TFN_SUS_DEV = -116,
+  TFN_SUS_TSK = -117,
+  TFN_SWRI_DEV = -118,
+  TFN_SWRI_DEV_D = -119,
+  TFN_TER_TSK = -120,
+  TFN_UNL_MTX = -121,
+  TFN_WAI_DEV = -122,
+  TFN_WAI_DEV_U = -123,
+  TFN_WAI_FLG = -124,
+  TFN_WAI_FLG_U = -125,
+  TFN_WAI_SEM = -126,
+  TFN_WAI_SEM_U = -127,
+  TFN_WAI_TEV = -128,
+  TFN_WAI_TEV_U = -129,
+  TFN_WRI_DEV = -130,
+  TFN_WRI_DEV_DU = -131,
+  TFN_WUP_TSK = -132
+};
+
+// The trace hooks: the routines that run before and after OS system calls
+// (tk_*) and when a task stops and another starts (td_hok_dsp(), in
+// dispatch-disabled state, stop() with the state the task is in and 0 for a
+// task that no longer exists). NULL clears the hook, and a NULL routine of a
+// pair is not called. td_hok_svc() passes the API's negative function code,
+// caller information and arguments to enter(), then passes the return value
+// and enter()'s return value to leave(). μT-Kernel/DS calls are not traced. A
+// routine runs on the stack in use, which at the end of a task is the stack of
+// the ending task: a dispatch hook routine calls td_ calls only and no tk_
+// call. An interrupt hook routine runs as part of the handler and calls what a
+// handler may call.
+typedef struct td_hsvc {
+  FP enter; // Before a system call or extended SVC
+  FP leave; // After it
+} TD_HSVC;
+typedef struct td_hdsp {
+  FP exec; // void exec(ID tskid): a task starts or resumes
+  FP stop; // void stop(ID tskid, UINT tskstat): a task stops
+} TD_HDSP;
+typedef struct td_hint {
+  FP enter; // void enter(UINT intno): before the handler
+  FP leave; // void leave(UINT intno): after it
+} TD_HINT;
+extern ER td_hok_svc(CONST TD_HSVC *hsvc);
+extern ER td_hok_dsp(CONST TD_HDSP *hdsp);
+extern ER td_hok_int(CONST TD_HINT *hint);
+
 // The DS object names, which the kernel does not have (TK_SUPPORT_DSNAME is
 // false): both calls return E_NOSPT whatever the arguments are, and write
 // nothing.

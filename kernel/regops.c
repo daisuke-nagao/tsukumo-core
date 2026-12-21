@@ -171,3 +171,6 @@ ER td_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
               CONST T_CREGS *pk_cregs) {
   return set_reg(tskid, TRUE, pk_regs, pk_eit, pk_cregs);
 }
+
+#define TKMC_SVC_WRAP_REGOPS
+#include "svc_trace_wrappers.h"

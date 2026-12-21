@@ -128,6 +128,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_get_mpl_u`, `tk_rel_mpl`, `tk_ref_mpl`, `td_lst_mpl`, `td_ref_mpl` or `td_mpl_que` |
 | Task events (`task_event.c`) | `tk_sig_tev`, `tk_wai_tev` or `tk_wai_tev_u` |
 | System state (`system.c`) | `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp`, `tk_ena_dsp`, `td_ref_sys`, `td_ref_dsname` or `td_set_dsname` |
+| System call hook registration (`svc_hook_api.c`) | `td_hok_svc` |
 | Task exceptions (`task_exception.c`) | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex` or `td_ref_tex` |
 | Subsystems (`subsystem.c`) | `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `td_lst_ssy` or `td_ref_ssy` |
 | Micro wait (`micro_wait.c`) | `WaitUsec` or `WaitNsec` |
@@ -142,7 +143,14 @@ kernel uses this to leave out the modules that the application does not use:
 | System memory allocation (`kmalloc.c`) | `Kmalloc`, `Kcalloc`, `Krealloc` or `Kfree`; also the area of `TKM_KMALLOC_SIZE` bytes and `variable_memory_pool.c` |
 | Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u`, `tk_ref_cyc_u`, `td_lst_cyc`, `td_ref_cyc` or `td_ref_cyc_u` |
 | Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u`, `tk_ref_alm_u`, `td_lst_alm`, `td_ref_alm` or `td_ref_alm_u` |
-| Interrupt management (`intctl.c`) | `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` or `GetCtrlIntLevel` |
+| Interrupt management (`intctl.c`) | `tk_def_int`, `td_hok_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` or `GetCtrlIntLevel` |
+
+The kernel build includes `kernel/svc_trace_rename.h` before the C sources
+so calls between kernel modules bypass the public trace wrappers. Startup
+uses the public entry points. Each module emits its own wrappers through
+`kernel/svc_trace_wrappers.h` to preserve archive selection. When adding a
+`tk_` call, keep the rename, wrapper and negative `TFN_*` code in
+`<tk/dbgspt.h>` in sync. See [trace hooks](../kernel/behavior.md#td_hok_svc-td_hok_dsp-and-td_hok_int).
 
 The application needs no setting for this, and its CMake stays
 `add_subdirectory()` and `target_link_libraries()`. `tkmc_start()` calls the

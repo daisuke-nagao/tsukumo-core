@@ -11,6 +11,7 @@
 #include "dispatch.h"
 #include "intctl.h"
 #include "panic.h"
+#include <tk/dbgspt.h>
 
 #define PLIC_PRIORITY(src)                                                     \
   (PLIC_BASE_ADDRESS + PLIC_PRIORITY_OFFSET + 4 * (src))
@@ -28,6 +29,29 @@ typedef struct {
 
 // Handler table entry, default-initialized to no handler.
 static interrupt_handler s_handlers[CFN_MAX_INTNO];
+
+// The routines of td_hok_int(), set and cleared under DI. A handler that was
+// taken while they were set keeps the pair it read when it started.
+static volatile FP s_hook_enter;
+static volatile FP s_hook_leave;
+
+// Runs a TA_HLNG handler between the routines of td_hok_int(). The trap entry
+// calls it in place of the handler, with interrupts disabled, and the handler
+// runs with them disabled as well, as without the hook.
+static void run_hooked_handler(UINT intno) {
+  const FP enter = s_hook_enter;
+  const FP leave = s_hook_leave;
+  const FP handler = s_handlers[intno].handler;
+  if (enter != NULL) {
+    ((void (*)(UINT))enter)(intno);
+  }
+  if (handler != NULL) {
+    ((void (*)(UINT))handler)(intno);
+  }
+  if (leave != NULL) {
+    ((void (*)(UINT))leave)(intno);
+  }
+}
 
 // Active external interrupt contexts are linked in nesting order.
 tkmc_interrupt_context *volatile tkmc_active_interrupt_context;
@@ -113,6 +137,10 @@ void tkmc_prepare_external_interrupt(tkmc_interrupt_context *ctx, void *frame) {
     if (is_intno(ctx->intno)) {
       ctx->handler = s_handlers[ctx->intno].handler;
       ctx->kind = s_handlers[ctx->intno].kind & TKMC_INTERRUPT_KIND_MASK;
+      if (ctx->handler != NULL && ctx->kind == TKMC_INTERRUPT_KIND_HLNG &&
+          (s_hook_enter != NULL || s_hook_leave != NULL)) {
+        ctx->handler = (FP)run_hooked_handler;
+      }
     }
     if (ctx->handler != NULL) {
       ctx->saved_threshold = in_w(PLIC_THRESHOLD);
@@ -190,6 +218,8 @@ void EndOfInt(UINT intno) {
 
 void tkmc_init_intctl(void) {
   tkmc_active_interrupt_context = NULL;
+  s_hook_enter = NULL;
+  s_hook_leave = NULL;
   for (UINT intno = 0; intno < CFN_MAX_INTNO; ++intno) {
     s_handlers[intno] =
         (interrupt_handler){.handler = NULL, .kind = TKMC_INTERRUPT_KIND_NONE};
@@ -391,3 +421,18 @@ __attribute__((__noreturn__)) void tkmc_ret_int_from_sp(void *entry_sp) {
   tkmc_isr_depth = tkmc_isr_depth - 1;
   tkmc_restore_external_interrupt_frame(resume_frame, saved_mie_bits);
 }
+
+// Sets the routines that run before and after every TA_HLNG interrupt handler
+// that starts afterwards, or clears them with NULL. A TA_ASM handler is not
+// hooked. See docs/kernel/behavior.md#debugger-support.
+ER td_hok_int(CONST TD_HINT *hint) {
+  UINT intsts = 0;
+  DI(intsts);
+  s_hook_enter = hint != NULL ? hint->enter : NULL;
+  s_hook_leave = hint != NULL ? hint->leave : NULL;
+  EI(intsts);
+  return E_OK;
+}
+
+#define TKMC_SVC_WRAP_INTCTL
+#include "svc_trace_wrappers.h"

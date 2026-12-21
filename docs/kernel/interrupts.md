@@ -460,7 +460,10 @@ it changes, or if the high-water mark reaches 2048 bytes. On 2026-11-18 the
 largest seven-level count was 1972 bytes in `debug` and 1600 to 1744 bytes in
 the `relwithdebinfo` and `minsizerel` presets and their LTO variants. The
 [deep nesting record](../developer/notes/deep-interrupt-nesting-validation.md)
-lists every depth and preset, and the limits of these figures.
+lists every depth and preset, and the limits of these figures. These suites set
+no hook. While `td_hok_int()` has a hook set, each level also holds one more C
+frame of the kernel and the frames of the `enter()` and `leave()` routines, which
+count against the same 2048 bytes.
 
 ## Nested interrupts
 

@@ -32,6 +32,8 @@ add_library(
   ${PROJECT_SOURCE_DIR}/kernel/task_event.c
   ${PROJECT_SOURCE_DIR}/kernel/task_exception.c
   ${PROJECT_SOURCE_DIR}/kernel/system.c
+  ${PROJECT_SOURCE_DIR}/kernel/svc_hook_api.c
+  ${PROJECT_SOURCE_DIR}/kernel/svc_trace.c
   ${PROJECT_SOURCE_DIR}/kernel/timer.c
   ${PROJECT_SOURCE_DIR}/kernel/semaphore.c
   ${PROJECT_SOURCE_DIR}/kernel/event_flag.c
@@ -72,7 +74,8 @@ target_compile_options(
           # wider pointers, and typedef.h defines NULL itself; none of that
           # matters here.
           -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast
-          -Wno-macro-redefined)
+          -Wno-macro-redefined -include
+          ${PROJECT_SOURCE_DIR}/kernel/svc_trace_rename.h)
 target_link_options(kernel-host PUBLIC ${HOST_SANITIZE})
 
 add_executable(
@@ -108,6 +111,7 @@ add_executable(
   test_dbgspt_que.c
   test_dbgspt_time.c
   test_dbgspt_name.c
+  test_dbgspt_hook.c
   test_device.c
   test_deviceinfo.c
   test_devicelarge.c

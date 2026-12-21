@@ -1241,3 +1241,6 @@ INT tk_evt_dev(ID devid, INT evttyp, void *evtinf) {
   leave_driver(caller);
   return retcode;
 }
+
+#define TKMC_SVC_WRAP_DEVICEIO
+#include "svc_trace_wrappers.h"

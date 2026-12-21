@@ -18,9 +18,11 @@
 // another resumes is switched to without schedule() and reads an older value;
 // none of the tasks that read it here is resumed that way.
 
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 #include <unity.h>
 
+#include "context.h"
 #include "dispatch.h"
 #include "qemu_virt.h"
 #include "runner.h"
@@ -212,7 +214,233 @@ static void timer_preempted_task_resumes_intact(void) {
       "an instruction ran twice or not at all after a resume");
 }
 
+// td_hok_dsp(): a switch calls stop() for the task that leaves and exec() for
+// the one that starts, as a pair, whether schedule() makes it or the end of a
+// task does. The routines only log: they run with dispatch disabled and
+// interrupts off.
+enum { HOOK_LOG_SIZE = 256 };
+typedef struct {
+  BOOL is_stop;
+  ID tskid;
+  UINT tskstat;
+} hook_entry_t;
+static volatile hook_entry_t s_hook_log[HOOK_LOG_SIZE];
+static volatile UINT s_hook_count;
+static volatile BOOL s_hook_saw_interrupts_on;
+
+static void log_hook(BOOL is_stop, ID tskid, UINT tskstat) {
+  UW mstatus;
+  __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus));
+  if ((mstatus & (1u << 3)) != 0) {
+    s_hook_saw_interrupts_on = TRUE;
+  }
+  const UINT i = s_hook_count++;
+  if (i < HOOK_LOG_SIZE) {
+    s_hook_log[i].is_stop = is_stop;
+    s_hook_log[i].tskid = tskid;
+    s_hook_log[i].tskstat = tskstat;
+  }
+}
+// exec() sees the task that starts as the running one: the state it logs comes
+// from td_ref_tsk(), which a debugger calls from a hook.
+static void hook_exec(ID tskid) {
+  TD_RTSK rtsk;
+  log_hook(FALSE, tskid, td_ref_tsk(tskid, &rtsk) == E_OK ? rtsk.tskstat : 0);
+}
+static void hook_stop(ID tskid, UINT tskstat) {
+  log_hook(TRUE, tskid, tskstat);
+}
+
+static void sleeping_child(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(LONG_SLEEP_MS));
+  test_checkpoint();
+}
+
+// The child sleeps, is woken, and ends with tk_exd_tsk(): the hook sees it
+// start, stop in the waiting state, start again and stop as a task that no
+// longer exists, and every switch is a stop followed by the start of another
+// task, also when a switch that was asked for is no longer needed. After
+// td_hok_dsp(NULL) the hook is not called again.
+static void dispatch_hook_reports_each_switch(void) {
+  s_hook_count = 0;
+  s_hook_saw_interrupts_on = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, td_hok_dsp(&(TD_HDSP){.exec = (FP)hook_exec,
+                                                .stop = (FP)hook_stop}));
+  ID child = test_spawn(sleeping_child, CHILD_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(child));
+  test_join_expect(1);
+  const UINT child_end = s_hook_count;
+
+  // Waking a task that outranks this one asks for a switch, which suspending
+  // the task takes back before interrupts are enabled again: the trap that
+  // serves the request finds this task still the one to run.
+  ID second = test_spawn(sleeping_child, CHILD_PRIORITY, NULL);
+  UINT intsts;
+  DI(intsts);
+  ER woken = tk_wup_tsk(second);
+  ER suspended = tk_sus_tsk(second);
+  EI(intsts);
+  TEST_ASSERT_EQUAL(E_OK, woken);
+  TEST_ASSERT_EQUAL(E_OK, suspended);
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(2 * 10));
+  TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(second));
+  test_join_expect(2);
+
+  TEST_ASSERT_EQUAL(E_OK, td_hok_dsp(NULL));
+  const UINT count = s_hook_count;
+  TEST_ASSERT_FALSE_MESSAGE(s_hook_saw_interrupts_on,
+                            "a hook ran with interrupts enabled");
+  TEST_ASSERT_EQUAL(E_OK, tk_dly_tsk(3 * 10));
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(count, s_hook_count,
+                                 "the hook ran after it was cleared");
+
+  TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(HOOK_LOG_SIZE, count, "log full");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, count % 2, "a switch lacked its pair");
+  for (UINT i = 0; i < count; i += 2) {
+    TEST_ASSERT_TRUE_MESSAGE(s_hook_log[i].is_stop, "stop() comes first");
+    TEST_ASSERT_FALSE_MESSAGE(s_hook_log[i + 1].is_stop, "exec() comes next");
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(s_hook_log[i].tskid, s_hook_log[i + 1].tskid,
+                                  "a task was switched to itself");
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(TTS_RUN, s_hook_log[i].tskstat,
+                                  "a task stopped while running");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(TTS_RUN, s_hook_log[i + 1].tskstat,
+                                   "a task started without running");
+  }
+
+  static const struct {
+    BOOL is_stop;
+    UINT tskstat;
+  } want[] = {{FALSE, 0}, {TRUE, TTS_WAI}, {FALSE, 0}, {TRUE, TTS_NOEXS}};
+  UINT seen = 0;
+  for (UINT i = 0; i < child_end; ++i) {
+    if (s_hook_log[i].tskid != child) {
+      continue;
+    }
+    TEST_ASSERT_LESS_THAN_UINT_MESSAGE(4, seen, "too many hook calls");
+    TEST_ASSERT_EQUAL_MESSAGE(want[seen].is_stop, s_hook_log[i].is_stop,
+                              "child: stop/exec order");
+    if (want[seen].is_stop) {
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(want[seen].tskstat, s_hook_log[i].tskstat,
+                                     "child: state at stop");
+    }
+    ++seen;
+  }
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(4, seen, "child: hook calls");
+}
+
+// Other tasks can issue calls between the two callbacks of this delay.
+static volatile UINT s_delay_enters;
+static volatile UINT s_delay_leaves;
+static volatile ER s_delay_result;
+static int s_delay_cookie;
+
+static void *delay_enter(FN code, TD_CALINF *info, ...) {
+  if (code != TFN_DLY_TSK_U) {
+    return NULL;
+  }
+  __builtin_va_list args;
+  __builtin_va_start(args, info);
+  const RELTIM_U delay = __builtin_va_arg(args, RELTIM_U);
+  __builtin_va_end(args);
+  if (delay == 10001 && info != NULL && info->sp != NULL && info->pc != NULL) {
+    ++s_delay_enters;
+    return &s_delay_cookie;
+  }
+  return NULL;
+}
+
+static void delay_leave(FN code, INT result, void *cookie) {
+  if (code == TFN_DLY_TSK_U && cookie == &s_delay_cookie) {
+    ++s_delay_leaves;
+    s_delay_result = result;
+  }
+}
+
+static void svc_hook_keeps_the_cookie_across_a_task_switch(void) {
+  s_delay_enters = s_delay_leaves = 0;
+  s_delay_result = E_SYS;
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(&(TD_HSVC){.enter = (FP)delay_enter,
+                                                .leave = (FP)delay_leave}));
+  const ER result = tk_dly_tsk_u(10001);
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(NULL));
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL_UINT(1, s_delay_enters);
+  TEST_ASSERT_EQUAL_UINT(1, s_delay_leaves);
+  TEST_ASSERT_EQUAL(result, s_delay_result);
+}
+
+// A hook that replaces the pair during a call is the one that gets its leave.
+// The cookie belongs to the installation that made it: a pair installed during
+// the call never saw that call's enter and gets NULL, even when its enter is
+// the same one.
+static volatile UINT s_replacement_leaves;
+static void *volatile s_replacement_cookie;
+static TD_HSVC s_replacement;
+
+static void replacement_leave(FN code, INT result, void *cookie) {
+  (void)result;
+  if (code == TFN_DLY_TSK_U) {
+    ++s_replacement_leaves;
+    s_replacement_cookie = cookie;
+  }
+}
+
+static void *other_enter(FN code, TD_CALINF *info, ...) {
+  (void)code;
+  (void)info;
+  return NULL;
+}
+
+enum { REPLACER_PRIORITY = TEST_CASE_PRIORITY + 1 };
+
+static void replace_hook_while_the_case_delays(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(&s_replacement));
+  test_checkpoint();
+}
+
+// Runs a delay under delay_enter and delay_leave, which a task of lower
+// priority replaces with replacement_leave and replacement_enter, and checks
+// what the delay itself shows of that.
+static void delay_while_the_hook_is_replaced(FP replacement_enter) {
+  s_delay_enters = s_delay_leaves = 0;
+  s_replacement_leaves = 0;
+  s_replacement_cookie = &s_delay_cookie;
+  s_replacement =
+      (TD_HSVC){.enter = replacement_enter, .leave = (FP)replacement_leave};
+  test_spawn(replace_hook_while_the_case_delays, REPLACER_PRIORITY, NULL);
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(&(TD_HSVC){.enter = (FP)delay_enter,
+                                                .leave = (FP)delay_leave}));
+  const ER result = tk_dly_tsk_u(10001);
+  TEST_ASSERT_EQUAL(E_OK, td_hok_svc(NULL));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL_UINT(1, s_delay_enters);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_delay_leaves,
+                                 "the replaced leave was called");
+  TEST_ASSERT_EQUAL_UINT(1, s_replacement_leaves);
+}
+
+static void
+svc_hook_replaced_with_another_enter_during_a_call_gets_no_cookie(void) {
+  delay_while_the_hook_is_replaced((FP)other_enter);
+  TEST_ASSERT_NULL_MESSAGE(s_replacement_cookie,
+                           "the new leave got the old enter's cookie");
+}
+
+static void
+svc_hook_replaced_with_the_same_enter_during_a_call_gets_no_cookie(void) {
+  delay_while_the_hook_is_replaced((FP)delay_enter);
+  TEST_ASSERT_NULL_MESSAGE(s_replacement_cookie,
+                           "the pair installed again got the old cookie");
+}
+
 static const test_case_t s_cases[] = {
+    CASE(dispatch_hook_reports_each_switch),
+    CASE(svc_hook_keeps_the_cookie_across_a_task_switch),
+    CASE(svc_hook_replaced_with_another_enter_during_a_call_gets_no_cookie),
+    CASE(svc_hook_replaced_with_the_same_enter_during_a_call_gets_no_cookie),
     CASE(timer_wake_switches_inside_timer_trap),
     CASE(tk_wup_tsk_dispatch_still_switches_in_software_interrupt),
     CASE(timer_preempted_task_resumes_intact),

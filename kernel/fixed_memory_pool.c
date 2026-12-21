@@ -412,3 +412,6 @@ INT td_mpf_que(ID mpfid, ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+#define TKMC_SVC_WRAP_FIXED_MEMORY_POOL
+#include "svc_trace_wrappers.h"

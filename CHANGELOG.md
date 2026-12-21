@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [task registers](docs/kernel/behavior.md#task-registers)
 - Add the debugger calls `td_get_reg` and `td_set_reg`, declared in the new header `<tk/dbgspt.h>`. They work as
   `tk_get_reg` and `tk_set_reg` do and are also callable from an ISR, where TSK_SELF is `E_ID` and the interrupted
-  task is `E_OBJ`. `TK_SUPPORT_DBGSPT` stays false until all of the μT-Kernel/DS calls exist. See
+  task is `E_OBJ`. See
   [debugger support](docs/kernel/behavior.md#debugger-support)
 - Add the debugger calls `td_lst_tsk`, `td_lst_sem`, `td_lst_flg`, `td_lst_mbx`, `td_lst_mtx`, `td_lst_mbf`,
   `td_lst_mpf`, `td_lst_mpl`, `td_lst_cyc`, `td_lst_alm` and `td_lst_ssy`, which list the IDs of the objects that
@@ -63,6 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the debugger calls `td_ref_dsname` and `td_set_dsname`, which return `E_NOSPT` for every object because the
   kernel has no DS object names (`TK_SUPPORT_DSNAME` is false). See
   [DS object names](docs/kernel/behavior.md#td_ref_dsname-and-td_set_dsname)
+- Add the debugger calls `td_hok_dsp` and `td_hok_int`, which set the routines that run when a task stops and
+  another starts and before and after each `TA_HLNG` interrupt handler, and `td_hok_svc`, which sets the routines
+  that run before and after each public `tk_` call except `tk_ret_int`. The kernel has no extended SVC entry. With
+  these, all 48 μT-Kernel/DS calls exist and `TK_SUPPORT_DBGSPT` is true. A `leave` gets the pointer of `enter` only
+  if no `td_hok_svc` call ran during the system call; otherwise it gets NULL, even when the pair is the same. The
+  wrapper reads each pointer together with the generation under DI, so an interrupt cannot split them, and reads
+  whether any routine is installed from one word. See
+  [trace hooks](docs/kernel/behavior.md#td_hok_svc-td_hok_dsp-and-td_hok_int)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
   See [object names](docs/kernel/behavior.md#object-names)

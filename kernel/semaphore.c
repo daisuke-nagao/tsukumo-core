@@ -506,3 +506,6 @@ INT td_sem_que(ID semid, ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+#define TKMC_SVC_WRAP_SEMAPHORE
+#include "svc_trace_wrappers.h"

@@ -580,3 +580,6 @@ INT td_mpl_que(ID mplid, ID list[], INT nent) {
   EI(intsts);
   return count;
 }
+
+#define TKMC_SVC_WRAP_VARIABLE_MEMORY_POOL
+#include "svc_trace_wrappers.h"
