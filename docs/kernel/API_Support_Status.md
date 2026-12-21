@@ -8,7 +8,7 @@ not.
 
 For the rules on task ID 0, see [TSK_SELF](#tsk_self). The
 [specification conformance review](spec-conformance-review.md) checks all
-209 provided APIs against the official
+215 provided APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
 evidence.
@@ -39,9 +39,9 @@ when reserved-attribute checking is enabled.
 | Part | Provided | Listed |
 | --- | --- | --- |
 | μT-Kernel/OS | 111 | 113 |
-| μT-Kernel/DS | 37 | 48 |
+| μT-Kernel/DS | 43 | 48 |
 | μT-Kernel/SM | 61 | 75 |
-| Total | 209 | 236 |
+| Total | 215 | 236 |
 
 ## μT-Kernel/OS API
 
@@ -167,13 +167,13 @@ specification supports each call only when the profile item is true (see the
 [conformance review](spec-conformance-review.md#debugger-support)).
 
 * [x] `td_flg_que` - Reference event flag wait queue
-* [ ] `td_get_otm` - Reference system operating time
-* [ ] `td_get_otm_u` - Reference system operating time (microsecond unit)
+* [x] `td_get_otm` - Reference system operating time
+* [x] `td_get_otm_u` - Reference system operating time (microsecond unit)
 * [x] `td_get_reg` - Reference task register
-* [ ] `td_get_tim` - Reference system time (TRON expression)
-* [ ] `td_get_tim_u` - Reference system time (TRON expression, microsecond unit)
-* [ ] `td_get_utc` - Reference system time
-* [ ] `td_get_utc_u` - Reference system time (microsecond unit)
+* [x] `td_get_tim` - Reference system time (TRON expression)
+* [x] `td_get_tim_u` - Reference system time (TRON expression, microsecond unit)
+* [x] `td_get_utc` - Reference system time
+* [x] `td_get_utc_u` - Reference system time (microsecond unit)
 * [ ] `td_hok_dsp` - Define task dispatch hook routine
 * [ ] `td_hok_int` - Define interrupt handler hook routine
 * [ ] `td_hok_svc` - Define system call/extended SVC hook routine

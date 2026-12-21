@@ -1926,6 +1926,45 @@ delete, and a call from a task, from an ISR and with interrupts disabled. For
 `td_rdy_que()` it checks the states that are listed and not, the rotation of the
 queue, a priority out of range, a short list and the contexts.
 
+### td_get_utc and the five calls like it
+
+`td_get_utc()`, `td_get_tim()` and `td_get_otm()` give the time of `tk_get_utc()`,
+`tk_get_tim()` and `tk_get_otm()` in milliseconds, and the `_u` calls give the
+time of `tk_get_utc_u()`, `tk_get_tim_u()` and `tk_get_otm_u()` in microseconds.
+Each also gives `*ofs`, the nanoseconds from the time returned to the time of
+the call. For the `_u` calls this is the time since the last tick edge, as in the
+`tk_get_*_u` calls (see "Clock calls" under
+[Microsecond calls](#microsecond-calls)). The ms calls add the part of a
+millisecond below `tim` that `tk_set_utc_u()` or `tk_set_tim_u()` set (0 to 999
+µs), so that `tim` plus `ofs` is the time of the `_u` call.
+
+- Unlike the `tk_get_` calls, they work from the task-independent portion and
+  before the first task: they never return `E_CTX`. They also work with
+  interrupts disabled, and restore the interrupt state they found.
+- A NULL `tim` or `tim_u` is `E_PAR` and nothing is written. A NULL `ofs` is not
+  an error: the time is written and the offset is left out. The specification
+  lists only `E_OK`, and the reference implementation writes through the pointers
+  without a check.
+- A tick whose timer interrupt has not run is counted, as in the `tk_get_` calls,
+  so the time since the tick edge is below one tick (10,000,000 ns) and the time
+  and the offset belong to one moment. A read does not use up that tick: the timer interrupt counts it
+  once.
+- Setting the time with `tk_set_utc()` moves the UTC and the TRON time, not the
+  operating time.
+- A clock stops at 2^63 − 1 ms (the ms calls) or 2^63 − 1 µs (the `_u` calls),
+  measured on the UTC scale. In the last 10 ms before that and after it, the
+  tick phase is not in `*ofs`: it holds only the part of a millisecond that a
+  set in µs gave (0 for the `_u` calls), so that `tim` plus `*ofs` never goes
+  back when the clock reaches its end. `tk_get_utc()` and `td_get_utc()` give
+  the same time; only `*ofs` differs.
+
+Tests: `test/host/test_dbgspt_time.c` reads the six clocks at boot, between
+edges and after an edge whose interrupt has not run, after a set of the time,
+from a task, from an ISR, with interrupts disabled and before the first task,
+with a NULL `tim` and a NULL `ofs`, and checks that a read leaves a pending tick
+to the timer interrupt and that the time plus `*ofs` does not go back at the end
+of a clock.
+
 ## Device registration
 
 `tk_def_dev()` registers, updates or deletes a device driver by the physical

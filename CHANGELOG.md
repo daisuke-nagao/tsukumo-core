@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `td_rmbf_que`, `td_mpf_que` and `td_mpl_que`, which list the tasks that wait for an object, from the head of its wait
   queue, and the tasks of one priority that can run. A NULL list with room for entries is `E_PAR`. See
   [debugger support](docs/kernel/behavior.md#debugger-support)
+- Add the debugger calls `td_get_utc`, `td_get_utc_u`, `td_get_tim`, `td_get_tim_u`, `td_get_otm` and `td_get_otm_u`,
+  which read the clocks of the `tk_get_` calls with the nanoseconds since the last tick edge, from an ISR and before
+  the first task too. See [debugger support](docs/kernel/behavior.md#debugger-support)
 - Add the macro `SetOBJNAME`, which stores an object name of up to four characters in the `exinf` variable. A name of
   fewer than four characters ends with NUL and is not read past its end. It does not depend on `TK_SUPPORT_DSNAME`.
   See [object names](docs/kernel/behavior.md#object-names)
@@ -460,6 +463,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outside it (it returned `len` for an area that ran into unmapped space). The board header gains
   `TKM_BOARD_RAM_BASE_ADDRESS` and `TKM_BOARD_RAM_SIZE`; a board with its own `tsukumo_board.h` must define them (see
   [the board](docs/developer/library-structure.md#tsukumo_boardh))
+- Keep the time that `td_get_utc` and `td_get_tim` return, plus `ofs`, from going back at the end of the ms clock: in
+  the last 10 ms before 2^63 − 1 ms and after it, `ofs` no longer holds the tick phase, as for the `_u` calls
 - Keep the time that `tk_get_utc_u`, `tk_get_tim_u` and `tk_get_otm_u` return from going back near the end of the clock:
   the microsecond time stops at 2^63 − 1 µs, so `ofs` is now 0 in the last 10 ms before that stop and after it (it was
   the live time since the tick edge, which made the time plus `ofs` fall back at the next tick)

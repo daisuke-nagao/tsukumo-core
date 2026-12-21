@@ -5,6 +5,7 @@
  */
 
 // clang-format off
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 // clang-format on
 #include "timer.h"
@@ -467,32 +468,64 @@ static UD clock_ms(UD elapsed, UD base, UD epoch_ms) {
 }
 
 /*
+ * Whether the clock in ms, base plus elapsed ticks of 10 ms, is in the last
+ * tick before UTC_MAX or past it, where the time stops. Then the offset of a
+ * td_get call does not hold the phase of the tick: the time plus the offset
+ * would pass UTC_MAX, and go back when the clock reaches it.
+ */
+static BOOL ms_clock_in_last_tick(UD elapsed, UD base) {
+  return base > UTC_MAX - 10 || elapsed > UTC_MAX / 10 ||
+         elapsed * 10 > UTC_MAX - 10 - base;
+}
+
+static UD ticks_and_phase(UW *counts);
+
+// The ns that a count of the machine timer lasts, for the offset of the td_get
+// calls.
+static UW counts_to_ns(UW counts) {
+  return (UW)tkmc_divide((UD)counts * 1000000000u, TKM_BOARD_MTIME_FREQUENCY,
+                         NULL);
+}
+
+/*
  * Read the UTC clock if utc is TRUE, or the operating time otherwise, less
  * epoch_ms, for tk_get_utc(), tk_get_tim() and tk_get_otm(), which share their
- * parameters and returns.
+ * parameters and returns, and for td_get_utc(), td_get_tim() and td_get_otm(),
+ * which also give the ns since the last tick edge in *ofs (if not NULL) and
+ * work from an ISR and before the first task (isr_ok).
  */
-static ER read_ms_clock(SYSTIM *pk_tim, BOOL utc, UD epoch_ms) {
+static ER read_ms_clock(SYSTIM *pk_tim, UW *ofs, BOOL utc, UD epoch_ms,
+                        BOOL isr_ok) {
   if (pk_tim == NULL) {
     return E_PAR;
   }
 
   UINT intsts;
   DI(intsts);
-  if (current == NULL || tkmc_in_isr()) {
+  if (!isr_ok && (current == NULL || tkmc_in_isr())) {
     EI(intsts);
     return E_CTX;
   }
-  UD elapsed = ticks_now();
+  UW counts = 0;
+  UD elapsed = ofs != NULL ? ticks_and_phase(&counts) : ticks_now();
   UD base = 0;
+  UW base_us = 0;
   if (utc) {
     elapsed -= s_utc_base_tick;
     base = s_utc_base;
+    base_us = s_utc_base_us;
   }
   EI(intsts);
 
   const UD value = clock_ms(elapsed, base, epoch_ms);
   pk_tim->hi = (W)(value >> 32);
   pk_tim->lo = (UW)value;
+  // The part of a ms that tk_set_utc_u() sets is not in the ms time, so it is
+  // in the offset: the time is tim plus ofs.
+  if (ofs != NULL) {
+    *ofs = (ms_clock_in_last_tick(elapsed, base) ? 0 : counts_to_ns(counts)) +
+           base_us * 1000;
+  }
   return E_OK;
 }
 
@@ -515,7 +548,9 @@ static ER read_ms_clock(SYSTIM *pk_tim, BOOL utc, UD epoch_ms) {
  * - E_CTX if no current task exists or execution is in an ISR. Nothing is
  *   changed and *pk_tim is not written.
  */
-ER tk_get_utc(SYSTIM *pk_tim) { return read_ms_clock(pk_tim, TRUE, 0); }
+ER tk_get_utc(SYSTIM *pk_tim) {
+  return read_ms_clock(pk_tim, NULL, TRUE, 0, FALSE);
+}
 
 /*
  * The UTC clock (see tk_get_utc()) in ms since 1985-01-01 00:00:00, the origin
@@ -535,7 +570,7 @@ ER tk_get_utc(SYSTIM *pk_tim) { return read_ms_clock(pk_tim, TRUE, 0); }
  *   changed and *pk_tim is not written.
  */
 ER tk_get_tim(SYSTIM *pk_tim) {
-  return read_ms_clock(pk_tim, TRUE, TRON_EPOCH_MS);
+  return read_ms_clock(pk_tim, NULL, TRUE, TRON_EPOCH_MS, FALSE);
 }
 
 /*
@@ -554,7 +589,9 @@ ER tk_get_tim(SYSTIM *pk_tim) {
  * - E_CTX if no current task exists or execution is in an ISR. Nothing is
  *   changed and *pk_tim is not written.
  */
-ER tk_get_otm(SYSTIM *pk_tim) { return read_ms_clock(pk_tim, FALSE, 0); }
+ER tk_get_otm(SYSTIM *pk_tim) {
+  return read_ms_clock(pk_tim, NULL, FALSE, 0, FALSE);
+}
 
 /*
  * Set the UTC clock to pk_tim plus epoch_ms, for tk_set_utc() and tk_set_tim(),
@@ -645,18 +682,20 @@ static UD ticks_and_phase(UW *counts) {
 
 /*
  * Read the UTC clock if utc is TRUE, or the operating time otherwise, less
- * epoch_ms, in us, for tk_get_utc_u(), tk_get_tim_u() and tk_get_otm_u(). The
- * UTC clock and the operating time stop at INT64_MAX us, where the ms clock
- * goes on, and the TRON time stops with the UTC clock.
+ * epoch_ms, in us, for tk_get_utc_u(), tk_get_tim_u() and tk_get_otm_u(), and
+ * for the td_get calls, which set isr_ok. The UTC clock and the operating time
+ * stop at INT64_MAX us, where the ms clock goes on, and the TRON time stops
+ * with the UTC clock.
  */
-static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms) {
+static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms,
+                        BOOL isr_ok) {
   if (tim_u == NULL) {
     return E_PAR;
   }
 
   UINT intsts;
   DI(intsts);
-  if (current == NULL || tkmc_in_isr()) {
+  if (!isr_ok && (current == NULL || tkmc_in_isr())) {
     EI(intsts);
     return E_CTX;
   }
@@ -688,9 +727,7 @@ static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms) {
   }
   *tim_u = us - (SYSTIM_U)(epoch_ms * 1000);
   if (ofs != NULL) {
-    *ofs = last_tick ? 0
-                     : (UW)tkmc_divide((UD)counts * 1000000000u,
-                                       TKM_BOARD_MTIME_FREQUENCY, NULL);
+    *ofs = last_tick ? 0 : counts_to_ns(counts);
   }
   return E_OK;
 }
@@ -736,7 +773,7 @@ static ER set_utc_clock_us(SYSTIM_U tim_u, UD epoch_us) {
  *         writes nothing.
  */
 ER tk_get_utc_u(SYSTIM_U *tim_u, UW *ofs) {
-  return read_us_clock(tim_u, ofs, TRUE, 0);
+  return read_us_clock(tim_u, ofs, TRUE, 0, FALSE);
 }
 
 /**
@@ -744,12 +781,35 @@ ER tk_get_utc_u(SYSTIM_U *tim_u, UW *ofs) {
  * is negative before then; see tk_get_tim().
  */
 ER tk_get_tim_u(SYSTIM_U *tim_u, UW *ofs) {
-  return read_us_clock(tim_u, ofs, TRUE, TRON_EPOCH_MS);
+  return read_us_clock(tim_u, ofs, TRUE, TRON_EPOCH_MS, FALSE);
 }
 
 /** @brief tk_get_utc_u() for the operating time; see tk_get_otm(). */
 ER tk_get_otm_u(SYSTIM_U *tim_u, UW *ofs) {
-  return read_us_clock(tim_u, ofs, FALSE, 0);
+  return read_us_clock(tim_u, ofs, FALSE, 0, FALSE);
+}
+
+// The td_get calls read the clocks of the tk_get calls, and give the ns since
+// the last tick edge in *ofs, which the ms calls do not. They work in every
+// context, as a debugger calls them: from an ISR, with interrupts disabled and
+// before the first task. See docs/kernel/behavior.md#debugger-support.
+ER td_get_utc(SYSTIM *tim, UW *ofs) {
+  return read_ms_clock(tim, ofs, TRUE, 0, TRUE);
+}
+ER td_get_tim(SYSTIM *tim, UW *ofs) {
+  return read_ms_clock(tim, ofs, TRUE, TRON_EPOCH_MS, TRUE);
+}
+ER td_get_otm(SYSTIM *tim, UW *ofs) {
+  return read_ms_clock(tim, ofs, FALSE, 0, TRUE);
+}
+ER td_get_utc_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, TRUE, 0, TRUE);
+}
+ER td_get_tim_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, TRUE, TRON_EPOCH_MS, TRUE);
+}
+ER td_get_otm_u(SYSTIM_U *tim_u, UW *ofs) {
+  return read_us_clock(tim_u, ofs, FALSE, 0, TRUE);
 }
 
 /**
