@@ -598,7 +598,9 @@ portion, and counts a system call in progress as a transient state outside it,
 so a handler would wait until the call has returned. The kernel does not wait:
 it starts the handler whenever it dispatches the task, also inside a system
 call, as in the tail of a wait call above or after an interrupt that preempted
-the task in a call. The frames of the handler go below those of the call.
+the task in a call. Only a quasi-task part, such as `tk_def_dev`, an event
+function or a driver function, holds the handler back until it ends. The frames
+of the handler go below those of the call.
 
 A handler has not ended until `tk_end_tex` ends it. Returning from the handler,
 or leaving it with `longjmp`, takes the task back without ending it. While a
@@ -1730,12 +1732,46 @@ those calls only.
   because the table has changed already. The call comes after the critical
   section of `tk_def_dev()`, in the interrupt state of the caller, so a task
   with interrupts disabled gets the event with them disabled.
-  No lock spans the change and its event, because one would deadlock a
-  subsystem whose event function calls `tk_def_dev()`. A task that preempts the
-  caller between the two can change the table and send its own event first, so
-  subsystems can see the events in another order than the changes, and a
-  deleted entry can already hold another device with the same ID. An event
-  function that needs the state reads the table, not the order of the events.
+  The events reach the subsystems in the order of the changes of the table: a
+  task holds a lock from the change to the end of the event, and another task
+  that calls `tk_def_dev()` waits until the lock is free. The lock is recursive,
+  so an event function can call `tk_def_dev()`; the nested change and its event
+  then happen inside the event function, before it returns. The nested event
+  reaches every subsystem before the outer event reaches the subsystems after
+  the calling one, so a later subsystem sees the inner device first. A task that
+  can wait is in the quasi-task part for the whole call, also while it waits for
+  the lock, so a task exception raised for it starts after the call has released
+  the lock, and a handler that ends the task or leaves with `longjmp` cannot keep
+  the lock or a count of waiters. A `tk_rel_wai()`
+  on the waiting task does not end its wait. A caller with interrupts disabled
+  cannot wait and does not take the lock: its event can come before the event
+  of a task that is between its change and its event. The first task that has to
+  wait takes a semaphore of the system for the lock and keeps it, so one of the
+  `CFN_MAX_SEMID` semaphores is gone from then on and an application must not
+  delete it; if none is left the call is `E_LIMIT` and changes nothing. The
+  release wakes every waiter, and each looks at the lock again, so a waiter that
+  is refused or ended does not leave the next one asleep. A waiter counts until
+  it runs, so a release in between signals for it again; the spare wake-ups cost
+  a later waiter one more look at the lock each. A `tk_dis_wai()` does
+  not end the wait. A task that waits for the lock cannot serve a task that
+  waits for it: an event function that waits for a task which calls
+  `tk_def_dev()` in the meantime deadlocks. A task that ends
+  (`tk_ter_tsk()`, `tk_ext_tsk()` or `tk_exd_tsk()`) between its change and its
+  event, for example in an event function, never releases the lock, so the
+  kernel releases it for the task with every level of its depth and wakes the
+  waiters. The event function is not unwound, and the subsystems after it do not
+  get the event of that change. A task that ends while it counts as a waiter
+  (`tk_ter_tsk()` from another task, in the wait or just before or after it) is
+  taken out of the count. The task cannot end itself then: it runs no code of
+  its own until the call returns, and its task exception handler is held back
+  until then. A count that stayed too high would
+  make every later release signal the semaphore too often until a signal that
+  would overflow it (`E_QOVR`) changes nothing, and the real waiters would sleep
+  for good. A task that ends after a release woke it leaves no token, because the
+  release hands its tokens to the tasks that wait in the semaphore. A task that
+  counted itself and ends before it begins to wait leaves one token for each
+  release that came in between; each is a spare wake-up that costs a later
+  waiter one more look at the lock, and no more.
 - The kernel has no event message buffer of its own, so `evtmbfid` of the
   packet is 0, both from `tk_def_dev()` (written only when the call registers
   or updates) and from `tk_ref_idv()`. `tk_ref_idv()` returns `E_PAR` for a
@@ -1753,8 +1789,21 @@ a full table, the events and what they carry, the packet, and a long random run
 against a model of the table; `test/host/test_deviceio.c` checks the `E_BUSY`
 of a delete while the device is open. The `device` QEMU suite checks tasks that register
 different devices and the same one, the event reaching a real subsystem, the
+order of the events when a second task changes the table while the first one
+is still telling the subsystems (also after a `tk_rel_wai()` on the second), the
 packets of both calls and a refusal in a handler of the task-independent
-portion.
+portion. It also checks that a waiter that is refused does not leave the next
+waiter asleep, that `tk_dis_wai()` does not end the wait, and that a task
+exception which an event function raises for its own task starts the handler
+when the call ends, so that a handler which ends the task does not keep the
+lock. `test_device.c` also checks that the lock is held, with the task in the
+quasi-task part, while the subsystems are told, that an event function can
+register a device, that a caller with interrupts disabled does not take it, that
+a refused call (an unknown name, a bad parameter, a full table) leaves it free,
+and the `E_LIMIT` of a task that must wait and finds no semaphore, that a
+task that waits for the lock is in the quasi-task part, and that a task which
+ends in an event function leaves the lock free (both in `test_device.c` and in
+the `device` suite, where the waiting task goes on).
 
 ## Device I/O
 

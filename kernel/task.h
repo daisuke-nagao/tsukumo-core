@@ -130,6 +130,9 @@ typedef struct TCB {
   UINT qtskcnt;  // Quasi-task calls that have not returned
                  // (they nest). The task runs in a quasi-task part while it is
                  // not 0. A task that becomes dormant loses it.
+  BOOL devlock_waiting; // The task counts in tkmc_devlock.waiters. Set and
+                        // cleared with that count, and cleared when the task
+                        // ends.
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
 } TCB;
@@ -168,6 +171,7 @@ static inline ID tkmc_first_waiter_id(const tkmc_list_head *queue) {
 
 extern void tkmc_init_tcb(void);
 extern void tkmc_detach_device_calls(ID tskid);
+extern void tkmc_release_device_lock(ID tskid);
 extern void tkmc_abort_device_requests(TCB *tcb, UINT restore_interrupts);
 
 // Checks the task ID of a system call that accepts TSK_SELF: from a task, 0

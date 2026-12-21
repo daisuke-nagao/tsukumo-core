@@ -504,6 +504,283 @@ test_the_event_function_runs_after_the_table_changed_and_outside_the_critical_se
                            "the event function ran with interrupts disabled");
 }
 
+// ---- The lock that keeps the events in order
+// ---------------------------------------------
+
+typedef struct {
+  INT count;
+  ID owner[4];
+  UINT depth[4];
+  UINT qtskcnt[4];
+} lock_log_t;
+
+static lock_log_t s_lock_log;
+static const UB *s_nested_name; // Registered by the event function, once
+static ID s_nested_result;
+
+static ER locking_event_function(INT evttyp, INT info) {
+  (void)evttyp;
+  (void)info;
+  const INT i = s_lock_log.count++;
+  s_lock_log.owner[i] = tkmc_devlock.owner;
+  s_lock_log.depth[i] = tkmc_devlock.depth;
+  s_lock_log.qtskcnt[i] = tkmc_tcbs[0].qtskcnt;
+  if (s_nested_name != NULL) {
+    const UB *const name = s_nested_name;
+    s_nested_name = NULL;
+    const T_DDEV nested = driver(0);
+    s_nested_result = tk_def_dev(name, &nested, NULL);
+  }
+  return E_OK;
+}
+
+static void listen_for_the_lock(void) {
+  memset(&s_lock_log, 0, sizeof s_lock_log);
+  s_nested_name = NULL;
+  s_nested_result = E_SYS;
+  const T_DSSY dssy = {.ssyatr = 0,
+                       .ssypri = 1,
+                       .svchdr = NULL,
+                       .breakfn = NULL,
+                       .eventfn = (FP)locking_event_function};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(12, &dssy));
+}
+
+static void assert_lock_is_free(const char *what) {
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, tkmc_devlock.owner, what);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, tkmc_devlock.depth, what);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, tkmc_devlock.waiters, what);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, tkmc_tcbs[0].qtskcnt, what);
+}
+
+// The task holds the lock, as a quasi-task part, from the change of the table
+// to the end of the event, so that another task that changes the table waits
+// for the event, and so that a task exception cannot end the task in between.
+static void test_the_task_holds_the_lock_while_the_subsystems_are_told(void) {
+  start();
+  listen_for_the_lock();
+  const T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"rsa", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(1, s_lock_log.count);
+  TEST_ASSERT_EQUAL_INT(tkmc_tcbs[0].tskid, s_lock_log.owner[0]);
+  TEST_ASSERT_EQUAL_UINT(1, s_lock_log.depth[0]);
+  // The lock and tk_evt_ssy() each keep the task in the quasi-task part.
+  TEST_ASSERT_EQUAL_UINT(2, s_lock_log.qtskcnt[0]);
+  assert_lock_is_free("after a registration");
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"rsa", NULL, NULL));
+  assert_lock_is_free("after a delete");
+}
+
+// A task that cannot wait, because it has interrupts disabled, does not take
+// the lock either.
+static void test_a_task_with_interrupts_disabled_does_not_take_the_lock(void) {
+  start();
+  listen_for_the_lock();
+  const T_DDEV ddev = driver(0);
+  const host_context_t entered = host_enter(FALSE, TRUE);
+  const ID devid = tk_def_dev((const UB *)"rsa", &ddev, NULL);
+  host_leave(entered);
+  TEST_ASSERT_GREATER_THAN(0, devid);
+  TEST_ASSERT_EQUAL_INT(1, s_lock_log.count);
+  TEST_ASSERT_EQUAL_INT(0, s_lock_log.owner[0]);
+  TEST_ASSERT_EQUAL_UINT(0, s_lock_log.depth[0]);
+  TEST_ASSERT_EQUAL_UINT(1, s_lock_log.qtskcnt[0]); // tk_evt_ssy() only
+  assert_lock_is_free("after the call");
+}
+
+// An event function that registers another device runs under the lock of its
+// own task: the task takes the lock again and does not wait for itself.
+static void test_an_event_function_can_register_a_device(void) {
+  start();
+  listen_for_the_lock();
+  s_nested_name = (const UB *)"rsb";
+  const T_DDEV ddev = driver(0);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"rsa", &ddev, NULL));
+  TEST_ASSERT_GREATER_THAN(0, s_nested_result);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(2, s_lock_log.count,
+                                "the nested registration sent no event");
+  TEST_ASSERT_EQUAL_UINT(1, s_lock_log.depth[0]);
+  TEST_ASSERT_EQUAL_UINT(2, s_lock_log.depth[1]);
+  TEST_ASSERT_EQUAL_UINT(4, s_lock_log.qtskcnt[1]);
+  TEST_ASSERT_EQUAL_INT(tkmc_tcbs[0].tskid, s_lock_log.owner[1]);
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"rsb", NULL, NULL));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((const UB *)"rsa", NULL, NULL));
+  assert_lock_is_free("after the nested registration");
+}
+
+// A call that is refused, after the lock could have been taken, leaves it free.
+static void test_a_refused_call_does_not_keep_the_lock(void) {
+  start();
+  const T_DDEV ddev = driver(0);
+  TEST_ASSERT_EQUAL_INT(E_NOEXS, tk_def_dev((const UB *)"rsa", NULL, NULL));
+  assert_lock_is_free("after E_NOEXS");
+  TEST_ASSERT_EQUAL_INT(E_PAR, tk_def_dev((const UB *)"1", &ddev, NULL));
+  assert_lock_is_free("after E_PAR");
+  for (UINT i = 0; i < CFN_MAX_REGDEV; ++i) {
+    UB name[3] = {(UB)('a' + i), (UB)'a', 0};
+    TEST_ASSERT_GREATER_THAN(0, tk_def_dev(name, &ddev, NULL));
+  }
+  TEST_ASSERT_EQUAL_INT(E_LIMIT, tk_def_dev((const UB *)"zz", &ddev, NULL));
+  assert_lock_is_free("after E_LIMIT");
+}
+
+// The first task that has to wait for the lock makes the semaphore it waits on.
+// If the system has none left it is refused before anything changes.
+static void test_a_task_that_must_wait_and_finds_no_semaphore_is_e_limit(void) {
+  start();
+  const T_DDEV ddev = driver(0);
+  tkmc_devlock.owner = tkmc_tcbs[0].tskid + 1; // Another task holds the lock
+  tkmc_devlock.depth = 1;
+  (void)host_count_creatable_semaphores(); // Leaves the table full
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  TEST_ASSERT_EQUAL_INT(E_LIMIT, tk_def_dev((const UB *)"rsa", &ddev, NULL));
+  host_assert_unchanged(&before, "a call that found no semaphore for the wait");
+  TEST_ASSERT_EQUAL_INT(0, tkmc_devlock.waiters);
+  TEST_ASSERT_EQUAL_INT(0, tkmc_devlock.semid);
+  TEST_ASSERT_EQUAL_INT(0, tkmc_devcbs[0].devnm[0]);
+}
+
+// A task that ends in an event function never reaches the release at the end of
+// tk_def_dev(). The kernel releases the lock for it: the tasks that wait for it
+// go on, and a call after that does not wait. A task that starts again with the
+// same ID does not inherit the depth.
+static ID s_block_sem;
+static BOOL s_block_in_event;
+
+static ER blocking_event_function(INT evttyp, INT info) {
+  (void)evttyp;
+  (void)info;
+  if (s_block_in_event) {
+    tk_wai_sem(s_block_sem, 1, TMO_FEVR);
+  }
+  return E_OK;
+}
+
+static void test_a_task_that_ends_in_an_event_function_releases_the_lock(void) {
+  start();
+  const ID user = current->tskid;
+  s_block_sem = tk_cre_sem(
+      &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_block_sem);
+  const T_DSSY dssy = {.ssyatr = 0,
+                       .ssypri = 1,
+                       .svchdr = NULL,
+                       .breakfn = NULL,
+                       .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(12, &dssy));
+  const ID owner = host_make_task(HOST_LOW_PRIORITY);
+  const ID waiter = host_make_task(HOST_LOW_PRIORITY);
+  const T_DDEV ddev = driver(0);
+
+  s_block_in_event = TRUE;
+  host_set_current(owner);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsa", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(owner, tkmc_devlock.owner);
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsb", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(1, tkmc_devlock.waiters);
+  TEST_ASSERT_EQUAL_INT(TTS_WAI, host_tcb(waiter)->tskstat);
+
+  host_set_current(user);
+  s_block_in_event = FALSE;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(owner));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, tkmc_devlock.owner,
+                                "the lock stayed with the ended task");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, tkmc_devlock.depth,
+                                 "the depth stayed with the ended task");
+  TEST_ASSERT_EQUAL_INT_MESSAGE(TTS_RDY, host_tcb(waiter)->tskstat,
+                                "the waiter was not woken");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(waiter));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(
+      0, tkmc_devlock.waiters,
+      "a waiter that ended after it was woken still counts");
+
+  BOOL waited = FALSE;
+  ID devid = 0;
+  HOST_TRY_WAIT(waited, devid = tk_def_dev((const UB *)"rsc", &ddev, NULL));
+  TEST_ASSERT_FALSE_MESSAGE(waited, "a later call waited for the ended task");
+  TEST_ASSERT_GREATER_THAN(0, devid);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
+}
+
+// A task that ends while it waits for the lock no longer counts as a waiter.
+// The count is what the release signals the semaphore with, so a count that
+// stays too high adds tokens at every later release, until the semaphore is
+// full and a signal that would overflow it changes nothing: the real waiters
+// sleep for good.
+static void test_a_waiter_that_ends_is_not_counted_and_adds_no_token(void) {
+  start();
+  const ID user = current->tskid;
+  s_block_sem = tk_cre_sem(
+      &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_block_sem);
+  const T_DSSY dssy = {.ssyatr = 0,
+                       .ssypri = 1,
+                       .svchdr = NULL,
+                       .breakfn = NULL,
+                       .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(12, &dssy));
+  const ID owner = host_make_task(HOST_LOW_PRIORITY);
+  const ID waiter = host_make_task(HOST_LOW_PRIORITY);
+  const T_DDEV ddev = driver(0);
+
+  s_block_in_event = TRUE;
+  host_set_current(owner);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsa", &ddev, NULL));
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsb", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(1, tkmc_devlock.waiters);
+
+  host_set_current(user);
+  s_block_in_event = FALSE;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(waiter));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, tkmc_devlock.waiters,
+                                "the ended task still counts as a waiter");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(owner));
+  T_RSEM rsem;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ref_sem(tkmc_devlock.semid, &rsem));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, rsem.semcnt,
+                                "the release signaled for a waiter that ended");
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
+}
+
+// A task that waits for the lock is in a quasi-task part, so that a task
+// exception handler, which may end the task or leave the call with longjmp,
+// cannot start between the count and the end of the wait.
+static void test_a_task_that_waits_for_the_lock_is_in_a_quasi_task_part(void) {
+  start();
+  const ID user = current->tskid;
+  s_block_sem = tk_cre_sem(
+      &(T_CSEM){.exinf = 0, .sematr = TA_TFIFO, .isemcnt = 0, .maxsem = 1});
+  TEST_ASSERT_GREATER_THAN(0, s_block_sem);
+  const T_DSSY dssy = {.ssyatr = 0,
+                       .ssypri = 1,
+                       .svchdr = NULL,
+                       .breakfn = NULL,
+                       .eventfn = (FP)blocking_event_function};
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_def_ssy(12, &dssy));
+  const ID owner = host_make_task(HOST_LOW_PRIORITY);
+  const ID waiter = host_make_task(HOST_LOW_PRIORITY);
+  const T_DDEV ddev = driver(0);
+
+  s_block_in_event = TRUE;
+  host_set_current(owner);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsa", &ddev, NULL));
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_def_dev((const UB *)"rsb", &ddev, NULL));
+  TEST_ASSERT_EQUAL_INT(1, tkmc_devlock.waiters);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, tkmc_tcbs[waiter - 1].qtskcnt,
+                                 "a handler could start inside the wait");
+
+  host_set_current(user);
+  s_block_in_event = FALSE;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(waiter));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_ter_tsk(owner));
+  TEST_ASSERT_EQUAL_INT(0, tkmc_devlock.waiters);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_sem(s_block_sem));
+}
+
 static void test_no_event_is_sent_for_a_refused_call(void) {
   start();
   listen();
@@ -615,6 +892,14 @@ void run_device_tests(void) {
   RUN_TEST(test_a_registration_an_update_and_a_delete_tell_the_subsystems);
   RUN_TEST(
       test_the_event_function_runs_after_the_table_changed_and_outside_the_critical_section);
+  RUN_TEST(test_the_task_holds_the_lock_while_the_subsystems_are_told);
+  RUN_TEST(test_a_task_with_interrupts_disabled_does_not_take_the_lock);
+  RUN_TEST(test_an_event_function_can_register_a_device);
+  RUN_TEST(test_a_refused_call_does_not_keep_the_lock);
+  RUN_TEST(test_a_task_that_must_wait_and_finds_no_semaphore_is_e_limit);
+  RUN_TEST(test_a_task_that_ends_in_an_event_function_releases_the_lock);
+  RUN_TEST(test_a_waiter_that_ends_is_not_counted_and_adds_no_token);
+  RUN_TEST(test_a_task_that_waits_for_the_lock_is_in_a_quasi_task_part);
   RUN_TEST(test_no_event_is_sent_for_a_refused_call);
   RUN_TEST(test_an_event_function_that_fails_does_not_undo_the_registration);
   RUN_TEST(test_a_long_random_run_agrees_with_a_model_of_the_table);

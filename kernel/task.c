@@ -80,6 +80,8 @@ __attribute__((weak)) void tkmc_mtx_unlock_all(TCB *tcb) { (void)tcb; }
 
 __attribute__((weak)) void tkmc_detach_device_calls(ID tskid) { (void)tskid; }
 
+__attribute__((weak)) void tkmc_release_device_lock(ID tskid) { (void)tskid; }
+
 __attribute__((weak)) void tkmc_abort_device_requests(TCB *tcb,
                                                       UINT restore_interrupts) {
   (void)tcb;
@@ -115,6 +117,7 @@ static void reset_tcb(TCB *tcb) {
   tcb->pendtex = 0;
   tcb->texrun = -1;
   tcb->qtskcnt = 0;
+  tcb->devlock_waiting = FALSE;
   tkmc_memset(&tcb->winfo, 0, sizeof(tcb->winfo));
 
   tkmc_init_list_head(&tcb->head);
@@ -123,6 +126,7 @@ static void reset_tcb(TCB *tcb) {
 }
 
 static void release_task_resources(TCB *tcb) {
+  tkmc_release_device_lock(tcb->tskid);
   tkmc_mtx_unlock_all(tcb);
   // Not only for a task in a driver function: a task that is between two of
   // them can own a descriptor that tk_opn_dev() or tk_cls_dev() has not

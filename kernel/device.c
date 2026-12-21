@@ -9,9 +9,11 @@
 
 #include "context.h"
 #include "device.h"
+#include "dispatch.h"
 #include "task.h"
 
 DEVCB tkmc_devcbs[CFN_MAX_REGDEV];
+DEVLOCK tkmc_devlock;
 OPNCB tkmc_opncbs[CFN_MAX_OPNDEV];
 
 // The ID of the physical device at index i. The IDs of its subunits follow it
@@ -68,6 +70,46 @@ BOOL tkmc_device_is_open(const DEVCB *devcb) {
   return FALSE;
 }
 
+// A task that ends while it counts as a waiter (from the count to the end of
+// its wait) never takes the count back. A count that stays too high makes every
+// release signal the semaphore too often, until the signal would overflow it
+// and changes nothing, and the real waiters sleep for good. So the task is
+// taken out of the count here. A release hands its tokens to the tasks that
+// already wait in tk_wai_sem(), so a task that ends after that leaves nothing.
+// A task that counted itself and ends before it enters tk_wai_sem() leaves one
+// token for each release in between, and the next waiter to run may find it and
+// look at the lock again, which is harmless.
+//
+// The task that holds the registry lock ended in an event function, so it never
+// releases the lock: release it for the task, with every level of depth, and
+// let the waiters look at it again. Called with interrupts disabled, from the
+// end of a task; the signal only asks for a dispatch, which the call that ends
+// the task makes.
+void tkmc_release_device_lock(ID tskid) {
+  TCB *const tcb = &tkmc_tcbs[tskid - 1];
+  if (tcb->devlock_waiting) {
+    tcb->devlock_waiting = FALSE;
+    --tkmc_devlock.waiters;
+  }
+  if (tkmc_devlock.owner != tskid) {
+    return;
+  }
+  tkmc_devlock.owner = 0;
+  tkmc_devlock.depth = 0;
+  if (tkmc_devlock.waiters > 0) {
+    tk_sig_sem(tkmc_devlock.semid, tkmc_devlock.waiters);
+  }
+}
+
+// Ends the quasi-task part of a call that may wait, and enables interrupts. A
+// task exception that is pending starts here.
+static void leave_call(TCB *caller, BOOL may_wait, UINT intsts) {
+  if (may_wait && --caller->qtskcnt == 0 && caller->pendtex != 0) {
+    dispatch();
+  }
+  EI(intsts);
+}
+
 /**
  * @brief Register a device driver, update its registration, or delete it.
  *
@@ -80,7 +122,12 @@ BOOL tkmc_device_is_open(const DEVCB *devcb) {
  * Every subsystem is told after the table changed, outside the critical
  * section: TSEVT_DEVICE_REGIST for a registration and an update,
  * TSEVT_DEVICE_DELETE for a delete, with the device ID. What the event
- * functions return is ignored.
+ * functions return is ignored. A task that holds a recursive lock from the
+ * change to the end of the event keeps the events in the order of the changes:
+ * another task that calls tk_def_dev() waits until then, and an event function
+ * can call it. A caller with interrupts disabled cannot wait and does not take
+ * the lock, so it can overtake a task that is between its change and its
+ * event.
  *
  * @param devnm The physical device name: 1 to L_DEVNM ASCII letters.
  * @param ddev The registration, or NULL. nsub is 0 to 255, and the logical
@@ -93,7 +140,8 @@ BOOL tkmc_device_is_open(const DEVCB *devcb) {
  *         not allowed; E_RSATR for a driver attribute that is not defined;
  *         E_NOSPT for TDA_DEV_D without TK_SUPPORT_LARGEDEV; E_CTX for an ISR,
  *         for dispatch disabled and for the code before the first task;
- *         E_LIMIT if the table is full; E_NOEXS for a delete of a name that
+ *         E_LIMIT if the table is full, or if the first wait for the lock finds
+ *         no semaphore; E_NOEXS for a delete of a name that
  *         is not registered; E_BUSY for a delete of a device that has an open
  *         descriptor (an update of such a device is allowed). The checks run in
  *         this order. A refusal changes nothing and writes nothing.
@@ -130,6 +178,47 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
     EI(intsts);
     return E_CTX;
   }
+  TCB *const caller = current;
+  const BOOL may_wait = tkmc_can_block(intsts);
+  if (may_wait) {
+    // The quasi-task part keeps a task exception from starting a handler, which
+    // may end the task or leave the call with longjmp, before the call has
+    // counted its wait out and released the lock.
+    ++caller->qtskcnt;
+  }
+  while (may_wait && tkmc_devlock.owner != 0 &&
+         tkmc_devlock.owner != caller->tskid) {
+    if (tkmc_devlock.semid == 0) {
+      // The first wait makes the semaphore, so that a system where nobody waits
+      // does not use one, and before the task counts itself as a waiter, so
+      // that a release always has a semaphore to signal. It is made and
+      // published in one critical section: a task that ends between the two
+      // would leave a semaphore that nothing frees. tk_cre_sem() never waits.
+      const ID semid = tk_cre_sem(&(T_CSEM){.exinf = NULL,
+                                            .sematr = TA_TFIFO | TA_NODISWAI,
+                                            .isemcnt = 0,
+                                            .maxsem = TK_SEMAPHORE_MAXCNT});
+      if (semid < E_OK) {
+        leave_call(caller, may_wait, intsts);
+        return E_LIMIT;
+      }
+      tkmc_devlock.semid = semid;
+      continue;
+    }
+    ++tkmc_devlock.waiters;
+    caller->devlock_waiting = TRUE;
+    EI(intsts);
+    // A tk_rel_wai() on the task ends the wait with E_RLWAI, which counts like
+    // a wake-up: the task looks at the lock again.
+    const ER waited = tk_wai_sem(tkmc_devlock.semid, 1, TMO_FEVR);
+    DI(intsts);
+    caller->devlock_waiting = FALSE;
+    --tkmc_devlock.waiters;
+    if (waited != E_OK && waited != E_RLWAI) {
+      leave_call(caller, may_wait, intsts);
+      return waited;
+    }
+  }
   DEVCB *devcb = NULL;
   DEVCB *free_entry = NULL;
   for (UINT i = 0; i < CFN_MAX_REGDEV; ++i) {
@@ -159,7 +248,7 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
     ercd = E_BUSY;
   }
   if (ercd != E_OK) {
-    EI(intsts);
+    leave_call(caller, may_wait, intsts);
     return ercd;
   }
   const ID devid = DEVID(devcb - tkmc_devcbs);
@@ -168,19 +257,33 @@ ID tk_def_dev(CONST UB *devnm, CONST T_DDEV *ddev, T_IDEV *idev) {
   } else {
     *devcb = (DEVCB){0};
   }
+  if (may_wait) {
+    tkmc_devlock.owner = caller->tskid;
+    ++tkmc_devlock.depth;
+  }
   EI(intsts);
 
   // The event goes out after the critical section, so that the event functions
-  // do not run with interrupts disabled for their whole length. No lock spans
-  // the change and the event: a lock would deadlock a subsystem whose event
-  // function calls tk_def_dev(). A task that preempts the caller here can
-  // therefore change the table and send its own event first, so the events can
-  // arrive in a different order than the changes.
+  // do not run with interrupts disabled for their whole length. The lock is
+  // recursive because an event function may call tk_def_dev(): a lock that the
+  // task could not take again would deadlock that subsystem.
   if (ddev != NULL && idev != NULL) {
     idev->evtmbfid = 0;
   }
   tk_evt_ssy(0, ddev != NULL ? TSEVT_DEVICE_REGIST : TSEVT_DEVICE_DELETE,
              devid);
+  if (may_wait) {
+    DI(intsts);
+    if (--tkmc_devlock.depth == 0) {
+      tkmc_devlock.owner = 0;
+      if (tkmc_devlock.waiters > 0) {
+        // Every waiter looks at the lock again, so that a waiter that finds
+        // the call refused, or that ends, cannot leave the next one asleep.
+        tk_sig_sem(tkmc_devlock.semid, tkmc_devlock.waiters);
+      }
+    }
+    leave_call(caller, may_wait, intsts);
+  }
   return devid;
 }
 

@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add the device registration calls `tk_def_dev` and `tk_ref_idv`, the device types and constants, and the table of
   `CFN_MAX_REGDEV` (8) registered devices, and give `TMaxRegDev` a value in `tk_get_cfn`. A registration, an update or a
-  delete sends `TSEVT_DEVICE_REGIST` or `TSEVT_DEVICE_DELETE` to the subsystems. See
+  delete sends `TSEVT_DEVICE_REGIST` or `TSEVT_DEVICE_DELETE` to the subsystems, in the order of the changes of the
+  table: a recursive lock keeps a second task waiting until the first one has told the subsystems, and the kernel
+  releases the lock for a task that ends in an event function. See
   [device registration](docs/kernel/behavior.md#device-registration)
 - Add the device I/O calls `tk_opn_dev`, `tk_cls_dev`, `tk_rea_dev`, `tk_wri_dev`, `tk_srea_dev`, `tk_swri_dev`,
   `tk_wai_dev`, `tk_sus_dev` and `tk_evt_dev`, with `CFN_MAX_OPNDEV` (16) open devices and `CFN_MAX_REQDEV` (16)
@@ -409,6 +411,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep a task that ends while it waits for the `tk_def_dev` lock from being counted as a waiter for good. The count made
+  every later release signal the semaphore too often, until a signal that would overflow it changed nothing and the
+  tasks that really waited slept for ever. The kernel now takes the task out of the count when it ends, and keeps the
+  waiting task in the quasi-task part, so a task exception handler that ends the task or leaves the call with `longjmp`
+  starts only after the call and leaves no count either. See
+  [device registration](docs/kernel/behavior.md#device-registration)
+- Keep a task that ends while the first `tk_def_dev` wait makes the semaphore of the lock from losing it. The kernel now
+  makes the semaphore and publishes its ID in one critical section, so no task can end between the two and leave a
+  semaphore of the system that nothing frees. See [device registration](docs/kernel/behavior.md#device-registration)
 - Make `SetCacheMode` with `CM_CONT` return only the part of the area inside the RAM of the board, and 0 for an address
   outside it (it returned `len` for an area that ran into unmapped space). The board header gains
   `TKM_BOARD_RAM_BASE_ADDRESS` and `TKM_BOARD_RAM_SIZE`; a board with its own `tsukumo_board.h` must define them (see
