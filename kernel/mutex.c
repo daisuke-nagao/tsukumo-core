@@ -325,13 +325,13 @@ static ER loc_mtx_ticks(ID mtxid, D tmout) {
  * @param tmout TMO_POL, TMO_FEVR or a limit in milliseconds, counted as in
  *        tk_slp_tsk().
  * @return E_OK; E_ID; E_PAR for a tmout below TMO_FEVR; E_CTX with interrupts
- *         disabled, without a task or in an ISR, checked before the mutex is
- *         looked at (see tk_wai_sem()); E_NOEXS; E_DISWAI if the caller
- *         disabled TTW_MTX with tk_dis_wai() and the mutex was not made with
- *         TA_NODISWAI, checked before E_ILUSE, so a free mutex and a poll are
- *         refused too, and a wait that tk_dis_wai() ends returns it as well;
- *         E_ILUSE when the caller holds the mutex already, or its
- *         base priority is above the ceiling of a TA_CEILING mutex (also for
+ *         or dispatch disabled, without a task or in an ISR, checked before the
+ *         mutex is looked at (see tk_wai_sem()); E_NOEXS; E_DISWAI if the
+ *         caller disabled TTW_MTX with tk_dis_wai() and the mutex was not made
+ *         with TA_NODISWAI, checked before E_ILUSE, so a free mutex and a poll
+ *         are refused too, and a wait that tk_dis_wai() ends returns it as
+ *         well; E_ILUSE when the caller holds the mutex already, or its base
+ *         priority is above the ceiling of a TA_CEILING mutex (also for
  *         TMO_POL); E_TMOUT for a poll of a held mutex or a limit that ran
  *         out; E_RLWAI; E_DLT. A refusal changes nothing.
  */

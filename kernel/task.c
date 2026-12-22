@@ -678,8 +678,9 @@ void tkmc_force_dispatch(void) {
  *   tk_dis_wai() disabled for it.
  * - Switches to the next ready task with interrupts still disabled, and throws
  *   the context of the ending task away.
- * - Requires a current task, interrupts enabled and execution outside an ISR.
- *   An invalid call stops with a context failure before changing task state.
+ * - Requires a current task, interrupts and dispatch enabled, and execution
+ *   outside an ISR. An invalid call stops with a context failure before
+ *   changing task state.
  *
  * Not done: a switch request (dispatch()) and EI(), as a task that blocks
  * makes. An interrupt that is pending then runs first, with the ended task

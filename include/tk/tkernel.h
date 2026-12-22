@@ -133,10 +133,10 @@ typedef struct T_CTSK {
   void *bufptr; /* Buffer Pointer */
 } T_CTSK;
 
-// Termination requires a current task, interrupts enabled and execution outside
-// an ISR. A valid call does not return: it switches to the next task without
-// enabling interrupts first. Invalid calls stop the system before changing the
-// TCB or queues.
+// Termination requires a current task, interrupts and dispatch enabled, and
+// execution outside an ISR. A valid call does not return: it switches to the
+// next task without enabling interrupts first. Invalid calls stop the system
+// before changing the TCB or queues.
 extern void tk_ext_tsk(void);
 extern void tk_exd_tsk(void);
 extern ID tk_cre_tsk(CONST T_CTSK *pk_ctsk);
@@ -503,8 +503,8 @@ static inline void tkm_set_objname(void *exinf, CONST UB *name) {
     tkm_set_objname(&(exinf), (CONST UB *)(name));                             \
   } while (0)
 
-// sysstat of tk_ref_sys. The kernel reports TSS_QTSK only for the event
-// function of tk_evt_ssy(), the one quasi-task part it has.
+// sysstat of tk_ref_sys. The kernel reports TSS_QTSK while the task runs a
+// subsystem event function, a device driver function or an SVC hook.
 #define TSS_TSK 0  /* A task part is running */
 #define TSS_DDSP 1 /* Dispatch is disabled */
 #define TSS_DINT 2 /* Interrupts are disabled */
