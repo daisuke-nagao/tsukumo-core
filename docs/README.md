@@ -8,7 +8,7 @@ kernel and run its tests on QEMU.
 
 | Document | Question it answers |
 | --- | --- |
-| [API support status](kernel/API_Support_Status.md) | Which μT-Kernel 3.0 calls does the kernel provide? |
+| [API support status](kernel/api-support-status.md) | Which μT-Kernel 3.0 calls does the kernel provide? |
 | [Kernel behavior](kernel/behavior.md) | Which rules do all calls share: which calls work in which context, and what happens when the kernel stops the system? The page links to one page per topic. |
 | Tasks: [tasks](kernel/behavior/tasks.md), [task events](kernel/behavior/task-events.md), [task exceptions](kernel/behavior/task-exceptions.md), [task registers](kernel/behavior/task-registers.md) | How do I create, end, suspend and signal a task, and how large must its stack be? |
 | Synchronization: [semaphores, event flags and mailboxes](kernel/behavior/synchronization.md), [message buffers](kernel/behavior/message-buffers.md), [mutexes](kernel/behavior/mutexes.md), [fast locks](kernel/behavior/fast-locks.md) | In which order are waiting tasks served, and what ends a wait? |
@@ -37,7 +37,7 @@ kernel and run its tests on QEMU.
 | [Code of conduct](../CODE_OF_CONDUCT.md) | How do we expect everyone who takes part to behave? |
 | [Changelog](../CHANGELOG.md) | What changed in each release, and what has changed since the last one? |
 | [Building and running the tests](developer/testing.md) | How do I run the QEMU and PC tests, at every optimization level, and how is each result judged? |
-| [Running on QEMU](developer/notes/run_qemu.md) | What does each QEMU test suite check? |
+| [Running on QEMU](developer/notes/run-qemu.md) | What does each QEMU test suite check? |
 | [RISC-V calling convention](developer/notes/calling-convention.md) | Which registers must a function save, and how large is each C type on RV32? |
 
 ## Measurement and test records

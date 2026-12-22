@@ -52,7 +52,7 @@ From the root of the repository:
 
 CMake registers each suite with CTest, CMake's test driver. Most suites are one
 CTest test named `qemu-<suite>`. The
-[list of QEMU suites](notes/run_qemu.md) says what each one checks.
+[list of QEMU suites](notes/run-qemu.md) says what each one checks.
 
 ### The test runner
 

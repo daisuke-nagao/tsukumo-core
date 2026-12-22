@@ -25,7 +25,7 @@ other measurement notes.
   with many areas.
 - The kernel does not bound how long interrupts stay disabled.
 - The `qemu-timer-cost` and `qemu-timer-cost-max` suites (listed in
-  [run_qemu.md](run_qemu.md)) fail when a case goes over the budget, including
+  [run-qemu.md](run-qemu.md)) fail when a case goes over the budget, including
   the cases with 31 timed waits, the most the kernel allows.
 
 ### Worst case by kind of time-out
@@ -127,7 +127,7 @@ it in the optimized presets.
 
 The cost suites (`qemu-timer-cost`, `qemu-timer-cost-max`,
 `qemu-mailbox-cost`, `qemu-mbf-cost` and `qemu-mutex-cost`) count instructions,
-not time. [run_qemu.md](run_qemu.md) describes how the QEMU suites run.
+not time. [run-qemu.md](run-qemu.md) describes how the QEMU suites run.
 
 The suites subtract the two `minstret` readings around the measured code.
 [Guest clock and host-clock runs](../testing.md#guest-clock-and-host-clock-runs)

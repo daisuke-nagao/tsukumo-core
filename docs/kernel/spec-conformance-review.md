@@ -8,7 +8,7 @@ repeat the checks.
 
 Related pages:
 
-- [API support status](API_Support_Status.md) lists which APIs exist at all.
+- [API support status](api-support-status.md) lists which APIs exist at all.
 - [Implementation choices](spec-conformance-choices.md) gives the kernel's
   choices where the specification allows one.
 - The [review history](spec-conformance-history.md) tells how the differences
@@ -20,7 +20,7 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - The service profile in `include/sys/profile.h`.
-- The 220 entries checked in [API support status](API_Support_Status.md) (all
+- The 220 entries checked in [API support status](api-support-status.md) (all
   provided APIs), cross-checked against their public declarations and their
   definitions. Findings about the shared declarations and the service profile
   apply to all of them.
@@ -28,7 +28,7 @@ The review covers this configuration:
 The specification also defines APIs that the kernel does not implement, among
 them calls that are available in every profile
 ([API and profile availability](https://tron-forum.github.io/mtk3_spec_jp/list_of_api_and_service_profiles.html)).
-[API support status](API_Support_Status.md) shows them as missing. This review
+[API support status](api-support-status.md) shows them as missing. This review
 covers only the implemented subset and the contracts it shares.
 
 The initial review was made on 2026-11-08 (JST). Follow-ups covered these

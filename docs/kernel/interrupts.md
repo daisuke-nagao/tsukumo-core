@@ -558,7 +558,7 @@ separate bounds on reserved stack space for each build configuration.
 
 The `interrupt` QEMU suite (`test/suites/interrupt.c`; QEMU suites are
 described in
-[Running the test suites on QEMU](../developer/notes/run_qemu.md)) measures the
+[Running the test suites on QEMU](../developer/notes/run-qemu.md)) measures the
 most of the interrupt stack that its paths use, its high-water mark, and fails
 above a limit. The counts below were measured on 2026-11-14 in the `debug`
 build preset (`CMakePresets.json`) using the instruction-count clock.
@@ -655,7 +655,7 @@ priority argument to `EnableInt`. `TK_SUPPORT_CTRLINTLEVEL` selects
 ## How the interrupt behavior is tested
 
 Two kinds of test check these rules. QEMU suites run on the emulated RV32
-machine (see [Running the test suites on QEMU](../developer/notes/run_qemu.md)).
+machine (see [Running the test suites on QEMU](../developer/notes/run-qemu.md)).
 PC unit tests compile the kernel sources for the development PC and run them on a
 fake machine, without QEMU (see
 [Building and running the tests](../developer/testing.md)).
@@ -664,7 +664,7 @@ fake machine, without QEMU (see
 | --- | --- |
 | `interrupt-state` QEMU suite (`test/suites/interrupt_state.c`) | `DI()` and `EI()`; see the list below. |
 | `test/host/test_interrupt_state.c` | The PC regression test for `DI()` and `EI()`. |
-| `interrupt` QEMU suite | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run_qemu.md#the-interrupt-suite) lists what it checks. |
+| `interrupt` QEMU suite | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run-qemu.md#the-interrupt-suite) lists what it checks. |
 | `test/host/test_intctl.c` (PC unit tests) | What QEMU cannot be made to produce (a claim with no source, a source beyond the table) and the PLIC threshold. |
 
 The `interrupt-state` suite:

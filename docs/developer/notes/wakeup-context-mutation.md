@@ -123,7 +123,7 @@ context rule alone and does not also corrupt the interrupt state.
 Every host run completed all 128 cases. Each QEMU run completed all 11 cases of
 `task-timer` and all 5 cases of `wakeup-context`, on both clocks: the
 instruction-count clock and the host clock (see
-[Guest clock and host-clock runs](run_qemu.md#guest-clock-and-host-clock-runs)).
+[Guest clock and host-clock runs](run-qemu.md#guest-clock-and-host-clock-runs)).
 The QEMU columns count failures per clock; the two clocks gave identical
 results.
 

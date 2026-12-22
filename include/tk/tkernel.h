@@ -73,7 +73,7 @@ extern "C" {
  * E_OBJ, as a request on the calling task, and with E_ID from an ISR or before
  * the first task (tk_get_reg and tk_set_reg give E_CTX to an ISR first);
  * everywhere else 0 is an invalid ID (E_ID). See
- * docs/kernel/API_Support_Status.md.
+ * docs/kernel/api-support-status.md.
  */
 #define TSK_SELF 0 /* The calling task, for an API that accepts it */
 

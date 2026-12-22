@@ -60,7 +60,7 @@ full CTest run included these tests again and every other registered test,
 including the runner self-tests, whose expected failures CTest evaluates. Each
 full run included 15 host-clock tests. No test was skipped or disabled to
 obtain a passing result. [Running the test suites on
-QEMU](run_qemu.md) describes each suite and the host-clock runs.
+QEMU](run-qemu.md) describes each suite and the host-clock runs.
 
 The existing tests covered:
 

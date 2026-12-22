@@ -11,7 +11,7 @@ with Clang on Windows and Linux.
 The kernel implements a subset of μT-Kernel 3.0. It provides task scheduling,
 synchronization, message passing, memory pools, timers, interrupt handling,
 device I/O and debugger support. Check the
-[API support status](docs/kernel/API_Support_Status.md) for individual calls
+[API support status](docs/kernel/api-support-status.md) for individual calls
 and the [conformance review](docs/kernel/spec-conformance-review.md) for
 implementation choices and known differences from the specification.
 
@@ -104,7 +104,7 @@ the PC tests cover.
 The [documentation index](docs/README.md) lists every document by the question
 it answers. The main ones are:
 
-- [API support status](docs/kernel/API_Support_Status.md): which μT-Kernel 3.0
+- [API support status](docs/kernel/api-support-status.md): which μT-Kernel 3.0
   calls exist.
 - [Kernel behavior](docs/kernel/behavior.md): startup failure, which calls work
   in which context, and how long mailbox calls keep interrupts disabled.

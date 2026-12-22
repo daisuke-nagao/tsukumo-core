@@ -1472,4 +1472,4 @@ attribute checks, follow the adaptation rules. For `tk_cre_tsk`:
 Basis:
 [Error-code adaptation rules](https://tron-forum.github.io/mtk3_spec_jp/list_of_error_codes.html).
 
-See [API support status](API_Support_Status.md).
+See [API support status](api-support-status.md).

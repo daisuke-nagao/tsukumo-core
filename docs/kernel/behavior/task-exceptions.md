@@ -143,7 +143,7 @@ kernel adds the cases of the
 
 `TSK_SELF` names the calling task in the five calls that take a task ID, and is
 `E_ID` from an ISR or before the first task (see
-[TSK_SELF](../API_Support_Status.md#tsk_self)).
+[TSK_SELF](../api-support-status.md#tsk_self)).
 
 ## Errors
 

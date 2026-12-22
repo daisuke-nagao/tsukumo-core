@@ -893,7 +893,7 @@ ER tk_rel_wai(ID tskid) {
  *
  * Parameters:
  * - tskid: ID of the task to wake up. TSK_SELF (0) is not accepted (see
- *   check_tskid() and docs/kernel/API_Support_Status.md).
+ *   check_tskid() and docs/kernel/api-support-status.md).
  *
  * Returns:
  * - E_OK on success.

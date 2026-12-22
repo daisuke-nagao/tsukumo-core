@@ -38,7 +38,7 @@ not run yet. If the task waits for other events, or for another
 
 `tk_sig_tev` does not wait, so a task, a task with interrupts disabled and an ISR
 may call it. `TSK_SELF` names the calling task, and is `E_ID` from an ISR or
-before the first task (see [TSK_SELF](../API_Support_Status.md#tsk_self)).
+before the first task (see [TSK_SELF](../api-support-status.md#tsk_self)).
 
 ### Errors
 

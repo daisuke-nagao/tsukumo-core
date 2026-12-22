@@ -199,7 +199,7 @@ The idle task must stay ready when all other tasks wait.
 
 `TSK_SELF` is not accepted: from a task it is `E_OBJ`, and from an ISR or before
 the first task it is `E_ID` (see
-[TSK_SELF](../API_Support_Status.md#tsk_self)).
+[TSK_SELF](../api-support-status.md#tsk_self)).
 
 ### Tests
 
@@ -459,7 +459,7 @@ For `tk_rsm_tsk` and `tk_frsm_tsk`:
 
 `tk_can_wup` accepts `TSK_SELF` from a task. The other three do not: `TSK_SELF`
 is `E_OBJ` from a task, and `E_ID` from a handler or before the first task (see
-[TSK_SELF](../API_Support_Status.md#tsk_self)).
+[TSK_SELF](../api-support-status.md#tsk_self)).
 
 ### Tests
 
@@ -590,7 +590,7 @@ The specification marks the task-independent portion ×, and this kernel refuses
 handler with `E_CTX`, as it does `tk_chg_pri`.
 
 `TSK_SELF` names the calling task, and is `E_ID` from a handler or before the
-first task (see [TSK_SELF](../API_Support_Status.md#tsk_self)).
+first task (see [TSK_SELF](../api-support-status.md#tsk_self)).
 
 ### Errors
 

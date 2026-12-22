@@ -227,7 +227,7 @@ CMake configuration fetches the project's pinned Unity 2.6.1 dependency when
 it is not already available.
 
 The suite is registered only when CMake finds QEMU at configure time and
-`QEMU_ICOUNT_SHIFT` is a number of 8 or less. [run_qemu.md](run_qemu.md)
+`QEMU_ICOUNT_SHIFT` is a number of 8 or less. [run-qemu.md](run-qemu.md)
 describes the QEMU suites.
 
 ## Limits of the measurement
