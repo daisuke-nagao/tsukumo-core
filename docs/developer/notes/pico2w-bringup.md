@@ -58,6 +58,14 @@ probe gives this wiring for a Pico; check it against the page when you connect:
 The TX of one side goes to the RX of the other. Open the serial port at 115200
 baud, 8 data bits, no parity, 1 stop bit.
 
+The Pico 2 W datasheet (RP-008304-DS) lists GPIO23, GPIO24, GPIO25 and GPIO29 as
+the pins that the wireless chip uses, so GP0 and GP1 are free. For a probe
+connector that follows the Raspberry Pi 3-pin debug connector specification
+(RP-003139-SP), the UART pins of the JST SH connector are 1 RX, 2 GND and 3 TX,
+seen from the target. The datasheet text does not give the frequency of the
+crystal (Abracon ABM8-272-T3), so the 12 MHz in this program is not confirmed
+by it.
+
 ## Write the program to the board
 
 1. Hold the BOOTSEL button of the board and connect it to the PC with USB. The
