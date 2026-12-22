@@ -8,7 +8,11 @@ from SRAM and talks over the serial line, before the kernel is ported.
 
 No run on a board is recorded yet. What this page says about the boot and the
 expected log comes from the program's source, the boot ROM source and the
-pico-sdk register headers, not from a board or from the RP2350 datasheet.
+pico-sdk register headers, not from a board. The RP2350 datasheet (RP-008373-DS-4)
+agrees with the IMAGE_DEF words, the XOSC, clock, reset, pad and UART0 register
+values, and the hart ID 0 that the program uses. It does not state the crystal
+frequency of the Pico 2 W (see "Connect"), and the boot ROM source remains the
+only source for the 500 ms restart delay.
 
 ## What you need
 
