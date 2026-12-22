@@ -147,12 +147,12 @@ build directories and logs are not part of the clone.
 
 ## Limits
 
-`word-access-tbaa` generates its own IR at `-O2` with the LLVM passes
-disabled. It checks the alias metadata of the compiler front end, so running it
-in six build directories does not make it a check of six final LTO outputs. The
-QEMU tests and the observed compile and link flags are the separate evidence
-for each configuration. `debug-lto` uses ThinLTO but keeps the limited
-optimization of -O0.
+`word-access-tbaa` generates its own IR (LLVM intermediate representation) at
+`-O2` with the LLVM passes disabled. It checks the alias metadata of the
+compiler front end, so running it in six build directories does not make it a
+check of six final LTO outputs. The QEMU tests and the observed compile and link
+flags are the separate evidence for each configuration. `debug-lto` uses ThinLTO
+but keeps the limited optimization of -O0.
 
 This comparison covers the recorded toolchain and test inputs. It does not
 prove the absence of undefined behavior for all inputs, validate other compiler

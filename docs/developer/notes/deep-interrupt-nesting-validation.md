@@ -1,21 +1,27 @@
 # Deep interrupt nesting validation
 
-The [interrupt guide](../../kernel/interrupts.md#stack-size-and-nesting)
-notes that external interrupts can nest as deep as the PLIC has priorities,
-all on the 2048-byte interrupt stack. This record shows how external
-interrupts were nested three to seven levels deep on QEMU `virt`, what each
-level was checked for, and how much of the stack the tested handlers used.
+How much of the interrupt stack did the tested handlers use when external
+interrupts were nested three to seven levels deep on QEMU `virt`, and what was
+each level checked for? The [interrupt
+guide](../../kernel/interrupts.md#stack-size-and-nesting) notes that external
+interrupts can nest as deep as the PLIC has priorities, all on the 2048-byte
+interrupt stack. The highest use measured was 1972 bytes, at seven levels in the
+`debug` and `debug-lto` presets.
 
 ## Scope
 
 The tests cover a single hart on QEMU `virt`, PLIC context 0, priorities 1
 to 7, the 32-byte external-entry record and the 2048-byte interrupt stack.
 
-Level k of a chain is served at priority k, so seven levels is the deepest
-chain whose priorities rise by one per level. A chain of exactly `NEST_DEPTH`
-levels was built for each depth from 3 to 7. One more case at each depth
-builds a chain of two levels whose inner handler runs the calls of a handler
-(see [the case with handler probes](#the-case-with-handler-probes)).
+Level k of a chain is served at priority k, so seven levels is the deepest chain
+whose priorities rise by one per level. Level 1 is the outermost level. On this
+page, the level above level k is level k-1, which level k interrupted, and the
+child of level k is level k+1.
+
+A chain of exactly `NEST_DEPTH` levels was built for each depth from 3 to 7. One
+more case at each depth builds a chain of two levels whose inner handler makes
+the system calls of `test/isr_probes.h` (see [the case with handler
+probes](#the-case-with-handler-probes)).
 
 The results apply to the handlers in `test/suites/interrupt_depth.c`. They do
 not guarantee the stack use of an arbitrary handler, or of any handler after
@@ -43,8 +49,11 @@ Each depth registers three tests:
 - `qemu-interrupt-depth-N-hostclock` runs on the host clock;
 - `qemu-interrupt-depth-N-trace` checks the PLIC completion order.
 
-To see the stack figures, run one ELF directly; [run_qemu.md](run_qemu.md)
-describes the QEMU command line. Each case prints one line before its result:
+To see the stack figures, run one ELF directly. [Guest clock and host-clock
+runs](../testing.md#guest-clock-and-host-clock-runs) gives the QEMU command
+lines. To measure stack use, a case first fills ("paints") the unused stack with
+a pattern and later looks for the words that changed; see [Stack
+measurement](#stack-measurement). Each case prints this line before its result:
 
 ```text
 STACK used=<hex> task_frame_bytes=<hex> task_painted_used=<hex> task_frame_used=<hex> task_bound_used=<hex> task_bound_left=<hex> task_mie=<hex>,... level_sp=<hex>,... ctx_sp=<hex>,...
@@ -54,7 +63,8 @@ STACK used=<hex> task_frame_bytes=<hex> task_painted_used=<hex> task_frame_used=
 - `level_sp` gives, for each level of the case's chain, the distance from the
   top of the interrupt stack to the level's stack pointer.
 - `ctx_sp` gives the distance from the interrupt-stack top to each context
-  record. It supplies the base for the reservation calculation below.
+  record. The calculation in [Reserved stack space](#reserved-stack-space)
+  starts from these distances.
 - `task_frame_bytes` is the distance from the task SP sampled during paint
   preparation to the outermost trap frame.
 - `task_painted_used` is a conservative task-stack bound from the painted
@@ -107,7 +117,8 @@ The last two cases test requests that must wait:
    gateway.
 3. It raises the source at priority `NEST_DEPTH` or 1 and checks with
    `CheckInt` that the request is pending.
-4. While it waits with interrupts on, the request must not get in.
+4. It waits with interrupts on. During this wait, the handler of the late
+   request must not run.
 
 The same-priority request is taken at depth `NEST_DEPTH` inside the level
 above, after the deepest level returns. The lower-priority request is taken
@@ -182,10 +193,10 @@ newest record, so it finds the open claim before the older record, which is
 already complete. A wrong choice of the older record leaves the open claim
 pending, so the next request on that source never arrives.
 
-In a plain chain, level 4 is the first level that calls `EndOfInt` with two
-such records active, so depth 5 is the shallowest plain chain that exposes
-the choice. In the late-request cases, the deepest level makes that call
-itself from depth 4 on. Depth 3 cannot expose it.
+In a plain chain, level 4 is the first level that calls `EndOfInt` with two such
+records active, so depth 5 is the shallowest plain chain that exposes the
+choice. In the late-request cases, the deepest level makes that call itself from
+depth 4 on. No case at depth 3 can expose the choice.
 
 ## Stack measurement
 
@@ -199,31 +210,33 @@ A case fails if any of these holds:
 - any boot-stack word changed;
 - the painted high-water mark reaches 2048 bytes.
 
-The painted scan records writes. Boot-stack canaries detect writes below
-the ISR region, while the per-phase SP checks validate entry, child arming
-and child return. A frame can reserve space without writing its lowest
-slots, so a separate reservation calculation covers that space.
+The scan of the painted words finds only writes. The painted boot stack detects
+writes below the interrupt stack. Each level also checks its stack pointer at
+entry, before it raises its child and after the child returns. A frame can
+reserve space without writing its lowest slots, so a separate calculation covers
+that space (see [Reserved stack space](#reserved-stack-space)).
 
 The high-water mark includes any timer trap taken between the paint and the
-chain. The fixture records task-stack usage across the interrupted wait,
-trap return and deferred dispatch. Only its unused prefix is painted, with
-MIE disabled, by an assembly leaf that allocates no frame and leaves the
-caller's live frames intact. The bottom word is a canary and a 256-byte
-unpainted gap is retained below the preparation SP.
+chain. The test code of the suite (the fixture) also records how much of the
+task stack is used across the interrupted wait, the trap return and the deferred
+dispatch. An assembly leaf function paints only the unused part of the task
+stack, with MIE disabled. It allocates no frame and leaves the caller's live
+frames intact. The bottom word of the task stack is a canary, and the 256 bytes
+below the stack pointer at that moment stay unpainted.
 
 The case-task bounds come from the runner's 512-word allocation contract.
 `initial_sp` points at the initial saved-register frame, 128 bytes below the
 allocation top. The measurement adds that frame before computing the bottom.
-This distinction matters because painting 128 bytes below the allocation
-can overwrite the adjacent runner stack. Both task views are initialized,
-and a failed preparation skips the IRQ and reaches common cleanup with
-defined diagnostic values.
+Without that step, the painting would start 128 bytes below the allocation and
+could overwrite the adjacent runner stack. The record of the task-stack figures
+starts zeroed. If the preparation fails, the case raises no interrupt, runs the
+same cleanup as the other cases and prints defined values.
 
-When the painted prefix remains untouched, its scan stops at the paint
-ceiling. The resulting count includes the unpainted gap and is an upper
-bound that includes that gap. The outer trap frame supplies
-an independent reservation bound. All task metrics are collected before
-reporting and assertions, after the interrupted task resumes from dispatch.
+If no painted word changed, the scan stops at the top of the painted part. The
+count then includes the unpainted gap, so it is an upper bound. The outer trap
+frame gives an independent bound on reserved space. All task metrics are
+collected before reporting and assertions, after the interrupted task resumes
+from dispatch.
 
 ### Reserved stack space
 
@@ -244,17 +257,17 @@ context paths and restoring SP to an existing saved frame are outside the
 normal return budget.
 
 The call from `tkmc_sem_serve_waiters` completes a waiter with `E_OK`.
-`tkmc_complete_wait` re-evaluates semaphore waiters only for `E_TMOUT` or
-`E_RLWAI`, so that reverse call edge is excluded for this successful signal
-path. Both woken tasks must observe `E_OK`. Timer and software interrupts
-stay masked during external nesting. These conditions limit the calculation
-to the exercised call paths.
+`tkmc_complete_wait` serves the semaphore waiters again only for `E_TMOUT` or
+`E_RLWAI`, so the calculation leaves out the call from `tkmc_complete_wait` back
+to `tkmc_sem_serve_waiters`. Both woken tasks must observe `E_OK`. Timer and
+software interrupts stay masked during external nesting. These conditions limit
+the calculation to the exercised call paths.
 
-For example, Debug's deepest context begins 1760 bytes below the top. Its
-largest call chain adds 224 bytes, giving a reservation bound of 1984 and
-64 bytes left. That chain consists of the 64-byte handler, `wake_the_task`
-(16), `tk_sig_sem` (32), semaphore serving (32), wait completion (32), list
-append (16) and list insertion (32). The written high-water is 1972 bytes.
+For example, the deepest context in `debug` begins 1760 bytes below the top. Its
+largest call chain adds 224 bytes, giving a reservation bound of 1984 and 64
+bytes left. That chain consists of the 64-byte handler, `wake_the_task` (16),
+`tk_sig_sem` (32), semaphore serving (32), wait completion (32), list append
+(16) and list insertion (32). The written high-water is 1972 bytes.
 
 To inspect the same frames, build the corresponding preset and use its ELF:
 
@@ -283,9 +296,9 @@ All 121 CTests passed in each of `debug`, `debug-lto`, `relwithdebinfo`,
 - the 15 new ones: five depth suites on the instruction-count clock and on
   the host clock, and five trace tests.
 
-The host registration passed 180 Unity cases with ASan and UBSan and three
-public-declaration consumers. The initial main baseline passed those same
-host checks and all 106 Debug CTests.
+The `host` preset passed 180 Unity cases with ASan and UBSan and the three
+public-declaration checks. Before the depth suites were added, `main` passed the
+same host checks and all 106 CTests in `debug`.
 
 The table gives the interrupt-stack high-water mark in bytes on the
 instruction-count clock. A single value means all nine cases matched. A range
@@ -294,10 +307,10 @@ spans the per-case values that each case's `STACK` line printed.
 | Preset | Depth 3 | Depth 4 | Depth 5 | Depth 6 | Depth 7 | Least left at depth 7 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `debug`, `debug-lto` | 820 | 1108 | 1396 | 1684 | 1972 | 76 |
-| `relwithdebinfo` | 596–600 | 852–856 | 1108–1112 | 1364–1368 | 1620–1624 | 424 |
-| `relwithdebinfo-lto` | 572–576 | 828–832 | 1084–1088 | 1340–1344 | 1596–1600 | 448 |
-| `minsizerel` | 608–656 | 864–928 | 1120–1200 | 1376–1472 | 1632–1744 | 304 |
-| `minsizerel-lto` | 608–616 | 864–872 | 1120–1128 | 1376–1384 | 1632–1640 | 408 |
+| `relwithdebinfo` | 596 to 600 | 852 to 856 | 1108 to 1112 | 1364 to 1368 | 1620 to 1624 | 424 |
+| `relwithdebinfo-lto` | 572 to 576 | 828 to 832 | 1084 to 1088 | 1340 to 1344 | 1596 to 1600 | 448 |
+| `minsizerel` | 608 to 656 | 864 to 928 | 1120 to 1200 | 1376 to 1472 | 1632 to 1744 | 304 |
+| `minsizerel-lto` | 608 to 616 | 864 to 872 | 1120 to 1128 | 1376 to 1384 | 1632 to 1640 | 408 |
 
 At depth 7, the cases that set each preset's largest count are:
 
@@ -331,15 +344,15 @@ The task-stack bounds include all depths, nine cases and both clocks.
 
 | Preset | Painted bound | Outermost frame bound | Least space left |
 | --- | --- | --- | --- |
-| `debug` | 752–768 | 656–672 | 1280 |
+| `debug` | 752 to 768 | 656 to 672 | 1280 |
 | `debug-lto` | 672 | 576 | 1376 |
 | `relwithdebinfo` | 592 | 528 | 1456 |
 | `relwithdebinfo-lto` | 576 | 512 | 1472 |
-| `minsizerel`, `minsizerel-lto` | 576–608 | 512–544 | 1440 |
+| `minsizerel`, `minsizerel-lto` | 576 to 608 | 512 to 544 | 1440 |
 
-`task_frame_bytes` is 160 bytes in Debug and Debug-LTO and 192 bytes in the
-optimized presets. It is measured from the paint-preparation SP. The total
-task bounds above include the caller's already-live frames as well.
+`task_frame_bytes` is 160 bytes in `debug` and `debug-lto` and 192 bytes in the
+optimized presets. It is measured from the paint-preparation SP. The total task
+bounds above include the caller's already-live frames as well.
 
 The fixture keeps one C handler frame on each level, including ASM callbacks.
 The measured margin belongs to this fixture. Additional handler frames
@@ -347,9 +360,10 @@ require a new reservation calculation.
 
 ## Fault detection
 
-Each fault was introduced in a separate isolated source and build tree. Each one failed the cases
-named below through the check described, not through a build failure or a
-runner timeout. All cases passed again after each fault was reverted.
+Each fault was introduced in its own copy of the source and build trees. Each
+one failed the cases named below through the check described, not through a
+build failure or a runner timeout. All cases passed again after each fault was
+reverted.
 
 | Fault | Where | What detected it |
 | --- | --- | --- |
@@ -362,20 +376,20 @@ runner timeout. All cases passed again after each fault was reverted.
 
 The first fault also exercises recovery. Level 5 never arrives, so level 4's
 bounded wait ends. The level then quiets and disables the next source and
-unwinds. The case collects its woken tasks and fails. Once the chain has unwound,
-cleanup quiets both devices, disables both sources and calls ClearInt for
-each latched request before unregistering the handlers. All nine faulted
+unwinds. The case collects its woken tasks and fails. Once the chain has
+unwound, cleanup quiets both devices, disables both sources and calls ClearInt
+for each latched request before unregistering the handlers. All nine faulted
 cases then enter through the intended register wait, report nonzero ISR
-high-water marks and reach a result. The Debug task-frame distance is 160
-bytes in every case. These observations also catch an IRQ delivered during
-the next case's setup, before its paint and arming store.
+high-water marks and reach a result. In `debug`, `task_frame_bytes` is 160 bytes
+in every case. These checks would also catch an interrupt that arrives during
+the setup of the next case, before that case paints the stacks and raises its
+first interrupt.
 
 ## Limits
 
 The two QEMU sources allow only an alternating chain. A chain with three or
 more distinct active sources, or one that skips priorities, is not covered.
 
-The figures depend on the fixture handlers and the compiler. A different
-handler, compiler version or option needs a new measurement. The `debug`
-margin at seven levels is small. Handler or compiler changes require a new
-measurement of writes and reserved space before relying on that depth.
+The figures depend on the fixture handlers and the compiler. The `debug` margin
+at seven levels is small. After a change of handler, compiler version or option,
+measure writes and reserved space again before you rely on that depth.

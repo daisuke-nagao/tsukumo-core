@@ -1,11 +1,11 @@
 # RV32 64-bit division in timer edge counting
 
-The normal, fixed-sample branch of [`pass_elapsed_periods()`](../../../kernel/timer.c)
-must keep its add-and-compare loop. The empty inline assembly makes the updated
-compare value opaque to Clang's loop optimizer. It emits no machine instruction,
-but prevents Clang from replacing the loop with 64-bit division. That matters
-because this RV32 kernel links without a C runtime: a generated `__udivdi3`
-cannot be resolved.
+The normal branch of [`pass_elapsed_periods()`](../../../kernel/timer.c), which
+reads the machine time once before its loop, must keep its add-and-compare loop.
+The empty inline assembly in that loop makes the updated compare value opaque to
+Clang's loop optimizer. It emits no machine instruction, but prevents Clang from
+replacing the loop with 64-bit division. That matters because this RV32 kernel
+links without a C runtime: a generated `__udivdi3` cannot be resolved.
 
 ## Reproduction
 
@@ -43,28 +43,31 @@ test ELF links the same kernel code.
 
 The failures are at the final freestanding link. The non-LTO `RelWithDebInfo`
 and `Release` timer objects each contain four call relocations to `__udivdi3`.
-With ThinLTO, the `RelWithDebInfo-LTO` and `MinSizeRel-LTO` optimized IR contains
+With ThinLTO (a form of link-time optimization, LTO), the `relwithdebinfo-lto`
+and `minsizerel-lto` optimized IR (LLVM intermediate representation) contains
 `udiv i64 ..., 100000`; the generated RV32 timer object calls `__udivdi3`, and
 LLD reports that symbol as undefined.
 
 ## What the compiler changes
 
 Without the assembly, optimized `RelWithDebInfo` IR replaces the repeated
-addition in the sampled-time loop with an unsigned 64-bit quotient by
+addition in the add-and-compare loop with an unsigned 64-bit quotient by
 `TICK_COUNTS` (100000 for this target). Since `pass_elapsed_periods()` is
 inlined, the division appears in the timer handler, wait registration, and UTC
 get/set paths. The RV32 object has `R_RISCV_CALL_PLT __udivdi3` relocations at
 those call sites, and the final link fails because the kernel does not provide
 the helper.
 
-The empty assembly constraint keeps `udiv i64` out of the guarded
-`RelWithDebInfo` IR. Its timer object has no compiler division helper, and the
-`tsukumo-core.elf` link passes. A standalone probe with a variable 64-bit
-denominator also produces `__udivdi3` and fails under the same freestanding
-link flags, confirming that the link catches this class of runtime dependency.
+The empty assembly is the guard: its constraint keeps `udiv i64` out of the
+`RelWithDebInfo` IR. The guarded timer object has no compiler division helper,
+and the `tsukumo-core.elf` link passes. A standalone probe with a variable
+64-bit denominator also produces `__udivdi3` and fails under the same
+freestanding link flags, confirming that the link catches this class of runtime
+dependency.
 
-The object-only code size at `RelWithDebInfo` was 2308 bytes of text without
-the guard and 1882 bytes with it. The unguarded build failed before producing a final ELF.
+The object-only code size at `RelWithDebInfo` was 2308 bytes of text without the
+guard and 1882 bytes with it. The unguarded build failed before producing a
+final ELF.
 
 ## Alternatives
 
@@ -74,9 +77,8 @@ the guard and 1882 bytes with it. The unguarded build failed before producing a 
   component and its maintenance to a kernel that currently has no C runtime.
   The timer does not need that dependency when it can count edges in the loop.
 - Keep the freestanding link of a test ELF, which contains the kernel, as the
-  check. It fails at the point
-  where an unsupported helper is introduced, so no separate symbol scan is
-  needed.
+  check. It fails at the point where an unsupported helper is introduced, so no
+  separate symbol scan is needed.
 
 ## Timer instruction cost with the guard
 

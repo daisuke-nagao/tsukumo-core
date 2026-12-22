@@ -1,11 +1,10 @@
 # Interrupts
 
-This document explains how interrupts work in tsukumo-core: the `DI()` and
-`EI()` macros, external interrupt handlers, the stack that handlers run on,
-and nested interrupts. Read it before you write a device driver or an
-interrupt handler, or before you change the kernel's trap code. The rules for
-which kernel calls are valid in which calling context are in
-[behavior.md](behavior.md).
+How do `DI()` and `EI()` work, how do you write an external interrupt handler,
+and which kernel calls may a handler make? This page answers these questions for
+tsukumo-core, and also covers the interrupt stack and nested interrupts. For the
+rules of each kernel call in each calling context, see
+[Kernel behavior](behavior.md).
 
 The specification cited here is the official Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
@@ -22,12 +21,14 @@ The specification cited here is the official Japanese
   `EndOfInt(intno)` for explicit completion, or let the kernel complete the
   source when the handler exits.
 - Keep the handler short. Every handler shares one 2048-byte interrupt stack.
-  An overflow is found only afterwards, and only when it writes into the guard
-  below the stack (see [Interrupt stack](#interrupt-stack)).
+- The kernel finds a stack overflow only afterwards, and only when it writes
+  into the guard below the stack (see [Interrupt stack](#interrupt-stack)).
 - A `TA_HLNG` handler may turn interrupts on and return with them on. The
-  kernel turns them off when the handler returns. A `TA_ASM` handler must
-  disable MIE before it exits (see [assembly entry conventions](assembly-entry.md)).
-- `CheckInt()` reports a source's PLIC pending bit without claiming it.
+  kernel turns them off when the handler returns.
+- A `TA_ASM` handler must disable interrupts (clear `mstatus.MIE`) before it
+  exits (see [assembly entry conventions](assembly-entry.md)).
+- `CheckInt()` reports the pending bit of a source in the PLIC, the
+  [interrupt controller](#external-interrupts), without claiming the source.
 - `ClearInt()` discards one pending controller request for a selected source.
 - `SetCtrlIntLevel(level)` and `GetCtrlIntLevel()` set and read the PLIC
   threshold as a mask level (see [The mask level](#the-mask-level)).
@@ -36,11 +37,13 @@ The specification cited here is the official Japanese
 ## Disabling and restoring interrupts with DI and EI
 
 `DI(intsts)` disables interrupts and saves the previous interrupt state in the
-variable `intsts`. `EI(intsts)` puts back the state that `DI()` saved. On this
-RV32 kernel the interrupt state is `mstatus.MIE`, the machine-mode
-interrupt-enable bit of the `mstatus` register. `isDI(intsts)` tells whether
-interrupts were already disabled when `DI()` saved `intsts`. The
-specification describes these macros in its
+variable `intsts`. `EI(intsts)` puts back the state that `DI()` saved.
+`isDI(intsts)` tells whether interrupts were already disabled when `DI()` saved
+`intsts`.
+
+On this RV32 kernel the interrupt state is `mstatus.MIE`, the machine-mode
+interrupt-enable bit of the `mstatus` register. The specification describes these
+macros in its
 [μT-Kernel/SM interrupt management chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html).
 
 ### Declare intsts before calling DI
@@ -77,11 +80,14 @@ void foo() {
 ### What EI restores
 
 `EI(intsts)` restores the MIE state that `DI(intsts)` recorded, whatever the
-MIE state is when `EI()` runs. Pass it either the value that `DI()` saved or
-zero. `EI(0)` enables interrupts. The saved value is the token that `DI()`
-writes, and `isDI()` tests the saved MIE bit in it. `EI()` changes only
-`mstatus.MIE`. The other `mstatus` bits keep their values, and so does `mie`,
-the register that enables each kind of interrupt source.
+MIE state is when `EI()` runs.
+
+- Pass `EI()` either the value that `DI()` saved or zero. `EI(0)` enables
+  interrupts.
+- The saved value is the token that `DI()` writes, and `isDI()` tests the saved
+  MIE bit in it.
+- `EI()` changes only `mstatus.MIE`. The other `mstatus` bits keep their values,
+  and so does `mie`, the register that enables each kind of interrupt source.
 
 A section that turns interrupts on in the middle therefore still ends with
 them off if they were off before it:
@@ -109,12 +115,17 @@ EI(outer); // Restores the state from before the outer DI().
 ## Traps and the ISR state
 
 A trap is the CPU's jump into the kernel on an interrupt. The kernel has trap
-entries for the timer interrupt, the external interrupt, and the software
-interrupt that it raises to switch tasks (software dispatch). While the CPU is
-inside any of them, the kernel is in the ISR state
+entries for three interrupts:
+
+- the timer interrupt;
+- the external interrupt;
+- the software interrupt that the kernel raises to switch tasks (software
+  dispatch).
+
+While the CPU is inside any of these traps, the kernel is in the ISR state
 (ISR: interrupt service routine). `tkmc_isr_depth` counts the traps that are
-running, and the ISR state, which `tkmc_in_isr()` reports, holds while that
-count is not 0.
+running. The ISR state, which `tkmc_in_isr()` reports, holds while that count is
+not 0.
 
 ## External interrupts
 
@@ -129,8 +140,8 @@ its PLIC source ID:
 | goldfish RTC (real-time clock) | 11 |
 
 The kernel keeps a handler for each number from 1 to `CFN_MAX_INTNO - 1`.
-`CFN_MAX_INTNO` is set in `include/sys/config.h` (32 at present). Number 0
-does not exist.
+`CFN_MAX_INTNO` is set in `include/sys/config.h` (32 at present). Number 0 does
+not exist.
 
 ### Defining a handler and enabling its source
 
@@ -145,59 +156,75 @@ does not exist.
 
 `TA_HLNG` selects a C function `void inthdr(UINT intno)`. `TA_ASM` selects
 an assembly entry with the [RV32 assembly contract](assembly-entry.md).
-`tk_def_int` returns these errors:
+
+`tk_def_int` returns these errors. It makes the `E_CTX` check first.
 
 | Error | When |
 | --- | --- |
-| `E_CTX` | The call comes from an ISR, as the specification says, or runs with interrupts disabled, which the specification does not say. This check comes first: `tk_def_int(0, p)` with interrupts disabled returns `E_CTX`, not `E_PAR`. |
+| `E_CTX` | The call comes from an ISR or runs with interrupts disabled. |
 | `E_PAR` | `intno` is 0 or beyond the table, or `pk_dint` has a NULL `inthdr`. |
 | `E_RSATR` | `intatr` is anything other than exactly `TA_HLNG` or `TA_ASM`. |
 
-`E_NOMEM` is never returned, because the handler table is static.
+The specification says that a call from an ISR returns `E_CTX`, but does not say
+this for a call with interrupts disabled. Because the `E_CTX` check comes first,
+`tk_def_int(0, p)` with interrupts disabled returns `E_CTX`, not `E_PAR`.
+
+`tk_def_int` never returns `E_NOMEM`, because the handler table is static.
 
 `EnableInt` and `DisableInt` have no error return, and the specification does
 not define a bad argument. In this kernel a bad `intno`, or a `level` outside
 1 to 7, changes nothing.
 
+### Querying a pending request
+
 `CheckInt` returns `FALSE` without reading a register for `intno == 0` or
 `intno >= CFN_MAX_INTNO`. For a valid source it reads its PLIC pending word
-once. The result is a snapshot of that bit: source enable, priority, threshold
-and handler registration do not affect it. A claimed source normally has its
-pending bit cleared, so `CheckInt` can return `FALSE` while its handler is
-running. The call does not claim or complete the source and does not change
-interrupt state.
+once.
+
+The result is a snapshot of that bit: source enable, priority, threshold and
+handler registration do not affect it. A claimed source normally has its pending
+bit cleared, so `CheckInt` can return `FALSE` while its handler is running. The
+call does not claim or complete the source and does not change interrupt state.
 
 ### Clearing a pending request
 
 `ClearInt(UINT intno)` discards at most one pending request for the selected
 PLIC source. It is available in tasks and handlers, including with interrupts
-already disabled and without a current task. Invalid numbers, including 0
-and numbers at or above `CFN_MAX_INTNO`, return without MMIO.
+already disabled and without a current task. Invalid numbers, including 0 and
+numbers at or above `CFN_MAX_INTNO`, return without MMIO (memory-mapped I/O).
 
-The call disables CPU interrupts, saves all context-0 source-enable words,
-and temporarily enables only the selected source. This covers all 96 PLIC
-source positions, including sources outside the kernel's handler table.
-If the selected priority is 0, it temporarily becomes 1. The threshold is
-temporarily set to 0 after isolation. A single claim read
-then consumes the selected pending request, if present. A nonzero claim is
-completed while its source is enabled. The priority, all enable words and
-the caller's MIE are restored before returning. After all enable words are
-restored, the call restores the saved threshold to refresh QEMU notification
-state, as `EnableInt` does. The caller's threshold value is restored and `mie`
-remains unchanged. Other sources keep their requests. The PLIC specification
-defines claim selection independently of threshold. The tested QEMU build
-filters claims by threshold, which requires the temporary zero value. MIE
-remains off throughout the isolated claim and controller restoration.
+The call works in this order:
 
-The call preserves all active handler contexts and their completion flags,
-including when it clears a new request for a source whose earlier handler
-has called `EndOfInt`. It does not complete an outstanding handler claim or
-request dispatch. Later C and ASM exits retain their completion behavior.
+1. It disables CPU interrupts.
+2. It saves all context-0 source-enable words and disables every source. This
+   covers all 96 PLIC source positions, including sources outside the kernel's
+   handler table.
+3. If the selected priority is 0, the priority temporarily becomes 1. Then only
+   the selected source is enabled.
+4. After isolation, it temporarily sets the threshold to 0.
+5. A single claim read consumes the selected pending request, if present. The
+   call completes a nonzero claim while its source is enabled.
+6. It restores the priority and all enable words.
+7. It restores the caller's threshold, which also refreshes QEMU notification
+   state, as `EnableInt` does.
+8. It restores the caller's MIE.
+
+`mie` remains unchanged. Other sources keep their requests.
+MIE remains off throughout the isolated claim and controller restoration.
+
+The PLIC specification defines claim selection independently of threshold. The
+tested QEMU build filters claims by threshold, which requires the temporary zero
+value.
+
+The call preserves all active handler contexts and their completion flags. This
+includes the case where it clears a new request for a source whose earlier
+handler has called `EndOfInt`. It does not complete an outstanding handler claim
+or request dispatch. Later C and ASM exits retain their completion behavior.
 
 The driver clears the device's interrupt cause. A device whose cause remains
-asserted can request another interrupt after completion. A request that arrives
-before the one claim read can be discarded by this call. A later request can
-remain pending. The function returns after that single attempt.
+asserted can request another interrupt after completion. This call can discard a
+request that arrives before the one claim read. A later request can remain
+pending. The function returns after that single attempt.
 
 ### How the kernel runs a handler
 
@@ -207,13 +234,15 @@ them on (see [Nested interrupts](#nested-interrupts)).
 
 The kernel claims the source before it calls the handler. Completion lets the
 PLIC accept a new request from that source. `EndOfInt` can complete the claim
-during the handler. The normal C or assembly exit completes it automatically
-when explicit completion has not occurred.
+during the handler. If the handler has not completed it explicitly, the normal C
+or assembly exit completes it automatically.
 
 - A handler must silence its device. Completion permits a new request from a
   source whose device condition is still asserted.
 - A handler should be short and use little stack. The interrupt stack is 2048
-  bytes, shared by every function the trap calls, and nothing checks its depth.
+  bytes, shared by every function the trap calls, and nothing stops an overflow
+  as it happens. The kernel can only find one afterwards (see
+  [Overflow check](#overflow-check)).
 - A handler may call `DisableInt` on its own source to mask it until deferred
   work is done. The kernel still completes the source, which the PLIC would
   otherwise ignore because the source is disabled, and the source stays
@@ -226,18 +255,22 @@ when explicit completion has not occurred.
 
 `void EndOfInt(UINT intno)` searches the active context chain from its head
 and uses the first record with that source number, including an enclosing
-handler's record. It issues EOI synchronously and marks that record completed.
-A repeated call stops at the same completed record. It preserves the source's
-enabled/disabled state and restores the caller's MIE state.
+handler's record. It issues EOI (end of interrupt, the PLIC completion write)
+synchronously and marks that record completed.
 
-Valid numbers are `1 <= intno < CFN_MAX_INTNO`. An invalid number, an inactive
-source or an already-completed matching record causes no controller access.
-The operation is available in task and ISR contexts and requires no current
-task. A task with no active matching claim simply returns.
+- A repeated call stops at the same completed record.
+- The call preserves the source's enabled/disabled state and restores the
+  caller's MIE state.
+- Valid numbers are `1 <= intno < CFN_MAX_INTNO`. An invalid number, an
+  inactive source or an already-completed matching record causes no controller
+  access.
+- The operation is available in task and ISR contexts and requires no current
+  task. A task with no active matching claim simply returns.
 
 Complete the device's work before calling `EndOfInt`. EOI permits the gateway
 to report another request, so a device that continues asserting its condition
-can become pending again. Pending-source queries are described above.
+can become pending again. To query a pending source, see
+[Querying a pending request](#querying-a-pending-request).
 
 The context stays linked with its original depth and threshold until its real
 exit. C return, `tk_ret_int` and `TKMC_RET_INT_ASM` still restore threshold,
@@ -249,54 +282,64 @@ restoring its disabled state.
 ### Sources without a handler
 
 The default handler switches off a source that has no handler: the kernel
-completes it, clears its enable bit and does nothing else. Leaving it enabled
-would raise it again at once for as long as the device asserts it.
+completes it, clears its enable bit and does nothing else. If the source stayed
+enabled, the device would raise it again at once for as long as it asserts it.
 
 ### EnableInt and a source that is already pending
 
 The specification says `EnableInt` generates the interrupt of a source that is
-already pending. The tested QEMU build does not raise a source that was already pending
-when its enable bit was set until the PLIC looks for a source again. Writing
-the PLIC threshold makes it look, so `EnableInt` also writes the threshold,
-with the value it already has.
+already pending. In the tested QEMU build, setting the enable bit of an already
+pending source does not raise it until the PLIC looks for a source again.
+Writing the PLIC threshold makes it look, so `EnableInt` also writes the
+threshold, with the value it already has.
 
 ## The mask level
 
 `SetCtrlIntLevel(level)` lets through the sources whose PLIC priority is at
-least `level` and holds back the others. `INTLEVEL_EI` (1) lets every source
-through. `INTLEVEL_DI`, the highest priority of the board plus 1, lets none
-through. A level outside that range is cut to the nearest of the two.
-`GetCtrlIntLevel()` returns the level now in force. A held back source stays
-pending and is served when the level is lowered.
+least `level` and holds back the others. A held back source stays pending and is
+served when the level is lowered. `GetCtrlIntLevel()` returns the level now in
+force.
+
+| Level | Effect |
+| --- | --- |
+| `INTLEVEL_EI` (1) | Lets every source through. |
+| `INTLEVEL_DI`, the highest priority of the board plus 1 | Lets none through. |
+| Outside that range | Cut to the nearest of the two. |
 
 - The level is the PLIC threshold plus 1: the PLIC lets through a priority
   above the threshold, and the call lets through a priority at the level or
   above. `EnableInt(intno, level)` takes a priority on the same scale.
 - The calls change no flag of the CPU, so `DI()` and `EI()` and the level are
   independent. They work in every context and return no error.
-- While a handler runs, the threshold is the priority of its source, so
+- The level is global. A task that sets it and then waits leaves it set for
+  every other task until some task sets it again.
+
+### The level in a handler
+
+- While a handler runs, the threshold is the priority of its source. So
   `GetCtrlIntLevel()` in a handler returns that priority plus 1, or the level
-  that was in force at the trap if that is higher. The kernel
-  puts back the threshold that it found when the handler returns. A level that
-  a handler sets therefore lasts until the handler returns.
+  that was in force at the trap if that is higher.
+- The kernel puts back the threshold that it found when the handler returns. A
+  level that a handler sets therefore lasts until the handler returns.
 - A handler can raise the level but not lower it below the priority of its own
   source: the call raises a lower level to that priority plus 1. Only a source
   of a higher priority nests in a handler, which keeps the nesting within the
   number of priorities that the interrupt stack is sized for (see
-  [Nested interrupts](#nested-interrupts)). The kernel also never lowers the
-  threshold on entry: when a claim returns a source below a level that was
-  raised just before the trap was taken, while the PLIC still asserted the
-  interrupt, the handler runs with the level in force. The floor is the
-  priority that the source has when the call is made, so a handler that lowers
-  its own source's priority with `EnableInt()` lowers the floor too, and the
-  bound on the nesting no longer holds.
-- The level is global. A task that sets it and then waits leaves it set for
-  every other task until some task sets it again.
+  [Nested interrupts](#nested-interrupts)).
+- The kernel also never lowers the threshold on entry. A claim can return a
+  source below a level that was raised just before the trap was taken, while the
+  PLIC still asserted the interrupt. The handler then runs with the level in
+  force.
+- The floor is the priority that the source has when the call is made. A handler
+  that lowers its own source's priority with `EnableInt()` therefore lowers the
+  floor too, and the bound on the nesting no longer holds.
 
-Tests: `test/host/test_intctl.c` checks every level against the threshold, the
-levels out of range, which sources get through at each level, the interrupt
-flag and the level of a handler. The `int-level` QEMU suite checks it on the
-PLIC of the machine.
+### Tests
+
+| Test | Checks |
+| --- | --- |
+| `test/host/test_intctl.c` | Every level against the threshold, the levels out of range, which sources get through at each level, the interrupt flag and the level of a handler. |
+| `int-level` QEMU suite | The level on the PLIC of the machine. |
 
 ## Calls from a handler
 
@@ -307,61 +350,124 @@ other calls implementation-dependent. Its
 [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion)
 and [API Notation](https://tron-forum.github.io/mtk3_spec_jp/api_notation.html#api_notation_context)
 sections describe this distinction. This kernel accepts the required calls it
-implements and applies the policy in the table to the others:
+implements and applies the policy below to the others.
 
-| Call | In a handler |
+### Result of each call
+
+In the first `E_CTX` row, `tk_def_int` makes the `E_CTX` check first. The other
+calls check their arguments first: see
+[the wait calls](behavior.md#context-rules-for-wait-calls),
+[the clock calls](behavior/system-time.md#errors-and-contexts) and
+[the cyclic and alarm handler calls](behavior/timed-handlers.md).
+
+| Result in a handler | Calls |
 | --- | --- |
-| `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_ref_tsk`, `tk_sig_sem`, `tk_set_flg` | Required callable APIs; allowed by this kernel. |
-| `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_flg`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx`, `tk_ref_sem`, `tk_ref_flg`, `tk_ref_mbx` | The specification makes availability implementation-dependent. This kernel allows these calls with valid arguments and their normal error returns. |
-| `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_wai_tev`, `tk_get_mpf`, `tk_get_mpl`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc`, `tk_cre_alm`, `tk_del_alm` | Return `E_CTX` and change nothing (see the rules of each call in [behavior.md](behavior.md)). |
-| `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx`, `tk_cre_mpf`, `tk_del_mpf`, `tk_rel_mpf`, `tk_ref_mpf`, `tk_cre_mpl`, `tk_del_mpl`, `tk_rel_mpl`, `tk_ref_mpl` | Return `E_CTX` after validating the creation packet, the ID, the state packet or a NULL block address, and change nothing. Task-context calls with interrupts disabled are allowed. |
-| `tk_chg_pri` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`, as its text says; a priority out of range is `E_PAR`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
-| `tk_del_tsk`, `tk_ter_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. The task that the handler interrupted could be the target of `tk_ter_tsk` (see [behavior.md](behavior.md#deleting-a-task-and-ending-another-task)). |
-| `tk_sus_tsk` | Required callable API; allowed by this kernel. A handler may suspend the task it interrupted: the task stops, and the switch at the end of the handler goes to the next ready task (see [behavior.md](behavior.md#cancelling-wake-up-requests-and-suspending-tasks)). |
-| `tk_sig_tev` | Required callable API; allowed by this kernel. A task that waits for the event ends its wait, and the switch to it is made when the handler ends. `TSK_SELF` is `E_ID` (see [behavior.md](behavior.md#task-events)). |
-| `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; any other call returns `E_CTX` before it looks for the task, and changes nothing. |
-| `tk_dis_wai`, `tk_ena_wai` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`; a `waitmask` of `tk_dis_wai` with a bit that is no wait factor is `E_PAR` next; any other call returns `E_CTX` before it looks for the task, and changes nothing (see [behavior.md](behavior.md#disabling-waits-with-tk_dis_wai)). |
-| `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex` | The specification marks the task-independent portion ×. An ID out of range and `TSK_SELF` are `E_ID`, and the `E_RSATR` and `E_PAR` checks of the packet or the code come next; any other call returns `E_CTX` before it looks for the task, and changes nothing. `tk_end_tex` has no argument and returns `E_CTX` (see [behavior.md](behavior.md#task-exceptions)). |
-| `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy` | The specification marks the task-independent portion ×. An ID out of range is `E_ID` first; `tk_def_ssy` then checks `ssyatr` (`E_RSATR`) and `ssypri` (`E_PAR`) and `tk_ref_ssy` a NULL packet (`E_PAR`); any other call returns `E_CTX` and changes nothing. |
-| `tk_ext_tsk`, `tk_exd_tsk` | Stop the kernel. |
-| `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm` | Required callable APIs; allowed by this kernel. |
-| `tk_get_tid`, `tk_ref_sys`, `tk_rot_rdq` | Required callable APIs; allowed by this kernel. The running task is the task that the handler interrupted. `tk_ref_sys` reports `TSS_INDP` alone. `tk_rot_rdq` with `TPRI_RUN` rotates the priority of the interrupted task, and the switch is made when the handler ends (see [behavior.md](behavior.md#system-state-and-dispatch)). |
-| `tk_ref_ver`, `tk_dis_dsp`, `tk_ena_dsp` | The specification marks the task-independent portion ×. All three return `E_CTX`, write nothing and change nothing; `tk_ref_ver` returns `E_PAR` first for a NULL packet. |
+| Allowed; required callable APIs | `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_ref_tsk`, `tk_sus_tsk`, `tk_sig_sem`, `tk_set_flg`, `tk_sig_tev`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_get_tid`, `tk_ref_sys`, `tk_rot_rdq` |
+| Allowed; implementation-dependent in the specification | `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_flg`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx`, `tk_ref_sem`, `tk_ref_flg`, `tk_ref_mbx` |
+| `E_CTX`, no change | `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_wai_tev`, `tk_get_mpf`, `tk_get_mpl`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc`, `tk_cre_alm`, `tk_del_alm` |
+| `E_CTX`, no change, after the checks in [the next table](#checks-before-e_ctx) | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx`, `tk_cre_mpf`, `tk_del_mpf`, `tk_rel_mpf`, `tk_ref_mpf`, `tk_cre_mpl`, `tk_del_mpl`, `tk_rel_mpl`, `tk_ref_mpl`, `tk_chg_pri`, `tk_del_tsk`, `tk_ter_tsk`, `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_dis_wai`, `tk_ena_wai`, `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex`, `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `tk_ref_ver`, `tk_dis_dsp`, `tk_ena_dsp` |
+| Stops the kernel | `tk_ext_tsk`, `tk_exd_tsk` |
 
-Every rule in this table is verified for calls from a single-level handler,
-except those of `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`,
-`tk_ena_wai`, `tk_wai_tev`, `tk_end_tex`, the three subsystem calls, the five
-mutex calls and the ten memory pool calls, and the `E_ID` of `tk_del_tsk`, `tk_ter_tsk`, `tk_rsm_tsk` and
-`tk_frsm_tsk`, which only the PC tests check. Apart
-from them, the calls of the first, second and fourth
-rows, and the waits of the third row, are also verified from the inner handler
-of a nest of two levels, a
-`TA_HLNG` handler of an external interrupt that interrupts another one. That
-handler runs the same check as the timer trap and must get the same results.
-The check shows that `tk_sta_tsk`, `tk_rel_wai` and `tk_wup_tsk` each request a
-dispatch, and that the tasks they make ready do not run before the outermost
-handler returns, even when the inner handler has returned to the outer one. In
-the nest, all of those tasks have run by the time the interrupted task resumes.
-For `tk_cre_mbf`, `tk_del_mbf` and `tk_ref_mbf` that check uses valid
-arguments; the PC tests check that the packets and IDs are validated before
+Some allowed calls act on the interrupted task or on the dispatch:
+
+- With `tk_sus_tsk`, a handler may suspend the task it interrupted: the task
+  stops, and the switch at the end of the handler goes to the next ready task
+  (see [Tasks](behavior/tasks.md#cancelling-wake-up-requests-and-suspending-tasks)).
+- With `tk_sig_tev`, a task that waits for the event ends its wait, and the
+  switch to it is made when the handler ends. `TSK_SELF` is `E_ID` (see
+  [Task events](behavior/task-events.md)).
+- For `tk_get_tid`, `tk_ref_sys` and `tk_rot_rdq`, the running task is the task
+  that the handler interrupted. `tk_ref_sys` reports `TSS_INDP` alone.
+  `tk_rot_rdq` with `TPRI_RUN` rotates the priority of the interrupted task, and
+  the switch is made when the handler ends (see
+  [System state and dispatch](behavior/system-state.md)).
+
+### Checks before E_CTX
+
+The calls make these checks in the order shown, and then return `E_CTX`. The
+specification marks the task-independent portion × for every call in this table.
+From `tk_chg_pri` to `tk_end_tex` in the table, `E_CTX` comes before the call
+looks for the task.
+
+| Calls | Checks before `E_CTX` |
+| --- | --- |
+| `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx`, `tk_cre_mpf`, `tk_del_mpf`, `tk_rel_mpf`, `tk_ref_mpf`, `tk_cre_mpl`, `tk_del_mpl`, `tk_rel_mpl`, `tk_ref_mpl` | Validation of the creation packet, the ID, the state packet or a NULL block address. |
+| `tk_chg_pri` | First, ID out of range or `TSK_SELF`: `E_ID`, as the text of the specification for this call says. Then, priority out of range: `E_PAR`. |
+| `tk_del_tsk`, `tk_ter_tsk` | ID out of range or `TSK_SELF`: `E_ID`. |
+| `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | ID out of range or `TSK_SELF`: `E_ID`. |
+| `tk_dis_wai`, `tk_ena_wai` | First, ID out of range or `TSK_SELF`: `E_ID`. Then, for `tk_dis_wai` only, a `waitmask` with a bit that is no wait factor is `E_PAR`. |
+| `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` | First, ID out of range or `TSK_SELF`: `E_ID`. Then, the `E_RSATR` and `E_PAR` checks of the packet or the code. |
+| `tk_end_tex` | None; it has no argument. |
+| `tk_def_ssy` | First, ID out of range: `E_ID`. Then `ssyatr`: `E_RSATR`. Then `ssypri`: `E_PAR`. |
+| `tk_ref_ssy` | First, ID out of range: `E_ID`. Then, NULL packet: `E_PAR`. |
+| `tk_evt_ssy` | ID out of range: `E_ID`. |
+| `tk_ref_ver` | NULL packet: `E_PAR`. |
+| `tk_dis_dsp`, `tk_ena_dsp` | None. |
+
+- A task may make the message buffer, mutex and memory pool calls of this table
+  with interrupts disabled.
+- `tk_ref_ver`, `tk_dis_dsp` and `tk_ena_dsp` also write nothing.
+- The task that the handler interrupted could be the target of `tk_ter_tsk` (see
+  [Tasks](behavior/tasks.md#deleting-a-task-and-ending-another-task)).
+- For the other rules, see [Tasks](behavior/tasks.md#disabling-waits-with-tk_dis_wai)
+  (`tk_dis_wai`, `tk_ena_wai`) and [Task exceptions](behavior/task-exceptions.md).
+
+### What is verified
+
+- Single-level handler: every rule in the two tables above, except the rules
+  listed under "PC tests only".
+- Single-level handler only: `tk_def_int`, `tk_set_utc`,
+  `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm`, `tk_ext_tsk`,
+  `tk_exd_tsk`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`,
+  `tk_frsm_tsk`, `tk_sig_tev`, `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`,
+  `tk_ref_tex`, `tk_ras_tex` and the cyclic and alarm handler calls.
+- Inner handler of a nest of two levels (a `TA_HLNG` handler of an external
+  interrupt that interrupts another one): `tk_sta_tsk`, `tk_rel_wai`,
+  `tk_wup_tsk`, `tk_sig_sem`, `tk_set_flg`, the calls that are
+  implementation-dependent in the specification, `tk_cre_mbf`, `tk_del_mbf`,
+  `tk_ref_mbf`, and the waits `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`,
+  `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf` and `tk_rcv_mbf`.
+- Cyclic handler: the cyclic handler calls.
+- Alarm handler, which the timer trap runs: the alarm handler calls,
+  `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk`,
+  `tk_sig_tev` and the five task exception calls (`tk_def_tex`, `tk_ena_tex`,
+  `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`).
+- Alarm handler only, in the `system-state` suite: `tk_get_tid`, `tk_ref_ver`,
+  `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp` and `tk_ena_dsp`. The timer trap runs
+  the handler that calls `tk_get_tid` and `tk_ref_sys`. For the others,
+  `tk_sta_alm` with an `almtim` of 0 calls the handler at once.
+- PC tests only: `tk_ref_tsk`, `tk_chg_pri`, `tk_can_wup`, `tk_dis_wai`,
+  `tk_ena_wai`, `tk_wai_tev`, `tk_end_tex`, the three subsystem calls, the five
+  mutex calls, the ten memory pool calls, and the `E_ID` of `tk_del_tsk`,
+  `tk_ter_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk`.
+- Not yet validated: calls from a handler nested more deeply, or from a `TA_ASM`
+  handler. They need separate validation.
+
+The inner handler of the nest runs the same check as the timer trap and must get
+the same results. The check shows these points:
+
+- `tk_sta_tsk`, `tk_rel_wai` and `tk_wup_tsk` each request a dispatch.
+- The tasks they make ready do not run before the outermost handler returns, even
+  when the inner handler has returned to the outer one.
+- All of those tasks have run by the time the interrupted task resumes.
+
+For `tk_cre_mbf`, `tk_del_mbf` and `tk_ref_mbf`, that check uses valid
+arguments. The PC tests check that the packets and IDs are validated before
 `E_CTX`.
-`tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`,
-`tk_get_otm`, `tk_ext_tsk`, `tk_exd_tsk`, `tk_del_tsk`, `tk_ter_tsk`,
-`tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_sig_tev`, `tk_def_tex`,
-`tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` and the cyclic and alarm
-handler calls are verified only from a single-level handler: the cyclic handler
-calls from a cyclic handler, and the alarm handler calls, `tk_del_tsk`,
-`tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_sig_tev` and the
-five task exception calls from an alarm handler, which the timer trap runs.
-`tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp` and
-`tk_ena_dsp` are verified only from an alarm handler, in the `system-state`
-suite. The timer trap runs the handler that calls `tk_get_tid` and `tk_ref_sys`.
-For the others, `tk_sta_alm` with an `almtim` of 0 calls the handler at once.
-Calls from a handler nested more deeply, or from a `TA_ASM`
-handler, also need separate validation.
-The only quasi-task portion of this kernel is the event function that
-`tk_evt_ssy` calls. It runs in the calling task, so it follows the rules of the
-task portion, and `tk_ref_sys` adds `TSS_QTSK` to `sysstat` while it runs.
+
+### Quasi-task portion
+
+A task is in the quasi-task portion while it runs one of these:
+
+- the event function that `tk_evt_ssy` calls (see
+  [Subsystems](behavior/subsystems.md))
+- a function of a device driver, or the whole of a `tk_def_dev` that can wait
+  or of a `tk_cls_dev` (see [Devices](behavior/devices.md))
+- a trace hook of a system call (see
+  [Debugger support](behavior/debugger-support.md))
+
+The code runs in the calling task, so it follows the rules of the task portion,
+and `tk_ref_sys` adds `TSS_QTSK` to `sysstat` while it runs.
 
 ## Interrupt stack
 
@@ -369,36 +475,48 @@ Each trap (software dispatch, timer and external interrupt) pushes its
 128-byte frame of saved registers on the stack of the task it interrupted,
 then moves to the interrupt stack for its C code: the handler and
 `schedule()`. A nested external interrupt is already on the interrupt stack,
-so it pushes its frame there and stays. A task stack therefore needs room for
-that frame and nothing more, however deep a handler calls. The two exceptions
-are the first call of a cyclic handler that `tk_cre_cyc` makes itself, with
-`TA_STA` and a phase of 0, and the call of an alarm handler that `tk_sta_alm`
-makes with an `almtim` of 0: each runs on the stack of the calling task. A task
-that has a task exception handler also needs the room that starts the handler,
-below that frame (see [task stacks](behavior.md#task-stacks)).
+so it pushes its frame there and stays.
+
+A task stack therefore needs room for that frame and nothing more, however deep
+a handler calls. There are these exceptions:
+
+- The first call of a cyclic handler that `tk_cre_cyc` makes itself, with
+  `TA_STA` and a phase of 0, runs on the stack of the calling task.
+- The call of an alarm handler that `tk_sta_alm` makes with an `almtim` of 0
+  runs on the stack of the calling task.
+- A task that has a task exception handler also needs the room that starts the
+  handler, below that frame (see
+  [task stacks](behavior/tasks.md#task-stacks)).
 
 The interrupt stack is the `.isr_stack` section of the board's `linker.ld`
-(`boards/qemu-virt/linker.ld`), 2048 bytes,
-placed after the boot stack (`.stack`, the stack the kernel starts on). Stacks
-grow down, so an overflow runs into the boot stack, which nothing uses after
-boot, and not into the kernel's tables. The two stacks are also separate
-because the fatal exception entry takes the boot stack anew. `tkmc_start`
-runs on the boot stack with interrupts still off from reset. They come on only
-as the first task starts, so no trap is taken there.
+(`boards/qemu-virt/linker.ld`), 2048 bytes, placed after the boot stack
+(`.stack`, the stack the kernel starts on). Stacks grow down, so an overflow
+runs into the boot stack, which nothing uses after boot, and not into the
+kernel's tables. The two stacks are also separate because the fatal exception
+entry takes the boot stack anew. `tkmc_start` runs on the boot stack with
+interrupts still off from reset. They come on only as the first task starts, so
+no trap is taken there.
+
+### Overflow check
 
 RAM is flat and the kernel uses no PMP (the RISC-V physical memory protection
 unit), so nothing stops an overflow as it happens. The kernel finds one
 afterwards, with a guard: 16 bytes just below the interrupt stack, outside its
-2048, that an overflow writes first. With the CMake option
-`TKERNEL_CHECK_ISR_STACK` (on by default) the start code fills the guard with
-a fixed word. The outermost return checks it after the handler has run,
-including when an assembly handler uses `TKMC_RET_INT_ASM`. If a word has
-changed, the system
-stops through `tkmc_fatal_trap()`, as for a fatal exception, on the boot stack
-taken anew: `tkmc_last_trap` holds the cause `TKMC_TRAP_ISR_STACK_OVERFLOW`
-(24, an exception code the RISC-V privileged specification leaves for custom
-use), the resume address of the frame the exit was about to resume, and the
-guard's address. The constants are in `kernel/asm/rv32/isr_guard.h`.
+2048, that an overflow writes first.
+
+With the CMake option `TKERNEL_CHECK_ISR_STACK` (on by default), the start code
+fills the guard with a fixed word. The outermost return checks it after the
+handler has run, including when an assembly handler uses `TKMC_RET_INT_ASM`.
+
+If a word has changed, the system stops through `tkmc_fatal_trap()`, as for a
+fatal exception, on the boot stack taken anew. `tkmc_last_trap` then holds:
+
+- the cause `TKMC_TRAP_ISR_STACK_OVERFLOW` (24, an exception code the RISC-V
+  privileged specification leaves for custom use);
+- the resume address of the frame the exit was about to resume;
+- the guard's address.
+
+The constants are in `kernel/asm/rv32/isr_guard.h`.
 
 The check has limits:
 
@@ -408,34 +526,40 @@ The check has limits:
   example a large local array, goes unseen.
 - Inner trap exits defer the check until the outermost return.
 
-Each checked exit runs 12 more instructions; the exit of `tk_ret_int` runs 4
-more to read the interrupt depth, and checks the guard only at depth 0. To
-build without the check, configure with `-DTKERNEL_CHECK_ISR_STACK=OFF`, on the command line or
-in a `CMakeUserPresets.json` preset of your own (for example on for Debug and
-off for Release).
+Each checked exit runs 12 more instructions. The exit of `tk_ret_int` runs 4
+more to read the interrupt depth, and checks the guard only at depth 0. To build
+without the check, configure with `-DTKERNEL_CHECK_ISR_STACK=OFF`, on the
+command line or in a `CMakeUserPresets.json` preset of your own (for example on
+for Debug and off for Release).
 
-For the same reason nothing protects memory at run time. All code, the kernel,
-the handlers and every task, runs in machine mode, and without a PMP all of RAM
-can be written and executed. `boards/qemu-virt/linker.ld` declares the one RAM region `wxa`
-(writable, executable, allocated) and places code and data in it.
+### No memory protection
+
+Because the kernel uses no PMP, nothing protects memory at run time. All code,
+the kernel, the handlers and every task, runs in machine mode and can write and
+execute all of RAM. `boards/qemu-virt/linker.ld` declares the one RAM
+region `wxa` (writable, executable, allocated) and places code and data in it.
 
 ### Stack size and nesting
 
-The stack held seven levels of the tested handlers in each of the six cross
-presets the record names. That measurement predates the `release` and
-`release-lto` CI jobs. A trap that starts inside a handler pushes a 128-byte frame, a
-32-byte external-entry record and its own handler's frames on the same stack.
-The PLIC has 7 priorities. A chain admitted only at strictly increasing priorities can
+The interrupt stack held seven levels of the tested handlers in each of the six
+cross presets that the [deep nesting
+record](../developer/notes/deep-interrupt-nesting-validation.md) names. That
+measurement predates the `release` and `release-lto` CI jobs.
+
+A trap that starts inside a handler pushes a 128-byte frame, a 32-byte
+external-entry record and its own handler's frames on the same stack. The PLIC
+has 7 priorities. A chain admitted only at strictly increasing priorities can
 therefore reach seven levels. Handler call frames also consume this stack.
-The [deep nesting record](../developer/notes/deep-interrupt-nesting-validation.md)
-gives the tested handlers' written high-water marks and separate bounds on
-reserved stack space for each build configuration.
+
+The deep nesting record gives the tested handlers' written high-water marks and
+separate bounds on reserved stack space for each build configuration.
 
 ### Measured stack use
 
 The `interrupt` QEMU suite (`test/suites/interrupt.c`; QEMU suites are
-described in [run_qemu.md](../developer/notes/run_qemu.md)) measures the most
-of the interrupt stack that its paths use, its high-water mark, and fails
+described in
+[Running the test suites on QEMU](../developer/notes/run_qemu.md)) measures the
+most of the interrupt stack that its paths use, its high-water mark, and fails
 above a limit. The counts below were measured on 2026-11-14 in the `debug`
 build preset (`CMakePresets.json`) using the instruction-count clock.
 
@@ -454,89 +578,108 @@ of a handler you write.
 
 The `interrupt-depth-3` to `interrupt-depth-7` suites
 (`test/suites/interrupt_depth.c`) nest three to seven levels by alternating
-the two sources that the QEMU `virt` board lets software raise. They fail if
-a level's stack pointer leaves the interrupt stack, if the boot stack below
-it changes, or if the high-water mark reaches 2048 bytes. On 2026-11-18 the
-largest seven-level count was 1972 bytes in `debug` and 1600 to 1744 bytes in
-the `relwithdebinfo` and `minsizerel` presets and their LTO variants. The
-[deep nesting record](../developer/notes/deep-interrupt-nesting-validation.md)
-lists every depth and preset, and the limits of these figures. These suites set
-no hook. While `td_hok_int()` has a hook set, each level also holds one more C
-frame of the kernel and the frames of the `enter()` and `leave()` routines, which
-count against the same 2048 bytes.
+the two sources that the QEMU `virt` board lets software raise. They fail if:
+
+- a level's stack pointer leaves the interrupt stack;
+- the boot stack below it changes; or
+- the high-water mark reaches 2048 bytes.
+
+On 2026-11-18 the largest seven-level count was 1972 bytes in `debug` and 1600
+to 1744 bytes in the `relwithdebinfo` and `minsizerel` presets and their LTO
+variants. The [deep nesting
+record](../developer/notes/deep-interrupt-nesting-validation.md) lists every
+depth and preset, and the limits of these figures.
+
+These suites set no hook. While `td_hok_int()` has a hook set, each level also
+holds one more C frame of the kernel and the frames of the `enter()` and
+`leave()` routines, which count against the same 2048 bytes.
 
 ## Nested interrupts
 
-A handler may turn interrupts on with `EI()`; a cyclic or alarm handler may not,
-because the timer trap that calls it is never nested. Only a source of a higher
-priority can then interrupt it. Before the kernel calls a handler, it raises
-the PLIC threshold to the priority of the source it serves, and it puts the
-threshold back after the handler returns. The PLIC raises only a source whose
-priority is above the threshold, so a source of the same or a lower priority
-waits until the handler returns. Nesting is at most 7 deep, the number of
-priorities.
+A handler may turn interrupts on with `EI()`. Only a source of a higher priority
+can then interrupt the handler. A cyclic or alarm handler may not turn
+interrupts on, because the timer trap that calls it is never nested.
 
-- A `TA_HLNG` handler may return with interrupts on. As soon as the handler
-  returns, the kernel clears MIE. It then puts back the PLIC threshold,
-  completes the source, unlinks the context and restores the trap frame with
-  interrupts off, so no interrupt finds that work half done. The code that
-  resumes, the interrupted code or the task the exit switches to, runs with
-  interrupts on, because `mret` restores MIE from `MPIE`. The handler needs no `DI()` before it returns.
-- A `TA_ASM` handler does not get this protection. It must disable MIE before
-  `tk_ret_int` or the direct-return macro, as the exit conditions in
-  [assembly entry conventions](assembly-entry.md) say.
-- The timer and software interrupts do not nest. The kernel masks them (it
-  clears `MTIE` and `MSIE`, their enable bits in `mie`) from the entry of the
-  outermost external
-  interrupt trap until its exit, whether the handler turns interrupts on or
-  not. A tick that falls due meanwhile is served once the handler has
-  returned, and the software interrupt that a task switch asks for never
-  happens inside a handler.
-- Nested traps defer a requested task switch to the outermost exit.
-  `TA_HLNG` and `tk_ret_int` service that request at the outermost external
-  exit. A direct ASM exit leaves it to the subsequent software trap.
-- The calls that turn interrupts off and on themselves (`EnableInt`,
-  `DisableInt`, and every kernel call that disables interrupts for a moment)
-  put the interrupt flag back as they found it, so they are safe in a handler
-  that has interrupts on.
+Before the kernel calls a handler, it raises the PLIC threshold to the priority
+of the source it serves, and it puts the threshold back after the handler
+returns. The PLIC raises only a source whose priority is above the threshold, so
+a source of the same or a lower priority waits until the handler returns.
+Nesting is at most 7 deep, the number of priorities.
+
+### Exiting with interrupts on
+
+A `TA_HLNG` handler may return with interrupts on, and needs no `DI()` before it
+returns:
+
+1. As soon as the handler returns, the kernel clears MIE.
+2. It then puts back the PLIC threshold, completes the source, unlinks the
+   context and restores the trap frame with interrupts off, so no interrupt
+   finds that work half done.
+3. The code that resumes, the interrupted code or the task the exit switches to,
+   runs with interrupts on, because `mret` restores MIE from `MPIE`.
+
+A `TA_ASM` handler does not get this protection. It must disable MIE before
+`tk_ret_int` or the direct-return macro, as the exit conditions in
+[assembly entry conventions](assembly-entry.md) say.
+
+### Timer and software interrupts
+
+The timer and software interrupts do not nest. The kernel masks them (it clears
+`MTIE` and `MSIE`, their enable bits in `mie`) from the entry of the outermost
+external interrupt trap until its exit, whether the handler turns interrupts on
+or not. A tick that falls due meanwhile is served once the handler has returned,
+and the software interrupt that a task switch asks for never happens inside a
+handler.
+
+### Task switches and kernel calls
+
+- Nested traps defer a requested task switch to the outermost exit. `TA_HLNG`
+  and `tk_ret_int` service that request at the outermost external exit. A direct
+  ASM exit leaves it to the subsequent software trap.
+- `EnableInt`, `DisableInt` and every kernel call that disables interrupts for a
+  moment put the interrupt flag back as they found it. So they are safe in a
+  handler that has interrupts on.
 
 ## Interrupt calls that are not provided
 
 The kernel provides `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` and
 `EndOfInt` under `TK_SUPPORT_INTCTRL`. `TK_HAS_ENAINTLEVEL` selects the
 priority argument to `EnableInt`. `TK_SUPPORT_CTRLINTLEVEL` selects
-`SetCtrlIntLevel` and `GetCtrlIntLevel`. The CPU of the target has no interrupt
-mask level, so `SetCpuIntLevel` and `GetCpuIntLevel` are unavailable and
-`TK_SUPPORT_CPUINTLEVEL` is false. The PLIC has no interrupt mode to set, so
-`SetIntMode` is unavailable and `TK_SUPPORT_INTMODE` is false.
+`SetCtrlIntLevel` and `GetCtrlIntLevel`.
+
+| Unavailable | Macro that is false | Reason |
+| --- | --- | --- |
+| `SetCpuIntLevel`, `GetCpuIntLevel` | `TK_SUPPORT_CPUINTLEVEL` | The CPU of the target has no interrupt mask level. |
+| `SetIntMode` | `TK_SUPPORT_INTMODE` | The PLIC has no interrupt mode to set. |
 
 ## How the interrupt behavior is tested
 
-The [ClearInt validation record](../developer/notes/clearint-validation.md)
-records target isolation, controller-state restoration and fault detection.
+Two kinds of test check these rules. QEMU suites run on the emulated RV32
+machine (see [Running the test suites on QEMU](../developer/notes/run_qemu.md)).
+PC unit tests compile the kernel sources for the development PC and run them on a
+fake machine, without QEMU (see
+[Building and running the tests](../developer/testing.md)).
 
-The [completion validation record](../developer/notes/interrupt-completion-validation.md)
-records explicit EOI cases, actual MMIO counts and isolated fault detection.
+| Test | Checks |
+| --- | --- |
+| `interrupt-state` QEMU suite (`test/suites/interrupt_state.c`) | `DI()` and `EI()`; see the list below. |
+| `test/host/test_interrupt_state.c` | The PC regression test for `DI()` and `EI()`. |
+| `interrupt` QEMU suite | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run_qemu.md#the-interrupt-suite) lists what it checks. |
+| `test/host/test_intctl.c` (PC unit tests) | What QEMU cannot be made to produce (a claim with no source, a source beyond the table) and the PLIC threshold. |
 
-The [CheckInt validation record](../developer/notes/checkint-validation.md)
-records its host and real-ISR checks, public consumer linkage and fault
-experiments.
+The `interrupt-state` suite:
 
-Two kinds of test cover this document. QEMU suites run on the emulated RV32
-machine (see [run_qemu.md](../developer/notes/run_qemu.md)). PC unit tests
-compile the kernel sources for the development PC and run them on a fake
-machine, without QEMU (see [testing.md](../developer/testing.md)).
+- restores a saved MIE state, enabled and disabled, after each of the two MIE
+  states just before `EI()`;
+- checks `EI(0)`;
+- checks that restoring a disabled state does not briefly take a pending software
+  interrupt;
+- runs nested `DI()`/`EI()` with interrupts initially on and off.
 
-- `DI()` and `EI()`: the `interrupt-state` QEMU suite
-  (`test/suites/interrupt_state.c`) restores a saved MIE state, enabled and
-  disabled, after each of the two MIE states just before `EI()`, and checks
-  `EI(0)`. It checks that restoring a disabled state does not briefly take a
-  pending software interrupt, and it runs nested `DI()`/`EI()` with interrupts
-  initially on and off. The PC regression test is
-  `test/host/test_interrupt_state.c`.
-- External interrupts: the `interrupt` QEMU suite, with the UART and the RTC
-  as sources. [The interrupt suite](../developer/notes/run_qemu.md#the-interrupt-suite)
-  lists what it checks.
-- What QEMU cannot be made to produce (a claim with no source, a source beyond
-  the table) and the PLIC threshold are tested by the PC unit tests in
-  `test/host/test_intctl.c`.
+These records give further validation results:
+
+| Record | Covers |
+| --- | --- |
+| [ClearInt validation record](../developer/notes/clearint-validation.md) | Target isolation, controller-state restoration and fault detection. |
+| [Completion validation record](../developer/notes/interrupt-completion-validation.md) | Explicit EOI cases, actual MMIO counts and isolated fault detection. |
+| [CheckInt validation record](../developer/notes/checkint-validation.md) | Host and real-ISR checks, public consumer linkage and fault experiments. |

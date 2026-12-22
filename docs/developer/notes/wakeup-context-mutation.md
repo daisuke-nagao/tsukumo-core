@@ -26,7 +26,7 @@ ISR state:
 - An ISR (interrupt service routine) is code that runs inside one of the
   kernel's trap entries. The RV32 trap entries count their nesting in the ISR
   depth, `tkmc_isr_depth`, and `tkmc_in_isr()` uses that depth to tell a task
-  from an ISR. See [Kernel behavior](../../kernel/behavior.md#terms-used-on-this-page).
+  from an ISR. See [Kernel behavior](../../kernel/behavior.md#terms-used-on-these-pages).
 - `MIE` is the global interrupt-enable bit of the `mstatus` register.
   `DI(intsts)` clears it and saves the previous state in `intsts`, `EI(intsts)`
   puts that state back, and `isDI(intsts)` is true when the saved state had
@@ -105,7 +105,7 @@ if (isDI(intsts)) {
 }
 ```
 
-This wrongly rejects a wake-up of another task made with interrupts disabled,
+This wrongly rejects a call that wakes another task with interrupts disabled,
 which includes every ordinary wake-up from an ISR. The inserted code restores
 the saved interrupt state before it returns, so the experiment tests the wrong
 context rule alone and does not also corrupt the interrupt state.

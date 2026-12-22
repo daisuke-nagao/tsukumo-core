@@ -1,15 +1,19 @@
 # Selected interrupt pending-clear validation
 
-`ClearInt(UINT)` discards one selected PLIC pending request. Its public
-contract is in the [interrupt guide](../../kernel/interrupts.md#clearing-a-pending-request).
-This record explains how the tests check that another source retains its
-request and that an existing handler keeps its claim ownership.
+`ClearInt(UINT)` discards one selected pending request in the PLIC
+(platform-level interrupt controller). How do the tests check that it leaves the
+request of another source and the claim of an existing handler in place? The
+host tests compare the controller and kernel state and then claim the preserved
+requests, and a QEMU trace check counts the completion writes in each case. The
+public contract is in the [interrupt
+guide](../../kernel/interrupts.md#clearing-a-pending-request).
 
 ## Environment
 
-The checks use Windows x64, Clang 21.1.8, Unity 2.6.1 and a QEMU 9.2.50
-development build. The target is single-hart RV32 `rv32imac`/`ilp32` on
-QEMU `virt`, using machine-mode PLIC context 0. Host tests use ASan and UBSan.
+The checks were recorded on 2026-11-17. They used Windows x64, Clang 21.1.8,
+Unity 2.6.1 and a QEMU 9.2.50 development build. The target was single-hart RV32
+`rv32imac`/`ilp32` on QEMU `virt`, using machine-mode PLIC context 0. Host tests
+used ASan and UBSan.
 
 The baseline passed 174 host Unity cases, three public consumers and all
 106 Debug CTests. C11 and C++17 consumers in both `TKERNEL_CHECK_CONST`
@@ -24,27 +28,27 @@ all 106 CTests in each of `debug`, `debug-lto`, `relwithdebinfo`,
 and exact completion trace each cover 50 cases. Both QEMU clocks, existing
 timer/mailbox instruction budgets and public RV32 links passed.
 
-Independent adversarial review found two gaps in the new verification.
-The host matrix now samples ignored completions before a later claim resets
-the fake counter. The new nested ClearInt path now measures its painted
-stack usage against the suite's existing bounds. Both corrections passed
-re-review. The final checks protect accepted completion and stack use on the
-added path.
+Independent adversarial review found two gaps in the new verification. The host
+matrix now samples ignored completions before a later claim resets the fake
+counter. The new nested ClearInt path now measures its painted stack usage
+against the suite's existing bounds. Both corrections passed re-review.
 
 ## Controller contract
 
 The PLIC pending registers are read-only. The implementation temporarily
-isolates the target across all three context-0 enable words. A priority of
-zero is temporarily raised to one. After isolation, threshold is temporarily
-set to zero for the tested QEMU claim implementation. One claim read consumes the selected
-pending request, if any, and a nonzero matching claim receives one completion
-write while the source is still enabled. The original priority and every
-enable word are restored before MIE is restored. The final saved-threshold
-write refreshes QEMU notification state with those restored settings.
-The PLIC specification defines claim selection independently of threshold.
-The controller ownership rules follow the
-[PLIC v1.0.0 claim](https://docs.riscv.org/reference/plic/v1.0.0/plic-claims.html)
-and [completion](https://docs.riscv.org/reference/plic/v1.0.0/plic-completion.html)
+isolates the target: it writes all three context-0 enable words so that only the
+target source is enabled. It temporarily raises a priority of zero to one. After
+isolation, it temporarily sets the threshold to zero, because the tested QEMU
+build filters claims by threshold.
+
+One claim read consumes the selected pending request, if any. A nonzero matching
+claim receives one completion write while the source is still enabled. The
+original priority and every enable word are restored before MIE is restored. The
+final saved-threshold write refreshes QEMU notification state with those
+restored settings. The PLIC specification defines claim selection independently
+of threshold. The controller ownership rules follow the [PLIC v1.0.0
+claim](https://docs.riscv.org/reference/plic/v1.0.0/plic-claims.html) and
+[completion](https://docs.riscv.org/reference/plic/v1.0.0/plic-completion.html)
 contracts.
 
 The driver clears the device cause. A later request can become pending after
@@ -54,19 +58,20 @@ flags and their later C or ASM cleanup intact.
 
 ## Host observations
 
-The fake models all 96 source positions with separate pending and claimed
-state. Its selection uses source enable, nonzero priority, highest priority
-and smallest source ID to break a tie. The claim ignores threshold. The
-focused fake checks establish these rules before ClearInt assertions rely
-on them. Existing direct-entry fixtures supply controller prerequisites.
+The fake (the simulated PLIC of the host tests) models all 96 source positions
+with separate pending and claimed state. A claim selects, among the enabled
+pending sources with a nonzero priority, the one with the highest priority, and
+the smallest source ID on a tie. The claim ignores threshold. The focused fake
+checks establish these rules before ClearInt assertions rely on them. Existing
+direct-entry fixtures supply controller prerequisites.
 
 The ClearInt tests exercise invalid and absent requests, enabled and disabled
 sources, priority zero, thresholds, current-task independence and both MIE
 states. Multiple pending sources include competitors in other enable words,
-higher and equal priority, and smaller IDs. They compare controller settings,
-active contexts and kernel state and then claim the preserved requests.
-They also exercise an outstanding handler claim and a new request while an
-earlier completed record remains active.
+higher and equal priority, and smaller IDs. The tests compare controller
+settings, active contexts and kernel state and then claim the preserved
+requests. They also exercise an outstanding handler claim and a new request
+while an earlier completed record remains active.
 
 ## Target observations
 
@@ -77,7 +82,7 @@ the controller may ignore. It distinguishes the temporary ClearInt claim's
 completion from later handler completions through the expected source sequence.
 Its parser self-test rejects unscoped writes and missing or failed results.
 
-## Restored pending-source notification
+## Why ClearInt lowers and rewrites the threshold
 
 The first simultaneous UART/RTC run preserved the RTC pending bit but its
 handler did not execute after source enables were restored. A diagnostic
@@ -109,9 +114,8 @@ Every restored variant rebuilt and passed its full host registration.
 The disabled-completion fault confirms the corrected sampling catches an
 EOI the controller ignores, even though the MMIO log contains a write.
 
-Build errors and runner timeouts were excluded from detection. Each faulty
-variant reached its intended assertion mismatch. Restored tests passed, and
-the final production and test sources matched the accepted snapshot.
+Build errors and runner timeouts were excluded from detection. The final
+production and test sources matched the accepted snapshot.
 
 ## Repeating the checks
 

@@ -1,8 +1,10 @@
 # RV32 assembly entry validation
 
-The assembly entry contract is described in the
-[assembly entry guide](../../kernel/assembly-entry.md). This record explains
-which faults the tests detect and how to repeat the checks from a clone.
+Which faults do the assembly entry tests detect, and how do you repeat the
+checks from a clone? The tests detected all seven faults that were put into the
+kernel one at a time (see [Isolated fault
+experiments](#isolated-fault-experiments)). The [assembly entry
+guide](../../kernel/assembly-entry.md) describes the contract.
 
 ## Environment and normal checks
 
@@ -73,15 +75,15 @@ completion experiment checked the observed entry count after both trigger
 attempts.
 
 Task cleanup uses the reserved start code `0x41534d`, and an older fixture uses
-`-1`. The argument experiment kept these two harness commands while replacing
-other start codes with zero. The ordinary entry arguments remained subject to
-the fault.
+`-1`. The argument experiment kept these two start codes and replaced all other
+start codes with zero. The ordinary entry arguments remained subject to the
+fault.
 
 ## Repeating the normal checks
 
-Follow the tool setup in the [testing guide](../testing.md). For each cross
-preset, configure, build and run CTest, for example with an installed QEMU
-executable available to CMake.
+Follow the tool setup in the [testing guide](../testing.md), and make sure that
+CMake can find an installed QEMU executable. For each cross preset, configure,
+build and run CTest. For `debug`:
 
 ```sh
 cmake --preset debug -DQEMU_ICOUNT_SHIFT=5

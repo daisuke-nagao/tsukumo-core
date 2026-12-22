@@ -36,8 +36,9 @@ One probe, byte for byte the same file, was built into each of three commits:
 
 The probe runs two tasks and nothing else that can wake:
 
-* H, the high-priority task, calls `tk_dly_tsk(1)` 100 times. The first thing
-  it does after each return is read `minstret`.
+* H, the high-priority task, calls `tk_dly_tsk(1)` 100 times. The first thing it
+  does after each return is read `minstret`, the RISC-V counter of retired
+  instructions.
 * L, the low-priority task, runs whenever H sleeps.
   * **Normal tick:** L stores `minstret` in a loop, so its last store comes
     just before the timer trap.
@@ -82,10 +83,10 @@ Traps per wake-up, the same in all four configurations:
 
 One software interrupt per wake-up in every commit is H's own `tk_dly_tsk`,
 which switches to L through a software interrupt. It falls outside the measured
-window. The normal case shows two timer traps because `tk_dly_tsk(1)` waits
-into the second tick; the window ends at the second. So inside the window, A
-takes a timer trap and a software interrupt, and B and C take the timer trap
-only.
+window. The normal case shows two timer traps because `tk_dly_tsk(1)` waits into
+the second tick; the window covers only the second of these traps. So inside the
+window, A takes a timer trap and a software interrupt, and B and C take the
+timer trap only.
 
 In the late case the samples take a few distinct values (991 and 1083 in A at
 `debug`, alternating). The 2.5-tick wait starts at a different point of a tick
@@ -105,8 +106,7 @@ move the count, but they would have to add up to the same 56 to 58
 instructions everywhere, so the probe shows no sign of them.
 
 Commit C changed the timer and trap code further, for example UTC accounting
-(PR #167), interrupt completion (PR #170) and mtime sampling (PR #182). This
-note does not measure them one by one.
+(PR #167), interrupt completion (PR #170) and mtime sampling (PR #182).
 
 ## Limits
 
