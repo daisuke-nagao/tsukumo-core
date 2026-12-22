@@ -141,8 +141,10 @@ The documents go to `build/spdx`, which Git ignores, so that they are never
 committed. When you change `GIT_TAG` of Unity in `test/CMakeLists.txt`, read
 the license of that release and add it to `REVIEWED_UNITY_LICENSES` in
 `test/spdx_document.py`; until then `write`, `check` and the CI job fail.
-Only the SPDX document needs uv. The check in `git commit` runs in the
-environment that pre-commit builds.
+The SPDX document and the tests of the Pico 2 W program (`pico2w-*`) need uv:
+CMake registers those tests only where it finds `uv`, and the CI image has none,
+so CI does not run them. The check in `git commit` runs in the environment that
+pre-commit builds.
 
 ## Commit messages
 

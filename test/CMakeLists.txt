@@ -1157,6 +1157,40 @@ if(QEMU_EXECUTABLE)
                ":FAIL:")
 endif()
 
+# The first program for the Raspberry Pi Pico 2 W (examples/pico2w-hello), built
+# like the consumer with the toolchain of this build. No QEMU runs it: the
+# program needs the RP2350, so the test checks the UF2 file the build makes
+# against what the boot ROM requires (tools/check_image.py). The three tests
+# depend on one another through a fixture, as the consumer's do.
+find_program(UV uv)
+if(UV)
+  set(pico2w_dir ${CMAKE_CURRENT_BINARY_DIR}/pico2w-hello)
+  set(pico2w_tools ${PROJECT_SOURCE_DIR}/examples/pico2w-hello/tools)
+  add_test(
+    NAME pico2w-hello-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${PROJECT_SOURCE_DIR}/examples/pico2w-hello -B
+      ${pico2w_dir} -G ${CMAKE_GENERATOR}
+      -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DUV=${UV})
+  add_test(NAME pico2w-hello-build COMMAND ${CMAKE_COMMAND} --build
+                                           ${pico2w_dir})
+  add_test(
+    NAME pico2w-hello-image
+    COMMAND ${UV} run --offline --no-project ${pico2w_tools}/check_image.py
+            ${pico2w_dir}/pico2w-hello.elf ${pico2w_dir}/pico2w-hello.uf2)
+  set_tests_properties(pico2w-hello-configure PROPERTIES FIXTURES_SETUP
+                                                         pico2w-configured)
+  set_tests_properties(
+    pico2w-hello-build PROPERTIES FIXTURES_REQUIRED pico2w-configured
+                                  FIXTURES_SETUP pico2w-built)
+  set_tests_properties(pico2w-hello-image PROPERTIES FIXTURES_REQUIRED
+                                                     pico2w-built)
+else()
+  message(
+    WARNING "uv not found: the Pico 2 W program is not built by the tests.")
+endif()
+
 if(NOT QEMU_EXECUTABLE)
   message(
     WARNING

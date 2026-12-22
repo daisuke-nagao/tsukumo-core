@@ -31,6 +31,7 @@ kernel and run its tests on QEMU.
 | [Building and running the tests](developer/testing.md) | How do I run the QEMU and PC tests, at every optimization level, and how is each result judged? |
 | [Running on QEMU](developer/notes/run_qemu.md) | How do I run a QEMU test suite, and what does each one check? |
 | [RISC-V calling convention](developer/notes/calling-convention.md) | Which registers must a function save, and how large is each C type on RV32? |
+| [First program on the Pico 2 W](developer/notes/pico2w-bringup.md) | How do I build the UF2 file, wire the serial line and run the first program (without the kernel) on a Raspberry Pi Pico 2 W? |
 
 ## Measurement and test records
 
