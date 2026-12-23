@@ -219,10 +219,10 @@ See [kernel behavior](behavior/task-exceptions.md).
 
 The packets hold these registers:
 
-| Packet | Contents |
-| --- | --- |
-| `T_REGS` | ra, t0 to t2, s0, s1, a0 to a7, s2 to s11 and t3 to t6 |
-| `T_EIT` | The pc |
+| Packet    | Contents                                                                              |
+| --------- | ------------------------------------------------------------------------------------- |
+| `T_REGS`  | ra, t0 to t2, s0, s1, a0 to a7, s2 to s11 and t3 to t6                                |
+| `T_EIT`   | The pc                                                                                |
 | `T_CREGS` | The sp the task resumes with, which is the end of its stack when the task has not run |
 
 sp, gp and tp are not in `T_REGS`: gp and tp never change and sp is in
@@ -877,10 +877,10 @@ Resources and errors:
 `MUnlock` returns `E_PAR` too, though the specification lists only `E_OK` for
 it. Without the check, a bad argument would do damage:
 
-| Argument | What `MUnlock` would do |
-| --- | --- |
-| A NULL lock | Write through NULL. |
-| A number outside the range | Shift by an undefined amount. |
+| Argument                                 | What `MUnlock` would do                                             |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| A NULL lock                              | Write through NULL.                                                 |
+| A number outside the range               | Shift by an undefined amount.                                       |
 | A lock that is not created or is deleted | Set an event flag that does not exist or belongs to another object. |
 
 Waiting:

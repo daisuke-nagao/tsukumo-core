@@ -92,16 +92,16 @@ verification limits.
 
 ## Fixed differences
 
-| Fixed on | What was wrong | APIs | Regression test |
-| --- | --- | --- | --- |
-| 2026-11-09 | [`EI` did not restore a saved disabled state](#ei-did-not-restore-a-saved-disabled-state) | `EI` | `interrupt-state` suite, `test/host/test_interrupt_state.c` |
-| 2026-11-10 | [An ended task could resume its old run](#an-ended-task-could-resume-its-old-run) | `tk_ext_tsk`, `tk_exd_tsk` | Two cases in the `interrupt` suite |
-| 2026-11-10 | [An ISR could not release the task it interrupted](#an-isr-could-not-release-the-task-it-interrupted) | `tk_rel_wai` | PC unit test in `test/host/test_wait.c` |
-| 2026-11-10 | [A zero delay yielded the processor](#a-zero-delay-yielded-the-processor) | `tk_dly_tsk` | PC unit test in `test/host/test_wait_context.c` |
-| 2026-11-10, in part | [The interrupt profile flags disagreed with the exported calls](#the-interrupt-profile-flags-disagreed-with-the-exported-calls) | `EnableInt`, `DisableInt` | PC unit test in `test/host/test_intctl.c` |
-| 2026-11-11 | [Common public declarations were unavailable](#common-public-declarations-were-unavailable) | `SYSTIM`, `LOCAL`, `EXPORT`, `IMPORT` | Public consumer compile and link checks |
-| 2026-11-11 | [No time representation was enabled](#no-time-representation-was-enabled) | `tk_set_utc`, `tk_get_utc`, `TK_SUPPORT_UTC` | PC unit tests in `test/host/test_system_time.c`, `system-time` suite, public consumer checks |
-| 2026-11-20 | [A `TA_HLNG` handler that returned with interrupts on let them in during completion](#a-ta_hlng-handler-that-returned-with-interrupts-on-let-them-in-during-completion) | `tk_def_int` | Three cases in the `interrupt` suite |
+| Fixed on            | What was wrong                                                                                                                                                          | APIs                                         | Regression test                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 2026-11-09          | [`EI` did not restore a saved disabled state](#ei-did-not-restore-a-saved-disabled-state)                                                                               | `EI`                                         | `interrupt-state` suite, `test/host/test_interrupt_state.c`                                  |
+| 2026-11-10          | [An ended task could resume its old run](#an-ended-task-could-resume-its-old-run)                                                                                       | `tk_ext_tsk`, `tk_exd_tsk`                   | Two cases in the `interrupt` suite                                                           |
+| 2026-11-10          | [An ISR could not release the task it interrupted](#an-isr-could-not-release-the-task-it-interrupted)                                                                   | `tk_rel_wai`                                 | PC unit test in `test/host/test_wait.c`                                                      |
+| 2026-11-10          | [A zero delay yielded the processor](#a-zero-delay-yielded-the-processor)                                                                                               | `tk_dly_tsk`                                 | PC unit test in `test/host/test_wait_context.c`                                              |
+| 2026-11-10, in part | [The interrupt profile flags disagreed with the exported calls](#the-interrupt-profile-flags-disagreed-with-the-exported-calls)                                         | `EnableInt`, `DisableInt`                    | PC unit test in `test/host/test_intctl.c`                                                    |
+| 2026-11-11          | [Common public declarations were unavailable](#common-public-declarations-were-unavailable)                                                                             | `SYSTIM`, `LOCAL`, `EXPORT`, `IMPORT`        | Public consumer compile and link checks                                                      |
+| 2026-11-11          | [No time representation was enabled](#no-time-representation-was-enabled)                                                                                               | `tk_set_utc`, `tk_get_utc`, `TK_SUPPORT_UTC` | PC unit tests in `test/host/test_system_time.c`, `system-time` suite, public consumer checks |
+| 2026-11-20          | [A `TA_HLNG` handler that returned with interrupts on let them in during completion](#a-ta_hlng-handler-that-returned-with-interrupts-on-let-them-in-during-completion) | `tk_def_int`                                 | Three cases in the `interrupt` suite                                                         |
 
 The initial review on 2026-11-08 (JST) found the `EI` and interrupt-profile
 problems. After the `EI` fix, a second review of the kernel found the task-exit
@@ -557,23 +557,23 @@ Each row is the recorded result of one run. PC unit tests ran with
 AddressSanitizer and UBSan. The six presets are `debug`, `relwithdebinfo`,
 `minsizerel` and their `-lto` twins.
 
-| Date | Kernel state | PC unit tests | RV32 CTests | Other checks |
-| --- | --- | --- | --- | --- |
-| 2026-11-08 | Before any fix | 128 passed | `debug`: all 82 passed, 33 of them on the host clock | See [details](#details-of-the-other-checks). |
-| 2026-11-09 | After the `EI` fix | 135 passed | `debug`: all 84 passed | See [details](#details-of-the-other-checks). |
-| 2026-11-10 | After the task-exit fix | 135 passed | All 84 passed in each of the six presets | The two new `interrupt` cases failed on the previous kernel with `debug`, `minsizerel` and `relwithdebinfo-lto`, on both clocks. |
-| 2026-11-10 | After the `tk_rel_wai` fix | 136 passed | Not recorded | |
-| 2026-11-10 | After the zero-delay fix | 136 passed | All 84 passed in each of the six presets | |
-| 2026-11-10 | After the profile fix | 137 passed | `debug`: all 84 passed | |
-| 2026-11-11 | After the common-declaration fix | 137 passed, plus three host consumer checks | All 88 passed in Debug, including three compile/link checks | See [details](#details-of-the-other-checks). |
-| 2026-11-11 | After the time-representation fix | 162 passed, plus three host consumer checks | All 90 passed in each of the six presets | See [details](#details-of-the-other-checks). |
-| 2026-11-14 | After the assembly entry support | 167 passed, plus three public consumers | All 104 passed in each of the six presets | See the [assembly entry validation record](../developer/notes/assembly-entry-validation.md). |
-| 2026-11-15 | After `CheckInt` | 168 passed, plus three public consumers | All 104 passed in each of the six presets | See the [`CheckInt` validation record](../developer/notes/checkint-validation.md). |
-| 2026-11-15 | After `EndOfInt` | 174 passed, plus three public consumers | All 106 passed in each of the six presets | 41 traced interrupt cases. See the [completion validation record](../developer/notes/interrupt-completion-validation.md). |
-| 2026-11-17 | After `ClearInt` | 180 passed, plus three public consumers | All 106 passed in each of the six presets | 50 traced interrupt cases. See the [`ClearInt` validation record](../developer/notes/clearint-validation.md). |
-| 2026-11-18 | After the deep nesting tests | 180 passed, plus three public consumers | All 121 passed in each of the six presets | See the [deep nesting record](../developer/notes/deep-interrupt-nesting-validation.md). |
-| 2026-11-21 | After the `TA_HLNG` return fix | 168 passed, plus three host consumer checks | All 126 passed in each of the six presets | See [details](#details-of-the-other-checks). |
-| 2026-11-29 | After a cleanup of the tests, with no kernel change | 168 passed, plus three public-declaration checks | All 126 passed in each of the six presets | |
+| Date       | Kernel state                                        | PC unit tests                                    | RV32 CTests                                                 | Other checks                                                                                                                     |
+| ---------- | --------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-08 | Before any fix                                      | 128 passed                                       | `debug`: all 82 passed, 33 of them on the host clock        | See [details](#details-of-the-other-checks).                                                                                     |
+| 2026-11-09 | After the `EI` fix                                  | 135 passed                                       | `debug`: all 84 passed                                      | See [details](#details-of-the-other-checks).                                                                                     |
+| 2026-11-10 | After the task-exit fix                             | 135 passed                                       | All 84 passed in each of the six presets                    | The two new `interrupt` cases failed on the previous kernel with `debug`, `minsizerel` and `relwithdebinfo-lto`, on both clocks. |
+| 2026-11-10 | After the `tk_rel_wai` fix                          | 136 passed                                       | Not recorded                                                |                                                                                                                                  |
+| 2026-11-10 | After the zero-delay fix                            | 136 passed                                       | All 84 passed in each of the six presets                    |                                                                                                                                  |
+| 2026-11-10 | After the profile fix                               | 137 passed                                       | `debug`: all 84 passed                                      |                                                                                                                                  |
+| 2026-11-11 | After the common-declaration fix                    | 137 passed, plus three host consumer checks      | All 88 passed in Debug, including three compile/link checks | See [details](#details-of-the-other-checks).                                                                                     |
+| 2026-11-11 | After the time-representation fix                   | 162 passed, plus three host consumer checks      | All 90 passed in each of the six presets                    | See [details](#details-of-the-other-checks).                                                                                     |
+| 2026-11-14 | After the assembly entry support                    | 167 passed, plus three public consumers          | All 104 passed in each of the six presets                   | See the [assembly entry validation record](../developer/notes/assembly-entry-validation.md).                                     |
+| 2026-11-15 | After `CheckInt`                                    | 168 passed, plus three public consumers          | All 104 passed in each of the six presets                   | See the [`CheckInt` validation record](../developer/notes/checkint-validation.md).                                               |
+| 2026-11-15 | After `EndOfInt`                                    | 174 passed, plus three public consumers          | All 106 passed in each of the six presets                   | 41 traced interrupt cases. See the [completion validation record](../developer/notes/interrupt-completion-validation.md).        |
+| 2026-11-17 | After `ClearInt`                                    | 180 passed, plus three public consumers          | All 106 passed in each of the six presets                   | 50 traced interrupt cases. See the [`ClearInt` validation record](../developer/notes/clearint-validation.md).                    |
+| 2026-11-18 | After the deep nesting tests                        | 180 passed, plus three public consumers          | All 121 passed in each of the six presets                   | See the [deep nesting record](../developer/notes/deep-interrupt-nesting-validation.md).                                          |
+| 2026-11-21 | After the `TA_HLNG` return fix                      | 168 passed, plus three host consumer checks      | All 126 passed in each of the six presets                   | See [details](#details-of-the-other-checks).                                                                                     |
+| 2026-11-29 | After a cleanup of the tests, with no kernel change | 168 passed, plus three public-declaration checks | All 126 passed in each of the six presets                   |                                                                                                                                  |
 
 ### Details of the other checks
 

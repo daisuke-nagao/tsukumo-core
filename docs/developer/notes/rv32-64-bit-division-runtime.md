@@ -30,16 +30,16 @@ Repeat with the assembly restored to confirm a successful link. The results
 below were measured with `tsukumo-core.elf`, an image that no longer exists; a
 test ELF links the same kernel code.
 
-| Preset with the assembly removed | Kernel ELF link |
-| --- | --- |
-| `debug` | Passed |
-| `debug-lto` | Passed |
-| `relwithdebinfo` | Failed: undefined `__udivdi3` |
-| `relwithdebinfo-lto` | Failed: undefined `__udivdi3` |
-| `minsizerel` | Passed |
-| `minsizerel-lto` | Failed: undefined `__udivdi3` |
-| `release` | Failed: undefined `__udivdi3` |
-| `release-lto` | Failed: undefined `__udivdi3` |
+| Preset with the assembly removed | Kernel ELF link               |
+| -------------------------------- | ----------------------------- |
+| `debug`                          | Passed                        |
+| `debug-lto`                      | Passed                        |
+| `relwithdebinfo`                 | Failed: undefined `__udivdi3` |
+| `relwithdebinfo-lto`             | Failed: undefined `__udivdi3` |
+| `minsizerel`                     | Passed                        |
+| `minsizerel-lto`                 | Failed: undefined `__udivdi3` |
+| `release`                        | Failed: undefined `__udivdi3` |
+| `release-lto`                    | Failed: undefined `__udivdi3` |
 
 The failures are at the final freestanding link. The non-LTO `RelWithDebInfo`
 and `Release` timer objects each contain four call relocations to `__udivdi3`.
@@ -87,12 +87,12 @@ The guarded `RelWithDebInfo` build passed `qemu-timer-cost` on QEMU 9.2.50 with
 handler; these counts exclude trap entry and task dispatch. The budget is
 31250 instructions per call.
 
-| Case | Edges counted | Handler instructions |
-| --- | ---: | ---: |
-| One wait, one tick | 1 | 211 |
-| No waits, one tick late | 2 | 147 |
-| No waits, 200 ticks late | 201 | 1937 |
-| 29 waits, 30 edges due | 30 | 7359 |
+| Case                     | Edges counted | Handler instructions |
+| ------------------------ | ------------: | -------------------: |
+| One wait, one tick       |             1 |                  211 |
+| No waits, one tick late  |             2 |                  147 |
+| No waits, 200 ticks late |           201 |                 1937 |
+| 29 waits, 30 edges due   |            30 |                 7359 |
 
 All four cases passed the budget. The broader timer-handler cost results are in
 [`timer-delay-budget.md`](timer-delay-budget.md).

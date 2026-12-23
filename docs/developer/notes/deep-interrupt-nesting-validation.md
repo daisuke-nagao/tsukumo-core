@@ -97,18 +97,18 @@ The deepest level starts nothing.
 Handler kind is fixed per source, because `tk_def_int` cannot be called from
 an ISR. Each depth runs ten cases:
 
-| Case | Odd levels | Even levels | Outermost exit |
-| --- | --- | --- | --- |
-| `nested_interrupt_c_handlers_nest_to_full_depth` | C | C | C return |
-| `nested_interrupt_asm_handlers_with_tk_ret_int_outside` | ASM | ASM | `tk_ret_int`; even levels return directly |
-| `nested_interrupt_asm_handlers_with_direct_return_outside` | ASM | ASM | direct return; even levels use `tk_ret_int` |
-| `nested_interrupt_c_odd_asm_even_levels_with_tk_ret_int` | C | ASM (`tk_ret_int`) | C return |
-| `nested_interrupt_c_odd_asm_even_levels_with_direct_return` | C | ASM (direct) | C return |
-| `nested_interrupt_asm_odd_c_even_levels_with_tk_ret_int` | ASM (`tk_ret_int`) | C | `tk_ret_int` |
-| `nested_interrupt_asm_odd_c_even_levels_with_direct_return` | ASM (direct) | C | direct return |
-| `nested_interrupt_c_handler_calls_match_single_level_and_defer_dispatch` | C | C | C return; two levels only |
-| `nested_interrupt_same_priority_request_waits_for_deepest_level` | C | C | C return |
-| `nested_interrupt_lower_priority_request_waits_for_whole_chain` | C | C | C return |
+| Case                                                                     | Odd levels         | Even levels        | Outermost exit                              |
+| ------------------------------------------------------------------------ | ------------------ | ------------------ | ------------------------------------------- |
+| `nested_interrupt_c_handlers_nest_to_full_depth`                         | C                  | C                  | C return                                    |
+| `nested_interrupt_asm_handlers_with_tk_ret_int_outside`                  | ASM                | ASM                | `tk_ret_int`; even levels return directly   |
+| `nested_interrupt_asm_handlers_with_direct_return_outside`               | ASM                | ASM                | direct return; even levels use `tk_ret_int` |
+| `nested_interrupt_c_odd_asm_even_levels_with_tk_ret_int`                 | C                  | ASM (`tk_ret_int`) | C return                                    |
+| `nested_interrupt_c_odd_asm_even_levels_with_direct_return`              | C                  | ASM (direct)       | C return                                    |
+| `nested_interrupt_asm_odd_c_even_levels_with_tk_ret_int`                 | ASM (`tk_ret_int`) | C                  | `tk_ret_int`                                |
+| `nested_interrupt_asm_odd_c_even_levels_with_direct_return`              | ASM (direct)       | C                  | direct return                               |
+| `nested_interrupt_c_handler_calls_match_single_level_and_defer_dispatch` | C                  | C                  | C return; two levels only                   |
+| `nested_interrupt_same_priority_request_waits_for_deepest_level`         | C                  | C                  | C return                                    |
+| `nested_interrupt_lower_priority_request_waits_for_whole_chain`          | C                  | C                  | C return                                    |
 
 The last two cases test requests that must wait:
 
@@ -304,13 +304,13 @@ The table gives the interrupt-stack high-water mark in bytes on the
 instruction-count clock. A single value means all nine cases matched. A range
 spans the per-case values that each case's `STACK` line printed.
 
-| Preset | Depth 3 | Depth 4 | Depth 5 | Depth 6 | Depth 7 | Least left at depth 7 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `debug`, `debug-lto` | 820 | 1108 | 1396 | 1684 | 1972 | 76 |
-| `relwithdebinfo` | 596 to 600 | 852 to 856 | 1108 to 1112 | 1364 to 1368 | 1620 to 1624 | 424 |
-| `relwithdebinfo-lto` | 572 to 576 | 828 to 832 | 1084 to 1088 | 1340 to 1344 | 1596 to 1600 | 448 |
-| `minsizerel` | 608 to 656 | 864 to 928 | 1120 to 1200 | 1376 to 1472 | 1632 to 1744 | 304 |
-| `minsizerel-lto` | 608 to 616 | 864 to 872 | 1120 to 1128 | 1376 to 1384 | 1632 to 1640 | 408 |
+| Preset               | Depth 3    | Depth 4    | Depth 5      | Depth 6      | Depth 7      | Least left at depth 7 |
+| -------------------- | ---------- | ---------- | ------------ | ------------ | ------------ | --------------------- |
+| `debug`, `debug-lto` | 820        | 1108       | 1396         | 1684         | 1972         | 76                    |
+| `relwithdebinfo`     | 596 to 600 | 852 to 856 | 1108 to 1112 | 1364 to 1368 | 1620 to 1624 | 424                   |
+| `relwithdebinfo-lto` | 572 to 576 | 828 to 832 | 1084 to 1088 | 1340 to 1344 | 1596 to 1600 | 448                   |
+| `minsizerel`         | 608 to 656 | 864 to 928 | 1120 to 1200 | 1376 to 1472 | 1632 to 1744 | 304                   |
+| `minsizerel-lto`     | 608 to 616 | 864 to 872 | 1120 to 1128 | 1376 to 1384 | 1632 to 1640 | 408                   |
 
 At depth 7, the cases that set each preset's largest count are:
 
@@ -333,22 +333,22 @@ depending on the case, and 256 bytes in the other optimized presets:
 The reserved-stack bounds across all nine cases are below. They include
 unwritten frame slots and use the conditions in the reservation method.
 
-| Preset | Depth 3 | Depth 4 | Depth 5 | Depth 6 | Depth 7 | Least reserved space left at depth 7 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `debug`, `debug-lto` | 832 | 1120 | 1408 | 1696 | 1984 | 64 |
-| `relwithdebinfo`, `relwithdebinfo-lto` | 640 | 896 | 1152 | 1408 | 1664 | 384 |
-| `minsizerel` | 688 | 960 | 1232 | 1504 | 1776 | 272 |
-| `minsizerel-lto` | 640 | 896 | 1152 | 1408 | 1664 | 384 |
+| Preset                                 | Depth 3 | Depth 4 | Depth 5 | Depth 6 | Depth 7 | Least reserved space left at depth 7 |
+| -------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------------------------------------ |
+| `debug`, `debug-lto`                   | 832     | 1120    | 1408    | 1696    | 1984    | 64                                   |
+| `relwithdebinfo`, `relwithdebinfo-lto` | 640     | 896     | 1152    | 1408    | 1664    | 384                                  |
+| `minsizerel`                           | 688     | 960     | 1232    | 1504    | 1776    | 272                                  |
+| `minsizerel-lto`                       | 640     | 896     | 1152    | 1408    | 1664    | 384                                  |
 
 The task-stack bounds include all depths, nine cases and both clocks.
 
-| Preset | Painted bound | Outermost frame bound | Least space left |
-| --- | --- | --- | --- |
-| `debug` | 752 to 768 | 656 to 672 | 1280 |
-| `debug-lto` | 672 | 576 | 1376 |
-| `relwithdebinfo` | 592 | 528 | 1456 |
-| `relwithdebinfo-lto` | 576 | 512 | 1472 |
-| `minsizerel`, `minsizerel-lto` | 576 to 608 | 512 to 544 | 1440 |
+| Preset                         | Painted bound | Outermost frame bound | Least space left |
+| ------------------------------ | ------------- | --------------------- | ---------------- |
+| `debug`                        | 752 to 768    | 656 to 672            | 1280             |
+| `debug-lto`                    | 672           | 576                   | 1376             |
+| `relwithdebinfo`               | 592           | 528                   | 1456             |
+| `relwithdebinfo-lto`           | 576           | 512                   | 1472             |
+| `minsizerel`, `minsizerel-lto` | 576 to 608    | 512 to 544            | 1440             |
 
 `task_frame_bytes` is 160 bytes in `debug` and `debug-lto` and 192 bytes in the
 optimized presets. It is measured from the paint-preparation SP. The total task
@@ -365,14 +365,14 @@ one failed the cases named below through the check described, not through a
 build failure or a runner timeout. All cases passed again after each fault was
 reverted.
 
-| Fault | Where | What detected it |
-| --- | --- | --- |
-| `EndOfInt` completes the oldest matching record | `kernel/intctl.c` | Depth 5: all nine cases fail because level 5 never arrives (bounded wait). Depth 3 does not exercise the repeated-record choice. |
-| C and `tk_ret_int` exits restore threshold 0 | `kernel/intctl.c` | Depth 3: all nine cases fail on the threshold after the child returned. |
-| Direct ASM return restores threshold 0 | `include/tk/asm/rv32/interrupt.h` | Depth 3: exactly the four cases that have a direct-return child fail on the threshold after the child returned. |
-| A non-inlined deepest-level helper writes a 512-byte local array | test fixture | Depth 7 `debug`: all nine cases fail on the boot-stack check. They also print `used=00000800` (2048 bytes), so the limit is reached too. The boot-stack assertion runs first. |
-| A boot-stack word is overwritten | test fixture | Depth 3: all nine cases fail on the boot-stack check. |
-| Task-stack preparation fails before assigning metrics | test fixture | Depth 3: all nine cases report the preparation assertion, print defined metrics, recover the children and reach a result. |
+| Fault                                                            | Where                             | What detected it                                                                                                                                                              |
+| ---------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EndOfInt` completes the oldest matching record                  | `kernel/intctl.c`                 | Depth 5: all nine cases fail because level 5 never arrives (bounded wait). Depth 3 does not exercise the repeated-record choice.                                              |
+| C and `tk_ret_int` exits restore threshold 0                     | `kernel/intctl.c`                 | Depth 3: all nine cases fail on the threshold after the child returned.                                                                                                       |
+| Direct ASM return restores threshold 0                           | `include/tk/asm/rv32/interrupt.h` | Depth 3: exactly the four cases that have a direct-return child fail on the threshold after the child returned.                                                               |
+| A non-inlined deepest-level helper writes a 512-byte local array | test fixture                      | Depth 7 `debug`: all nine cases fail on the boot-stack check. They also print `used=00000800` (2048 bytes), so the limit is reached too. The boot-stack assertion runs first. |
+| A boot-stack word is overwritten                                 | test fixture                      | Depth 3: all nine cases fail on the boot-stack check.                                                                                                                         |
+| Task-stack preparation fails before assigning metrics            | test fixture                      | Depth 3: all nine cases report the preparation assertion, print defined metrics, recover the children and reach a result.                                                     |
 
 The first fault also exercises recovery. Level 5 never arrives, so level 4's
 bounded wait ends. The level then quiets and disables the next source and

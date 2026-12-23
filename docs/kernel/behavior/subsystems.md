@@ -105,8 +105,8 @@ function loses the count.
 
 ## Tests
 
-| Test | What it covers |
-| --- | --- |
-| `subsystem` QEMU suite | The caller and `TSS_QTSK`, the order for ssid 0, and the handler of a code that the task raises on itself or that another task raises while it sleeps in the function. |
-| PC tests | The order of the checks, the table and the dispatch request. |
-| `minimal-app-symbols` tests | An application that does not call these functions does not link the module. |
+| Test                        | What it covers                                                                                                                                                         |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subsystem` QEMU suite      | The caller and `TSS_QTSK`, the order for ssid 0, and the handler of a code that the task raises on itself or that another task raises while it sleeps in the function. |
+| PC tests                    | The order of the checks, the table and the dispatch request.                                                                                                           |
+| `minimal-app-symbols` tests | An application that does not call these functions does not link the module.                                                                                            |

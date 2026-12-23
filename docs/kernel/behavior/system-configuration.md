@@ -7,15 +7,15 @@ array of numbers or one string.
 
 The kernel defines these names:
 
-| Name | Kind | Value |
-| --- | --- | --- |
-| `TSysName` | string | `tsukumo-core` |
+| Name                                                                                                                                          | Kind    | Value                                |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------ |
+| `TSysName`                                                                                                                                    | string  | `tsukumo-core`                       |
 | `TMaxTskId`, `TMaxSemId`, `TMaxFlgId`, `TMaxMbxId`, `TMaxMtxId`, `TMaxMbfId`, `TMaxMpfId`, `TMaxMplId`, `TMaxCycId`, `TMaxAlmId`, `TMaxSsyId` | numbers | the `CFN_MAX_*ID` limit of the build |
-| `TMaxSsyPri` | numbers | `CFN_MAX_SSYPRI` |
-| `TMaxRegDev` | numbers | `CFN_MAX_REGDEV` |
-| `TMaxOpnDev` | numbers | `CFN_MAX_OPNDEV` |
-| `TMaxReqDev` | numbers | `CFN_MAX_REQDEV` |
-| `TTimPeriod` | numbers | 10, the tick in milliseconds |
+| `TMaxSsyPri`                                                                                                                                  | numbers | `CFN_MAX_SSYPRI`                     |
+| `TMaxRegDev`                                                                                                                                  | numbers | `CFN_MAX_REGDEV`                     |
+| `TMaxOpnDev`                                                                                                                                  | numbers | `CFN_MAX_OPNDEV`                     |
+| `TMaxReqDev`                                                                                                                                  | numbers | `CFN_MAX_REQDEV`                     |
+| `TTimPeriod`                                                                                                                                  | numbers | 10, the tick in milliseconds         |
 
 The specification names `TSysStkSz`, `TSVCLimit` and `TDEvtMbfSz` too. They are
 not defined: a task brings its own stack, the kernel has no protection levels,
@@ -37,8 +37,8 @@ and it has no event message buffer for the device management.
 
 ## Tests
 
-| Test | What it covers |
-| --- | --- |
-| `test/host/test_sysconf.c` | Every name, the rules for `max` and the NUL, the errors and the contexts. |
+| Test                              | What it covers                                                                                                                                           |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/host/test_sysconf.c`        | Every name, the rules for `max` and the NUL, the errors and the contexts.                                                                                |
 | `test/host/test_sysconf_limits.c` | Builds `kernel/sysconf.c` again with a different limit for every object, because the default limits repeat (16 four times, 8 four times, 4 three times). |
-| `sysconf` QEMU suite | The values on the target, the tick and a call in an alarm handler. |
+| `sysconf` QEMU suite              | The values on the target, the tick and a call in an alarm handler.                                                                                       |

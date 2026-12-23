@@ -28,11 +28,11 @@ no RV32 board is available.
 
 One probe, byte for byte the same file, was built into each of three commits:
 
-| Name | Commit | What it is |
-| --- | --- | --- |
-| A | 217a188 (283d1a0^) | Before: the timer trap requests a second trap to switch tasks. |
-| B | 283d1a0 | After: PR #157. It also adds nested external interrupts and reworks `start.S`. |
-| C | 6f8e666 | Current main. |
+| Name | Commit             | What it is                                                                     |
+| ---- | ------------------ | ------------------------------------------------------------------------------ |
+| A    | 217a188 (283d1a0^) | Before: the timer trap requests a second trap to switch tasks.                 |
+| B    | 283d1a0            | After: PR #157. It also adds nested external interrupts and reworks `start.S`. |
+| C    | 6f8e666            | Current main.                                                                  |
 
 The probe runs two tasks and nothing else that can wake:
 
@@ -63,23 +63,23 @@ own, which could end inside the measured window, and commit A has no
 
 Instructions per wake-up, minimum / median / maximum of 97 samples:
 
-| Configuration | Case | A | B | C |
-| --- | --- | ---: | ---: | ---: |
-| `debug` | normal | 898 / 905 / 913 | 840 / 848 / 855 | 832 / 840 / 847 |
-| `debug` | late | 991 / 1083 / 1083 | 933 / 1025 / 1311 | 863 / 893 / 1210 |
-| `debug-lto` | normal | 885 / 893 / 900 | 827 / 835 / 842 | 818 / 825 / 833 |
-| `debug-lto` | late | 974 / 1062 / 1329 | 916 / 917 / 1004 | 846 / 847 / 873 |
-| `minsizerel` | normal | 310 / 311 / 312 | 254 / 254 / 254 | 287 / 288 / 289 |
-| `minsizerel` | late | 324 / 336 / 336 | 266 / 278 / 278 | 296 / 303 / 303 |
-| `minsizerel-lto` | normal | 307 / 308 / 309 | 249 / 250 / 251 | 284 / 285 / 286 |
-| `minsizerel-lto` | late | 321 / 333 / 333 | 263 / 275 / 275 | 293 / 300 / 300 |
+| Configuration    | Case   |                 A |                 B |                C |
+| ---------------- | ------ | ----------------: | ----------------: | ---------------: |
+| `debug`          | normal |   898 / 905 / 913 |   840 / 848 / 855 |  832 / 840 / 847 |
+| `debug`          | late   | 991 / 1083 / 1083 | 933 / 1025 / 1311 | 863 / 893 / 1210 |
+| `debug-lto`      | normal |   885 / 893 / 900 |   827 / 835 / 842 |  818 / 825 / 833 |
+| `debug-lto`      | late   | 974 / 1062 / 1329 |  916 / 917 / 1004 |  846 / 847 / 873 |
+| `minsizerel`     | normal |   310 / 311 / 312 |   254 / 254 / 254 |  287 / 288 / 289 |
+| `minsizerel`     | late   |   324 / 336 / 336 |   266 / 278 / 278 |  296 / 303 / 303 |
+| `minsizerel-lto` | normal |   307 / 308 / 309 |   249 / 250 / 251 |  284 / 285 / 286 |
+| `minsizerel-lto` | late   |   321 / 333 / 333 |   263 / 275 / 275 |  293 / 300 / 300 |
 
 Traps per wake-up, the same in all four configurations:
 
-| Case | A | B | C |
-| --- | --- | --- | --- |
+| Case   | A                      | B                      | C                      |
+| ------ | ---------------------- | ---------------------- | ---------------------- |
 | normal | 4: 2 timer, 2 software | 3: 2 timer, 1 software | 3: 2 timer, 1 software |
-| late | 3: 1 timer, 2 software | 2: 1 timer, 1 software | 2: 1 timer, 1 software |
+| late   | 3: 1 timer, 2 software | 2: 1 timer, 1 software | 2: 1 timer, 1 software |
 
 One software interrupt per wake-up in every commit is H's own `tk_dly_tsk`,
 which switches to L through a software interrupt. It falls outside the measured

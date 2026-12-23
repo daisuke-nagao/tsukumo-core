@@ -110,21 +110,21 @@ information and device I/O.
 
 ## Terms used on these pages
 
-| Term | Meaning |
-| --- | --- |
-| Current task | The task that is running. There is none before the first task starts. |
-| Interrupts enabled | The `MIE` bit of the `mstatus` register is set. `MIE` is the global interrupt-enable bit of RISC-V machine mode. `DI()` clears it, and `EI()` puts back the state that `DI()` saved. |
-| `mie` | A separate RISC-V register with one enable bit for each interrupt source (timer, software, external). It is not the `MIE` bit. |
-| ISR state | The CPU is inside one of the kernel's trap entries: the timer interrupt, an external interrupt, or the software interrupt that switches tasks. ISR stands for interrupt service routine. The trap entries count themselves in `tkmc_isr_depth`, and `tkmc_in_isr()` is true while that count is not 0. Each entry takes its count off before the interrupted task resumes. |
-| Dispatch disabled | The state between `tk_dis_dsp` and `tk_ena_dsp`. The kernel makes no task switch in it. Interrupts stay enabled, so handlers still run. It does not depend on `MIE`. |
-| Task-independent portion | The specification's name for code that runs outside any task, such as an interrupt handler. In this kernel it is code that runs in the ISR state. See [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion) in the specification. |
-| Service profile | The macros in `include/sys/profile.h` that tell application code which optional features the kernel provides. |
-| × | The specification's mark for a context in which a call is not available. |
-| Weak hook | A function that the kernel defines with the `weak` attribute. A board replaces it by defining a function of the same name; the linker then uses the board's version. |
-| `wfi` | The RISC-V "wait for interrupt" instruction. The default hooks stop the system in a loop of `wfi`. |
-| `tkmc_` prefix | Marks a name that belongs to this kernel's own interface and is not part of the μT-Kernel API. |
-| PLIC | The platform-level interrupt controller of the QEMU `virt` machine, which delivers external interrupts. The level of `EnableInt` is a PLIC priority, 1 to 7. |
-| TCB | Task control block, the kernel's record of one task. `tk_exd_tsk` and `tk_del_tsk` return the TCB to a free list, and `tk_cre_tsk` reuses it. |
+| Term                     | Meaning                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Current task             | The task that is running. There is none before the first task starts.                                                                                                                                                                                                                                                                                                      |
+| Interrupts enabled       | The `MIE` bit of the `mstatus` register is set. `MIE` is the global interrupt-enable bit of RISC-V machine mode. `DI()` clears it, and `EI()` puts back the state that `DI()` saved.                                                                                                                                                                                       |
+| `mie`                    | A separate RISC-V register with one enable bit for each interrupt source (timer, software, external). It is not the `MIE` bit.                                                                                                                                                                                                                                             |
+| ISR state                | The CPU is inside one of the kernel's trap entries: the timer interrupt, an external interrupt, or the software interrupt that switches tasks. ISR stands for interrupt service routine. The trap entries count themselves in `tkmc_isr_depth`, and `tkmc_in_isr()` is true while that count is not 0. Each entry takes its count off before the interrupted task resumes. |
+| Dispatch disabled        | The state between `tk_dis_dsp` and `tk_ena_dsp`. The kernel makes no task switch in it. Interrupts stay enabled, so handlers still run. It does not depend on `MIE`.                                                                                                                                                                                                       |
+| Task-independent portion | The specification's name for code that runs outside any task, such as an interrupt handler. In this kernel it is code that runs in the ISR state. See [System Calls](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html#system_call_possible_from_task_independent_portion) in the specification.                                                                 |
+| Service profile          | The macros in `include/sys/profile.h` that tell application code which optional features the kernel provides.                                                                                                                                                                                                                                                              |
+| ×                        | The specification's mark for a context in which a call is not available.                                                                                                                                                                                                                                                                                                   |
+| Weak hook                | A function that the kernel defines with the `weak` attribute. A board replaces it by defining a function of the same name; the linker then uses the board's version.                                                                                                                                                                                                       |
+| `wfi`                    | The RISC-V "wait for interrupt" instruction. The default hooks stop the system in a loop of `wfi`.                                                                                                                                                                                                                                                                         |
+| `tkmc_` prefix           | Marks a name that belongs to this kernel's own interface and is not part of the μT-Kernel API.                                                                                                                                                                                                                                                                             |
+| PLIC                     | The platform-level interrupt controller of the QEMU `virt` machine, which delivers external interrupts. The level of `EnableInt` is a PLIC priority, 1 to 7.                                                                                                                                                                                                               |
+| TCB                      | Task control block, the kernel's record of one task. `tk_exd_tsk` and `tk_del_tsk` return the TCB to a free list, and `tk_cre_tsk` reuses it.                                                                                                                                                                                                                              |
 
 The ISR state does not depend on `MIE`. A handler that turns interrupts on with
 `EI()` is still in the ISR state, and a task that calls `DI()` is still a task.
@@ -160,10 +160,10 @@ makes this check after the context check and after `E_NOEXS`, because it needs
 the object. A call in a context that cannot wait therefore returns `E_CTX`, and
 a deleted object returns `E_NOEXS`, even for a value above the old limit.
 
-| Call | Returns `E_PAR` at this point when | `E_PAR` cases checked before the context |
-| --- | --- | --- |
-| `tk_wai_sem` | `cnt > maxsem` | `cnt <= 0`, `tmout <= -2` |
-| `tk_snd_mbf` | `msgsz > maxmsz` | `msgsz <= 0`, a NULL `msg`, `tmout <= -2` |
+| Call         | Returns `E_PAR` at this point when                                      | `E_PAR` cases checked before the context   |
+| ------------ | ----------------------------------------------------------------------- | ------------------------------------------ |
+| `tk_wai_sem` | `cnt > maxsem`                                                          | `cnt <= 0`, `tmout <= -2`                  |
+| `tk_snd_mbf` | `msgsz > maxmsz`                                                        | `msgsz <= 0`, a NULL `msg`, `tmout <= -2`  |
 | `tk_get_mpl` | `blksz` is above `mplsz - 8`, the most a pool of `mplsz` bytes can hold | A NULL `p_blk`, `blksz < 1`, `tmout <= -2` |
 
 For `tk_wai_sem`, `maxsem` is the maximum set when the semaphore was created,
@@ -176,14 +176,14 @@ endless wait can block. This is a
 
 ### Tests of the context rules
 
-| Test | What it covers |
-| --- | --- |
-| `wait-context` QEMU suite | Each wait call with interrupts disabled. |
-| `task-context-*` QEMU suites | The wait calls from a real timer interrupt and before the first task starts. In the timer handler they also clear every enable bit in `mie`, turn `MIE` on, and check that each wait call still returns `E_CTX` and changes nothing. They do not call `tk_loc_mtx`, `tk_get_mpf` or `tk_get_mpl`. |
-| `test/host/test_mutex.c`, `test/host/test_fixed_memory_pool.c`, `test/host/test_variable_memory_pool.c` | `tk_loc_mtx`, `tk_get_mpf` and `tk_get_mpl` on the PC, in the same contexts as the others and with dispatch disabled. |
-| `mutex`, `fixed-memory-pool` and `variable-memory-pool` QEMU suites | The waits of those three calls. |
-| `system-state` QEMU suite | `tk_dly_tsk` and `tk_slp_tsk` while dispatch is disabled. |
-| `test/host/test_wait_context.c` | Every wait call except `tk_loc_mtx`, `tk_get_mpf` and `tk_get_mpl` while dispatch is disabled. |
+| Test                                                                                                    | What it covers                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wait-context` QEMU suite                                                                               | Each wait call with interrupts disabled.                                                                                                                                                                                                                                                          |
+| `task-context-*` QEMU suites                                                                            | The wait calls from a real timer interrupt and before the first task starts. In the timer handler they also clear every enable bit in `mie`, turn `MIE` on, and check that each wait call still returns `E_CTX` and changes nothing. They do not call `tk_loc_mtx`, `tk_get_mpf` or `tk_get_mpl`. |
+| `test/host/test_mutex.c`, `test/host/test_fixed_memory_pool.c`, `test/host/test_variable_memory_pool.c` | `tk_loc_mtx`, `tk_get_mpf` and `tk_get_mpl` on the PC, in the same contexts as the others and with dispatch disabled.                                                                                                                                                                             |
+| `mutex`, `fixed-memory-pool` and `variable-memory-pool` QEMU suites                                     | The waits of those three calls.                                                                                                                                                                                                                                                                   |
+| `system-state` QEMU suite                                                                               | `tk_dly_tsk` and `tk_slp_tsk` while dispatch is disabled.                                                                                                                                                                                                                                         |
+| `test/host/test_wait_context.c`                                                                         | Every wait call except `tk_loc_mtx`, `tk_get_mpf` and `tk_get_mpl` while dispatch is disabled.                                                                                                                                                                                                    |
 
 ## Calls from interrupt handlers
 
@@ -216,11 +216,11 @@ In three cases the kernel stops the system. It leaves a record in
 [`kernel/panic.h`](../../kernel/panic.h), which you can read with a debugger,
 and calls a weak hook that a board can replace:
 
-| Cause | Record | Hook | Default hook |
-| --- | --- | --- | --- |
-| Fatal CPU exception (illegal instruction, access fault and others), or an interrupt-stack overflow found at a trap exit (`mcause` `TKMC_TRAP_ISR_STACK_OVERFLOW`, see [Interrupt stack](interrupts.md#interrupt-stack)) | `tkmc_last_trap`: `mcause`, `mepc`, `mtval` | `tkmc_panic(mcause, mepc, mtval)`. A replacement must not fault: a second trap overwrites `tkmc_last_trap`. | `wfi` loop |
-| [Startup failure](#startup-failure) | `tkmc_last_startup_failure`: `stage`, `error` | `tkmc_startup_panic(stage, error)` | `wfi` loop |
-| `tk_ext_tsk`, `tk_exd_tsk` or `tk_ret_int` [from an invalid context](#ending-a-task-from-an-invalid-context) | `tkmc_last_context_failure`: `api`, `error` (`E_CTX`) | `tkmc_context_panic(api)` | `wfi` loop |
+| Cause                                                                                                                                                                                                                   | Record                                                | Hook                                                                                                        | Default hook |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------ |
+| Fatal CPU exception (illegal instruction, access fault and others), or an interrupt-stack overflow found at a trap exit (`mcause` `TKMC_TRAP_ISR_STACK_OVERFLOW`, see [Interrupt stack](interrupts.md#interrupt-stack)) | `tkmc_last_trap`: `mcause`, `mepc`, `mtval`           | `tkmc_panic(mcause, mepc, mtval)`. A replacement must not fault: a second trap overwrites `tkmc_last_trap`. | `wfi` loop   |
+| [Startup failure](#startup-failure)                                                                                                                                                                                     | `tkmc_last_startup_failure`: `stage`, `error`         | `tkmc_startup_panic(stage, error)`                                                                          | `wfi` loop   |
+| `tk_ext_tsk`, `tk_exd_tsk` or `tk_ret_int` [from an invalid context](#ending-a-task-from-an-invalid-context)                                                                                                            | `tkmc_last_context_failure`: `api`, `error` (`E_CTX`) | `tkmc_context_panic(api)`                                                                                   | `wfi` loop   |
 
 None of the hooks may return. The kernel enters a replacement of
 `tkmc_startup_panic` or `tkmc_context_panic` with interrupts disabled. The
@@ -236,13 +236,13 @@ the steps that succeeded and does not retry.
 To find out which step failed, read `tkmc_last_startup_failure`. Its `error` is
 the error code that the failing call returned, and its `stage` names the step:
 
-| `stage` value | Failed step |
-| --- | --- |
-| `TKMC_STARTUP_NONE` | No startup failure was recorded. |
-| `TKMC_STARTUP_INITIAL_CREATE` | Creating the initial task |
-| `TKMC_STARTUP_INITIAL_START` | Starting the initial task |
-| `TKMC_STARTUP_IDLE_CREATE` | Creating the idle task |
-| `TKMC_STARTUP_IDLE_START` | Starting the idle task |
+| `stage` value                 | Failed step                      |
+| ----------------------------- | -------------------------------- |
+| `TKMC_STARTUP_NONE`           | No startup failure was recorded. |
+| `TKMC_STARTUP_INITIAL_CREATE` | Creating the initial task        |
+| `TKMC_STARTUP_INITIAL_START`  | Starting the initial task        |
+| `TKMC_STARTUP_IDLE_CREATE`    | Creating the idle task           |
+| `TKMC_STARTUP_IDLE_START`     | Starting the idle task           |
 
 Tests: the six `startup-*` QEMU suites. Five of them make one startup call fail
 through test-only link wrappers, which redirect a call to a test version in
@@ -270,17 +270,17 @@ the conditions.
 
 Tests: the `task-context-*` QEMU suites, one program per case:
 
-| Suite | What it checks |
-| --- | --- |
-| `task-context-isr` | Wait calls and other calls from a real timer interrupt, and that a task the handler wakes runs only after the handler returns |
-| `task-context-no-current-wait` | Wait calls before the first task starts |
-| `task-context-di-ext`, `task-context-di-exd` | `tk_ext_tsk` and `tk_exd_tsk` with interrupts disabled |
-| `task-context-isr-ext`, `task-context-isr-exd` | `tk_ext_tsk` and `tk_exd_tsk` from a timer interrupt |
-| `task-context-no-current-ext`, `task-context-no-current-exd` | `tk_ext_tsk` and `tk_exd_tsk` before the first task starts |
-| `task-context-ret-task`, `task-context-ret-task-di` | `tk_ret_int` from a task, with interrupts enabled and disabled |
-| `task-context-ret-hlng`, `task-context-ret-timer`, `task-context-ret-software` | `tk_ret_int` from a `TA_HLNG` handler, the timer interrupt and the dispatch trap |
-| `task-context-ret-no-current` | `tk_ret_int` before the first task starts |
-| `task-context-ret-asm-task-di` | A `TA_ASM` task that returns from its entry with interrupts disabled, which ends in `tk_ext_tsk` |
+| Suite                                                                          | What it checks                                                                                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `task-context-isr`                                                             | Wait calls and other calls from a real timer interrupt, and that a task the handler wakes runs only after the handler returns |
+| `task-context-no-current-wait`                                                 | Wait calls before the first task starts                                                                                       |
+| `task-context-di-ext`, `task-context-di-exd`                                   | `tk_ext_tsk` and `tk_exd_tsk` with interrupts disabled                                                                        |
+| `task-context-isr-ext`, `task-context-isr-exd`                                 | `tk_ext_tsk` and `tk_exd_tsk` from a timer interrupt                                                                          |
+| `task-context-no-current-ext`, `task-context-no-current-exd`                   | `tk_ext_tsk` and `tk_exd_tsk` before the first task starts                                                                    |
+| `task-context-ret-task`, `task-context-ret-task-di`                            | `tk_ret_int` from a task, with interrupts enabled and disabled                                                                |
+| `task-context-ret-hlng`, `task-context-ret-timer`, `task-context-ret-software` | `tk_ret_int` from a `TA_HLNG` handler, the timer interrupt and the dispatch trap                                              |
+| `task-context-ret-no-current`                                                  | `tk_ret_int` before the first task starts                                                                                     |
+| `task-context-ret-asm-task-di`                                                 | A `TA_ASM` task that returns from its entry with interrupts disabled, which ends in `tk_ext_tsk`                              |
 
 Nested external interrupts are tested in the `interrupt` suite. The PC unit
 tests in `test/host/test_task.c` also call `tk_ext_tsk` and `tk_exd_tsk` with

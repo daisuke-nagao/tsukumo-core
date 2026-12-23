@@ -82,10 +82,10 @@ task-independent portion and before the first task.
 After the table is changed, `tk_def_dev()` calls `tk_evt_ssy()` for every
 subsystem, with the device ID as `info` and one of these events:
 
-| Event | Change |
-| --- | --- |
+| Event                 | Change             |
+| --------------------- | ------------------ |
 | `TSEVT_DEVICE_REGIST` | Register or update |
-| `TSEVT_DEVICE_DELETE` | Delete |
+| `TSEVT_DEVICE_DELETE` | Delete             |
 
 `tk_def_dev()` ignores the result, because the table has changed already.
 
@@ -211,12 +211,12 @@ The `device` QEMU suite checks:
 These calls read the table of [registered devices](#device-registration) and the
 table of open devices. None of them waits or calls a driver function.
 
-| Call | Gives |
-| --- | --- |
-| `tk_get_dev()` | The name of a device from its ID |
-| `tk_ref_dev()` | The ID and the information of a device from its name |
-| `tk_oref_dev()` | The same for an open descriptor |
-| `tk_lst_dev()` | A list of the registered devices |
+| Call            | Gives                                                |
+| --------------- | ---------------------------------------------------- |
+| `tk_get_dev()`  | The name of a device from its ID                     |
+| `tk_ref_dev()`  | The ID and the information of a device from its name |
+| `tk_oref_dev()` | The same for an open descriptor                      |
+| `tk_lst_dev()`  | A list of the registered devices                     |
 
 ### Names and IDs
 
@@ -236,10 +236,10 @@ returns the ID of the physical device, also for a subunit.
 a logical name. It writes these fields to `rdev`, and a NULL `rdev` writes
 nothing:
 
-| Field | Value |
-| --- | --- |
-| `devatr`, `blksz`, `nsub` | As registered |
-| `subno` | 0 for a physical device, `n + 1` for a subunit |
+| Field                     | Value                                          |
+| ------------------------- | ---------------------------------------------- |
+| `devatr`, `blksz`, `nsub` | As registered                                  |
+| `subno`                   | 0 for a physical device, `n + 1` for a subunit |
 
 `tk_oref_dev()` does the same for the device that `dd` names.
 
@@ -260,14 +260,14 @@ NULL `ldev`.
 
 A refused call writes nothing.
 
-| Call | Error | Cause |
-| --- | --- | --- |
-| `tk_get_dev()`, `tk_ref_dev()` | `E_PAR` | `devnm` is NULL, as for `tk_opn_dev()`. |
-| `tk_get_dev()` | `E_NOEXS` | `devid` is not a registered device or one of its subunits. |
-| `tk_ref_dev()` | `E_NOEXS` | No registration has the name (also a name with too many letters or digits), or the subunit is above `nsub - 1`. |
-| `tk_oref_dev()` | `E_ID` | `dd` is out of range, free, being opened or being closed. |
-| `tk_lst_dev()` | `E_PAR` | `start` or `ndev` is negative, or `ldev` is NULL with `ndev` above 0. |
-| `tk_lst_dev()` | `E_NOEXS` | `start` is N or more, also with an empty table. |
+| Call                           | Error     | Cause                                                                                                           |
+| ------------------------------ | --------- | --------------------------------------------------------------------------------------------------------------- |
+| `tk_get_dev()`, `tk_ref_dev()` | `E_PAR`   | `devnm` is NULL, as for `tk_opn_dev()`.                                                                         |
+| `tk_get_dev()`                 | `E_NOEXS` | `devid` is not a registered device or one of its subunits.                                                      |
+| `tk_ref_dev()`                 | `E_NOEXS` | No registration has the name (also a name with too many letters or digits), or the subunit is above `nsub - 1`. |
+| `tk_oref_dev()`                | `E_ID`    | `dd` is out of range, free, being opened or being closed.                                                       |
+| `tk_lst_dev()`                 | `E_PAR`   | `start` or `ndev` is negative, or `ldev` is NULL with `ndev` above 0.                                           |
+| `tk_lst_dev()`                 | `E_NOEXS` | `start` is N or more, also with an empty table.                                                                 |
 
 The specification lists neither `E_PAR` case of `tk_lst_dev()`. The reference
 implementation returns `E_PAR` for a negative number and does not check the
@@ -307,15 +307,15 @@ The `device` and `deviceio` QEMU suites read the information on the target.
 
 ## Device I/O
 
-| Call | What it does |
-| --- | --- |
-| `tk_opn_dev()` | Opens a registered device and gives a device descriptor `dd` |
-| `tk_cls_dev()` | Closes the descriptor |
-| `tk_rea_dev()`, `tk_wri_dev()` | Start a request and return its ID |
-| `tk_wai_dev()` | Waits for the end of requests |
-| `tk_srea_dev()`, `tk_swri_dev()` | Start a request and wait for its end in one call |
-| `tk_sus_dev()` | Suspends the devices |
-| `tk_evt_dev()` | Sends an event to a driver |
+| Call                             | What it does                                                 |
+| -------------------------------- | ------------------------------------------------------------ |
+| `tk_opn_dev()`                   | Opens a registered device and gives a device descriptor `dd` |
+| `tk_cls_dev()`                   | Closes the descriptor                                        |
+| `tk_rea_dev()`, `tk_wri_dev()`   | Start a request and return its ID                            |
+| `tk_wai_dev()`                   | Waits for the end of requests                                |
+| `tk_srea_dev()`, `tk_swri_dev()` | Start a request and wait for its end in one call             |
+| `tk_sus_dev()`                   | Suspends the devices                                         |
+| `tk_evt_dev()`                   | Sends an event to a driver                                   |
 
 `tk_rea_dev_du()`, `tk_wri_dev_du()`, `tk_srea_dev_d()`, `tk_swri_dev_d()` and
 `tk_wai_dev_u()` are the same calls with a 64-bit start number or a time limit in
@@ -378,10 +378,10 @@ This page calls `execfn` the start function, `waitfn` the wait function and
 
 #### When the open and close functions run
 
-| Function | Without `TDA_OPENREQ` | With `TDA_OPENREQ` |
-| --- | --- | --- |
-| Open function | For the first open of a unit | For every open |
-| Close function | For the last close of a unit | For every close |
+| Function       | Without `TDA_OPENREQ`        | With `TDA_OPENREQ` |
+| -------------- | ---------------------------- | ------------------ |
+| Open function  | For the first open of a unit | For every open     |
+| Close function | For the last close of a unit | For every close    |
 
 `TD_EJECT` reaches the close function of the last close only.
 
@@ -393,11 +393,11 @@ The descriptor is free in both cases.
 
 A driver function that is NULL is skipped, except in these cases:
 
-| Missing function | Calls that return `E_NOSPT` |
-| --- | --- |
-| Start function | `tk_rea_dev()`, `tk_wri_dev()` |
-| Wait function | `tk_wai_dev()` |
-| Event function | `tk_evt_dev()` |
+| Missing function | Calls that return `E_NOSPT`    |
+| ---------------- | ------------------------------ |
+| Start function   | `tk_rea_dev()`, `tk_wri_dev()` |
+| Wait function    | `tk_wai_dev()`                 |
+| Event function   | `tk_evt_dev()`                 |
 
 #### Context of a driver function
 
@@ -436,21 +436,21 @@ in the list. The request that the wait function names ends.
 
 What the wait function returns decides the result:
 
-| Wait function returns | Result of `tk_wai_dev()` | `asize` and `ioer` | Request |
-| --- | --- | --- | --- |
-| An index in the list | The ID of the request | The size and the error of its packet | Freed |
-| A negative result (`E_TMOUT`, `E_ABORT`) | That result | Not written | Kept |
+| Wait function returns                    | Result of `tk_wai_dev()` | `asize` and `ioer`                   | Request |
+| ---------------------------------------- | ------------------------ | ------------------------------------ | ------- |
+| An index in the list                     | The ID of the request    | The size and the error of its packet | Freed   |
+| A negative result (`E_TMOUT`, `E_ABORT`) | That result              | Not written                          | Kept    |
 
 An index outside the list is `E_SYS`.
 
 The call refuses these waits:
 
-| Error | Cause |
-| --- | --- |
-| `E_OBJ` | A task is in the driver for the same request, or its abort is still running. |
-| `E_OBJ` | One call waits for any request (`reqid` 0) while another waits on the same descriptor, for one request or for any. |
-| `E_NOEXS` | `reqid` is 0 and there is no request to wait for. |
-| `E_ID` | `reqid` is not a request of `dd`. |
+| Error     | Cause                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------ |
+| `E_OBJ`   | A task is in the driver for the same request, or its abort is still running.                                       |
+| `E_OBJ`   | One call waits for any request (`reqid` 0) while another waits on the same descriptor, for one request or for any. |
+| `E_NOEXS` | `reqid` is 0 and there is no request to wait for.                                                                  |
+| `E_ID`    | `reqid` is not a request of `dd`.                                                                                  |
 
 ### Closing a device
 
@@ -610,11 +610,11 @@ has the 64-bit packet and the limit in µs.
 The kernel counts the requests that forbid suspending. Only the low 4 bits of
 `mode` choose the action. Any value there other than these four is `E_PAR`:
 
-| `mode` | Action |
-| --- | --- |
-| `TD_DISSUS` | Adds 1 to the count, up to 65535, then `E_QOVR` |
-| `TD_ENASUS` | Subtracts 1; no change at 0 |
-| `TD_CHECK` | Only reads the count |
+| `mode`       | Action                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `TD_DISSUS`  | Adds 1 to the count, up to 65535, then `E_QOVR`                                           |
+| `TD_ENASUS`  | Subtracts 1; no change at 0                                                               |
+| `TD_CHECK`   | Only reads the count                                                                      |
 | `TD_SUSPEND` | Suspends the devices. It is `E_BUSY` while the count is not 0, unless `TD_FORCE` is added |
 
 Each action returns the count.
@@ -638,11 +638,11 @@ register a device between the events.
 The call returns what the event function returns. The event function gets
 `evtinf` and the `exinf` of the registration.
 
-| Error | Cause |
-| --- | --- |
-| `E_PAR` | `evttyp` is below 0. The negative types are the ones that `tk_sus_dev()` sends. |
-| `E_NOEXS` | `devid` is not a registered device or one of its subunits. |
-| `E_NOSPT` | The driver has no event function. |
+| Error     | Cause                                                                           |
+| --------- | ------------------------------------------------------------------------------- |
+| `E_PAR`   | `evttyp` is below 0. The negative types are the ones that `tk_sus_dev()` sends. |
+| `E_NOEXS` | `devid` is not a registered device or one of its subunits.                      |
+| `E_NOSPT` | The driver has no event function.                                               |
 
 ### Contexts and order of checks
 

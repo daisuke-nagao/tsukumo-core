@@ -78,10 +78,10 @@ with the interrupt state as the caller had it.
 
 ### Tests
 
-| Test | What it covers |
-| --- | --- |
+| Test                           | What it covers                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `test/host/test_system_time.c` | The values, the ticks that are still pending, the range boundaries, every context with interrupts enabled and disabled, the five timed waits with the clock set forward and back, and the operating time while the clock is set. For the TRON time it checks a table of moments whose TRON times come from the calendar, the negative times, the sign change at 1985 and both ends of the range. |
-| `system-time` QEMU suite | The values, the waits, the operating time after a delay and a call from a real timer interrupt. |
+| `system-time` QEMU suite       | The values, the waits, the operating time after a delay and a call from a real timer interrupt.                                                                                                                                                                                                                                                                                                  |
 
 ## Microsecond calls
 
@@ -168,10 +168,10 @@ the millisecond calls multiply their times by 1000.
 
 ### Tests
 
-| Test | What it covers |
-| --- | --- |
+| Test                                                                                        | What it covers                                                                                           |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `test/host/test_usec_wait.c`, `test/host/test_usec_clock.c`, `test/host/test_usec_timers.c` | The conversion and its limits, the sub-ms part, the offset, the ranges and the schedule of the handlers. |
-| `usec` QEMU suite | The calls against the real timer. |
+| `usec` QEMU suite                                                                           | The calls against the real timer.                                                                        |
 
 ## Micro wait
 
@@ -198,7 +198,7 @@ longer by the time of the handler.
 
 ### Tests
 
-| Test | What it covers |
-| --- | --- |
+| Test                          | What it covers                                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_micro_wait.c` | Drives a fake timer that moves a fixed step per read and checks the least and the greatest time, the largest times, the wrap and the contexts. |
-| `micro-wait` QEMU suite | The calls against the real timer and in an alarm handler. |
+| `micro-wait` QEMU suite       | The calls against the real timer and in an alarm handler.                                                                                      |

@@ -28,14 +28,14 @@ and the instruction-count suites.
 
 ## Terms used in the suite descriptions
 
-| Term | Meaning |
-| --- | --- |
-| `minstret` | The RISC-V counter of retired instructions. |
-| `mcause`, `mepc`, `mtval` | RISC-V machine trap registers: the cause of a trap, the address of the instruction that trapped, and the value that caused it (such as the bad address or instruction word). |
-| `MIE`, `mie`, ISR, task-independent portion, PLIC, TCB, `tkmc_` prefix | See [Kernel behavior](../../kernel/behavior.md#terms-used-on-these-pages). In these suites the PLIC routes the interrupts of the UART and the RTC (real-time clock). |
-| Tick, tick edge | The kernel's timer period of 10 ms, and the moment one tick ends. |
-| Link-time wrap | The linker option `--wrap=<function>`. Calls to `<function>` go to the suite's `__wrap_<function>`, which can call the original as `__real_<function>`. Suites use it to observe a kernel function on the real trap path. |
-| Start code | The `stacd` argument of `tk_sta_tsk()`, which the task's entry function receives. |
+| Term                                                                   | Meaning                                                                                                                                                                                                                   |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `minstret`                                                             | The RISC-V counter of retired instructions.                                                                                                                                                                               |
+| `mcause`, `mepc`, `mtval`                                              | RISC-V machine trap registers: the cause of a trap, the address of the instruction that trapped, and the value that caused it (such as the bad address or instruction word).                                              |
+| `MIE`, `mie`, ISR, task-independent portion, PLIC, TCB, `tkmc_` prefix | See [Kernel behavior](../../kernel/behavior.md#terms-used-on-these-pages). In these suites the PLIC routes the interrupts of the UART and the RTC (real-time clock).                                                      |
+| Tick, tick edge                                                        | The kernel's timer period of 10 ms, and the moment one tick ends.                                                                                                                                                         |
+| Link-time wrap                                                         | The linker option `--wrap=<function>`. Calls to `<function>` go to the suite's `__wrap_<function>`, which can call the original as `__real_<function>`. Suites use it to observe a kernel function on the real trap path. |
+| Start code                                                             | The `stacd` argument of `tk_sta_tsk()`, which the task's entry function receives.                                                                                                                                         |
 
 ## Test suites
 
@@ -44,57 +44,57 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 
 ### Kernel API suites
 
-| Suite | What it checks | Notes |
-| --- | --- | --- |
-| `task-timer` | Sleeping, waking, releasing a wait and delaying: `tk_slp_tsk()`, `tk_wup_tsk()`, `tk_rel_wai()`, `tk_dly_tsk()`. | |
-| `task-restart` | Restarts one task 100 times. Its runs end both by `tk_ext_tsk()` and by returning. | |
-| `task-priority` | Priorities set by `tk_chg_pri()` and the task switches it causes. | [Details](#the-task-priority-suite) |
-| `task-create` | What `tk_cre_tsk()` refuses with `E_PAR`. | [Details](#the-task-create-suite) |
-| `task-terminate` | Ending a task with `tk_ter_tsk()` and deleting it with `tk_del_tsk()`. | [Details](#the-task-terminate-suite) |
-| `task-suspend` | Suspending and resuming tasks. | [Details](#the-task-suspend-suite) |
-| `task-event` | What `tk_wai_tev()` gives a task whose wait ends. | [Details](#the-task-event-suite) |
-| `task-exception` | The handler calls of task exceptions on the target. | [Details](#the-task-exception-suite) |
-| `subsystem` | The event functions of subsystems on the target. | [Details](#the-subsystem-suite) |
-| `micro-wait` | `WaitUsec()` and `WaitNsec()` on the target. | [Details](#the-micro-wait-suite) |
-| `cache` | `SetCacheMode()` and `ControlCache()` on the target, which has no cache. | [Details](#the-cache-suite) |
-| `sysconf` | `tk_get_cfn()` and `tk_get_cfs()` on the target. | [Details](#the-sysconf-suite) |
-| `fastlock` | The fast lock and the fast multi-lock between real tasks. | [Details](#the-fastlock-suite) |
-| `kmalloc` | `Kmalloc()`, `Kcalloc()`, `Krealloc()` and `Kfree()` between real tasks. | [Details](#the-kmalloc-suite) |
-| `device` | `tk_def_dev()` and `tk_ref_idv()` between real tasks. | [Details](#the-device-suite) |
-| `deviceio` | Device I/O between real tasks, with a driver that blocks on a semaphore. | [Details](#the-deviceio-suite) |
-| `power` | `tk_set_pow()` and the idle task on the target. | [Details](#the-power-suite) |
-| `regops` | `tk_get_reg()`, `tk_set_reg()`, `td_get_reg()` and `td_set_reg()` on tasks that really run. | [Details](#the-regops-suite) |
-| `int-level` | `SetCtrlIntLevel()` and `GetCtrlIntLevel()` on the PLIC. | [Details](#the-int-level-suite) |
-| `event-flag` | Event flags: `tk_cre_flg()`, `tk_wai_flg()`, `tk_set_flg()`. | |
-| `semaphore` | Semaphores: `tk_cre_sem()`, `tk_wai_sem()`, `tk_sig_sem()`, `tk_del_sem()`, including the order in which a new request may take units ahead of the tasks that wait. | See [semaphore-order-mutation.md](semaphore-order-mutation.md). |
-| `semaphore-wait-release` | Where a signalled unit goes when the head of the wait queue leaves unserved, by a time-out, by `tk_rel_wai()` or by the deletion of the semaphore. Each under `TA_TFIFO` and `TA_TPRI`, with `TA_FIRST` and with `TA_CNT`. | |
-| `mailbox` | Mailboxes: `tk_cre_mbx()`, `tk_snd_mbx()`, `tk_rcv_mbx()`, `tk_del_mbx()`. | |
-| `message-buffer` | Message buffers from a task. | [Details](#the-message-buffer-suite) |
-| `mutex` | Mutexes from a task. | [Details](#the-mutex-suite) |
-| `fixed-memory-pool` | Fixed-size memory pools on the target, where a pointer has 32 bits. | [Details](#the-fixed-memory-pool-suite) |
-| `variable-memory-pool` | Variable-size memory pools on the target, where a pointer has 32 bits. | [Details](#the-variable-memory-pool-suite) |
-| `memset` | `tkmc_memset()`, built with the undefined-shift check in trap mode. | [Details](#the-memset-suite) |
-| `memcpy` | `tkmc_memcpy()` and `tkmc_memset()` of the kernel library as callers get them, on bytes and on objects of other types. | |
-| `ioport` | The port input and output functions of `sys/ioport.h`. | [Details](#the-ioport-suite) |
-| `wait-context` | The wait calls return `E_CTX` when interrupts are disabled. | [Details](#the-wait-context-suite) |
-| `interrupt-state` | The interrupt state that `EI()` and `DI()` save and restore. | [Details](#the-interrupt-state-suite) |
-| `wakeup-context` | `tk_wup_tsk()` called from the real timer trap. | [Details](#the-wakeup-context-suite) |
-| `interrupt` | External interrupts through the PLIC, the interrupt stack and nested handlers. | See [The interrupt suite](#the-interrupt-suite). |
-| `asm-task` | `TA_ASM` tasks: entry, the ways to end, restart and TCB reuse. | [Details](#the-asm-task-suite) |
-| `interrupt-depth-<n>` | Five ELFs, `n` from 3 to 7: external interrupts nested `n` levels deep. | [Details](#the-interrupt-depth-suites) |
+| Suite                    | What it checks                                                                                                                                                                                                             | Notes                                                           |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `task-timer`             | Sleeping, waking, releasing a wait and delaying: `tk_slp_tsk()`, `tk_wup_tsk()`, `tk_rel_wai()`, `tk_dly_tsk()`.                                                                                                           |                                                                 |
+| `task-restart`           | Restarts one task 100 times. Its runs end both by `tk_ext_tsk()` and by returning.                                                                                                                                         |                                                                 |
+| `task-priority`          | Priorities set by `tk_chg_pri()` and the task switches it causes.                                                                                                                                                          | [Details](#the-task-priority-suite)                             |
+| `task-create`            | What `tk_cre_tsk()` refuses with `E_PAR`.                                                                                                                                                                                  | [Details](#the-task-create-suite)                               |
+| `task-terminate`         | Ending a task with `tk_ter_tsk()` and deleting it with `tk_del_tsk()`.                                                                                                                                                     | [Details](#the-task-terminate-suite)                            |
+| `task-suspend`           | Suspending and resuming tasks.                                                                                                                                                                                             | [Details](#the-task-suspend-suite)                              |
+| `task-event`             | What `tk_wai_tev()` gives a task whose wait ends.                                                                                                                                                                          | [Details](#the-task-event-suite)                                |
+| `task-exception`         | The handler calls of task exceptions on the target.                                                                                                                                                                        | [Details](#the-task-exception-suite)                            |
+| `subsystem`              | The event functions of subsystems on the target.                                                                                                                                                                           | [Details](#the-subsystem-suite)                                 |
+| `micro-wait`             | `WaitUsec()` and `WaitNsec()` on the target.                                                                                                                                                                               | [Details](#the-micro-wait-suite)                                |
+| `cache`                  | `SetCacheMode()` and `ControlCache()` on the target, which has no cache.                                                                                                                                                   | [Details](#the-cache-suite)                                     |
+| `sysconf`                | `tk_get_cfn()` and `tk_get_cfs()` on the target.                                                                                                                                                                           | [Details](#the-sysconf-suite)                                   |
+| `fastlock`               | The fast lock and the fast multi-lock between real tasks.                                                                                                                                                                  | [Details](#the-fastlock-suite)                                  |
+| `kmalloc`                | `Kmalloc()`, `Kcalloc()`, `Krealloc()` and `Kfree()` between real tasks.                                                                                                                                                   | [Details](#the-kmalloc-suite)                                   |
+| `device`                 | `tk_def_dev()` and `tk_ref_idv()` between real tasks.                                                                                                                                                                      | [Details](#the-device-suite)                                    |
+| `deviceio`               | Device I/O between real tasks, with a driver that blocks on a semaphore.                                                                                                                                                   | [Details](#the-deviceio-suite)                                  |
+| `power`                  | `tk_set_pow()` and the idle task on the target.                                                                                                                                                                            | [Details](#the-power-suite)                                     |
+| `regops`                 | `tk_get_reg()`, `tk_set_reg()`, `td_get_reg()` and `td_set_reg()` on tasks that really run.                                                                                                                                | [Details](#the-regops-suite)                                    |
+| `int-level`              | `SetCtrlIntLevel()` and `GetCtrlIntLevel()` on the PLIC.                                                                                                                                                                   | [Details](#the-int-level-suite)                                 |
+| `event-flag`             | Event flags: `tk_cre_flg()`, `tk_wai_flg()`, `tk_set_flg()`.                                                                                                                                                               |                                                                 |
+| `semaphore`              | Semaphores: `tk_cre_sem()`, `tk_wai_sem()`, `tk_sig_sem()`, `tk_del_sem()`, including the order in which a new request may take units ahead of the tasks that wait.                                                        | See [semaphore-order-mutation.md](semaphore-order-mutation.md). |
+| `semaphore-wait-release` | Where a signalled unit goes when the head of the wait queue leaves unserved, by a time-out, by `tk_rel_wai()` or by the deletion of the semaphore. Each under `TA_TFIFO` and `TA_TPRI`, with `TA_FIRST` and with `TA_CNT`. |                                                                 |
+| `mailbox`                | Mailboxes: `tk_cre_mbx()`, `tk_snd_mbx()`, `tk_rcv_mbx()`, `tk_del_mbx()`.                                                                                                                                                 |                                                                 |
+| `message-buffer`         | Message buffers from a task.                                                                                                                                                                                               | [Details](#the-message-buffer-suite)                            |
+| `mutex`                  | Mutexes from a task.                                                                                                                                                                                                       | [Details](#the-mutex-suite)                                     |
+| `fixed-memory-pool`      | Fixed-size memory pools on the target, where a pointer has 32 bits.                                                                                                                                                        | [Details](#the-fixed-memory-pool-suite)                         |
+| `variable-memory-pool`   | Variable-size memory pools on the target, where a pointer has 32 bits.                                                                                                                                                     | [Details](#the-variable-memory-pool-suite)                      |
+| `memset`                 | `tkmc_memset()`, built with the undefined-shift check in trap mode.                                                                                                                                                        | [Details](#the-memset-suite)                                    |
+| `memcpy`                 | `tkmc_memcpy()` and `tkmc_memset()` of the kernel library as callers get them, on bytes and on objects of other types.                                                                                                     |                                                                 |
+| `ioport`                 | The port input and output functions of `sys/ioport.h`.                                                                                                                                                                     | [Details](#the-ioport-suite)                                    |
+| `wait-context`           | The wait calls return `E_CTX` when interrupts are disabled.                                                                                                                                                                | [Details](#the-wait-context-suite)                              |
+| `interrupt-state`        | The interrupt state that `EI()` and `DI()` save and restore.                                                                                                                                                               | [Details](#the-interrupt-state-suite)                           |
+| `wakeup-context`         | `tk_wup_tsk()` called from the real timer trap.                                                                                                                                                                            | [Details](#the-wakeup-context-suite)                            |
+| `interrupt`              | External interrupts through the PLIC, the interrupt stack and nested handlers.                                                                                                                                             | See [The interrupt suite](#the-interrupt-suite).                |
+| `asm-task`               | `TA_ASM` tasks: entry, the ways to end, restart and TCB reuse.                                                                                                                                                             | [Details](#the-asm-task-suite)                                  |
+| `interrupt-depth-<n>`    | Five ELFs, `n` from 3 to 7: external interrupts nested `n` levels deep.                                                                                                                                                    | [Details](#the-interrupt-depth-suites)                          |
 
 ### Timer suites
 
-| Suite | What it checks | Notes |
-| --- | --- | --- |
-| `timer-wrap` | A delay across the wrap of the machine timer's low 32-bit word. | [Details](#the-timer-wrap-suite) |
-| `system-time` | The UTC system time, the TRON time and the operating time. | [Details](#the-system-time-suite) |
+| Suite          | What it checks                                                                                  | Notes                              |
+| -------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `timer-wrap`   | A delay across the wrap of the machine timer's low 32-bit word.                                 | [Details](#the-timer-wrap-suite)   |
+| `system-time`  | The UTC system time, the TRON time and the operating time.                                      | [Details](#the-system-time-suite)  |
 | `system-state` | The calls that read or change the state of the system, as a task and an alarm handler see them. | [Details](#the-system-state-suite) |
-| `wait-disable` | The wait factors that `tk_dis_wai()` disables. | [Details](#the-wait-disable-suite) |
-| `cyclic` | Cyclic handlers called by the real timer trap. | [Details](#the-cyclic-suite) |
-| `alarm` | Alarm handlers called by the real timer trap. | [Details](#the-alarm-suite) |
-| `usec` | The microsecond calls on the target. | [Details](#the-usec-suite) |
-| `timer-switch` | Which trap switches tasks. | [Details](#the-timer-switch-suite) |
+| `wait-disable` | The wait factors that `tk_dis_wai()` disables.                                                  | [Details](#the-wait-disable-suite) |
+| `cyclic`       | Cyclic handlers called by the real timer trap.                                                  | [Details](#the-cyclic-suite)       |
+| `alarm`        | Alarm handlers called by the real timer trap.                                                   | [Details](#the-alarm-suite)        |
+| `usec`         | The microsecond calls on the target.                                                            | [Details](#the-usec-suite)         |
+| `timer-switch` | Which trap switches tasks.                                                                      | [Details](#the-timer-switch-suite) |
 
 ### Instruction-count suites
 
@@ -102,25 +102,25 @@ These suites read `minstret`, so none has a `-hostclock` run, and CMake
 registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 [Guest clock and host-clock runs](#guest-clock-and-host-clock-runs)).
 
-| Suite | What it checks | Notes |
-| --- | --- | --- |
-| `idle-halt` | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite). |
-| `mailbox-cost` | How long mailbox calls keep interrupts disabled. | See [The mailbox-cost suite](#the-mailbox-cost-suite). |
-| `mutex-cost` | How long the mutex calls whose work grows keep interrupts disabled. | See [The mutex-cost suite](#the-mutex-cost-suite). |
-| `mbf-cost` | How long message buffer calls keep interrupts disabled, and how long the timer handler then runs. | See [The mbf-cost suite](#the-mbf-cost-suite). |
-| `timer-cost` | How long the timer interrupt handler runs when many timed waits end in one tick. | See [The timer-cost suite](#the-timer-cost-suite). |
-| `timer-cost-max` | The worst cases of the timer handler at the kernel's limit of 31 waits. | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
+| Suite            | What it checks                                                                                                         | Notes                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `idle-halt`      | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite).                      |
+| `mailbox-cost`   | How long mailbox calls keep interrupts disabled.                                                                       | See [The mailbox-cost suite](#the-mailbox-cost-suite).                |
+| `mutex-cost`     | How long the mutex calls whose work grows keep interrupts disabled.                                                    | See [The mutex-cost suite](#the-mutex-cost-suite).                    |
+| `mbf-cost`       | How long message buffer calls keep interrupts disabled, and how long the timer handler then runs.                      | See [The mbf-cost suite](#the-mbf-cost-suite).                        |
+| `timer-cost`     | How long the timer interrupt handler runs when many timed waits end in one tick.                                       | See [The timer-cost suite](#the-timer-cost-suite).                    |
+| `timer-cost-max` | The worst cases of the timer handler at the kernel's limit of 31 waits.                                                | No runner. See [The timer-cost-max suite](#the-timer-cost-max-suite). |
 
 ### Startup and fatal-stop suites
 
-| Suite | What it checks | Notes |
-| --- | --- | --- |
-| `bss-clear` | The kernel clears `.bss` at boot. | No runner. [Details](#the-bss-clear-suite) |
-| `minimal-app` | An application that calls only task APIs runs on QEMU. | No runner. [Details](#the-minimal-app-suite) |
-| `startup-<case>` | A failure to create or start the initial task or the idle task stops startup. | No runner. [Details](#the-startup-suites) |
-| `panic-isr-stack-timer`, `panic-isr-stack-software`, `panic-isr-stack-asm` | A broken guard below the interrupt stack stops the system. | No runner. [Details](#the-panic-isr-stack-suites) |
-| `panic-illegal`, `panic-load-fault`, `panic-bad-stack` | A fatal trap stops the kernel and reports its cause. | No runner. [Details](#the-fatal-trap-suites) |
-| `task-context-<case>` | Fifteen ELFs built from `test/suites/task_context.c`, one case each: calls made from an ISR, with interrupts disabled or with no current task. See [The task-context suites](#the-task-context-suites). | `isr` uses the runner and must print `1 Tests 0 Failures`. The others have no runner, and each requires a marker line. |
+| Suite                                                                      | What it checks                                                                                                                                                                                          | Notes                                                                                                                  |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `bss-clear`                                                                | The kernel clears `.bss` at boot.                                                                                                                                                                       | No runner. [Details](#the-bss-clear-suite)                                                                             |
+| `minimal-app`                                                              | An application that calls only task APIs runs on QEMU.                                                                                                                                                  | No runner. [Details](#the-minimal-app-suite)                                                                           |
+| `startup-<case>`                                                           | A failure to create or start the initial task or the idle task stops startup.                                                                                                                           | No runner. [Details](#the-startup-suites)                                                                              |
+| `panic-isr-stack-timer`, `panic-isr-stack-software`, `panic-isr-stack-asm` | A broken guard below the interrupt stack stops the system.                                                                                                                                              | No runner. [Details](#the-panic-isr-stack-suites)                                                                      |
+| `panic-illegal`, `panic-load-fault`, `panic-bad-stack`                     | A fatal trap stops the kernel and reports its cause.                                                                                                                                                    | No runner. [Details](#the-fatal-trap-suites)                                                                           |
+| `task-context-<case>`                                                      | Fifteen ELFs built from `test/suites/task_context.c`, one case each: calls made from an ISR, with interrupts disabled or with no current task. See [The task-context suites](#the-task-context-suites). | `isr` uses the runner and must print `1 Tests 0 Failures`. The others have no runner, and each requires a marker line. |
 
 ### Test-runner self-tests
 
@@ -128,28 +128,28 @@ These suites check the test runner in `test/runner.c`. All but `selftest-pass`
 form a [self-test pair](../testing.md#self-test-pairs): run both tests of a
 pair. The pairs have no `-hostclock` run.
 
-| Suite | The runner must |
-| --- | --- |
-| `selftest-fail` | End only the case whose assert failed. |
-| `selftest-child-fail` | Fail the case whose child task failed an assert, end only the child, and leave the later cases alone. |
-| `selftest-hang` | Report a case that never ends as a timeout and abort the suite. |
-| `selftest-hang-child` | Time out a case whose child spins forever after the case has returned, and keep polling while the child spins. |
-| `selftest-orphan` | Fail the case whose child fails after the case has ended, not the next case. |
-| `selftest-nocheck` | Fail `test_join_expect()` when a child ends without reaching its checkpoint. |
-| `selftest-pass` | Exit with status 0 when every case passes, and wait in `test_join()` for the children. This is one plain test, `qemu-selftest-pass`, that must pass. |
+| Suite                 | The runner must                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `selftest-fail`       | End only the case whose assert failed.                                                                                                               |
+| `selftest-child-fail` | Fail the case whose child task failed an assert, end only the child, and leave the later cases alone.                                                |
+| `selftest-hang`       | Report a case that never ends as a timeout and abort the suite.                                                                                      |
+| `selftest-hang-child` | Time out a case whose child spins forever after the case has returned, and keep polling while the child spins.                                       |
+| `selftest-orphan`     | Fail the case whose child fails after the case has ended, not the next case.                                                                         |
+| `selftest-nocheck`    | Fail `test_join_expect()` when a child ends without reaching its checkpoint.                                                                         |
+| `selftest-pass`       | Exit with status 0 when every case passes, and wait in `test_join()` for the children. This is one plain test, `qemu-selftest-pass`, that must pass. |
 
 ### Build check
 
-| Test | What it checks | Notes |
-| --- | --- | --- |
+| Test               | What it checks                                                                             | Notes                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
 | `word-access-tbaa` | The word loops of `memcpy` and `memset` access memory as a type that may alias any object. | Runs no QEMU. See [word-access-tbaa](../testing.md#word-access-tbaa). |
 
 ### Example applications
 
-| Test | What it checks | Notes |
-| --- | --- | --- |
-| `taskballs-play` | Boots the graphics demo with `-device ramfb` and drives it over a serial socket on 127.0.0.1 and QMP on QEMU's stdin and stdout (`examples/taskballs/test/play.py`): the six balls in full color on a screendump, with their trails fading; the move rates of the balls above and below the hog task after the first H and after the second; exit status 0 after Q; and `RAMFB ERROR -42` from a boot without `-device ramfb`. | Not a `qemu-` suite. Runs with the Python that CMake finds and on the host clock only, with the label `host-clock` and a time limit of 90 seconds. See [examples/taskballs/README.md](../../../examples/taskballs/README.md). |
-| `hoshifuri-quit-from-title` | Boots the example game with the key `q` as input (`examples/hoshifuri/test/play.cmake`): the title screen, a JST clock line of the current year from the RTC, the `BYE` line, and exit status 0. | Not a `qemu-` suite and has no runner. Runs on the host clock only, with the label `host-clock`. See [examples/hoshifuri/README.md](../../../examples/hoshifuri/README.md). |
+| Test                        | What it checks                                                                                                                                                                                                                                                                                                                                                                                                                 | Notes                                                                                                                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `taskballs-play`            | Boots the graphics demo with `-device ramfb` and drives it over a serial socket on 127.0.0.1 and QMP on QEMU's stdin and stdout (`examples/taskballs/test/play.py`): the six balls in full color on a screendump, with their trails fading; the move rates of the balls above and below the hog task after the first H and after the second; exit status 0 after Q; and `RAMFB ERROR -42` from a boot without `-device ramfb`. | Not a `qemu-` suite. Runs with the Python that CMake finds and on the host clock only, with the label `host-clock` and a time limit of 90 seconds. See [examples/taskballs/README.md](../../../examples/taskballs/README.md). |
+| `hoshifuri-quit-from-title` | Boots the example game with the key `q` as input (`examples/hoshifuri/test/play.cmake`): the title screen, a JST clock line of the current year from the RTC, the `BYE` line, and exit status 0.                                                                                                                                                                                                                               | Not a `qemu-` suite and has no runner. Runs on the host clock only, with the label `host-clock`. See [examples/hoshifuri/README.md](../../../examples/hoshifuri/README.md).                                                   |
 
 ## Suite details
 

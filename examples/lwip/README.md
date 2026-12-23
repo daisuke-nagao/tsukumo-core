@@ -75,17 +75,17 @@ The CI of this repository does not run it, because it needs the lwIP clone.
 
 ## How the port is made
 
-| File | Content |
-| --- | --- |
-| [CMakeLists.txt](CMakeLists.txt) | The project: the kernel by `add_subdirectory()`, lwIP from its own `Filelists.cmake`, the executable. |
-| [config/tsukumo_config.h](config/tsukumo_config.h) | The limits of the kernel for lwIP: 8 tasks, 64 semaphores. |
-| [lwipopts.h](lwipopts.h), [arch/](arch) | The options of lwIP and the types of the port. |
-| [sys_arch.c](sys_arch.c) | Semaphores, mailboxes, threads, time and critical sections on the kernel (below). |
-| [virtio_net.c](virtio_net.c) | The driver of QEMU's virtio-net: queues, interrupt handler, the task that passes frames to lwIP. |
-| [libc_min.c](libc_min.c), [libc/](libc) | The few C library functions and headers that lwIP needs, since there is no C library. |
-| [virtio_net.h](virtio_net.h) | The interface of the driver: the function that initializes the network interface. |
-| [test/echo.py](test/echo.py) | The test on QEMU (see Test). |
-| [main.c](main.c) | `usermain()`, the network interface, the ping, the check of the mutex and the echo task. |
+| File                                               | Content                                                                                               |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [CMakeLists.txt](CMakeLists.txt)                   | The project: the kernel by `add_subdirectory()`, lwIP from its own `Filelists.cmake`, the executable. |
+| [config/tsukumo_config.h](config/tsukumo_config.h) | The limits of the kernel for lwIP: 8 tasks, 64 semaphores.                                            |
+| [lwipopts.h](lwipopts.h), [arch/](arch)            | The options of lwIP and the types of the port.                                                        |
+| [sys_arch.c](sys_arch.c)                           | Semaphores, mailboxes, threads, time and critical sections on the kernel (below).                     |
+| [virtio_net.c](virtio_net.c)                       | The driver of QEMU's virtio-net: queues, interrupt handler, the task that passes frames to lwIP.      |
+| [libc_min.c](libc_min.c), [libc/](libc)            | The few C library functions and headers that lwIP needs, since there is no C library.                 |
+| [virtio_net.h](virtio_net.h)                       | The interface of the driver: the function that initializes the network interface.                     |
+| [test/echo.py](test/echo.py)                       | The test on QEMU (see Test).                                                                          |
+| [main.c](main.c)                                   | `usermain()`, the network interface, the ping, the check of the mutex and the echo task.              |
 
 The kernel has no bounded queue of pointers, so `sys_arch.c` makes one. A
 semaphore is a kernel semaphore, and a mutex is a kernel mutex with priority

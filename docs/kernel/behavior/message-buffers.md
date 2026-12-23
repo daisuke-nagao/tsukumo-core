@@ -13,11 +13,11 @@ call also accepts `TA_TFIFO` or `TA_TPRI`, and `TA_NODISWAI` (see
 
 You own the storage and must keep it valid until `tk_del_mbf` succeeds.
 
-| Parameter | Rule |
-| --- | --- |
-| `bufsz` | Zero is valid. |
-| `bufptr` | For a positive `bufsz`, points to at least `bufsz` bytes. Needs no alignment. Ignored for a zero `bufsz`. |
-| `maxmsz` | Must be positive. May exceed `bufsz`. |
+| Parameter | Rule                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| `bufsz`   | Zero is valid.                                                                                            |
+| `bufptr`  | For a positive `bufsz`, points to at least `bufsz` bytes. Needs no alignment. Ignored for a zero `bufsz`. |
+| `maxmsz`  | Must be positive. May exceed `bufsz`.                                                                     |
 
 ### Contexts and effects
 
@@ -109,12 +109,12 @@ larger than the ring passes then.
 
 ### Ending a wait
 
-| Cause | Result |
-| --- | --- |
-| `tmout` runs out | `E_TMOUT` |
-| `tk_rel_wai` | `E_RLWAI` |
-| `tk_dis_wai` | `E_DISWAI` |
-| The buffer is deleted | `E_DLT` |
+| Cause                 | Result     |
+| --------------------- | ---------- |
+| `tmout` runs out      | `E_TMOUT`  |
+| `tk_rel_wai`          | `E_RLWAI`  |
+| `tk_dis_wai`          | `E_DISWAI` |
+| The buffer is deleted | `E_DLT`    |
 
 These apply to receive waits and send waits. When a receive wait ends this way,
 nothing is written to `msg`. When a send wait ends this way, the message is not
@@ -139,13 +139,13 @@ first one still does not fit. A delete puts no message into the ring either.
 
 `tk_ref_mbf` returns the state of a message buffer in a `T_RMBF` packet:
 
-| Field | Meaning |
-| --- | --- |
-| `exinf`, `maxmsz` | As given to `tk_cre_mbf`. |
-| `wtsk` | The first task waiting to receive, or 0 when none waits. |
-| `stsk` | The first task waiting to send, or 0 when none waits. |
-| `msgsz` | The size of the message the next receive takes. See [`msgsz`](#msgsz). |
-| `frbufsz` | The free bytes of the ring. It is 0 for a ring of size 0. |
+| Field             | Meaning                                                                |
+| ----------------- | ---------------------------------------------------------------------- |
+| `exinf`, `maxmsz` | As given to `tk_cre_mbf`.                                              |
+| `wtsk`            | The first task waiting to receive, or 0 when none waits.               |
+| `stsk`            | The first task waiting to send, or 0 when none waits.                  |
+| `msgsz`           | The size of the message the next receive takes. See [`msgsz`](#msgsz). |
+| `frbufsz`         | The free bytes of the ring. It is 0 for a ring of size 0.              |
 
 Under `TA_TPRI` the first sender is the one of the highest priority, and the
 first receiver is still the one that began first.
@@ -171,11 +171,11 @@ specification](https://tron-forum.github.io/mtk3_spec_jp/extended_synchronizatio
 
 `tk_ref_mbf` is not a wait call.
 
-| Caller | Result |
-| --- | --- |
-| Task with interrupts disabled | Allowed. Interrupts stay disabled. |
-| Start-up code before the first task | Allowed. |
-| ISR | `E_CTX` |
+| Caller                              | Result                             |
+| ----------------------------------- | ---------------------------------- |
+| Task with interrupts disabled       | Allowed. Interrupts stay disabled. |
+| Start-up code before the first task | Allowed.                           |
+| ISR                                 | `E_CTX`                            |
 
 It returns `E_PAR` for a NULL packet. When it refuses, it writes nothing into
 the packet.

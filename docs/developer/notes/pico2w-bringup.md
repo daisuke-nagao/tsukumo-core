@@ -55,11 +55,11 @@ starts the program. CI does not run these tests because its image has no `uv`.
 The Debug Probe's UART cable has three wires. The probe's documentation page
 gives this wiring for a Pico. Check it against that page when you connect.
 
-| Pico pin | Signal | Debug Probe wire |
-| --- | --- | --- |
-| 1 (GP0) | UART0 TX | yellow (RX, input to the probe) |
-| 2 (GP1) | UART0 RX | orange (TX, output from the probe) |
-| 3 | GND | black |
+| Pico pin | Signal   | Debug Probe wire                   |
+| -------- | -------- | ---------------------------------- |
+| 1 (GP0)  | UART0 TX | yellow (RX, input to the probe)    |
+| 2 (GP1)  | UART0 RX | orange (TX, output from the probe) |
+| 3        | GND      | black                              |
 
 Each side's TX goes to the other side's RX. Set the serial port to 115200 baud,
 8 data bits, no parity, 1 stop bit.
@@ -116,12 +116,12 @@ directly. The RP2350 silicon revision was not recorded.
 
 ## Troubleshooting
 
-| What you see | Possible cause |
-| --- | --- |
-| The `RP2350` drive appears again after the copy | The boot ROM found no IMAGE_DEF block that it accepts. |
-| Nothing is printed | A problem with the clocks, pad isolation, pin function or wiring, or a trap before the UART was ready. The trap report also needs the UART. |
-| The text is garbled | The crystal is not 12 MHz, or the clock setup is wrong. |
-| `trap mcause=...` | Read `mcause` and `mepc` from the line, then look up `mepc` in the disassembly. |
+| What you see                                    | Possible cause                                                                                                                              |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| The `RP2350` drive appears again after the copy | The boot ROM found no IMAGE_DEF block that it accepts.                                                                                      |
+| Nothing is printed                              | A problem with the clocks, pad isolation, pin function or wiring, or a trap before the UART was ready. The trap report also needs the UART. |
+| The text is garbled                             | The crystal is not 12 MHz, or the clock setup is wrong.                                                                                     |
+| `trap mcause=...`                               | Read `mcause` and `mepc` from the line, then look up `mepc` in the disassembly.                                                             |
 
 ## Read the core state over SWD
 

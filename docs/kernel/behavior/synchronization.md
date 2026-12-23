@@ -8,10 +8,10 @@ you how long mailbox calls keep interrupts disabled.
 
 `tk_wai_flg` accepts two clear modes, which apply after a successful wait:
 
-| Mode | What the wait clears |
-| --- | --- |
-| `TWF_CLR` | The full flag pattern. |
-| `TWF_BITCLR` | The bits in `waiptn`. |
+| Mode         | What the wait clears   |
+| ------------ | ---------------------- |
+| `TWF_CLR`    | The full flag pattern. |
+| `TWF_BITCLR` | The bits in `waiptn`.  |
 
 You may use each mode alone. If you combine them, the call returns `E_PAR`. The
 ID range check still takes precedence, so an out-of-range `flgid` returns `E_ID`
@@ -39,11 +39,11 @@ overwrites them.
 `tk_ref_flg`, `tk_ref_sem` and `tk_ref_mbx` fill a packet with the state of one
 object:
 
-| Call | Packet | Fields |
-| --- | --- | --- |
-| `tk_ref_flg` | `T_RFLG` | `exinf` as given to `tk_cre_flg`; `wtsk`; `flgptn`, the current bit pattern. |
+| Call         | Packet   | Fields                                                                        |
+| ------------ | -------- | ----------------------------------------------------------------------------- |
+| `tk_ref_flg` | `T_RFLG` | `exinf` as given to `tk_cre_flg`; `wtsk`; `flgptn`, the current bit pattern.  |
 | `tk_ref_sem` | `T_RSEM` | `exinf` as given to `tk_cre_sem`; `wtsk`; `semcnt`, the number of free units. |
-| `tk_ref_mbx` | `T_RMBX` | `exinf` as given to `tk_cre_mbx`; `wtsk`; `pk_msg`. |
+| `tk_ref_mbx` | `T_RMBX` | `exinf` as given to `tk_cre_mbx`; `wtsk`; `pk_msg`.                           |
 
 `wtsk` is the first task on the wait queue, or 0 when no task waits. The first
 task is:
@@ -67,11 +67,11 @@ A refusal writes nothing into the packet and changes nothing.
 
 ### Contexts
 
-| Caller | Allowed | Notes |
-| --- | --- | --- |
-| Task with interrupts disabled | Yes | Interrupts stay as they were. |
-| Start-up code before the first task | Yes | |
-| Interrupt handler | Yes | See below. |
+| Caller                              | Allowed | Notes                         |
+| ----------------------------------- | ------- | ----------------------------- |
+| Task with interrupts disabled       | Yes     | Interrupts stay as they were. |
+| Start-up code before the first task | Yes     |                               |
+| Interrupt handler                   | Yes     | See below.                    |
 
 The specification leaves the availability of these four calls in an interrupt
 handler to the implementation, and the kernel allows it (see
@@ -81,11 +81,11 @@ outermost handler returns.
 
 ### Tests
 
-| Tests | What they cover |
-| --- | --- |
-| `test/host/test_event_flag.c`, `test/host/test_semaphore.c`, `test/host/test_mailbox.c` | The calls on the PC. |
-| `event-flag`, `semaphore` and `mailbox` QEMU suites | The values a released task gets, and the switch that `tk_del_flg` asks for. |
-| Handler probes of `test/isr_probes.h` | The four calls from a real timer trap (`task-context-isr`) and from the inner handler of a nest of two levels (`interrupt-depth-<n>`). |
+| Tests                                                                                   | What they cover                                                                                                                        |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/host/test_event_flag.c`, `test/host/test_semaphore.c`, `test/host/test_mailbox.c` | The calls on the PC.                                                                                                                   |
+| `event-flag`, `semaphore` and `mailbox` QEMU suites                                     | The values a released task gets, and the switch that `tk_del_flg` asks for.                                                            |
+| Handler probes of `test/isr_probes.h`                                                   | The four calls from a real timer trap (`task-context-isr`) and from the inner handler of a nest of two levels (`interrupt-depth-<n>`). |
 
 ## Interrupt-disabled time of mailbox calls
 

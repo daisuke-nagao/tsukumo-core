@@ -34,13 +34,13 @@ A `Lock()` that finds the lock free calls no wait and works in every context.
 `DeleteLock()`, `tk_ter_tsk()`). The task's 1 then comes off the count as the
 wait ends.
 
-| Case | What `Lock()` does |
-| --- | --- |
-| `tk_rel_wai()` released the task | Adds its 1 again when the task runs, and waits again, or takes the lock at once if the holder gave it back meanwhile. |
-| The lock was deleted after `tk_rel_wai()` released the task | Returns without the lock and leaves the control block alone. |
-| `DeleteLock()` released the task | Returns without the lock. |
-| The task cannot wait, because dispatch or interrupts are disabled | Returns without the lock. The 1 that the task added stays in the control block. |
-| The lock is deleted already | Returns without the lock. The 1 that the task added stays in the control block. |
+| Case                                                              | What `Lock()` does                                                                                                    |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `tk_rel_wai()` released the task                                  | Adds its 1 again when the task runs, and waits again, or takes the lock at once if the holder gave it back meanwhile. |
+| The lock was deleted after `tk_rel_wai()` released the task       | Returns without the lock and leaves the control block alone.                                                          |
+| `DeleteLock()` released the task                                  | Returns without the lock.                                                                                             |
+| The task cannot wait, because dispatch or interrupts are disabled | Returns without the lock. The 1 that the task added stays in the control block.                                       |
+| The lock is deleted already                                       | Returns without the lock. The 1 that the task added stays in the control block.                                       |
 
 ## Multi-locks
 
@@ -71,10 +71,10 @@ however it ends. Otherwise `MUnlock()` keeps the number held:
 
 ### Ending a wait
 
-| Cause | Result |
-| --- | --- |
-| `DeleteMLock()` | The waiting tasks get `E_DLT`. |
-| `tk_rel_wai()` | The released task gets `E_RLWAI`. |
+| Cause           | Result                            |
+| --------------- | --------------------------------- |
+| `DeleteMLock()` | The waiting tasks get `E_DLT`.    |
+| `tk_rel_wai()`  | The released task gets `E_RLWAI`. |
 
 A wait that fails leaves the number with its holder. A task that
 `DeleteMLock()` released leaves the control block alone, so you can create the
@@ -123,7 +123,7 @@ though it has not run, and keeps it like any resource of a terminated task.
 
 ## Tests
 
-| Tests | What they cover |
-| --- | --- |
+| Tests                       | What they cover                                                                                                                                                                                                                                             |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_fastlock.c` | The calls that do not wait, every refusal, the state and the end cause of a waiting task, the order of the waiters, the context rules, the ban of waits, the use of the semaphores and event flags of the system and the counts that `tk_ter_tsk()` leaves. |
-| `fastlock` QEMU suite | With real tasks: contention, hand-over of a lock and of a number, the time limit, the end of a wait and a lock that is created again. |
+| `fastlock` QEMU suite       | With real tasks: contention, hand-over of a lock and of a number, the time limit, the end of a wait and a lock that is created again.                                                                                                                       |

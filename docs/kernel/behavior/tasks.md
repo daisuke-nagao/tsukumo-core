@@ -95,13 +95,13 @@ the handler can start wherever an interrupt can preempt the task. Below the
 128-byte frame of that interrupt, which the sum above already has, add from top
 to bottom:
 
-| Item | Bytes |
-| --- | --- |
-| Record that the kernel keeps for the handler | 48 |
-| Frame that enters the handler | 128 |
-| Frame of the entry routine `tkmc_tex_run` | 32 in `debug`, `debug-lto`, `debug-const-off` and `debug-isr-stack-check-off`; 16 in the other RV32 presets |
-| Deepest use of the handler | Depends on the handler |
-| Frame of an interrupt inside the handler | 128 |
+| Item                                         | Bytes                                                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Record that the kernel keeps for the handler | 48                                                                                                          |
+| Frame that enters the handler                | 128                                                                                                         |
+| Frame of the entry routine `tkmc_tex_run`    | 32 in `debug`, `debug-lto`, `debug-const-off` and `debug-isr-stack-check-off`; 16 in the other RV32 presets |
+| Deepest use of the handler                   | Depends on the handler                                                                                      |
+| Frame of an interrupt inside the handler     | 128                                                                                                         |
 
 A handler that has started and not returned stays on the stack, and the kernel
 sets no limit on how many do. Each of these adds the frame of an interrupt (128
@@ -190,9 +190,9 @@ Both calls check in this order, and a refusal changes nothing:
 3. Whether the task exists: `E_NOEXS`.
 4. The state of the task: `E_OBJ`.
 
-| Call | `E_OBJ` for |
-| --- | --- |
-| `tk_del_tsk` | A task that is not dormant |
+| Call         | `E_OBJ` for                                        |
+| ------------ | -------------------------------------------------- |
+| `tk_del_tsk` | A task that is not dormant                         |
 | `tk_ter_tsk` | A dormant task, the calling task and the idle task |
 
 The idle task must stay ready when all other tasks wait.
@@ -203,10 +203,10 @@ the first task it is `E_ID` (see
 
 ### Tests
 
-| Test | What it checks |
-| --- | --- |
-| `test/host/test_task_terminate.c`, on the PC | The order of the checks, every queue that an ended task leaves, what the end of each kind of wait does to the tasks behind it, and the hand-over of mutexes. |
-| `task-terminate` QEMU suite | An ended task does not run again, whether it was preempted, waiting for a semaphore, waiting with a time limit or chosen for a pending switch; the hand-over of a mutex to a waiter that runs before the call returns; the reuse of the entry and the stack of a deleted task; and `E_CTX` in an alarm handler. |
+| Test                                         | What it checks                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/host/test_task_terminate.c`, on the PC | The order of the checks, every queue that an ended task leaves, what the end of each kind of wait does to the tasks behind it, and the hand-over of mutexes.                                                                                                                                                    |
+| `task-terminate` QEMU suite                  | An ended task does not run again, whether it was preempted, waiting for a semaphore, waiting with a time limit or chosen for a pending switch; the hand-over of a mutex to a waiter that runs before the call returns; the reuse of the entry and the stack of a deleted task; and `E_CTX` in an alarm handler. |
 
 ## Referring to a task with tk_ref_tsk
 
@@ -216,17 +216,17 @@ changes nothing.
 
 ### Fields of T_RTSK
 
-| Field | Value |
-| --- | --- |
-| `exinf` | As given to `tk_cre_tsk`. |
-| `tskpri`, `tskbpri` | The current and the base priority. They are equal until a mutex raises the current one. |
-| `tskstat` | `TTS_RUN`, `TTS_RDY`, `TTS_WAI`, `TTS_SUS`, `TTS_WAS` or `TTS_DMT`, see below. |
-| `tskwait`, `wid` | The wait factor and the ID of the object waited for, 0 when the task does not wait. |
-| `wupcnt` | The queued wake-up requests, 0 for a dormant task. |
-| `suscnt` | The forced-wait requests that `tk_rsm_tsk` has not undone, 0 unless the task is suspended (`TTS_SUS` or `TTS_WAS`). |
-| `waitmask` | The factors that `tk_dis_wai` has banned and `tk_ena_wai` has not lifted, also for a dormant task (see [disabling waits](#disabling-waits-with-tk_dis_wai)). |
-| `texmask` | The task exceptions that `tk_ena_tex` has enabled and `tk_dis_tex` has not disabled, bit n for code n, 0 for a task without a handler (see [task exceptions](task-exceptions.md)). |
-| `tskevent` | The task events that have occurred, bit n - 1 for event n, 0 for a dormant task (see [task events](task-events.md)). |
+| Field               | Value                                                                                                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exinf`             | As given to `tk_cre_tsk`.                                                                                                                                                          |
+| `tskpri`, `tskbpri` | The current and the base priority. They are equal until a mutex raises the current one.                                                                                            |
+| `tskstat`           | `TTS_RUN`, `TTS_RDY`, `TTS_WAI`, `TTS_SUS`, `TTS_WAS` or `TTS_DMT`, see below.                                                                                                     |
+| `tskwait`, `wid`    | The wait factor and the ID of the object waited for, 0 when the task does not wait.                                                                                                |
+| `wupcnt`            | The queued wake-up requests, 0 for a dormant task.                                                                                                                                 |
+| `suscnt`            | The forced-wait requests that `tk_rsm_tsk` has not undone, 0 unless the task is suspended (`TTS_SUS` or `TTS_WAS`).                                                                |
+| `waitmask`          | The factors that `tk_dis_wai` has banned and `tk_ena_wai` has not lifted, also for a dormant task (see [disabling waits](#disabling-waits-with-tk_dis_wai)).                       |
+| `texmask`           | The task exceptions that `tk_ena_tex` has enabled and `tk_dis_tex` has not disabled, bit n for code n, 0 for a task without a handler (see [task exceptions](task-exceptions.md)). |
+| `tskevent`          | The task events that have occurred, bit n - 1 for event n, 0 for a dormant task (see [task events](task-events.md)).                                                               |
 
 For `tskstat`:
 
@@ -255,9 +255,9 @@ returns `E_ID`.
 
 ### Tests
 
-| Test | What it checks |
-| --- | --- |
-| `test/host/test_task_ref.c`, on the PC | `tk_ref_tsk` |
+| Test                                   | What it checks |
+| -------------------------------------- | -------------- |
+| `test/host/test_task_ref.c`, on the PC | `tk_ref_tsk`   |
 
 ## Changing the priority of a task with tk_chg_pri
 
@@ -336,26 +336,26 @@ The checks run in this order, and a refusal changes nothing:
 
 ### Tests
 
-| Test | What it checks |
-| --- | --- |
-| `test/host/test_task_priority.c`, on the PC | `tk_chg_pri` |
-| `task-priority` QEMU suite | The priority of a task that has ended, the switch to a task that `tk_chg_pri` raises above the caller, the switch to a peer when a task passes its own priority, and a semaphore wait that the change ends. |
+| Test                                        | What it checks                                                                                                                                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/host/test_task_priority.c`, on the PC | `tk_chg_pri`                                                                                                                                                                                                |
+| `task-priority` QEMU suite                  | The priority of a task that has ended, the switch to a task that `tk_chg_pri` raises above the caller, the switch to a peer when a task passes its own priority, and a semaphore wait that the change ends. |
 
 ## Waking a task with tk_wup_tsk
 
 `tk_wup_tsk` uses the ISR state, not `MIE`, to tell a call from a task apart
 from a call from an ISR.
 
-| Caller and target | Result |
-| --- | --- |
-| A task wakes itself, with interrupts enabled or disabled | `E_OBJ`. Nothing changes. |
-| An ISR wakes the task it interrupted | The call queues a wake-up request for that task. If 4095 requests are already queued, it returns `E_QOVR`. |
-| Any context wakes another task | Allowed |
+| Caller and target                                        | Result                                                                                                     |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| A task wakes itself, with interrupts enabled or disabled | `E_OBJ`. Nothing changes.                                                                                  |
+| An ISR wakes the task it interrupted                     | The call queues a wake-up request for that task. If 4095 requests are already queued, it returns `E_QOVR`. |
+| Any context wakes another task                           | Allowed                                                                                                    |
 
 ### Tests
 
-| Test | What it checks |
-| --- | --- |
+| Test                        | What it checks                                    |
+| --------------------------- | ------------------------------------------------- |
 | `wakeup-context` QEMU suite | Calls `tk_wup_tsk` from the real timer interrupt. |
 
 [wakeup-context-mutation.md](../../developer/notes/wakeup-context-mutation.md)
@@ -443,10 +443,10 @@ The calls check in this order, and a refusal changes nothing:
 Step 5 follows the specification: the switch away from the running task could not
 be made.
 
-| Call | `E_OBJ` for |
-| --- | --- |
-| `tk_can_wup` | A dormant task |
-| `tk_sus_tsk` | A dormant task, the calling task and the idle task |
+| Call                        | `E_OBJ` for                                        |
+| --------------------------- | -------------------------------------------------- |
+| `tk_can_wup`                | A dormant task                                     |
+| `tk_sus_tsk`                | A dormant task, the calling task and the idle task |
 | `tk_rsm_tsk`, `tk_frsm_tsk` | The calling task, and a task that is not suspended |
 
 For `tk_rsm_tsk` and `tk_frsm_tsk`:
@@ -463,13 +463,13 @@ is `E_OBJ` from a task, and `E_ID` from a handler or before the first task (see
 
 ### Tests
 
-| Test | What it checks |
-| --- | --- |
+| Test                                       | What it checks                                                                                                                                                       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_task_suspend.c`, on the PC | The order of the checks, the queues a task leaves or joins, the switches the calls ask for, and the end of each kind of wait for a task that waits and is suspended. |
-| `test/host/test_task.c` | `tk_can_wup` |
-| `test/host/test_mutex.c` | A mutex that is unlocked while its first waiter is suspended. |
-| `task-suspend` QEMU suite | A suspended task does not run, a sleeper that is suspended is not made ready when its sleep ends, and a handler suspends the task it interrupted. |
-| `system-state` QEMU suite | The `E_CTX` of a handler that names the running task while dispatch is disabled. |
+| `test/host/test_task.c`                    | `tk_can_wup`                                                                                                                                                         |
+| `test/host/test_mutex.c`                   | A mutex that is unlocked while its first waiter is suspended.                                                                                                        |
+| `task-suspend` QEMU suite                  | A suspended task does not run, a sleeper that is suspended is not made ready when its sleep ends, and a handler suspends the task it interrupted.                    |
+| `system-state` QEMU suite                  | The `E_CTX` of a handler that names the running task while dispatch is disabled.                                                                                     |
 
 ## Disabling waits with tk_dis_wai
 
@@ -489,18 +489,18 @@ is stored and reported and does nothing else.
 Each wait call has one factor, except `tk_wai_tev`, which has one for each
 event it waits for:
 
-| Wait call | Factor |
-| --- | --- |
-| `tk_slp_tsk` | `TTW_SLP` |
-| `tk_dly_tsk` | `TTW_DLY` |
-| `tk_wai_sem` | `TTW_SEM` |
-| `tk_wai_flg` | `TTW_FLG` |
-| `tk_rcv_mbx` | `TTW_MBX` |
-| `tk_loc_mtx` | `TTW_MTX` |
-| `tk_snd_mbf` | `TTW_SMBF` |
-| `tk_rcv_mbf` | `TTW_RMBF` |
-| `tk_get_mpf` | `TTW_MPF` |
-| `tk_get_mpl` | `TTW_MPL` |
+| Wait call    | Factor                                                                            |
+| ------------ | --------------------------------------------------------------------------------- |
+| `tk_slp_tsk` | `TTW_SLP`                                                                         |
+| `tk_dly_tsk` | `TTW_DLY`                                                                         |
+| `tk_wai_sem` | `TTW_SEM`                                                                         |
+| `tk_wai_flg` | `TTW_FLG`                                                                         |
+| `tk_rcv_mbx` | `TTW_MBX`                                                                         |
+| `tk_loc_mtx` | `TTW_MTX`                                                                         |
+| `tk_snd_mbf` | `TTW_SMBF`                                                                        |
+| `tk_rcv_mbf` | `TTW_RMBF`                                                                        |
+| `tk_get_mpf` | `TTW_MPF`                                                                         |
+| `tk_get_mpl` | `TTW_MPL`                                                                         |
 | `tk_wai_tev` | `TTW_EV1` to `TTW_EV8`: event n has `TTW_EVn` (see [task events](task-events.md)) |
 
 ### Refusing a wait call
@@ -511,14 +511,14 @@ writes no output parameter.
 It returns `E_DISWAI` also with `TMO_POL` and when the request could be met at
 once, as the specification says:
 
-| Call | Effect |
-| --- | --- |
-| `tk_snd_mbf` into a buffer with room | Sends nothing |
-| `tk_wai_sem` on a semaphore with enough units | Takes none |
-| `tk_get_mpf` on a pool with a free block | Takes none |
-| `tk_get_mpl` on a pool with a free area that holds the block | Takes none |
-| `tk_slp_tsk` | Leaves its queued wake-up request |
-| `tk_wai_tev` | Leaves the events that have occurred |
+| Call                                                         | Effect                               |
+| ------------------------------------------------------------ | ------------------------------------ |
+| `tk_snd_mbf` into a buffer with room                         | Sends nothing                        |
+| `tk_wai_sem` on a semaphore with enough units                | Takes none                           |
+| `tk_get_mpf` on a pool with a free block                     | Takes none                           |
+| `tk_get_mpl` on a pool with a free area that holds the block | Takes none                           |
+| `tk_slp_tsk`                                                 | Leaves its queued wake-up request    |
+| `tk_wai_tev`                                                 | Leaves the events that have occurred |
 
 `tk_dly_tsk(0)` returns `E_DISWAI` too.
 
@@ -603,7 +603,7 @@ first task (see [TSK_SELF](../api-support-status.md#tsk_self)).
 
 ### Tests
 
-| Test | What it checks |
-| --- | --- |
+| Test                                       | What it checks                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_wait_disable.c`, on the PC | The factors accepted, the order of the checks in each context, `TSK_SELF`, the end of a ban with its task, the refusal by each of the eleven wait calls, the exemption of `TA_NODISWAI` objects, the value that `tk_dis_wai` returns for a task in each state, and the queues after a release. |
-| `wait-disable` QEMU suite | How long a ban lasts, what a released task gets back from each wait call, and that a task that waits for another factor or for an exempt object goes on. |
+| `wait-disable` QEMU suite                  | How long a ban lasts, what a released task gets back from each wait call, and that a task that waits for another factor or for an exempt object goes on.                                                                                                                                       |

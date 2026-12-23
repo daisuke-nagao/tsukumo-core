@@ -9,11 +9,11 @@ waiting-suspended. `TK_SUPPORT_REGOPS` is true.
 
 The registers go in three packets, and a NULL pointer leaves a packet out:
 
-| Packet | Contents |
-| --- | --- |
-| `T_REGS` | ra, t0 to t2, s0, s1, a0 to a7, s2 to s11 and t3 to t6, in the order of the saved frame |
-| `T_EIT` | `pc`, the address the task resumes at (mepc) |
-| `T_CREGS` | `sp`, the stack pointer the task resumes with |
+| Packet    | Contents                                                                                |
+| --------- | --------------------------------------------------------------------------------------- |
+| `T_REGS`  | ra, t0 to t2, s0, s1, a0 to a7, s2 to s11 and t3 to t6, in the order of the saved frame |
+| `T_EIT`   | `pc`, the address the task resumes at (mepc)                                            |
+| `T_CREGS` | `sp`, the stack pointer the task resumes with                                           |
 
 `T_REGS` does not hold the zero register, gp or tp. The kernel never changes gp
 and tp.
@@ -29,13 +29,13 @@ coprocessor (see the
 
 A task that was started and has not run has the registers of its start:
 
-| Register | Value |
-| --- | --- |
-| a0 | The start code |
-| a1 | The extended information |
-| `pc` | The function |
-| ra | `tk_ext_tsk()`, so the task ends when its function returns |
-| Other registers | No defined value |
+| Register        | Value                                                      |
+| --------------- | ---------------------------------------------------------- |
+| a0              | The start code                                             |
+| a1              | The extended information                                   |
+| `pc`            | The function                                               |
+| ra              | `tk_ext_tsk()`, so the task ends when its function returns |
+| Other registers | No defined value                                           |
 
 Before the task runs, `tk_set_reg()` changes where and with what the task
 starts. After the task has stopped in a call, `tk_set_reg()` changes the
@@ -73,12 +73,12 @@ call depth or after a task exception handler, it has another stack pointer. A
 
 The checks run in this order:
 
-| Order | Check | Errors |
-| --- | --- | --- |
-| 1 | Context | `E_CTX` for a task-independent portion, also for a bad ID |
-| 2 | ID | `E_ID`. 0 from a task is `E_OBJ`, as the task is the caller. |
-| 3 | Task | `E_NOEXS`; `E_OBJ` for the calling task and for a dormant task |
-| 4 | Values, `tk_set_reg()` only | `E_PAR` |
+| Order | Check                       | Errors                                                         |
+| ----- | --------------------------- | -------------------------------------------------------------- |
+| 1     | Context                     | `E_CTX` for a task-independent portion, also for a bad ID      |
+| 2     | ID                          | `E_ID`. 0 from a task is `E_OBJ`, as the task is the caller.   |
+| 3     | Task                        | `E_NOEXS`; `E_OBJ` for the calling task and for a dormant task |
+| 4     | Values, `tk_set_reg()` only | `E_PAR`                                                        |
 
 `tk_set_reg()` returns `E_PAR` for these values:
 
@@ -90,7 +90,7 @@ A call that fails changes nothing: `tk_get_reg()` writes none of the packets and
 
 ## Tests
 
-| Test | What it checks |
-| --- | --- |
+| Test                      | What it checks                                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_regops.c` | The registers of the start of a task, that what is set is what is read in each state, the NULL packets, every refusal in order with nothing changed, and the values of `E_PAR`. |
-| `regops` QEMU suite | Starts a task at another pc with other arguments, wakes a task with a register that `tk_set_reg()` changed, and checks the refusal in an alarm handler. |
+| `regops` QEMU suite       | Starts a task at another pc with other arguments, wakes a task with a register that `tk_set_reg()` changed, and checks the refusal in an alarm handler.                         |

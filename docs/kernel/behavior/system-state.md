@@ -21,12 +21,12 @@ until the switch at the end of the handler.
 
 `tk_ref_ver` fills a `T_RVER` packet:
 
-| Field | Value |
-| --- | --- |
-| `spver` | `0x6300`: the specification's magic number 6 in bits 15 to 12 and the version 3.00 below it. |
-| `maker` | `TKM_VER_MAKER` of `include/sys/config.h`. Defaults to 0. |
-| `prid` | `TKM_VER_PRID` of `include/sys/config.h`. Defaults to 0. |
-| `prver`, the four `prno` values | 0, because the kernel has no information of its own to report. |
+| Field                           | Value                                                                                        |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| `spver`                         | `0x6300`: the specification's magic number 6 in bits 15 to 12 and the version 3.00 below it. |
+| `maker`                         | `TKM_VER_MAKER` of `include/sys/config.h`. Defaults to 0.                                    |
+| `prid`                          | `TKM_VER_PRID` of `include/sys/config.h`. Defaults to 0.                                     |
+| `prver`, the four `prno` values | 0, because the kernel has no information of its own to report.                               |
 
 The specification gives 0 as the maker code and product ID of the reference code
 that TRON Forum provides. A product built on this kernel therefore sets its own
@@ -43,11 +43,11 @@ The call checks in this order:
 `tk_ref_sys` fills a `T_RSYS` packet. Any context may call it, and a NULL packet
 is `E_PAR`.
 
-| Field | Value |
-| --- | --- |
-| `sysstat` | In a task, `TSS_TSK`, with `TSS_DDSP` added while dispatch is disabled, `TSS_DINT` added while interrupts are disabled, and `TSS_QTSK` added in the [quasi-task portion](../interrupts.md#quasi-task-portion). In a handler, and before the first task starts, `TSS_INDP` alone. |
-| `runtskid` | The running task; in a handler, the task it interrupted. 0 when there is none. |
-| `schedtskid` | The task that should run: the first task of the ready queue of the highest priority. 0 when no task is ready. |
+| Field        | Value                                                                                                                                                                                                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sysstat`    | In a task, `TSS_TSK`, with `TSS_DDSP` added while dispatch is disabled, `TSS_DINT` added while interrupts are disabled, and `TSS_QTSK` added in the [quasi-task portion](../interrupts.md#quasi-task-portion). In a handler, and before the first task starts, `TSS_INDP` alone. |
+| `runtskid`   | The running task; in a handler, the task it interrupted. 0 when there is none.                                                                                                                                                                                                   |
+| `schedtskid` | The task that should run: the first task of the ready queue of the highest priority. 0 when no task is ready.                                                                                                                                                                    |
 
 `schedtskid` differs from `runtskid` while a task that should run instead is
 ready and the switch to it has not been made, for example while dispatch is
@@ -113,17 +113,17 @@ disabled them.
 
 The running task cannot give up the CPU in this state.
 
-| Call | Result | Details |
-| --- | --- | --- |
-| Its wait calls | `E_CTX` | [Context rules for wait calls](../behavior.md#context-rules-for-wait-calls) |
-| `tk_ext_tsk`, `tk_exd_tsk` | Stop the system | [Ending a task from an invalid context](../behavior.md#ending-a-task-from-an-invalid-context) |
-| `tk_sus_tsk` from a handler, on the running task | `E_CTX` | [Cancelling wake-up requests and suspending tasks](tasks.md#cancelling-wake-up-requests-and-suspending-tasks) |
+| Call                                             | Result          | Details                                                                                                       |
+| ------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| Its wait calls                                   | `E_CTX`         | [Context rules for wait calls](../behavior.md#context-rules-for-wait-calls)                                   |
+| `tk_ext_tsk`, `tk_exd_tsk`                       | Stop the system | [Ending a task from an invalid context](../behavior.md#ending-a-task-from-an-invalid-context)                 |
+| `tk_sus_tsk` from a handler, on the running task | `E_CTX`         | [Cancelling wake-up requests and suspending tasks](tasks.md#cancelling-wake-up-requests-and-suspending-tasks) |
 
 Every other call works, and the switches it asks for wait for `tk_ena_dsp`.
 
 ## Tests
 
-| Test | What it covers |
-| --- | --- |
-| `test/host/test_system_state.c` (on the PC) | Every context the calls may be called from, the queues a rotation changes, the switches that `tk_sta_tsk`, `tk_chg_pri` and `tk_rot_rdq` ask for while dispatch is disabled, and that a refused call changes nothing. |
-| `system-state` QEMU suite | The calls from a task and from an alarm handler, a rotation that runs the next task before it returns, and the switches that `tk_dis_dsp` holds back until `tk_ena_dsp`: a task that outranks the caller, a delay that ends, an alarm handler that wakes a task, a switch asked for before `tk_dis_dsp`, and a rotation. |
+| Test                                        | What it covers                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/host/test_system_state.c` (on the PC) | Every context the calls may be called from, the queues a rotation changes, the switches that `tk_sta_tsk`, `tk_chg_pri` and `tk_rot_rdq` ask for while dispatch is disabled, and that a refused call changes nothing.                                                                                                    |
+| `system-state` QEMU suite                   | The calls from a task and from an alarm handler, a rotation that runs the next task before it returns, and the switches that `tk_dis_dsp` holds back until `tk_ena_dsp`: a task that outranks the caller, a delay that ends, an alarm handler that wakes a task, a switch asked for before `tk_dis_dsp`, and a rotation. |

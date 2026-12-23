@@ -6,10 +6,10 @@ rules that the tests check are in [Kernel behavior](../kernel/behavior.md).
 
 ## Two kinds of tests
 
-| Kind | What it is | Preset | Run with |
-| --- | --- | --- | --- |
-| QEMU tests | One RISC-V program per test suite (`tsukumo-core-test-<suite>.elf`, in `<build dir>/test`). QEMU runs each one, and the suite ends the run by itself. | `debug` or another RISC-V preset | `ctest --test-dir <build dir> --output-on-failure --no-tests=error` |
-| PC unit tests | `host-tests`, which compiles the kernel's logic and runs it without QEMU, and the unit tests of the graphics demo (`taskballs-*-tests`) and of the example game (`hoshifuri-*-tests`). The preset also runs `sysconf-limits-test` and the three [public-declaration checks](#other-ctest-tests). | `host` | `ctest --preset host` |
+| Kind          | What it is                                                                                                                                                                                                                                                                                       | Preset                           | Run with                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ------------------------------------------------------------------- |
+| QEMU tests    | One RISC-V program per test suite (`tsukumo-core-test-<suite>.elf`, in `<build dir>/test`). QEMU runs each one, and the suite ends the run by itself.                                                                                                                                            | `debug` or another RISC-V preset | `ctest --test-dir <build dir> --output-on-failure --no-tests=error` |
+| PC unit tests | `host-tests`, which compiles the kernel's logic and runs it without QEMU, and the unit tests of the graphics demo (`taskballs-*-tests`) and of the example game (`hoshifuri-*-tests`). The preset also runs `sysconf-limits-test` and the three [public-declaration checks](#other-ctest-tests). | `host`                           | `ctest --preset host`                                               |
 
 Each preset builds in its own directory, `build/<preset>`, inside the
 repository. Git ignores `build/`.
@@ -70,34 +70,34 @@ Unity, the C unit-test framework that the build downloads at configure time.
 Each QEMU test has a time limit of 30 seconds. Within it, the rule depends on
 the suite:
 
-| Suites | The test passes when |
-| --- | --- |
-| Most suites | QEMU exits with status 0 and the output has no `:FAIL:` line. |
+| Suites                                                                  | The test passes when                                                                                                                                                           |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Most suites                                                             | QEMU exits with status 0 and the output has no `:FAIL:` line.                                                                                                                  |
 | `panic-*`, `startup-*`, `task-context-*`, `bss-clear`, `timer-cost-max` | The output has the suite's marker line and no `:FAIL:` line. CTest ignores the exit status, because the status alone cannot show that the suite reached the behavior it tests. |
-| `selftest-<name>` pairs | See [Self-test pairs](#self-test-pairs). |
+| `selftest-<name>` pairs                                                 | See [Self-test pairs](#self-test-pairs).                                                                                                                                       |
 
 The marker lines are:
 
-| Suites | Marker |
-| --- | --- |
-| `panic-*` | `PANIC OK`: the kernel stopped at a deliberate fatal trap and reported the right cause. |
-| `startup-success` | `STARTUP SUCCESS OK` |
-| Other `startup-*` | `STARTUP FAILURE OK stage=` |
-| `task-context-isr` | `1 Tests 0 Failures` |
-| `task-context-no-current-wait` | `NO CURRENT WAIT OK` |
-| Other `task-context-*` | `CONTEXT STOP OK` |
-| `bss-clear` | `BOOT ARG OK`, then `BSS OK` |
-| `timer-cost-max` | `TIMER COST MAX OK` |
+| Suites                         | Marker                                                                                  |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| `panic-*`                      | `PANIC OK`: the kernel stopped at a deliberate fatal trap and reported the right cause. |
+| `startup-success`              | `STARTUP SUCCESS OK`                                                                    |
+| Other `startup-*`              | `STARTUP FAILURE OK stage=`                                                             |
+| `task-context-isr`             | `1 Tests 0 Failures`                                                                    |
+| `task-context-no-current-wait` | `NO CURRENT WAIT OK`                                                                    |
+| Other `task-context-*`         | `CONTEXT STOP OK`                                                                       |
+| `bss-clear`                    | `BOOT ARG OK`, then `BSS OK`                                                            |
+| `timer-cost-max`               | `TIMER COST MAX OK`                                                                     |
 
 #### Self-test pairs
 
 The self-test suites check the test runner itself and are built to fail. Each
 one is a pair of tests:
 
-| Test | Passes when |
-| --- | --- |
-| `qemu-selftest-<name>-expectfail` | QEMU exits with a failure status. |
-| `qemu-selftest-<name>-output` | The output shows the expected failed cases and the expected number of cases. |
+| Test                              | Passes when                                                                  |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `qemu-selftest-<name>-expectfail` | QEMU exits with a failure status.                                            |
+| `qemu-selftest-<name>-output`     | The output shows the expected failed cases and the expected number of cases. |
 
 Run both tests of a pair, because `-expectfail` alone also passes when QEMU
 fails to start or the ELF is missing. `selftest-pass` is the exception: it is
@@ -108,17 +108,17 @@ one plain test, `qemu-selftest-pass`, that must pass.
 Besides the suites, CMake registers [word-access-tbaa](#word-access-tbaa) and
 these tests:
 
-| Test | What it checks |
-| --- | --- |
-| `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-interrupt-depth-<n>-trace` | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
-| `interrupt-completion-trace-self-test` | The self-test of that script. It runs no QEMU. |
-| `consumer-configure`, `consumer-build`, `qemu-consumer` | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests). |
-| `pico2w-hello-configure`, `pico2w-hello-build`, `pico2w-hello-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test` | The first program for the Raspberry Pi Pico 2 W and the two Python tools that handle its image. See [Pico 2 W tests](#pico-2-w-tests). |
-| `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*` | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests). |
-| `sysconf-limits-test` | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test). |
-| `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title` | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests). |
-| `lwip-configure`, `lwip-build`, `qemu-lwip` | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests). |
-| `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on` | Two translation units that include the public headers compile and link. See [Public-declaration checks](#public-declaration-checks). |
+| Test                                                                                                                                    | What it checks                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-interrupt-depth-<n>-trace`                                              | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
+| `interrupt-completion-trace-self-test`                                                                                                  | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
+| `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                 | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
+| `pico2w-hello-configure`, `pico2w-hello-build`, `pico2w-hello-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`            | The first program for the Raspberry Pi Pico 2 W and the two Python tools that handle its image. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                              |
+| `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*` | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
+| `sysconf-limits-test`                                                                                                                   | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
+| `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title`       | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests).                                                                                                                                                          |
+| `lwip-configure`, `lwip-build`, `qemu-lwip`                                                                                             | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests).                                                                                                                                                                                                            |
+| `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on`                                     | Two translation units that include the public headers compile and link. See [Public-declaration checks](#public-declaration-checks).                                                                                                                                                |
 
 The trace tests, the self-test, the consumer tests, the `taskballs-configure`,
 `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`
@@ -209,11 +209,11 @@ runs each check as a program. The RISC-V presets register each check as
 These tests run `llvm-nm` on the ELF of a suite to check which kernel modules it
 links.
 
-| Tests | Fail when |
-| --- | --- |
-| `minimal-app-symbols` | The ELF of `minimal-app` defines a symbol of an optional kernel module. |
-| `minimal-app-symbols-control*` | An ELF that links the modules does not define their API and tables. |
-| `module-independence-<suite>` | A suite for one module defines a symbol of another one. |
+| Tests                                                               | Fail when                                                                         |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `minimal-app-symbols`                                               | The ELF of `minimal-app` defines a symbol of an optional kernel module.           |
+| `minimal-app-symbols-control*`                                      | An ELF that links the modules does not define their API and tables.               |
+| `module-independence-<suite>`                                       | A suite for one module defines a symbol of another one.                           |
 | `cost-suite-links-cyclic-<suite>`, `cost-suite-links-alarm-<suite>` | A cost suite does not define the cyclic handler table or the alarm handler table. |
 
 `minimal-app-symbols`:
@@ -343,11 +343,11 @@ would stretch the guest's waits.
 
 The cache variable `QEMU_ICOUNT_SHIFT` selects the clock:
 
-| `QEMU_ICOUNT_SHIFT` | Main tests run with | Main tests one at a time | `-hostclock` tests | Instruction-count suites |
-| --- | --- | --- | --- | --- |
-| A number (default `5`) | `-icount shift=<number>,sleep=off` | No | Registered | Registered only for a number of 8 or less |
-| `auto` | `-icount shift=auto`, which lets QEMU follow the host clock | Yes | Registered | Not registered |
-| Empty (`-DQEMU_ICOUNT_SHIFT=`) | The host clock | Yes | Not registered | Not registered |
+| `QEMU_ICOUNT_SHIFT`            | Main tests run with                                         | Main tests one at a time | `-hostclock` tests | Instruction-count suites                  |
+| ------------------------------ | ----------------------------------------------------------- | ------------------------ | ------------------ | ----------------------------------------- |
+| A number (default `5`)         | `-icount shift=<number>,sleep=off`                          | No                       | Registered         | Registered only for a number of 8 or less |
+| `auto`                         | `-icount shift=auto`, which lets QEMU follow the host clock | Yes                      | Registered         | Not registered                            |
+| Empty (`-DQEMU_ICOUNT_SHIFT=`) | The host clock                                              | Yes                      | Not registered     | Not registered                            |
 
 The instruction-count suites are `idle-halt`, `mailbox-cost`, `mbf-cost`,
 `mutex-cost`, `timer-cost` and `timer-cost-max`.
@@ -369,12 +369,12 @@ The suites should pass at every optimization level, with and without link-time
 optimization (LTO), which lets the compiler optimize across source files. Four
 presets set the level, and each has an LTO twin. Run the tests in all eight:
 
-| Preset | Optimization | LTO twin |
-| --- | --- | --- |
-| `debug` | `-O0` | `debug-lto` |
-| `release` | `-O3` | `release-lto` |
-| `relwithdebinfo` | `-O2` | `relwithdebinfo-lto` |
-| `minsizerel` | `-Os` | `minsizerel-lto` |
+| Preset           | Optimization | LTO twin             |
+| ---------------- | ------------ | -------------------- |
+| `debug`          | `-O0`        | `debug-lto`          |
+| `release`        | `-O3`        | `release-lto`        |
+| `relwithdebinfo` | `-O2`        | `relwithdebinfo-lto` |
+| `minsizerel`     | `-Os`        | `minsizerel-lto`     |
 
 For example, for `relwithdebinfo-lto`:
 
@@ -428,12 +428,12 @@ The kernel sources are compiled unchanged, with these stand-ins:
 - The task switch `__launch_task()` is replaced by a stand-in that fails the
   test.
 
-| Source | In the PC tests |
-| --- | --- |
-| `kernel/context.c`, `task.c`, `task_event.c`, `task_exception.c`, `subsystem.c`, `micro_wait.c`, `cache.c`, `power.c`, `sysconf.c`, `fastlock.c`, `fastmlock.c`, `kmalloc.c`, `device.c`, `deviceio.c`, `regops.c`, `system.c`, `timer.c`, `semaphore.c`, `event_flag.c`, `mailbox.c`, `message_buffer.c`, `mutex.c`, `fixed_memory_pool.c`, `variable_memory_pool.c`, `cyclic.c`, `alarm.c`, `intctl.c` | Compiled |
-| `kernel/memset.c` | Compiled through `test/host/memset_under_test.c`, which disables its weak `memset` alias so that it does not clash with the C library |
-| `kernel/memcpy.c` | Not compiled: its weak `memcpy` alias would clash with the C library. The `memcpy` QEMU suite tests it. |
-| `kernel/start.c` (boot, linker symbols, the first task launch), `kernel/ini_tsk.c`, `kernel/panic.c` and the assembly files | Not compiled. The QEMU tests cover them. |
+| Source                                                                                                                                                                                                                                                                                                                                                                                                   | In the PC tests                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `kernel/context.c`, `task.c`, `task_event.c`, `task_exception.c`, `subsystem.c`, `micro_wait.c`, `cache.c`, `power.c`, `sysconf.c`, `fastlock.c`, `fastmlock.c`, `kmalloc.c`, `device.c`, `deviceio.c`, `regops.c`, `system.c`, `timer.c`, `semaphore.c`, `event_flag.c`, `mailbox.c`, `message_buffer.c`, `mutex.c`, `fixed_memory_pool.c`, `variable_memory_pool.c`, `cyclic.c`, `alarm.c`, `intctl.c` | Compiled                                                                                                                              |
+| `kernel/memset.c`                                                                                                                                                                                                                                                                                                                                                                                        | Compiled through `test/host/memset_under_test.c`, which disables its weak `memset` alias so that it does not clash with the C library |
+| `kernel/memcpy.c`                                                                                                                                                                                                                                                                                                                                                                                        | Not compiled: its weak `memcpy` alias would clash with the C library. The `memcpy` QEMU suite tests it.                               |
+| `kernel/start.c` (boot, linker symbols, the first task launch), `kernel/ini_tsk.c`, `kernel/panic.c` and the assembly files                                                                                                                                                                                                                                                                              | Not compiled. The QEMU tests cover them.                                                                                              |
 
 ### What the PC tests cannot check
 

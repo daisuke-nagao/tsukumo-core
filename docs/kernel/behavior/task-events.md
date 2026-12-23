@@ -72,12 +72,12 @@ In `tk_ref_tsk`, a task that waits has in `tskwait` the factors `TTW_EV1` to
 
 ### Ending a wait
 
-| The wait ends when | The call returns | Events |
-| --- | --- | --- |
-| `tk_sig_tev` sends one of the events | The events that had occurred before the kernel cleared them, as in step 4 of the checks | The events waited for are cleared |
-| `tmout` runs out | `E_TMOUT` | Unchanged |
-| `tk_rel_wai` releases the task | `E_RLWAI` | Unchanged |
-| `tk_dis_wai` bans the factor of one of the events | `E_DISWAI` | Unchanged |
+| The wait ends when                                | The call returns                                                                        | Events                            |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------- |
+| `tk_sig_tev` sends one of the events              | The events that had occurred before the kernel cleared them, as in step 4 of the checks | The events waited for are cleared |
+| `tmout` runs out                                  | `E_TMOUT`                                                                               | Unchanged                         |
+| `tk_rel_wai` releases the task                    | `E_RLWAI`                                                                               | Unchanged                         |
+| `tk_dis_wai` bans the factor of one of the events | `E_DISWAI`                                                                              | Unchanged                         |
 
 The specification does not say what a ban means for a wait with several factors.
 The kernel refuses or ends the wait when any of them is banned (see
@@ -85,9 +85,9 @@ The kernel refuses or ends the wait when any of them is banned (see
 
 ## Tests
 
-| Test | What it checks |
-| --- | --- |
-| `test/host/test_task_event.c`, on the PC | The bit of each event, the order of the checks in each context, `TSK_SELF`, the value and the events left after each end of a wait, the factors, the ban and the switches that `tk_sig_tev` asks for. |
-| `test/host/test_wait_context.c`, `test/host/test_wait_disable.c` | The checks that every wait call shares. |
-| `task-event` QEMU suite | What a task gets back when `tk_sig_tev` releases it, from a task and from an alarm handler, when it times out and when `tk_rel_wai` releases it; a released task that was suspended stays suspended; a restart clears the events. |
-| `wait-context` and `wait-disable` suites | They include `tk_wai_tev`. |
+| Test                                                             | What it checks                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/host/test_task_event.c`, on the PC                         | The bit of each event, the order of the checks in each context, `TSK_SELF`, the value and the events left after each end of a wait, the factors, the ban and the switches that `tk_sig_tev` asks for.                             |
+| `test/host/test_wait_context.c`, `test/host/test_wait_disable.c` | The checks that every wait call shares.                                                                                                                                                                                           |
+| `task-event` QEMU suite                                          | What a task gets back when `tk_sig_tev` releases it, from a task and from an alarm handler, when it times out and when `tk_rel_wai` releases it; a released task that was suspended stays suspended; a restart clears the events. |
+| `wait-context` and `wait-disable` suites                         | They include `tk_wai_tev`.                                                                                                                                                                                                        |

@@ -14,12 +14,12 @@ contracts in μT-Kernel 3.0 Ver.3.00.01.
 Pass the address of an assembly routine in `T_CTSK.task` and select
 `TA_ASM | TA_USERBUF`. The task starts with the following state.
 
-| Register | Value |
-| --- | --- |
-| `a0` | Signed `stacd` passed to `tk_sta_tsk` |
-| `a1` | `exinf` from task creation |
-| `sp` | Validated upper end (`bufptr + stksz`) of the user stack; 16-byte aligned |
-| `ra` | `tk_ext_tsk` |
+| Register | Value                                                                     |
+| -------- | ------------------------------------------------------------------------- |
+| `a0`     | Signed `stacd` passed to `tk_sta_tsk`                                     |
+| `a1`     | `exinf` from task creation                                                |
+| `sp`     | Validated upper end (`bufptr + stksz`) of the user stack; 16-byte aligned |
+| `ra`     | `tk_ext_tsk`                                                              |
 
 See [Task stacks](behavior/tasks.md#task-stacks) for the buffer constraints and
 stack-sizing requirements.
@@ -34,10 +34,10 @@ task's own call frames. A task that has a task exception handler needs more
 
 The routine may finish in one of these ways:
 
-| End of the routine | Result |
-| --- | --- |
+| End of the routine         | Result                                         |
+| -------------------------- | ---------------------------------------------- |
 | `ret` or `tail tk_ext_tsk` | The task becomes dormant and can be restarted. |
-| `tail tk_exd_tsk` | The task is deleted. |
+| `tail tk_exd_tsk`          | The task is deleted.                           |
 
 Each way requires task context, a current task, enabled interrupts and enabled
 dispatch. In particular, if a task disabled interrupts or dispatch, enable them
@@ -56,14 +56,14 @@ For source numbers, priorities, registration errors and device control, see
 interrupted registers. It jumps to the assembly entry after its preparation
 calls have returned.
 
-| Entry state | Value |
-| --- | --- |
-| `a0` | Claimed PLIC source number |
-| `a1` | Read-only pointer to this trap's 128-byte saved frame |
-| `sp` | 16-byte-aligned interrupt-stack entry pointer |
-| `mstatus.MIE` | Disabled |
-| `mie.MSIE`, `mie.MTIE` | Masked until the outermost external trap ends |
-| `ra` | Fatal-return guard |
+| Entry state            | Value                                                 |
+| ---------------------- | ----------------------------------------------------- |
+| `a0`                   | Claimed PLIC source number                            |
+| `a1`                   | Read-only pointer to this trap's 128-byte saved frame |
+| `sp`                   | 16-byte-aligned interrupt-stack entry pointer         |
+| `mstatus.MIE`          | Disabled                                              |
+| `mie.MSIE`, `mie.MTIE` | Masked until the outermost external trap ends         |
+| `ra`                   | Fatal-return guard                                    |
 
 ### Stack and registers
 
@@ -106,17 +106,17 @@ fatal-context path.
 Offsets are RV32 word indices, each four bytes. The interrupted `sp` is the
 frame address plus 128 bytes.
 
-| Word | Saved value |
-| --- | --- |
-| 0 | `ra` |
-| 1 to 3 | `t0` to `t2` |
-| 4 to 5 | `s0` to `s1` |
-| 6 to 13 | `a0` to `a7` |
-| 14 to 23 | `s2` to `s11` |
-| 24 to 27 | `t3` to `t6` |
-| 28 | `mepc` |
-| 29 | Outer trap's saved `mie.MSIE`/`mie.MTIE` bits |
-| 30 to 31 | Reserved |
+| Word     | Saved value                                   |
+| -------- | --------------------------------------------- |
+| 0        | `ra`                                          |
+| 1 to 3   | `t0` to `t2`                                  |
+| 4 to 5   | `s0` to `s1`                                  |
+| 6 to 13  | `a0` to `a7`                                  |
+| 14 to 23 | `s2` to `s11`                                 |
+| 24 to 27 | `t3` to `t6`                                  |
+| 28       | `mepc`                                        |
+| 29       | Outer trap's saved `mie.MSIE`/`mie.MTIE` bits |
+| 30 to 31 | Reserved                                      |
 
 ### Returning with delayed dispatch
 
@@ -190,12 +190,12 @@ handler changes. Hardware-device behavior requires platform-specific validation.
 
 ## Verification
 
-| Tests | Checks |
-| --- | --- |
-| `asm-task` QEMU suite | Runs assembly tasks: entry, the ways to end, restart and TCB reuse. |
-| `interrupt` QEMU suite | Uses assembly interrupt fixtures through the real RV32 trap paths. |
-| Host tests | Exercise registration and controller bookkeeping. |
-| Dedicated invalid-context QEMU tests | Observe fatal records. |
+| Tests                                | Checks                                                              |
+| ------------------------------------ | ------------------------------------------------------------------- |
+| `asm-task` QEMU suite                | Runs assembly tasks: entry, the ways to end, restart and TCB reuse. |
+| `interrupt` QEMU suite               | Uses assembly interrupt fixtures through the real RV32 trap paths.  |
+| Host tests                           | Exercise registration and controller bookkeeping.                   |
+| Dedicated invalid-context QEMU tests | Observe fatal records.                                              |
 
 See the [testing guide](../developer/testing.md) for configure, build and CTest
 commands, and [Interrupts](interrupts.md#how-the-interrupt-behavior-is-tested)

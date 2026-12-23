@@ -11,16 +11,16 @@ renderer (`render.c`) and the time formatting (`timefmt.c`) know nothing of the 
 
 ## μT-Kernel features used
 
-| Feature | What it does in the game |
-| --- | --- |
-| `tk_def_int()`, `EnableInt()` | Install and enable the UART receive interrupt (PLIC source 10); the handler empties the receiver. |
-| `tk_snd_mbx()` in the handler | Sends each received byte to the key task as a mailbox message taken from a static ring of 32 slots. |
-| `tk_rcv_mbx()` | The key task sleeps here until a byte arrives, decodes it, and sets an event flag bit. |
+| Feature                                                      | What it does in the game                                                                                                                                    |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tk_def_int()`, `EnableInt()`                                | Install and enable the UART receive interrupt (PLIC source 10); the handler empties the receiver.                                                           |
+| `tk_snd_mbx()` in the handler                                | Sends each received byte to the key task as a mailbox message taken from a static ring of 32 slots.                                                         |
+| `tk_rcv_mbx()`                                               | The key task sleeps here until a byte arrives, decodes it, and sets an event flag bit.                                                                      |
 | Event flag, `tk_set_flg()`, `tk_wai_flg()` with `TWF_BITCLR` | The game task polls with `TMO_POL` once per frame and takes the keys typed since the last one. Pause blocks in `tk_wai_flg()` with `TMO_FEVR` until P or Q. |
-| Semaphore (count 1) | The console lock: a frame and the clock line are never interleaved on the terminal. |
-| `tk_set_utc()`, `tk_get_utc()` | `usermain` sets the UTC from the goldfish RTC (the host's wall clock); the clock task shows it in JST on row 1. |
-| `tk_dly_tsk()` | Paces the game at 100 ms per frame and the clock at 1 s. |
-| Task priorities | Key task (3) above clock task (4) above game task (5), so a key press is never held up by drawing. |
+| Semaphore (count 1)                                          | The console lock: a frame and the clock line are never interleaved on the terminal.                                                                         |
+| `tk_set_utc()`, `tk_get_utc()`                               | `usermain` sets the UTC from the goldfish RTC (the host's wall clock); the clock task shows it in JST on row 1.                                             |
+| `tk_dly_tsk()`                                               | Paces the game at 100 ms per frame and the clock at 1 s.                                                                                                    |
+| Task priorities                                              | Key task (3) above clock task (4) above game task (5), so a key press is never held up by drawing.                                                          |
 
 ## Build and run
 
@@ -44,12 +44,12 @@ The terminal must understand ANSI escape sequences. Windows Terminal does.
 
 ## Keys
 
-| Key | Action |
-| --- | --- |
-| `a` or `A`, `d` or `D`, `h` and `l`, or the left and right arrows | Move |
-| Space or Enter | Start a round, or start the next one after game over |
-| P | Pause and resume (only during a round) |
-| Q | Quit: prints the score and stops QEMU |
+| Key                                                               | Action                                               |
+| ----------------------------------------------------------------- | ---------------------------------------------------- |
+| `a` or `A`, `d` or `D`, `h` and `l`, or the left and right arrows | Move                                                 |
+| Space or Enter                                                    | Start a round, or start the next one after game over |
+| P                                                                 | Pause and resume (only during a round)               |
+| Q                                                                 | Quit: prints the score and stops QEMU                |
 
 Keys typed within one frame count once: the game moves at most one column per frame.
 

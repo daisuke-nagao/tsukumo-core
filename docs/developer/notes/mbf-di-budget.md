@@ -66,13 +66,13 @@ copy grows with that room and the number of senders that fit in it. The case
 `mbf_receive_sending_most_waiting_senders_stays_within_budget` fixes both. Its
 named constants are the conditions of the promise:
 
-| Constant | Value | Meaning |
-| --- | --- | --- |
-| `PROMISED_MESSAGE` | 256 | The message the receive takes from the ring. |
-| `CHAIN_MAXMSZ` | 256 | `maxmsz` of the buffer. |
-| `CHAIN_SENDERS` | 29 | The senders that wait, all of which the receive sends. |
-| `CHAIN_MESSAGE` | 5 | The message of each sender. |
-| `CHAIN_RING_BYTES` | 261 | `bufsz`: room for the 256-byte message, and for exactly 29 messages of 5 bytes once it is gone. |
+| Constant           | Value | Meaning                                                                                         |
+| ------------------ | ----- | ----------------------------------------------------------------------------------------------- |
+| `PROMISED_MESSAGE` | 256   | The message the receive takes from the ring.                                                    |
+| `CHAIN_MAXMSZ`     | 256   | `maxmsz` of the buffer.                                                                         |
+| `CHAIN_SENDERS`    | 29    | The senders that wait, all of which the receive sends.                                          |
+| `CHAIN_MESSAGE`    | 5     | The message of each sender.                                                                     |
+| `CHAIN_RING_BYTES` | 261   | `bufsz`: room for the 256-byte message, and for exactly 29 messages of 5 bytes once it is gone. |
 
 At first the ring holds only the 256-byte message, and no sender fits beside
 it. The receive empties the ring and fills it again with all 29 messages.
@@ -129,29 +129,29 @@ record](#measurement-record)).
 
 Through the ring, 256 bytes:
 
-| Preset | Send, in one piece | Send, size split | Send, body split | Receive, in one piece | Receive, size split | Receive, body split | Per byte |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `debug` | 6308 | 6312 | 6312 | 6273 | 6277 | 6277 | 23 |
-| `debug-lto` | 6296 | 6299 | 6299 | 6260 | 6263 | 6263 | 23 |
-| `release` | 2919 | 2919 | 2919 | 2936 | 2936 | 2936 | 11 |
-| `release-lto` | 2919 | 2919 | 2919 | 2927 | 2927 | 2927 | 11 |
-| `relwithdebinfo` | 2919 | 2919 | 2919 | 2936 | 2936 | 2936 | 11 |
-| `relwithdebinfo-lto` | 2919 | 2919 | 2919 | 2927 | 2927 | 2927 | 11 |
-| `minsizerel` | 2945 | 2945 | 2945 | 2953 | 2953 | 2953 | 11 |
-| `minsizerel-lto` | 2944 | 2944 | 2944 | 2953 | 2953 | 2953 | 11 |
+| Preset               | Send, in one piece | Send, size split | Send, body split | Receive, in one piece | Receive, size split | Receive, body split | Per byte |
+| -------------------- | ------------------ | ---------------- | ---------------- | --------------------- | ------------------- | ------------------- | -------- |
+| `debug`              | 6308               | 6312             | 6312             | 6273                  | 6277                | 6277                | 23       |
+| `debug-lto`          | 6296               | 6299             | 6299             | 6260                  | 6263                | 6263                | 23       |
+| `release`            | 2919               | 2919             | 2919             | 2936                  | 2936                | 2936                | 11       |
+| `release-lto`        | 2919               | 2919             | 2919             | 2927                  | 2927                | 2927                | 11       |
+| `relwithdebinfo`     | 2919               | 2919             | 2919             | 2936                  | 2936                | 2936                | 11       |
+| `relwithdebinfo-lto` | 2919               | 2919             | 2919             | 2927                  | 2927                | 2927                | 11       |
+| `minsizerel`         | 2945               | 2945             | 2945             | 2953                  | 2953                | 2953                | 11       |
+| `minsizerel-lto`     | 2944               | 2944             | 2944             | 2953                  | 2953                | 2953                | 11       |
 
 Straight between tasks, and a receive that sends waiting messages:
 
-| Preset | Send to a waiting receiver | Receive from a waiting sender | Receive, 1 sender | Receive, 29 senders | Per sender |
-| --- | --- | --- | --- | --- | --- |
-| `debug` | 4625 | 4671 | 6953 | 21429 | 517 |
-| `debug-lto` | 4613 | 4658 | 6937 | 21301 | 513 |
-| `release` | 1400 | 1426 | 3110 | 7450 | 155 |
-| `release-lto` | 1395 | 1412 | 3082 | 6722 | 130 |
-| `relwithdebinfo` | 1400 | 1426 | 3110 | 7450 | 155 |
-| `relwithdebinfo-lto` | 1395 | 1412 | 3082 | 6722 | 130 |
-| `minsizerel` | 1407 | 1432 | 3157 | 8197 | 180 |
-| `minsizerel-lto` | 1404 | 1430 | 3155 | 8195 | 180 |
+| Preset               | Send to a waiting receiver | Receive from a waiting sender | Receive, 1 sender | Receive, 29 senders | Per sender |
+| -------------------- | -------------------------- | ----------------------------- | ----------------- | ------------------- | ---------- |
+| `debug`              | 4625                       | 4671                          | 6953              | 21429               | 517        |
+| `debug-lto`          | 4613                       | 4658                          | 6937              | 21301               | 513        |
+| `release`            | 1400                       | 1426                          | 3110              | 7450                | 155        |
+| `release-lto`        | 1395                       | 1412                          | 3082              | 6722                | 130        |
+| `relwithdebinfo`     | 1400                       | 1426                          | 3110              | 7450                | 155        |
+| `relwithdebinfo-lto` | 1395                       | 1412                          | 3082              | 6722                | 130        |
+| `minsizerel`         | 1407                       | 1432                          | 3157              | 8197                | 180        |
+| `minsizerel-lto`     | 1404                       | 1430                          | 3155              | 8195                | 180        |
 
 The copies straight between tasks took the same count in a ring of size 0 as
 in the other ring, in every preset. In every preset the second sender cost the

@@ -76,13 +76,13 @@ another limit the task waits in the queue of the mutex:
 
 The wait ends in one of these ways:
 
-| Cause | Result |
-| --- | --- |
-| The task gets the mutex | `E_OK` |
-| The limit passes | `E_TMOUT` |
-| `tk_rel_wai` | `E_RLWAI` |
-| `tk_dis_wai` | `E_DISWAI` |
-| `tk_del_mtx` deletes the mutex | `E_DLT` |
+| Cause                          | Result     |
+| ------------------------------ | ---------- |
+| The task gets the mutex        | `E_OK`     |
+| The limit passes               | `E_TMOUT`  |
+| `tk_rel_wai`                   | `E_RLWAI`  |
+| `tk_dis_wai`                   | `E_DISWAI` |
+| `tk_del_mtx` deletes the mutex | `E_DLT`    |
 
 ### Unlocking
 
@@ -171,11 +171,11 @@ the length of the chain and with the mutexes that a task holds (see
 
 A refusal writes nothing into the packet. The call reports:
 
-| Field | Meaning |
-| --- | --- |
-| `exinf` | As created. |
-| `htsk` | The task that holds the mutex, or 0. |
-| `wtsk` | The first task in the wait queue, which the next unlock serves, or 0. |
+| Field   | Meaning                                                               |
+| ------- | --------------------------------------------------------------------- |
+| `exinf` | As created.                                                           |
+| `htsk`  | The task that holds the mutex, or 0.                                  |
+| `wtsk`  | The first task in the wait queue, which the next unlock serves, or 0. |
 
 `tk_ref_mtx` is not a wait call. A task with interrupts disabled may call it,
 and interrupts stay disabled. Start-up code before the first task may call it
@@ -183,7 +183,7 @@ too.
 
 ### Tests
 
-| Tests | What they cover |
-| --- | --- |
+| Tests                         | What they cover                                                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_mutex.c` (PC) | Every refusal, the hand-over order of each protocol, the end of a wait and of a task, and the queue and holder checks of `host_check_kernel_queues`. |
-| `mutex` QEMU suite | The mutex calls on the target. |
+| `mutex` QEMU suite            | The mutex calls on the target.                                                                                                                       |

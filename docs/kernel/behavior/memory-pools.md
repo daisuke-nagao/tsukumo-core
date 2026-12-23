@@ -47,11 +47,11 @@ Creation does not touch the buffer.
 
 A refusal writes nothing into the packet. The call writes a `T_RMPF`:
 
-| Field | Meaning |
-| --- | --- |
-| `exinf` | As given to `tk_cre_mpf`. |
-| `wtsk` | The first task in the wait queue, which the next `tk_rel_mpf` serves, or 0. |
-| `frbcnt` | The number of free blocks. |
+| Field    | Meaning                                                                     |
+| -------- | --------------------------------------------------------------------------- |
+| `exinf`  | As given to `tk_cre_mpf`.                                                   |
+| `wtsk`   | The first task in the wait queue, which the next `tk_rel_mpf` serves, or 0. |
+| `frbcnt` | The number of free blocks.                                                  |
 
 At least one of `wtsk` and `frbcnt` is 0.
 
@@ -85,10 +85,10 @@ message buffers and mutexes.
 
 ### Tests
 
-| Tests | What they cover |
-| --- | --- |
+| Tests                                     | What they cover                                                                                                                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_fixed_memory_pool.c` (PC) | The order of the checks of each call in each context, the attributes, the sizes and addresses that the pool takes or refuses, the control blocks and their IDs, and what `tk_ref_mpf` reports. |
-| `fixed-memory-pool` QEMU suite | The sizes and addresses in 32 bits, and the calls of a task with interrupts disabled. |
+| `fixed-memory-pool` QEMU suite            | The sizes and addresses in 32 bits, and the calls of a task with interrupts disabled.                                                                                                          |
 
 ## Getting and releasing fixed-size memory blocks
 
@@ -121,13 +121,13 @@ for `TA_TPRI`, behind the tasks of its own priority.
 
 The wait ends in one of these ways:
 
-| Cause | Result |
-| --- | --- |
-| Another task returns a block | `E_OK` |
-| The limit passes | `E_TMOUT` |
-| `tk_rel_wai` | `E_RLWAI` |
-| `tk_dis_wai` | `E_DISWAI` |
-| `tk_del_mpf` deletes the pool | `E_DLT` |
+| Cause                         | Result     |
+| ----------------------------- | ---------- |
+| Another task returns a block  | `E_OK`     |
+| The limit passes              | `E_TMOUT`  |
+| `tk_rel_wai`                  | `E_RLWAI`  |
+| `tk_dis_wai`                  | `E_DISWAI` |
+| `tk_del_mpf` deletes the pool | `E_DLT`    |
 
 The call writes `*p_blf` only when it returns `E_OK`. While the task waits,
 `tk_ref_tsk` reports `TTW_MPF` in `tskwait` and the ID of the pool in `wid`.
@@ -234,12 +234,12 @@ bytes, and touches nothing else.
 
 A refusal writes nothing into the packet. The call writes a `T_RMPL`:
 
-| Field | Meaning |
-| --- | --- |
-| `exinf` | As given to `tk_cre_mpl`. |
-| `wtsk` | The first task in the wait queue, which the next `tk_rel_mpl` serves first, or 0. |
-| `frsz` | The sum of the free areas, each less its header. |
-| `maxsz` | The largest of the free areas, less its header. |
+| Field   | Meaning                                                                           |
+| ------- | --------------------------------------------------------------------------------- |
+| `exinf` | As given to `tk_cre_mpl`.                                                         |
+| `wtsk`  | The first task in the wait queue, which the next `tk_rel_mpl` serves first, or 0. |
+| `frsz`  | The sum of the free areas, each less its header.                                  |
+| `maxsz` | The largest of the free areas, less its header.                                   |
 
 `frsz` and `maxsz` count the bytes that blocks can use, so a block of `maxsz`
 bytes fits in a free area. They do not count the areas in use and their headers.
@@ -278,10 +278,10 @@ the fixed-size pool, message buffer and mutex calls.
 
 ### Tests
 
-| Tests | What they cover |
-| --- | --- |
+| Tests                                        | What they cover                                                                                                                                                                                |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_variable_memory_pool.c` (PC) | The order of the checks of each call in each context, the attributes, the sizes and addresses that the pool takes or refuses, the control blocks and their IDs, and what `tk_ref_mpl` reports. |
-| `variable-memory-pool` QEMU suite | The sizes and addresses in 32 bits, and the calls of a task with interrupts disabled. |
+| `variable-memory-pool` QEMU suite            | The sizes and addresses in 32 bits, and the calls of a task with interrupts disabled.                                                                                                          |
 
 ## Getting and releasing variable-size memory blocks
 
@@ -328,13 +328,13 @@ and by priority for `TA_TPRI`, behind the tasks of its own priority.
 
 The wait ends in one of these ways:
 
-| Cause | Result |
-| --- | --- |
-| Memory is free for the task | `E_OK` |
-| The limit passes | `E_TMOUT` |
-| `tk_rel_wai` | `E_RLWAI` |
-| `tk_dis_wai` | `E_DISWAI` |
-| `tk_del_mpl` deletes the pool | `E_DLT` |
+| Cause                         | Result     |
+| ----------------------------- | ---------- |
+| Memory is free for the task   | `E_OK`     |
+| The limit passes              | `E_TMOUT`  |
+| `tk_rel_wai`                  | `E_RLWAI`  |
+| `tk_dis_wai`                  | `E_DISWAI` |
+| `tk_del_mpl` deletes the pool | `E_DLT`    |
 
 The call writes `*p_blk` only when it returns `E_OK`. While the task waits,
 `tk_ref_tsk` reports `TTW_MPL` in `tskwait` and the ID of the pool in `wid`.

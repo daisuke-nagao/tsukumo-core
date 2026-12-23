@@ -74,16 +74,16 @@ case measures a small and the largest configuration and checks that the call did
 what the case means it to. All but the last hold the largest to the budget, and
 the last does so in optimized builds only:
 
-| Case | Call | Small | Largest |
-| --- | --- | --- | --- |
-| `tk_chg_pri_of_top_of_longest_chain_stays_within_budget` | `tk_chg_pri()` on the top task of a chain, which lifts every holder | 1 hop | `CHAIN_DEPTH` hops |
-| `tk_rel_wai_of_top_of_longest_chain_stays_within_budget` | `tk_rel_wai()` on the top task, which lowers them again | 1 hop | `CHAIN_DEPTH` hops |
-| `tk_chg_pri_behind_many_waiters_stays_within_budget` | `tk_chg_pri()` on the first waiter, which goes behind the others | 1 waiter | `WAITERS` waiters |
-| `tk_unl_mtx_costs_same_with_any_number_of_waiters` | `tk_unl_mtx()` | 1 waiter | `WAITERS` waiters |
-| `tk_del_mtx_with_many_waiters_stays_within_budget` | `tk_del_mtx()` | 1 waiter | `WAITERS` waiters |
-| `time_out_of_one_waiter_in_the_handler_stays_within_budget` | the timer handler, for the time-out of one waiter for the top mutex of a chain | 1 waiter | (the small configuration of the next two) |
-| `time_outs_of_many_waiters_in_one_handler_call_stay_within_budget` | the timer handler, for time-outs of the waiters for the top mutex of a chain | 1 waiter | `TIMEOUT_WAITERS` waiters (14), each at a level of its own |
-| `time_outs_with_every_task_timed_stay_within_budget_when_optimized` | the same, with every task but idle on the timer queue | 14 waiters | 14 waiters, 10 sleepers, the chain and the case timed |
+| Case                                                                | Call                                                                           | Small      | Largest                                                    |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------- | ---------------------------------------------------------- |
+| `tk_chg_pri_of_top_of_longest_chain_stays_within_budget`            | `tk_chg_pri()` on the top task of a chain, which lifts every holder            | 1 hop      | `CHAIN_DEPTH` hops                                         |
+| `tk_rel_wai_of_top_of_longest_chain_stays_within_budget`            | `tk_rel_wai()` on the top task, which lowers them again                        | 1 hop      | `CHAIN_DEPTH` hops                                         |
+| `tk_chg_pri_behind_many_waiters_stays_within_budget`                | `tk_chg_pri()` on the first waiter, which goes behind the others               | 1 waiter   | `WAITERS` waiters                                          |
+| `tk_unl_mtx_costs_same_with_any_number_of_waiters`                  | `tk_unl_mtx()`                                                                 | 1 waiter   | `WAITERS` waiters                                          |
+| `tk_del_mtx_with_many_waiters_stays_within_budget`                  | `tk_del_mtx()`                                                                 | 1 waiter   | `WAITERS` waiters                                          |
+| `time_out_of_one_waiter_in_the_handler_stays_within_budget`         | the timer handler, for the time-out of one waiter for the top mutex of a chain | 1 waiter   | (the small configuration of the next two)                  |
+| `time_outs_of_many_waiters_in_one_handler_call_stay_within_budget`  | the timer handler, for time-outs of the waiters for the top mutex of a chain   | 1 waiter   | `TIMEOUT_WAITERS` waiters (14), each at a level of its own |
+| `time_outs_with_every_task_timed_stay_within_budget_when_optimized` | the same, with every task but idle on the timer queue                          | 14 waiters | 14 waiters, 10 sleepers, the chain and the case timed      |
 
 A chain of `d` hops has `d + 1` tasks and `d` mutexes: task `i` holds mutex
 `i` and waits for mutex `i - 1`, task 0 sleeps, and the top task holds nothing.
@@ -145,26 +145,26 @@ before it did not run.
 
 ## Results
 
-| Preset | Lift, 1 hop | Lift, 4 hops | Per hop | Lower, 1 hop | Lower, 4 hops |
-| --- | --- | --- | --- | --- | --- |
-| `debug` | 829 | 1864 | 345 | 708 | 1743 |
-| `debug-lto` | 812 | 1835 | 341 | 693 | 1716 |
-| `release` | 214 | 427 | 71 | 180 | 393 |
-| `minsizerel` | 233 | 470 | 79 | 202 | 439 |
+| Preset       | Lift, 1 hop | Lift, 4 hops | Per hop | Lower, 1 hop | Lower, 4 hops |
+| ------------ | ----------- | ------------ | ------- | ------------ | ------------- |
+| `debug`      | 829         | 1864         | 345     | 708          | 1743          |
+| `debug-lto`  | 812         | 1835         | 341     | 693          | 1716          |
+| `release`    | 214         | 427          | 71      | 180          | 393           |
+| `minsizerel` | 233         | 470          | 79      | 202          | 439           |
 
-| Preset | Behind, 1 waiter | Behind, 29 waiters | Unlock, 29 waiters over 1 | Delete, 1 waiter | Delete, 29 waiters |
-| --- | --- | --- | --- | --- | --- |
-| `debug` | 735 | 1183 | 9 | 642 | 6102 |
-| `debug-lto` | 721 | 1169 | 9 | 630 | 6034 |
-| `release` | 198 | 310 | 4 | 169 | 1765 |
-| `minsizerel` | 213 | 325 | 4 | 188 | 1784 |
+| Preset       | Behind, 1 waiter | Behind, 29 waiters | Unlock, 29 waiters over 1 | Delete, 1 waiter | Delete, 29 waiters |
+| ------------ | ---------------- | ------------------ | ------------------------- | ---------------- | ------------------ |
+| `debug`      | 735              | 1183               | 9                         | 642              | 6102               |
+| `debug-lto`  | 721              | 1169               | 9                         | 630              | 6034               |
+| `release`    | 198              | 310                | 4                         | 169              | 1765               |
+| `minsizerel` | 213              | 325                | 4                         | 188              | 1784               |
 
-| Preset | Timer handler, 1 time-out | 14 time-outs | 14 time-outs, every task timed |
-| --- | --- | --- | --- |
-| `debug` | 2361 | 26333 | 34868 |
-| `debug-lto` | 2322 | 25995 | 34527 |
-| `release` | 578 | 6649 | 9728 |
-| `minsizerel` | 642 | 7012 | 9850 |
+| Preset       | Timer handler, 1 time-out | 14 time-outs | 14 time-outs, every task timed |
+| ------------ | ------------------------- | ------------ | ------------------------------ |
+| `debug`      | 2361                      | 26333        | 34868                          |
+| `debug-lto`  | 2322                      | 25995        | 34527                          |
+| `release`    | 578                       | 6649         | 9728                           |
+| `minsizerel` | 642                       | 7012         | 9850                           |
 
 ## How to reproduce the counts
 

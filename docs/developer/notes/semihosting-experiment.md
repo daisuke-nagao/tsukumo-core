@@ -13,13 +13,13 @@ not in the repository.
 
 ## Result
 
-| Probe | Call after the string | With semihosting | Without semihosting |
-| --- | --- | --- | --- |
-| 1 | `SYS_EXIT`, `a1` = `0x20026` (`ADP_Stopped_ApplicationExit`) | string printed, status 0 | trap, `mcause` 3, status 67 |
-| 2 | `SYS_EXIT`, `a1` = `0x20023` (`ADP_Stopped_RunTimeErrorUnknown`) | string printed, status 1 | trap, `mcause` 3, status 67 |
-| 3 | `SYS_EXIT`, `a1` = address of `{0x20026, 3}` | string printed, status 1 | trap, `mcause` 3, status 67 |
-| 4 | `SYS_EXIT_EXTENDED`, `a1` = address of `{0x20026, 3}` | string printed, status 3 | trap, `mcause` 3, status 67 |
-| 5 | `SYS_EXIT_EXTENDED`, `a1` = address of `{0x20026, 0}` | string printed, status 0 | trap, `mcause` 3, status 67 |
+| Probe | Call after the string                                            | With semihosting         | Without semihosting         |
+| ----- | ---------------------------------------------------------------- | ------------------------ | --------------------------- |
+| 1     | `SYS_EXIT`, `a1` = `0x20026` (`ADP_Stopped_ApplicationExit`)     | string printed, status 0 | trap, `mcause` 3, status 67 |
+| 2     | `SYS_EXIT`, `a1` = `0x20023` (`ADP_Stopped_RunTimeErrorUnknown`) | string printed, status 1 | trap, `mcause` 3, status 67 |
+| 3     | `SYS_EXIT`, `a1` = address of `{0x20026, 3}`                     | string printed, status 1 | trap, `mcause` 3, status 67 |
+| 4     | `SYS_EXIT_EXTENDED`, `a1` = address of `{0x20026, 3}`            | string printed, status 3 | trap, `mcause` 3, status 67 |
+| 5     | `SYS_EXIT_EXTENDED`, `a1` = address of `{0x20026, 0}`            | string printed, status 0 | trap, `mcause` 3, status 67 |
 
 "Status" is the exit status of the QEMU process. Status 67 (0x43) comes from the
 probe's own trap handler, which exits through the finisher with 0x40 plus

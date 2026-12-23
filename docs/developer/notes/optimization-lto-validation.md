@@ -45,14 +45,14 @@ checked commands were the compile commands for `kernel/memcpy.c`,
 for the test runner, and the link commands of the memcpy and mailbox ELFs. No
 configuration used `-fno-strict-aliasing` as a workaround.
 
-| Preset | Effective optimization | Compile/link LTO | Focused CTest | Full CTest |
-| --- | --- | --- | --- | --- |
-| debug | Clang default, no `-O` flag (-O0) | OFF | 7/7 | 43/43 |
-| relwithdebinfo | `-O2` | OFF | 7/7 | 43/43 |
-| minsizerel | `-Os` | OFF | 7/7 | 43/43 |
-| debug-lto | Clang default, no `-O` flag (-O0) | `-flto=thin` | 7/7 | 43/43 |
-| relwithdebinfo-lto | `-O2` | `-flto=thin` | 7/7 | 43/43 |
-| minsizerel-lto | `-Os` | `-flto=thin` | 7/7 | 43/43 |
+| Preset             | Effective optimization            | Compile/link LTO | Focused CTest | Full CTest |
+| ------------------ | --------------------------------- | ---------------- | ------------- | ---------- |
+| debug              | Clang default, no `-O` flag (-O0) | OFF              | 7/7           | 43/43      |
+| relwithdebinfo     | `-O2`                             | OFF              | 7/7           | 43/43      |
+| minsizerel         | `-Os`                             | OFF              | 7/7           | 43/43      |
+| debug-lto          | Clang default, no `-O` flag (-O0) | `-flto=thin`     | 7/7           | 43/43      |
+| relwithdebinfo-lto | `-O2`                             | `-flto=thin`     | 7/7           | 43/43      |
+| minsizerel-lto     | `-Os`                             | `-flto=thin`     | 7/7           | 43/43      |
 
 The seven focused tests were `qemu-memcpy`, `qemu-memset`, `qemu-mailbox`,
 their three `-hostclock` runs on the host clock, and `word-access-tbaa`. The

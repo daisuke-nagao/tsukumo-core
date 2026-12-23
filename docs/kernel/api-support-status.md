@@ -10,12 +10,12 @@ tasks, synchronization and time), μT-Kernel/DS (debugger support) and
 μT-Kernel/SM (system-level services such as interrupt control, I/O port access,
 memory allocation and device management).
 
-| Part | Provided | Listed | Not provided |
-| --- | --- | --- | --- |
-| [μT-Kernel/OS](#μt-kernelos-api) | 111 | 113 | `tk_get_cpr`, `tk_set_cpr` |
-| [μT-Kernel/DS](#μt-kernelds-api) | 48 | 48 | None |
-| [μT-Kernel/SM](#μt-kernelsm-api) | 61 | 75 | `SetCpuIntLevel`, `GetCpuIntLevel`, `SetIntMode`; the physical timer calls `StartPhysicalTimer`, `StopPhysicalTimer`, `GetPhysicalTimerCount`, `GetPhysicalTimerConfig` and `DefinePhysicalTimerHandler`; `openfn`, `closefn`, `execfn`, `waitfn`, `abortfn` and `eventfn` |
-| Total | 220 | 236 | 16 |
+| Part                             | Provided | Listed | Not provided                                                                                                                                                                                                                                                               |
+| -------------------------------- | -------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [μT-Kernel/OS](#μt-kernelos-api) | 111      | 113    | `tk_get_cpr`, `tk_set_cpr`                                                                                                                                                                                                                                                 |
+| [μT-Kernel/DS](#μt-kernelds-api) | 48       | 48     | None                                                                                                                                                                                                                                                                       |
+| [μT-Kernel/SM](#μt-kernelsm-api) | 61       | 75     | `SetCpuIntLevel`, `GetCpuIntLevel`, `SetIntMode`; the physical timer calls `StartPhysicalTimer`, `StopPhysicalTimer`, `GetPhysicalTimerCount`, `GetPhysicalTimerConfig` and `DefinePhysicalTimerHandler`; `openfn`, `closefn`, `execfn`, `waitfn`, `abortfn` and `eventfn` |
+| Total                            | 220      | 236    | 16                                                                                                                                                                                                                                                                         |
 
 Before you use an API from the list, check its
 [limits and conditions](#limits-and-conditions) and, if you pass task ID 0, the
@@ -292,18 +292,18 @@ caller owns the storage and must keep it valid until the object is deleted.
 `tk_cre_mpf` and `tk_cre_mpl`. The create calls refuse `TA_DSNAME` with
 `E_RSATR`.
 
-| Feature | Service profile and limits | Conditions |
-| --- | --- | --- |
-| [Tasks](behavior/tasks.md#task-stacks) | | `TA_USERSTACK` returns `E_NOSPT` and `TA_SSTKSZ` returns `E_RSATR`. |
-| [Message buffers](behavior/message-buffers.md) | | `bufsz` may be 0. |
-| [Mutexes](behavior/mutexes.md) | `CFN_MAX_MTXID` (4) | `tk_cre_mtx` accepts the four protocols `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`. The last two change the priority of the holder by the strict rule of the specification. |
-| [Fixed-size memory pools](behavior/memory-pools.md#creating-deleting-and-referring-to-fixed-size-memory-pools) | `CFN_MAX_MPFID` (8) | `bufptr` and `blfsz` must be multiples of the size of a pointer. |
-| [Variable-size memory pools](behavior/memory-pools.md#creating-deleting-and-referring-to-variable-size-memory-pools) | `CFN_MAX_MPLID` (4) | `mplsz` and `bufptr` must be multiples of 8. A pool of `mplsz` bytes holds a block of `mplsz - 8` bytes at most. The first waiter has the first claim on memory. The calls walk the areas of the pool with interrupts disabled. |
-| [Disabling waits](behavior/tasks.md#disabling-waits-with-tk_dis_wai) | `TK_SUPPORT_DISWAI` is true | The kernel has no extended SVC, so `TTX_SVC` is kept in `waitmask` and does nothing else. |
-| [Task events](behavior/task-events.md) | `TK_SUPPORT_TASKEVENT` is true | |
-| [Task exceptions](behavior/task-exceptions.md) | `TK_SUPPORT_TASKEXCEPTION` is true | A task made with `TA_RNG0` cannot have a handler (`E_OBJ`). A task with a handler needs [more stack](behavior/tasks.md#task-stacks) than one without. |
-| [Subsystems](behavior/subsystems.md) | `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are false; `CFN_MAX_SSYID` (16), `CFN_MAX_SSYPRI` (16) | The kernel provides `tk_def_ssy`, `tk_ref_ssy` and `tk_evt_ssy` outside the service profile. It keeps the `svchdr` and `breakfn` of a definition and never calls them. |
-| [Microsecond calls](#microsecond-calls) | `TK_SUPPORT_USEC` is true | The tick stays 10 ms. |
+| Feature                                                                                                              | Service profile and limits                                                                              | Conditions                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Tasks](behavior/tasks.md#task-stacks)                                                                               |                                                                                                         | `TA_USERSTACK` returns `E_NOSPT` and `TA_SSTKSZ` returns `E_RSATR`.                                                                                                                                                             |
+| [Message buffers](behavior/message-buffers.md)                                                                       |                                                                                                         | `bufsz` may be 0.                                                                                                                                                                                                               |
+| [Mutexes](behavior/mutexes.md)                                                                                       | `CFN_MAX_MTXID` (4)                                                                                     | `tk_cre_mtx` accepts the four protocols `TA_TFIFO`, `TA_TPRI`, `TA_INHERIT` and `TA_CEILING`. The last two change the priority of the holder by the strict rule of the specification.                                           |
+| [Fixed-size memory pools](behavior/memory-pools.md#creating-deleting-and-referring-to-fixed-size-memory-pools)       | `CFN_MAX_MPFID` (8)                                                                                     | `bufptr` and `blfsz` must be multiples of the size of a pointer.                                                                                                                                                                |
+| [Variable-size memory pools](behavior/memory-pools.md#creating-deleting-and-referring-to-variable-size-memory-pools) | `CFN_MAX_MPLID` (4)                                                                                     | `mplsz` and `bufptr` must be multiples of 8. A pool of `mplsz` bytes holds a block of `mplsz - 8` bytes at most. The first waiter has the first claim on memory. The calls walk the areas of the pool with interrupts disabled. |
+| [Disabling waits](behavior/tasks.md#disabling-waits-with-tk_dis_wai)                                                 | `TK_SUPPORT_DISWAI` is true                                                                             | The kernel has no extended SVC, so `TTX_SVC` is kept in `waitmask` and does nothing else.                                                                                                                                       |
+| [Task events](behavior/task-events.md)                                                                               | `TK_SUPPORT_TASKEVENT` is true                                                                          |                                                                                                                                                                                                                                 |
+| [Task exceptions](behavior/task-exceptions.md)                                                                       | `TK_SUPPORT_TASKEXCEPTION` is true                                                                      | A task made with `TA_RNG0` cannot have a handler (`E_OBJ`). A task with a handler needs [more stack](behavior/tasks.md#task-stacks) than one without.                                                                           |
+| [Subsystems](behavior/subsystems.md)                                                                                 | `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are false; `CFN_MAX_SSYID` (16), `CFN_MAX_SSYPRI` (16) | The kernel provides `tk_def_ssy`, `tk_ref_ssy` and `tk_evt_ssy` outside the service profile. It keeps the `svchdr` and `breakfn` of a definition and never calls them.                                                          |
+| [Microsecond calls](#microsecond-calls)                                                                              | `TK_SUPPORT_USEC` is true                                                                               | The tick stays 10 ms.                                                                                                                                                                                                           |
 
 ## Microsecond calls
 
@@ -338,23 +338,23 @@ pool IDs of 0 return `E_ID`.
 
 These APIs accept `TSK_SELF` from a task:
 
-| API | 0 from a task | 0 from an ISR or before the first task | A real ID from an ISR |
-| --- | --- | --- | --- |
-| `tk_ref_tsk` | The calling task, with interrupts enabled or disabled | `E_ID` | Accepted |
-| `tk_sig_tev` | The calling task, with interrupts enabled or disabled | `E_ID` | Accepted. An event number outside 1 to 8 is `E_PAR`, checked after the ID. |
-| `tk_chg_pri` | The calling task, with interrupts enabled or disabled | `E_ID` | `E_PAR` for a priority out of range, otherwise `E_CTX` |
-| `tk_dis_wai` | The calling task, with interrupts enabled or disabled | `E_ID` | `E_PAR` for a `waitmask` with a bit that is no wait factor, otherwise `E_CTX` |
-| `tk_can_wup`, `tk_ena_wai` | The calling task, with interrupts enabled or disabled | `E_ID` | `E_CTX` |
-| `td_ref_tsk`, `td_ref_tex` | The calling task, with interrupts enabled or disabled | `E_ID`, before the packet is checked | Accepted. Unlike `tk_ref_tex`, `td_ref_tex` returns no `E_CTX`. |
-| `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` | The calling task | `E_ID` | `E_CTX`, after the checks of `texatr`, the packet and the code that come first in each call. `tk_ras_tex` also returns `E_CTX` for a real ID before the first task, and for a task with interrupts or dispatch disabled. |
+| API                                                                  | 0 from a task                                         | 0 from an ISR or before the first task | A real ID from an ISR                                                                                                                                                                                                    |
+| -------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tk_ref_tsk`                                                         | The calling task, with interrupts enabled or disabled | `E_ID`                                 | Accepted                                                                                                                                                                                                                 |
+| `tk_sig_tev`                                                         | The calling task, with interrupts enabled or disabled | `E_ID`                                 | Accepted. An event number outside 1 to 8 is `E_PAR`, checked after the ID.                                                                                                                                               |
+| `tk_chg_pri`                                                         | The calling task, with interrupts enabled or disabled | `E_ID`                                 | `E_PAR` for a priority out of range, otherwise `E_CTX`                                                                                                                                                                   |
+| `tk_dis_wai`                                                         | The calling task, with interrupts enabled or disabled | `E_ID`                                 | `E_PAR` for a `waitmask` with a bit that is no wait factor, otherwise `E_CTX`                                                                                                                                            |
+| `tk_can_wup`, `tk_ena_wai`                                           | The calling task, with interrupts enabled or disabled | `E_ID`                                 | `E_CTX`                                                                                                                                                                                                                  |
+| `td_ref_tsk`, `td_ref_tex`                                           | The calling task, with interrupts enabled or disabled | `E_ID`, before the packet is checked   | Accepted. Unlike `tk_ref_tex`, `td_ref_tex` returns no `E_CTX`.                                                                                                                                                          |
+| `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` | The calling task                                      | `E_ID`                                 | `E_CTX`, after the checks of `texatr`, the packet and the code that come first in each call. `tk_ras_tex` also returns `E_CTX` for a real ID before the first task, and for a task with interrupts or dispatch disabled. |
 
 These APIs do not accept it. A refusal changes nothing:
 
-| API | 0 from a task | 0 from an ISR | 0 before the first task |
-| --- | --- | --- | --- |
-| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | `E_OBJ`, with interrupts enabled or disabled | `E_ID` | `E_ID` |
-| `tk_get_reg`, `tk_set_reg` | `E_OBJ` | `E_CTX`, whatever the ID | `E_ID` |
-| `td_get_reg`, `td_set_reg` | `E_OBJ` | `E_ID`; these calls do not return `E_CTX` to an ISR | `E_ID` |
+| API                                                                                                             | 0 from a task                                | 0 from an ISR                                       | 0 before the first task |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------- | ----------------------- |
+| `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | `E_OBJ`, with interrupts enabled or disabled | `E_ID`                                              | `E_ID`                  |
+| `tk_get_reg`, `tk_set_reg`                                                                                      | `E_OBJ`                                      | `E_CTX`, whatever the ID                            | `E_ID`                  |
+| `td_get_reg`, `td_set_reg`                                                                                      | `E_OBJ`                                      | `E_ID`; these calls do not return `E_CTX` to an ISR | `E_ID`                  |
 
 The specification does not define `TSK_SELF` for the calls of the first two
 rows, and does not allow it for `td_get_reg` and `td_set_reg`. From a task, 0

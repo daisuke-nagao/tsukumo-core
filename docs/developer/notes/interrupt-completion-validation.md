@@ -70,12 +70,12 @@ platform observation.
 to the PLIC claim/complete address `0x0c200004` within each case, including
 writes that the PLIC might ignore.
 
-| Case family | Expected completion source sequence |
-| --- | --- |
-| Repeated explicit completion followed by high-level exit, disabled source | `[10]` |
-| Two UART deliveries through `tk_ret_int` or direct ASM return | `[10, 10]` |
-| Explicit completion of the outer UART by an inner RTC handler | `[10, 11]` |
-| Existing nested handlers with automatic completion | `[11, 10]` |
+| Case family                                                               | Expected completion source sequence |
+| ------------------------------------------------------------------------- | ----------------------------------- |
+| Repeated explicit completion followed by high-level exit, disabled source | `[10]`                              |
+| Two UART deliveries through `tk_ret_int` or direct ASM return             | `[10, 10]`                          |
+| Explicit completion of the outer UART by an inner RTC handler             | `[10, 11]`                          |
+| Existing nested handlers with automatic completion                        | `[11, 10]`                          |
 
 The checker validates all 41 cases. It rejects missing or repeated case markers,
 missing or failed results, out-of-case completion writes and a source sequence
@@ -90,12 +90,12 @@ Each fault used a separate copied source and build directory. Host variants
 ran the full host suite. The ASM variant built the interrupt ELF and ran
 `qemu-interrupt-completion-trace`.
 
-| Fault | Intended failure observed |
-| --- | --- |
-| Omit the helper's EOI write while recording completion | EndOfInt host cases expected one write and observed zero. |
-| Clear the flag before C automatic completion | The explicit-completion host case expected one write and observed two. |
-| Remove the direct ASM completed-flag branch | The direct-return case traced `[10, 10, 10, 10]`, expected `[10, 10]`. |
-| Initialize a new claim as already completed | The reused-record test failed, and EndOfInt cases observed zero completion writes. |
+| Fault                                                  | Intended failure observed                                                          |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Omit the helper's EOI write while recording completion | EndOfInt host cases expected one write and observed zero.                          |
+| Clear the flag before C automatic completion           | The explicit-completion host case expected one write and observed two.             |
+| Remove the direct ASM completed-flag branch            | The direct-return case traced `[10, 10, 10, 10]`, expected `[10, 10]`.             |
+| Initialize a new claim as already completed            | The reused-record test failed, and EndOfInt cases observed zero completion writes. |
 
 Every faulty variant compiled and reached its intended assertion or trace
 count mismatch. Each production file was then restored and the same tests

@@ -14,11 +14,11 @@ These successful runs used the existing workflow. Install durations come from
 job-step metadata. Archive download times come from the elapsed time that APT
 reports after fetching the packages.
 
-| Main run | Host install | Median RV32 install | RV32 install range | Archive download observation |
-| --- | ---: | ---: | ---: | --- |
-| [December 4, later run][dec4-late] | 10 s | 19 s | 15 to 45 s | Mostly 1 to 5 s, up to 20 s for 54.6 MB |
-| [December 4, earlier run][dec4-early] | 20 s | 19 s | 15 to 34 s | 1 to 3 s |
-| [December 3][dec3] | 17 s | 27 s | 16 to 208 s | Mostly 1 to 14 s, with one 194 s download for 62.9 MB |
+| Main run                              | Host install | Median RV32 install | RV32 install range | Archive download observation                          |
+| ------------------------------------- | -----------: | ------------------: | -----------------: | ----------------------------------------------------- |
+| [December 4, later run][dec4-late]    |         10 s |                19 s |         15 to 45 s | Mostly 1 to 5 s, up to 20 s for 54.6 MB               |
+| [December 4, earlier run][dec4-early] |         20 s |                19 s |         15 to 34 s | 1 to 3 s                                              |
+| [December 3][dec3]                    |         17 s |                27 s |        16 to 208 s | Mostly 1 to 14 s, with one 194 s download for 62.9 MB |
 
 The pooled medians for all 27 RV32 jobs were 19 s for tool installation,
 10 s for configure and build, and 24 s for tests. APT index updates usually
@@ -56,15 +56,15 @@ and installing the packages. The small sample gives no reliable estimate of how
 often the cache would prevent delays like [the slow download](#a-slow-download)
 above.
 
-| Mode | Host install | Median RV32 install | RV32 install range | CI |
-| --- | ---: | ---: | ---: | --- |
-| [Cold, save][cold-save] | 13 s | 21 s | 19 to 56 s | 11/11 |
-| [Warm 1][warm1] | 12 s | 20 s | 15 to 37 s | 11/11 |
-| [Warm 2][warm2] | 16 s | 17 s | 14 to 22 s | 11/11 |
-| [Cold, skip save][cold-no-save] | 13 s | 22 s | 16 to 27 s | 11/11 |
-| [Uncached 1][control1] | 10 s | 17 s | 15 to 51 s | 11/11 |
-| [Uncached 2][control2] | 9 s | 19 s | 16 to 39 s | 11/11 |
-| [Forced incomplete cache][fallback] | 14 s | 20 s | 17 to 43 s | 11/11 |
+| Mode                                | Host install | Median RV32 install | RV32 install range | CI    |
+| ----------------------------------- | -----------: | ------------------: | -----------------: | ----- |
+| [Cold, save][cold-save]             |         13 s |                21 s |         19 to 56 s | 11/11 |
+| [Warm 1][warm1]                     |         12 s |                20 s |         15 to 37 s | 11/11 |
+| [Warm 2][warm2]                     |         16 s |                17 s |         14 to 22 s | 11/11 |
+| [Cold, skip save][cold-no-save]     |         13 s |                22 s |         16 to 27 s | 11/11 |
+| [Uncached 1][control1]              |         10 s |                17 s |         15 to 51 s | 11/11 |
+| [Uncached 2][control2]              |          9 s |                19 s |         16 to 39 s | 11/11 |
+| [Forced incomplete cache][fallback] |         14 s |                20 s |         17 to 43 s | 11/11 |
 
 Each warm run restored the cache for all ten apt jobs. The compressed
 archives were 54,699,682 bytes for host and 100,439,512 bytes for RV32.

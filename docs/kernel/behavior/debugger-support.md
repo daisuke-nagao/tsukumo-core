@@ -119,10 +119,10 @@ Each gives the packet of the `tk_ref_` call of the same object (`TD_RSEM` is
 
 `td_ref_tsk()` adds these fields to the packet of `tk_ref_tsk()`:
 
-| Field | Value |
-| --- | --- |
-| `task` | The start address of the task |
-| `stksz` | The size of its stack |
+| Field    | Value                                  |
+| -------- | -------------------------------------- |
+| `task`   | The start address of the task          |
+| `stksz`  | The size of its stack                  |
 | `istack` | The end of its stack, `bufptr + stksz` |
 
 The stack is the buffer that `tk_cre_tsk()` was given, and it grows down from
@@ -249,10 +249,10 @@ the queue, a priority out of range, a short list and the contexts.
 These calls give a time and the nanoseconds from that time to the time of the
 call:
 
-| Calls | Time |
-| --- | --- |
-| `td_get_utc()`, `td_get_tim()`, `td_get_otm()` | That of `tk_get_utc()`, `tk_get_tim()` and `tk_get_otm()`, in milliseconds |
-| The `_u` calls | That of `tk_get_utc_u()`, `tk_get_tim_u()` and `tk_get_otm_u()`, in microseconds |
+| Calls                                          | Time                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------- |
+| `td_get_utc()`, `td_get_tim()`, `td_get_otm()` | That of `tk_get_utc()`, `tk_get_tim()` and `tk_get_otm()`, in milliseconds       |
+| The `_u` calls                                 | That of `tk_get_utc_u()`, `tk_get_tim_u()` and `tk_get_otm_u()`, in microseconds |
 
 Setting the time with `tk_set_utc()` moves the UTC and the TRON time, not the
 operating time.
@@ -351,10 +351,10 @@ interrupt handlers. Each returns `E_OK`.
 
 A public `tk_` call except `tk_ret_int` runs the two routines:
 
-| Routine | When it runs | Arguments |
-| --- | --- | --- |
-| `enter` | Before the call | The negative `TFN_*` code of the call, caller information (`TD_CALINF`) and the original arguments |
-| `leave` | When the call returns | The same code, the result and the pointer returned by `enter` (NULL if it did not run) |
+| Routine | When it runs          | Arguments                                                                                          |
+| ------- | --------------------- | -------------------------------------------------------------------------------------------------- |
+| `enter` | Before the call       | The negative `TFN_*` code of the call, caller information (`TD_CALINF`) and the original arguments |
+| `leave` | When the call returns | The same code, the result and the pointer returned by `enter` (NULL if it did not run)             |
 
 A task can block between these routines. A call that never returns has no
 `leave`.
@@ -426,10 +426,10 @@ As the specification says, the routines call `td_` calls only and no `tk_` call:
 One pair of routines serves all interrupt numbers. The routines run around each
 `TA_HLNG` handler that `tk_def_int` defined, with the number the handler gets:
 
-| Routine | When it runs | Interrupt state |
-| --- | --- | --- |
-| `enter(intno)` | Before the handler | Interrupts disabled |
-| `leave(intno)` | After the handler | The state the handler left |
+| Routine        | When it runs       | Interrupt state            |
+| -------------- | ------------------ | -------------------------- |
+| `enter(intno)` | Before the handler | Interrupts disabled        |
+| `leave(intno)` | After the handler  | The state the handler left |
 
 - A handler that starts after the call is hooked. One that is already running is
   not.
@@ -460,11 +460,11 @@ The `timer-switch` QEMU suite checks that a microsecond delay preserves the
 pointer that `enter` returned across a task switch. These QEMU cases check the
 other two hooks:
 
-| Suite | Case | What it checks |
-| --- | --- | --- |
-| `timer-switch` | `dispatch_hook_reports_each_switch` | Switches made by `schedule()` and by the end of a task |
-| `interrupt` | `hook_runs_around_hlng_handler_and_stops_when_cleared` | The order, the interrupt number, interrupts disabled in `enter()`, and the clearing |
-| `interrupt` | `hook_does_not_touch_ta_asm_handlers` | `TA_ASM` handlers are not hooked |
+| Suite          | Case                                                   | What it checks                                                                      |
+| -------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `timer-switch` | `dispatch_hook_reports_each_switch`                    | Switches made by `schedule()` and by the end of a task                              |
+| `interrupt`    | `hook_runs_around_hlng_handler_and_stops_when_cleared` | The order, the interrupt number, interrupts disabled in `enter()`, and the clearing |
+| `interrupt`    | `hook_does_not_touch_ta_asm_handlers`                  | `TA_ASM` handlers are not hooked                                                    |
 
 ## Cost of the hook checks
 
@@ -475,11 +475,11 @@ the caller's interrupt state.
 The table shows RV32 `minstret` samples on QEMU virt 9.2.50 with Clang 21.1.8 and
 `-icount shift=5,sleep=off`:
 
-| Interval | Debug without checks | Debug with checks | Release without checks | Release with checks |
-| --- | ---: | ---: | ---: | ---: |
-| Task switch in `schedule()` | 26 | 58 | 15 | 32 |
-| UART interrupt preparation | 160 | 178 | 38 | 44 |
-| `tk_get_tid()` call | 23 | 44 | 7 | 28 |
+| Interval                    | Debug without checks | Debug with checks | Release without checks | Release with checks |
+| --------------------------- | -------------------: | ----------------: | ---------------------: | ------------------: |
+| Task switch in `schedule()` |                   26 |                58 |                     15 |                  32 |
+| UART interrupt preparation  |                  160 |               178 |                     38 |                  44 |
+| `tk_get_tid()` call         |                   23 |                44 |                      7 |                  28 |
 
 The samples exclude trap entry, register restoration and the execution of the
 routines. They measure instructions on these paths, not elapsed time or a

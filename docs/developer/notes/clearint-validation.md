@@ -98,13 +98,13 @@ clearing and observe the retained source's later handler execution.
 
 Each fault is applied separately in an isolated source and host build tree.
 
-| Fault | Observed failure |
-| --- | --- |
-| Leave other sources enabled for the claim | The target-pending matrix expected one EOI and observed zero. |
-| Isolate only the first enable word | The target-pending matrix expected one EOI and observed zero. |
-| Leave the selected priority at zero | The target-pending matrix expected one EOI and observed zero. |
-| Omit the temporary claim's completion | The target-pending and nested matrices expected one EOI and observed zero. |
-| Disable the target just for the completion write | The matrices expected zero ignored completions and observed one. |
+| Fault                                            | Observed failure                                                           |
+| ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Leave other sources enabled for the claim        | The target-pending matrix expected one EOI and observed zero.              |
+| Isolate only the first enable word               | The target-pending matrix expected one EOI and observed zero.              |
+| Leave the selected priority at zero              | The target-pending matrix expected one EOI and observed zero.              |
+| Omit the temporary claim's completion            | The target-pending and nested matrices expected one EOI and observed zero. |
+| Disable the target just for the completion write | The matrices expected zero ignored completions and observed one.           |
 
 All five faults built and reached assertions in
 `test_clear_int_claims_only_its_pending_source_and_preserves_all_words`.

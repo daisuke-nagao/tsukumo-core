@@ -88,11 +88,11 @@ returns, and the next call is due `cyctim` ms after the next tick edge.
 
 The other calls check in this order:
 
-| Call | Checks, in order | From an ISR |
-| --- | --- | --- |
-| `tk_del_cyc` | `E_ID` for an ID out of range, `E_CTX` from an ISR, `E_NOEXS` | `E_CTX` |
-| `tk_sta_cyc`, `tk_stp_cyc` | `E_ID`, `E_NOEXS` | Allowed, a cyclic handler included |
-| `tk_ref_cyc` | `E_ID`, `E_PAR` for a NULL `pk_rcyc`, `E_NOEXS` | Allowed |
+| Call                       | Checks, in order                                              | From an ISR                        |
+| -------------------------- | ------------------------------------------------------------- | ---------------------------------- |
+| `tk_del_cyc`               | `E_ID` for an ID out of range, `E_CTX` from an ISR, `E_NOEXS` | `E_CTX`                            |
+| `tk_sta_cyc`, `tk_stp_cyc` | `E_ID`, `E_NOEXS`                                             | Allowed, a cyclic handler included |
+| `tk_ref_cyc`               | `E_ID`, `E_PAR` for a NULL `pk_rcyc`, `E_NOEXS`               | Allowed                            |
 
 A refused `tk_ref_cyc` writes nothing.
 
@@ -108,10 +108,10 @@ A refused `tk_ref_cyc` writes nothing.
 
 ### Tests
 
-| Test | What it covers |
-| --- | --- |
-| `test/host/test_cyclic.c` | The refusals, ID reuse, the call schedule of several handlers, pending ticks, the order after the waits of the same tick, starts and stops with and without `TA_PHS`, and the state that `tk_ref_cyc` reports. |
-| `cyclic` QEMU suite | Calls from the real timer trap and from `tk_cre_cyc`, the delayed task switch, the refusals in a handler, a handler that stops itself or starts another, `TA_PHS` on a start, and `tk_ref_cyc` from a task and from a handler. |
+| Test                      | What it covers                                                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/host/test_cyclic.c` | The refusals, ID reuse, the call schedule of several handlers, pending ticks, the order after the waits of the same tick, starts and stops with and without `TA_PHS`, and the state that `tk_ref_cyc` reports.                 |
+| `cyclic` QEMU suite       | Calls from the real timer trap and from `tk_cre_cyc`, the delayed task switch, the refusals in a handler, a handler that stops itself or starts another, `TA_PHS` on a start, and `tk_ref_cyc` from a task and from a handler. |
 
 ## Alarm handlers
 
@@ -164,11 +164,11 @@ the calls, or it calls itself until the stack is used up.
 
 The other calls check in this order:
 
-| Call | Checks, in order | From an ISR |
-| --- | --- | --- |
-| `tk_del_alm` | `E_ID` for an ID out of range, `E_CTX` from an ISR, `E_NOEXS` | `E_CTX` |
-| `tk_sta_alm`, `tk_stp_alm` | `E_ID`, `E_NOEXS` | Allowed, an alarm handler included |
-| `tk_ref_alm` | `E_ID`, `E_PAR` for a NULL `pk_ralm`, `E_NOEXS` | Allowed |
+| Call                       | Checks, in order                                              | From an ISR                        |
+| -------------------------- | ------------------------------------------------------------- | ---------------------------------- |
+| `tk_del_alm`               | `E_ID` for an ID out of range, `E_CTX` from an ISR, `E_NOEXS` | `E_CTX`                            |
+| `tk_sta_alm`, `tk_stp_alm` | `E_ID`, `E_NOEXS`                                             | Allowed, an alarm handler included |
+| `tk_ref_alm`               | `E_ID`, `E_PAR` for a NULL `pk_ralm`, `E_NOEXS`               | Allowed                            |
 
 A refused call changes nothing, and a refused `tk_ref_alm` writes nothing.
 
@@ -186,7 +186,7 @@ A refused call changes nothing, and a refused `tk_ref_alm` writes nothing.
 
 ### Tests
 
-| Test | What it covers |
-| --- | --- |
-| `test/host/test_alarm.c` | The refusals, slot reuse, the call schedule of several handlers, a late interrupt, pending ticks, times past 32 bits, the order after the waits and the cyclic handlers of the same tick, starts and stops from a task, an ISR and a handler, and the state that `tk_ref_alm` reports. |
-| `alarm` QEMU suite | Calls from the real timer trap and from `tk_sta_alm` with an `almtim` of 0, the delayed task switch, the refusals in a handler, a handler that starts itself again or stops another alarm, a start that replaces the time of a started alarm, a start made while ticks are pending, and `tk_ref_alm` from a task and from a handler. |
+| Test                     | What it covers                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/host/test_alarm.c` | The refusals, slot reuse, the call schedule of several handlers, a late interrupt, pending ticks, times past 32 bits, the order after the waits and the cyclic handlers of the same tick, starts and stops from a task, an ISR and a handler, and the state that `tk_ref_alm` reports.                                               |
+| `alarm` QEMU suite       | Calls from the real timer trap and from `tk_sta_alm` with an `almtim` of 0, the delayed task switch, the refusals in a handler, a handler that starts itself again or stops another alarm, a start that replaces the time of a started alarm, a start made while ticks are pending, and `tk_ref_alm` from a task and from a handler. |

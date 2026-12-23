@@ -33,13 +33,13 @@ other measurement notes.
 The values were measured on different dates. Changes made after those dates
 added instructions to the handler (see the costs below the table).
 
-| Time-outs that end in one call | Extra work in the handler | Largest call in `debug` |
-| --- | --- | --- |
-| 31 semaphore waits, 31 ticks late | None under `TA_CNT` | 27270 |
-| 31 message buffer send waits, 31 ticks late | Sends the messages of the senders behind a first sender | 27749 (89%) |
-| 31 `TA_FIRST` semaphore waits, 31 ticks late | Walks the wait queue | 28756 (92%) |
-| 14 mutex waiters, nothing else on the timer queue | Walks the holders again | 26333 (84%) |
-| 14 mutex waiters, every other task but idle timed | Same, plus a scan of the longer queue | 34868 (112%) |
+| Time-outs that end in one call                    | Extra work in the handler                               | Largest call in `debug` |
+| ------------------------------------------------- | ------------------------------------------------------- | ----------------------- |
+| 31 semaphore waits, 31 ticks late                 | None under `TA_CNT`                                     | 27270                   |
+| 31 message buffer send waits, 31 ticks late       | Sends the messages of the senders behind a first sender | 27749 (89%)             |
+| 31 `TA_FIRST` semaphore waits, 31 ticks late      | Walks the wait queue                                    | 28756 (92%)             |
+| 14 mutex waiters, nothing else on the timer queue | Walks the holders again                                 | 26333 (84%)             |
+| 14 mutex waiters, every other task but idle timed | Same, plus a scan of the longer queue                   | 34868 (112%)            |
 
 - 27270 is the largest call measured after the
   [single-sample change](#single-sample-measurements), with `-icount shift=5`.
@@ -157,14 +157,14 @@ after it, all in one tick. A check that they began in one tick fails the case
 if a tick edge (the point where a tick ends and the timer interrupt falls due)
 came between them.
 
-| Case | Waits | What happens |
-| --- | --- | --- |
-| Same limit | 1, 8 and 29 | All waits end in one call. These are the cases of [timer-handler-cost.md](timer-handler-cost.md). |
-| Limits one tick apart, on time | 29 | The limits are 2 to 30 ticks (the kernel counts a time limit in 10 ms ticks, rounded up, plus one). The task that begins first has the longest limit, so the timer queue does not list the waits in the order of their deadlines. Each call ends one wait. |
-| Limits one tick apart, 1 tick late | 29 | The case holds interrupts off until the machine time is 1 tick and an eighth of a tick past the pending compare value (the `mtimecmp` time at which the next timer interrupt is due). The handler finds 2 edges passed. |
-| Limits one tick apart, 29 ticks late | 29 | The same with 29 ticks. The handler finds 30 edges passed, which reach every limit, so one call ends all 29 waits. |
-| Semaphore waits, 29 ticks late | 29 | As the previous case, but the 29 tasks wait with the same limits on one `TA_CNT` semaphore that nothing signals. Under `TA_CNT`, the semaphore serves any waiter whose request its count covers, wherever the waiter is in the queue. |
-| No waits, 1 and 200 ticks late | 0 | The handler only counts the edges. The difference of the two counts, divided by the 199 edges between them, is the cost of one edge. |
+| Case                                 | Waits       | What happens                                                                                                                                                                                                                                               |
+| ------------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Same limit                           | 1, 8 and 29 | All waits end in one call. These are the cases of [timer-handler-cost.md](timer-handler-cost.md).                                                                                                                                                          |
+| Limits one tick apart, on time       | 29          | The limits are 2 to 30 ticks (the kernel counts a time limit in 10 ms ticks, rounded up, plus one). The task that begins first has the longest limit, so the timer queue does not list the waits in the order of their deadlines. Each call ends one wait. |
+| Limits one tick apart, 1 tick late   | 29          | The case holds interrupts off until the machine time is 1 tick and an eighth of a tick past the pending compare value (the `mtimecmp` time at which the next timer interrupt is due). The handler finds 2 edges passed.                                    |
+| Limits one tick apart, 29 ticks late | 29          | The same with 29 ticks. The handler finds 30 edges passed, which reach every limit, so one call ends all 29 waits.                                                                                                                                         |
+| Semaphore waits, 29 ticks late       | 29          | As the previous case, but the 29 tasks wait with the same limits on one `TA_CNT` semaphore that nothing signals. Under `TA_CNT`, the semaphore serves any waiter whose request its count covers, wherever the waiter is in the queue.                      |
+| No waits, 1 and 200 ticks late       | 0           | The handler only counts the edges. The difference of the two counts, divided by the 199 edges between them, is the cost of one edge.                                                                                                                       |
 
 29 is the most waits this suite can make: 32 tasks, less the idle task, the
 runner and the case. It is not the kernel's limit, which is every task but the
@@ -251,19 +251,19 @@ Original measurements, before UTC bookkeeping and the single-sample change.
 Each value is the cost of the most expensive handler call under QEMU
 `-icount shift=5`. The budget is 31250. The share of the budget is in brackets.
 
-| Case | `debug` | `minsizerel` |
-| --- | --- | --- |
-| 1 wait, same limit | 873 (3%) | 197 (1%) |
-| 8 waits, same limit | 3589 (11%) | 1002 (3%) |
-| 29 waits, same limit | 21439 (69%) | 6651 (21%) |
-| 29 waits, 1 tick apart, on time | 3892 (12%) | 1184 (4%) |
-| 29 waits, 1 tick apart, 1 tick late | 3983 (13%) | 1197 (4%) |
-| 29 waits, 1 tick apart, 29 ticks late | 25731 (82%) | 7405 (24%) |
-| 29 semaphore waits, 29 ticks late | 27471 (88%) | 7666 (25%) |
-| no waits, 1 tick late | 708 (2%) | 139 (0.4%) |
-| no waits, 200 ticks late | 18818 (60%) | 2725 (9%) |
-| 31 waits, 1 tick apart, 31 ticks late (`qemu-timer-cost-max`) | 27363 (88%) | 7880 (25%) |
-| 31 semaphore waits, 31 ticks late (`qemu-timer-cost-max`) | 29223 (94%) | 8159 (26%) |
+| Case                                                          | `debug`     | `minsizerel` |
+| ------------------------------------------------------------- | ----------- | ------------ |
+| 1 wait, same limit                                            | 873 (3%)    | 197 (1%)     |
+| 8 waits, same limit                                           | 3589 (11%)  | 1002 (3%)    |
+| 29 waits, same limit                                          | 21439 (69%) | 6651 (21%)   |
+| 29 waits, 1 tick apart, on time                               | 3892 (12%)  | 1184 (4%)    |
+| 29 waits, 1 tick apart, 1 tick late                           | 3983 (13%)  | 1197 (4%)    |
+| 29 waits, 1 tick apart, 29 ticks late                         | 25731 (82%) | 7405 (24%)   |
+| 29 semaphore waits, 29 ticks late                             | 27471 (88%) | 7666 (25%)   |
+| no waits, 1 tick late                                         | 708 (2%)    | 139 (0.4%)   |
+| no waits, 200 ticks late                                      | 18818 (60%) | 2725 (9%)    |
+| 31 waits, 1 tick apart, 31 ticks late (`qemu-timer-cost-max`) | 27363 (88%) | 7880 (25%)   |
+| 31 semaphore waits, 31 ticks late (`qemu-timer-cost-max`)     | 29223 (94%) | 8159 (26%)   |
 
 The worst `debug` case is the semaphore one: 88% of the budget with 29 waits
 and 94% with 31.
@@ -274,14 +274,14 @@ The two `qemu-timer-cost-max` cases were measured in all six tested presets.
 Each preset is named after its CMake build type, and the `-lto` presets add
 link-time optimization (LTO).
 
-| Preset | 31 waits, 1 tick apart, 31 ticks late | 31 semaphore waits, 31 ticks late |
-| --- | --- | --- |
-| `debug` | 27363 | 29223 |
-| `minsizerel` | 7880 | 8159 |
-| `relwithdebinfo` | 7910 | 8189 |
-| `debug-lto` | 27105 | 28965 |
-| `relwithdebinfo-lto` | 7876 | 8155 |
-| `minsizerel-lto` | 7847 | 8126 |
+| Preset               | 31 waits, 1 tick apart, 31 ticks late | 31 semaphore waits, 31 ticks late |
+| -------------------- | ------------------------------------- | --------------------------------- |
+| `debug`              | 27363                                 | 29223                             |
+| `minsizerel`         | 7880                                  | 8159                              |
+| `relwithdebinfo`     | 7910                                  | 8189                              |
+| `debug-lto`          | 27105                                 | 28965                             |
+| `relwithdebinfo-lto` | 7876                                  | 8155                              |
+| `minsizerel-lto`     | 7847                                  | 8126                              |
 
 The worst of all is `debug`, the semaphore case, 29223 (94%). The kernel's
 limit is inside the budget in all six presets, with 2027 instructions to spare
@@ -316,11 +316,11 @@ From the two rows without waits, with `p` edges passed, the count is about
 that is L ticks late finds p = L + 1 edges passed. By calculation, not by
 measurement, the handler stays inside the budget for a lateness of up to:
 
-| Condition | `debug` | `minsizerel` |
-| --- | --- | --- |
-| no waits end | about 336 ticks (3.4 s) | about 2395 ticks (24 s) |
-| 29 waits with distinct limits end (the semaphore row above, plus the extra edges; the most this suite can make) | about 70 ticks (0.7 s) | about 1843 ticks (18 s) |
-| 31 waits with distinct limits end (the kernel's limit: the semaphore rows of `qemu-timer-cost-max`, plus the extra edges) | about 53 ticks (0.5 s) | about 1807 ticks (18 s) |
+| Condition                                                                                                                 | `debug`                 | `minsizerel`            |
+| ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------- |
+| no waits end                                                                                                              | about 336 ticks (3.4 s) | about 2395 ticks (24 s) |
+| 29 waits with distinct limits end (the semaphore row above, plus the extra edges; the most this suite can make)           | about 70 ticks (0.7 s)  | about 1843 ticks (18 s) |
+| 31 waits with distinct limits end (the kernel's limit: the semaphore rows of `qemu-timer-cost-max`, plus the extra edges) | about 53 ticks (0.5 s)  | about 1807 ticks (18 s) |
 
 The kernel has no bound on how long interrupts stay off. The table estimates
 the maximum lateness the original handler could handle within its budget.
@@ -416,14 +416,14 @@ for the UTC clock. In `debug` and `minsizerel`, each measured handler call took
 three cost suites were rerun in all six presets and passed their existing
 budgets. The 31-wait results are below.
 
-| Preset | 31 delays | 31 semaphore waits | Instructions below the 31250 budget |
-| --- | ---: | ---: | ---: |
-| `debug` | 27373 | 29233 | 2017 |
-| `debug-lto` | 27113 | 28973 | 2277 |
-| `relwithdebinfo` | 7917 | 8196 | 23054 |
-| `relwithdebinfo-lto` | 7883 | 8162 | 23088 |
-| `minsizerel` | 7887 | 8166 | 23084 |
-| `minsizerel-lto` | 7854 | 8133 | 23117 |
+| Preset               | 31 delays | 31 semaphore waits | Instructions below the 31250 budget |
+| -------------------- | --------: | -----------------: | ----------------------------------: |
+| `debug`              |     27373 |              29233 |                                2017 |
+| `debug-lto`          |     27113 |              28973 |                                2277 |
+| `relwithdebinfo`     |      7917 |               8196 |                               23054 |
+| `relwithdebinfo-lto` |      7883 |               8162 |                               23088 |
+| `minsizerel`         |      7887 |               8166 |                               23084 |
+| `minsizerel-lto`     |      7854 |               8133 |                               23117 |
 
 ### 2026-12-08
 
@@ -433,11 +433,11 @@ it picks the next task and asks for a switch (`tkmc_dispatch_if_needed()`).
 Each measured call ends a wait (in the cases without waits, the runner's own
 delay). Each took more instructions:
 
-| Presets | More instructions |
-| --- | --- |
-| `debug`, `debug-lto`, `debug-const-off` | 13 |
-| `release`, `relwithdebinfo`, `minsizerel` | 2 or 3 |
-| The `-lto` twins of those three | 1 or 2 |
+| Presets                                   | More instructions |
+| ----------------------------------------- | ----------------- |
+| `debug`, `debug-lto`, `debug-const-off`   | 13                |
+| `release`, `relwithdebinfo`, `minsizerel` | 2 or 3            |
+| The `-lto` twins of those three           | 1 or 2            |
 
 The tables of this note keep the counts from before. `timer-cost`,
 `timer-cost-max`, `mbf-cost` and `mailbox-cost`, whose counts did not change,
@@ -505,14 +505,14 @@ single-sample change. Both runs used Clang 21.1.8, RV32 QEMU 9.2.50
 The 200-tick case starts with 201 edges due. The one-tick case ends one
 task wait and the test runner's wait in the same timer call.
 
-| Preset | One wait, one tick | No waits, 200 ticks late | 31 delays, 31 ticks late | 31 semaphore waits, 31 ticks late |
-| --- | ---: | ---: | ---: | ---: |
-| `debug` | 883 to 842 | 18828 to 6387 | 27373 to 25410 | 29233 to 27270 |
-| `debug-lto` | 863 to 824 | 18012 to 5773 | 27113 to 25183 | 28973 to 27043 |
-| `relwithdebinfo` | 207 to 211 | 2733 to 1937 | 7917 to 7797 | 8196 to 8076 |
-| `relwithdebinfo-lto` | 202 to 206 | 2729 to 1933 | 7883 to 7763 | 8162 to 8042 |
-| `minsizerel` | 204 to 219 | 2732 to 1747 | 7887 to 7747 | 8166 to 8026 |
-| `minsizerel-lto` | 200 to 215 | 2729 to 1744 | 7854 to 7714 | 8133 to 7993 |
+| Preset               | One wait, one tick | No waits, 200 ticks late | 31 delays, 31 ticks late | 31 semaphore waits, 31 ticks late |
+| -------------------- | -----------------: | -----------------------: | -----------------------: | --------------------------------: |
+| `debug`              |         883 to 842 |            18828 to 6387 |           27373 to 25410 |                    29233 to 27270 |
+| `debug-lto`          |         863 to 824 |            18012 to 5773 |           27113 to 25183 |                    28973 to 27043 |
+| `relwithdebinfo`     |         207 to 211 |             2733 to 1937 |             7917 to 7797 |                      8196 to 8076 |
+| `relwithdebinfo-lto` |         202 to 206 |             2729 to 1933 |             7883 to 7763 |                      8162 to 8042 |
+| `minsizerel`         |         204 to 219 |             2732 to 1747 |             7887 to 7747 |                      8166 to 8026 |
+| `minsizerel-lto`     |         200 to 215 |             2729 to 1744 |             7854 to 7714 |                      8133 to 7993 |
 
 Both cost suites passed the budget in all six presets. The largest measured call
 after the change took 27270 instructions. The one-tick measurement increased by
@@ -569,16 +569,16 @@ fit, in both orders.
 
 Measured on 2026-12-07 (JST) with QEMU `-icount shift=5`:
 
-| Preset | m = 1, longest first | m = 28, longest first | m = 28, shortest first | 31 delays | 31 semaphore waits | 31 send waits, longest first | 31 send waits, shortest first |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `debug` | 15464 | 25046 | 25370 | 25627 | 27487 | 27556 | 27736 |
-| `debug-lto` | 15328 | 24803 | 25100 | 25369 | 27229 | 27298 | 27448 |
-| `release` | 4610 | 7741 | 8308 | 8137 | 8416 | 8494 | 9124 |
-| `release-lto` | 3891 | 7535 | 7805 | 7948 | 8227 | 8295 | 8595 |
-| `relwithdebinfo` | 4612 | 7770 | 8337 | 8169 | 8448 | 8526 | 9156 |
-| `relwithdebinfo-lto` | 3893 | 7564 | 7834 | 7980 | 8259 | 8327 | 8627 |
-| `minsizerel` | 5318 | 7720 | 7909 | 8119 | 8398 | 8476 | 8641 |
-| `minsizerel-lto` | 5314 | 7689 | 7878 | 8086 | 8365 | 8443 | 8608 |
+| Preset               | m = 1, longest first | m = 28, longest first | m = 28, shortest first | 31 delays | 31 semaphore waits | 31 send waits, longest first | 31 send waits, shortest first |
+| -------------------- | -------------------: | --------------------: | ---------------------: | --------: | -----------------: | ---------------------------: | ----------------------------: |
+| `debug`              |                15464 |                 25046 |                  25370 |     25627 |              27487 |                        27556 |                         27736 |
+| `debug-lto`          |                15328 |                 24803 |                  25100 |     25369 |              27229 |                        27298 |                         27448 |
+| `release`            |                 4610 |                  7741 |                   8308 |      8137 |               8416 |                         8494 |                          9124 |
+| `release-lto`        |                 3891 |                  7535 |                   7805 |      7948 |               8227 |                         8295 |                          8595 |
+| `relwithdebinfo`     |                 4612 |                  7770 |                   8337 |      8169 |               8448 |                         8526 |                          9156 |
+| `relwithdebinfo-lto` |                 3893 |                  7564 |                   7834 |      7980 |               8259 |                         8327 |                          8627 |
+| `minsizerel`         |                 5318 |                  7720 |                   7909 |      8119 |               8398 |                         8476 |                          8641 |
+| `minsizerel-lto`     |                 5314 |                  7689 |                   7878 |      8086 |               8365 |                         8443 |                          8608 |
 
 The first three columns are of 29 senders, the last four of 31 waits, 31
 ticks late.
@@ -627,11 +627,11 @@ covers, from the head of the queue, and stops at the first one it does not
 cover. `qemu-timer-cost-max` measures that with a fresh `TA_TFIFO` semaphore
 for each case, at the kernel's limit of 31 waits, 31 ticks late:
 
-| Case | Limits | Requests | What each time-out does |
-| --- | --- | --- | --- |
-| `TA_FIRST` semaphore | Longest first | 1 unit each, count 0 | All 31 time out, in the order of their deadlines. No walk serves anybody: each stops at the head, which the count does not cover, or finds the queue empty. |
-| `TA_FIRST` serving | Shortest first | Even places 31 units, odd places 1 unit, count 15 | Every even place times out, and the walk of each but the last serves the odd place behind it, which leaves the timer queue too. The waits end in the order of the places. |
-| `TA_FIRST` serving, one limit | All 32 ticks | As the serving case | As the serving case, but every deadline is equal, so the order of the places is the order of the queue alone. |
+| Case                          | Limits         | Requests                                          | What each time-out does                                                                                                                                                   |
+| ----------------------------- | -------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TA_FIRST` semaphore          | Longest first  | 1 unit each, count 0                              | All 31 time out, in the order of their deadlines. No walk serves anybody: each stops at the head, which the count does not cover, or finds the queue empty.               |
+| `TA_FIRST` serving            | Shortest first | Even places 31 units, odd places 1 unit, count 15 | Every even place times out, and the walk of each but the last serves the odd place behind it, which leaves the timer queue too. The waits end in the order of the places. |
+| `TA_FIRST` serving, one limit | All 32 ticks   | As the serving case                               | As the serving case, but every deadline is equal, so the order of the places is the order of the queue alone.                                                             |
 
 A place is the position in the queue: place 0 is `usermain`, and the child
 made i-th is at place i. In the first case every wait ends with `E_TMOUT`;
@@ -643,16 +643,16 @@ order is not checked.
 
 Measured on 2026-12-08 (JST) with QEMU `-icount shift=5`:
 
-| Preset | 31 `TA_FIRST` waits, longest first | 31 serving, shortest first | 31 serving, one limit |
-| --- | ---: | ---: | ---: |
-| `debug` | 28743 | 17933 | 17918 |
-| `debug-lto` | 28486 | 17691 | 17676 |
-| `release` | 9152 | 5798 | 5813 |
-| `release-lto` | 8469 | 5060 | 5075 |
-| `relwithdebinfo` | 9184 | 5830 | 5845 |
-| `relwithdebinfo-lto` | 8501 | 5092 | 5107 |
-| `minsizerel` | 9133 | 5553 | 5568 |
-| `minsizerel-lto` | 9029 | 5481 | 5496 |
+| Preset               | 31 `TA_FIRST` waits, longest first | 31 serving, shortest first | 31 serving, one limit |
+| -------------------- | ---------------------------------: | -------------------------: | --------------------: |
+| `debug`              |                              28743 |                      17933 |                 17918 |
+| `debug-lto`          |                              28486 |                      17691 |                 17676 |
+| `release`            |                               9152 |                       5798 |                  5813 |
+| `release-lto`        |                               8469 |                       5060 |                  5075 |
+| `relwithdebinfo`     |                               9184 |                       5830 |                  5845 |
+| `relwithdebinfo-lto` |                               8501 |                       5092 |                  5107 |
+| `minsizerel`         |                               9133 |                       5553 |                  5568 |
+| `minsizerel-lto`     |                               9029 |                       5481 |                  5496 |
 
 Compared with the `TA_CNT` semaphore waits of the
 [message buffer table](#counts-with-message-buffer-senders) (27487 in `debug`,

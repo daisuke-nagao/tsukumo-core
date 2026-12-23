@@ -80,12 +80,12 @@ checked-in fixture tests up to 256 queued messages. The six-preset boundary
 sweep below used a temporary extension of that fixture in a disposable source
 copy; it is measurement data, not a new regression threshold.
 
-| Where the message goes | Queue | Priority of the message | Messages the scan visits |
-| --- | --- | --- | --- |
-| ahead of every message | 256 of priority 5 | 4 | 1 |
-| into the middle | 128 of priority 5, then 128 of priority 7 | 6 | 129 |
-| before the last message (the worst) | 255 of priority 5, then 1 of priority 7 | 6 | 256 |
-| behind the last message | 256 of priority 5 | 5 or 6 | 0 |
+| Where the message goes              | Queue                                     | Priority of the message | Messages the scan visits |
+| ----------------------------------- | ----------------------------------------- | ----------------------- | ------------------------ |
+| ahead of every message              | 256 of priority 5                         | 4                       | 1                        |
+| into the middle                     | 128 of priority 5, then 128 of priority 7 | 6                       | 129                      |
+| before the last message (the worst) | 255 of priority 5, then 1 of priority 7   | 6                       | 256                      |
+| behind the last message             | 256 of priority 5                         | 5 or 6                  | 0                        |
 
 The last column counts the message the scan stops at. A send behind the last
 message returns before the scan starts.
@@ -138,14 +138,14 @@ measurement fixture versus stock, measured only at 1 and 256. The append column
 is the count of a priority-8 send, which goes behind the last message, at the
 measured boundary. That count was the same at queue lengths 1, 256, and 512.
 
-| Preset | Stock count at 1 / 256 | Wrapper delta at 1 / 256 | `N` (instructions) | `N+1` (instructions) | Append at `N` / `N+1` |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `debug` | 282 / 7167 | 0 / 0 | 1147 (31224) | 1148 (31251) | 257 / 257 |
-| `relwithdebinfo` | 61 / 1081 | 1 / 1 | 7798 (31250) | 7799 (31254) | 57 / 57 |
-| `minsizerel` | 68 / 1088 | 2 / 2 | 7796 (31250) | 7797 (31254) | 65 / 65 |
-| `debug-lto` | 274 / 7159 | 0 / 0 | 1148 (31243) | 1149 (31270) | 249 / 249 |
-| `relwithdebinfo-lto` | 50 / 1070 | 1 / 1 | 7800 (31247) | 7801 (31251) | 46 / 46 |
-| `minsizerel-lto` | 68 / 1088 | 2 / 2 | 7796 (31250) | 7797 (31254) | 65 / 65 |
+| Preset               | Stock count at 1 / 256 | Wrapper delta at 1 / 256 | `N` (instructions) | `N+1` (instructions) | Append at `N` / `N+1` |
+| -------------------- | ---------------------: | -----------------------: | -----------------: | -------------------: | --------------------: |
+| `debug`              |             282 / 7167 |                    0 / 0 |       1147 (31224) |         1148 (31251) |             257 / 257 |
+| `relwithdebinfo`     |              61 / 1081 |                    1 / 1 |       7798 (31250) |         7799 (31254) |               57 / 57 |
+| `minsizerel`         |              68 / 1088 |                    2 / 2 |       7796 (31250) |         7797 (31254) |               65 / 65 |
+| `debug-lto`          |             274 / 7159 |                    0 / 0 |       1148 (31243) |         1149 (31270) |             249 / 249 |
+| `relwithdebinfo-lto` |              50 / 1070 |                    1 / 1 |       7800 (31247) |         7801 (31251) |               46 / 46 |
+| `minsizerel-lto`     |              68 / 1088 |                    2 / 2 |       7796 (31250) |         7797 (31254) |               65 / 65 |
 
 The earlier `debug` and `minsizerel` formulas, `255 + 27n` and `64 + 4n`,
 were fits to the stock fixture's 1- and 256-message sends plus its middle

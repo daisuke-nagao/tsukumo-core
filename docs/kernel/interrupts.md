@@ -133,11 +133,11 @@ External interrupts come through the PLIC (platform-level interrupt
 controller) of the QEMU `virt` machine. The interrupt number of a source is
 its PLIC source ID:
 
-| Source | Interrupt number |
-| --- | --- |
-| virtio devices | 1 to 8 |
-| UART | 10 |
-| goldfish RTC (real-time clock) | 11 |
+| Source                         | Interrupt number |
+| ------------------------------ | ---------------- |
+| virtio devices                 | 1 to 8           |
+| UART                           | 10               |
+| goldfish RTC (real-time clock) | 11               |
 
 The kernel keeps a handler for each number from 1 to `CFN_MAX_INTNO - 1`.
 `CFN_MAX_INTNO` is set in `include/sys/config.h` (32 at present). Number 0 does
@@ -145,25 +145,25 @@ not exist.
 
 ### Defining a handler and enabling its source
 
-| Call | Behavior |
-| --- | --- |
+| Call                         | Behavior                                                                                            |
+| ---------------------------- | --------------------------------------------------------------------------------------------------- |
 | `tk_def_int(intno, pk_dint)` | Defines the handler of `intno`, replacing an earlier one. `pk_dint == NULL` cancels the definition. |
-| `EnableInt(intno, level)` | Sets the PLIC priority of the source to `level` (1 to 7) and enables it. |
-| `DisableInt(intno)` | Disables the source. |
-| `EndOfInt(intno)` | Completes the newest matching active claim once, preserving its context until exit. |
-| `ClearInt(intno)` | Discards one pending request for the selected source and restores controller settings. |
-| `CheckInt(intno)` | Returns whether the source's PLIC pending bit is set at the time of one pending-register read. |
+| `EnableInt(intno, level)`    | Sets the PLIC priority of the source to `level` (1 to 7) and enables it.                            |
+| `DisableInt(intno)`          | Disables the source.                                                                                |
+| `EndOfInt(intno)`            | Completes the newest matching active claim once, preserving its context until exit.                 |
+| `ClearInt(intno)`            | Discards one pending request for the selected source and restores controller settings.              |
+| `CheckInt(intno)`            | Returns whether the source's PLIC pending bit is set at the time of one pending-register read.      |
 
 `TA_HLNG` selects a C function `void inthdr(UINT intno)`. `TA_ASM` selects
 an assembly entry with the [RV32 assembly contract](assembly-entry.md).
 
 `tk_def_int` returns these errors. It makes the `E_CTX` check first.
 
-| Error | When |
-| --- | --- |
-| `E_CTX` | The call comes from an ISR or runs with interrupts disabled. |
-| `E_PAR` | `intno` is 0 or beyond the table, or `pk_dint` has a NULL `inthdr`. |
-| `E_RSATR` | `intatr` is anything other than exactly `TA_HLNG` or `TA_ASM`. |
+| Error     | When                                                                |
+| --------- | ------------------------------------------------------------------- |
+| `E_CTX`   | The call comes from an ISR or runs with interrupts disabled.        |
+| `E_PAR`   | `intno` is 0 or beyond the table, or `pk_dint` has a NULL `inthdr`. |
+| `E_RSATR` | `intatr` is anything other than exactly `TA_HLNG` or `TA_ASM`.      |
 
 The specification says that a call from an ISR returns `E_CTX`, but does not say
 this for a call with interrupts disabled. Because the `E_CTX` check comes first,
@@ -300,11 +300,11 @@ least `level` and holds back the others. A held back source stays pending and is
 served when the level is lowered. `GetCtrlIntLevel()` returns the level now in
 force.
 
-| Level | Effect |
-| --- | --- |
-| `INTLEVEL_EI` (1) | Lets every source through. |
-| `INTLEVEL_DI`, the highest priority of the board plus 1 | Lets none through. |
-| Outside that range | Cut to the nearest of the two. |
+| Level                                                   | Effect                         |
+| ------------------------------------------------------- | ------------------------------ |
+| `INTLEVEL_EI` (1)                                       | Lets every source through.     |
+| `INTLEVEL_DI`, the highest priority of the board plus 1 | Lets none through.             |
+| Outside that range                                      | Cut to the nearest of the two. |
 
 - The level is the PLIC threshold plus 1: the PLIC lets through a priority
   above the threshold, and the call lets through a priority at the level or
@@ -336,10 +336,10 @@ force.
 
 ### Tests
 
-| Test | Checks |
-| --- | --- |
+| Test                      | Checks                                                                                                                                              |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_intctl.c` | Every level against the threshold, the levels out of range, which sources get through at each level, the interrupt flag and the level of a handler. |
-| `int-level` QEMU suite | The level on the PLIC of the machine. |
+| `int-level` QEMU suite    | The level on the PLIC of the machine.                                                                                                               |
 
 ## Calls from a handler
 
@@ -360,13 +360,13 @@ calls check their arguments first: see
 [the clock calls](behavior/system-time.md#errors-and-contexts) and
 [the cyclic and alarm handler calls](behavior/timed-handlers.md).
 
-| Result in a handler | Calls |
-| --- | --- |
-| Allowed; required callable APIs | `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_ref_tsk`, `tk_sus_tsk`, `tk_sig_sem`, `tk_set_flg`, `tk_sig_tev`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_get_tid`, `tk_ref_sys`, `tk_rot_rdq` |
-| Allowed; implementation-dependent in the specification | `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_flg`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx`, `tk_ref_sem`, `tk_ref_flg`, `tk_ref_mbx` |
-| `E_CTX`, no change | `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_wai_tev`, `tk_get_mpf`, `tk_get_mpl`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc`, `tk_cre_alm`, `tk_del_alm` |
+| Result in a handler                                                            | Calls                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Allowed; required callable APIs                                                | `tk_sta_tsk`, `tk_rel_wai`, `tk_wup_tsk`, `tk_ref_tsk`, `tk_sus_tsk`, `tk_sig_sem`, `tk_set_flg`, `tk_sig_tev`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_get_tid`, `tk_ref_sys`, `tk_rot_rdq`                                                                                                                                                                                                                                                              |
+| Allowed; implementation-dependent in the specification                         | `tk_cre_tsk`, `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_del_sem`, `tk_del_flg`, `tk_del_mbx`, `tk_clr_flg`, `tk_snd_mbx`, `tk_ref_sem`, `tk_ref_flg`, `tk_ref_mbx`                                                                                                                                                                                                                                                                                                                                    |
+| `E_CTX`, no change                                                             | `tk_slp_tsk`, `tk_dly_tsk`, `tk_wai_sem`, `tk_wai_flg`, `tk_rcv_mbx`, `tk_snd_mbf`, `tk_rcv_mbf`, `tk_loc_mtx`, `tk_wai_tev`, `tk_get_mpf`, `tk_get_mpl`, `tk_def_int`, `tk_set_utc`, `tk_get_utc`, `tk_set_tim`, `tk_get_tim`, `tk_get_otm`, `tk_cre_cyc`, `tk_del_cyc`, `tk_cre_alm`, `tk_del_alm`                                                                                                                                                                                                      |
 | `E_CTX`, no change, after the checks in [the next table](#checks-before-e_ctx) | `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx`, `tk_cre_mpf`, `tk_del_mpf`, `tk_rel_mpf`, `tk_ref_mpf`, `tk_cre_mpl`, `tk_del_mpl`, `tk_rel_mpl`, `tk_ref_mpl`, `tk_chg_pri`, `tk_del_tsk`, `tk_ter_tsk`, `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk`, `tk_dis_wai`, `tk_ena_wai`, `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex`, `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `tk_ref_ver`, `tk_dis_dsp`, `tk_ena_dsp` |
-| Stops the kernel | `tk_ext_tsk`, `tk_exd_tsk` |
+| Stops the kernel                                                               | `tk_ext_tsk`, `tk_exd_tsk`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Some allowed calls act on the interrupted task or on the dispatch:
 
@@ -389,20 +389,20 @@ specification marks the task-independent portion × for every call in this table
 From `tk_chg_pri` to `tk_end_tex` in the table, `E_CTX` comes before the call
 looks for the task.
 
-| Calls | Checks before `E_CTX` |
-| --- | --- |
-| `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx`, `tk_cre_mpf`, `tk_del_mpf`, `tk_rel_mpf`, `tk_ref_mpf`, `tk_cre_mpl`, `tk_del_mpl`, `tk_rel_mpl`, `tk_ref_mpl` | Validation of the creation packet, the ID, the state packet or a NULL block address. |
-| `tk_chg_pri` | First, ID out of range or `TSK_SELF`: `E_ID`, as the text of the specification for this call says. Then, priority out of range: `E_PAR`. |
-| `tk_del_tsk`, `tk_ter_tsk` | ID out of range or `TSK_SELF`: `E_ID`. |
-| `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk` | ID out of range or `TSK_SELF`: `E_ID`. |
-| `tk_dis_wai`, `tk_ena_wai` | First, ID out of range or `TSK_SELF`: `E_ID`. Then, for `tk_dis_wai` only, a `waitmask` with a bit that is no wait factor is `E_PAR`. |
-| `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex` | First, ID out of range or `TSK_SELF`: `E_ID`. Then, the `E_RSATR` and `E_PAR` checks of the packet or the code. |
-| `tk_end_tex` | None; it has no argument. |
-| `tk_def_ssy` | First, ID out of range: `E_ID`. Then `ssyatr`: `E_RSATR`. Then `ssypri`: `E_PAR`. |
-| `tk_ref_ssy` | First, ID out of range: `E_ID`. Then, NULL packet: `E_PAR`. |
-| `tk_evt_ssy` | ID out of range: `E_ID`. |
-| `tk_ref_ver` | NULL packet: `E_PAR`. |
-| `tk_dis_dsp`, `tk_ena_dsp` | None. |
+| Calls                                                                                                                                                                                                            | Checks before `E_CTX`                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `tk_cre_mbf`, `tk_del_mbf`, `tk_ref_mbf`, `tk_cre_mtx`, `tk_del_mtx`, `tk_unl_mtx`, `tk_ref_mtx`, `tk_cre_mpf`, `tk_del_mpf`, `tk_rel_mpf`, `tk_ref_mpf`, `tk_cre_mpl`, `tk_del_mpl`, `tk_rel_mpl`, `tk_ref_mpl` | Validation of the creation packet, the ID, the state packet or a NULL block address.                                                     |
+| `tk_chg_pri`                                                                                                                                                                                                     | First, ID out of range or `TSK_SELF`: `E_ID`, as the text of the specification for this call says. Then, priority out of range: `E_PAR`. |
+| `tk_del_tsk`, `tk_ter_tsk`                                                                                                                                                                                       | ID out of range or `TSK_SELF`: `E_ID`.                                                                                                   |
+| `tk_can_wup`, `tk_rsm_tsk`, `tk_frsm_tsk`                                                                                                                                                                        | ID out of range or `TSK_SELF`: `E_ID`.                                                                                                   |
+| `tk_dis_wai`, `tk_ena_wai`                                                                                                                                                                                       | First, ID out of range or `TSK_SELF`: `E_ID`. Then, for `tk_dis_wai` only, a `waitmask` with a bit that is no wait factor is `E_PAR`.    |
+| `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`                                                                                                                                             | First, ID out of range or `TSK_SELF`: `E_ID`. Then, the `E_RSATR` and `E_PAR` checks of the packet or the code.                          |
+| `tk_end_tex`                                                                                                                                                                                                     | None; it has no argument.                                                                                                                |
+| `tk_def_ssy`                                                                                                                                                                                                     | First, ID out of range: `E_ID`. Then `ssyatr`: `E_RSATR`. Then `ssypri`: `E_PAR`.                                                        |
+| `tk_ref_ssy`                                                                                                                                                                                                     | First, ID out of range: `E_ID`. Then, NULL packet: `E_PAR`.                                                                              |
+| `tk_evt_ssy`                                                                                                                                                                                                     | ID out of range: `E_ID`.                                                                                                                 |
+| `tk_ref_ver`                                                                                                                                                                                                     | NULL packet: `E_PAR`.                                                                                                                    |
+| `tk_dis_dsp`, `tk_ena_dsp`                                                                                                                                                                                       | None.                                                                                                                                    |
 
 - A task may make the message buffer, mutex and memory pool calls of this table
   with interrupts disabled.
@@ -563,13 +563,13 @@ most of the interrupt stack that its paths use, its high-water mark, and fails
 above a limit. The counts below were measured on 2026-11-14 in the `debug`
 build preset (`CMakePresets.json`) using the instruction-count clock.
 
-| Paths | Observed bytes | Test fails above |
-| --- | --- | --- |
-| One level with external/timer work and a task switch | 196 | 768 |
-| Two levels with high-level UART and RTC handlers | 436 | 1024 |
-| ASM outer handler with a high-level inner handler | 420 | 1024 |
-| High-level outer handler with a direct-return ASM inner handler | 452 | 1024 |
-| High-level outer handler with an ASM inner handler using `tk_ret_int` | 452 | 1024 |
+| Paths                                                                 | Observed bytes | Test fails above |
+| --------------------------------------------------------------------- | -------------- | ---------------- |
+| One level with external/timer work and a task switch                  | 196            | 768              |
+| Two levels with high-level UART and RTC handlers                      | 436            | 1024             |
+| ASM outer handler with a high-level inner handler                     | 420            | 1024             |
+| High-level outer handler with a direct-return ASM inner handler       | 452            | 1024             |
+| High-level outer handler with an ASM inner handler using `tk_ret_int` | 452            | 1024             |
 
 The suite checks the limits but does not print the counts. Diagnostic-only
 copies of the suite recorded them. They are observed counts, and interrupt
@@ -647,10 +647,10 @@ The kernel provides `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` and
 priority argument to `EnableInt`. `TK_SUPPORT_CTRLINTLEVEL` selects
 `SetCtrlIntLevel` and `GetCtrlIntLevel`.
 
-| Unavailable | Macro that is false | Reason |
-| --- | --- | --- |
+| Unavailable                        | Macro that is false      | Reason                                             |
+| ---------------------------------- | ------------------------ | -------------------------------------------------- |
 | `SetCpuIntLevel`, `GetCpuIntLevel` | `TK_SUPPORT_CPUINTLEVEL` | The CPU of the target has no interrupt mask level. |
-| `SetIntMode` | `TK_SUPPORT_INTMODE` | The PLIC has no interrupt mode to set. |
+| `SetIntMode`                       | `TK_SUPPORT_INTMODE`     | The PLIC has no interrupt mode to set.             |
 
 ## How the interrupt behavior is tested
 
@@ -660,12 +660,12 @@ PC unit tests compile the kernel sources for the development PC and run them on 
 fake machine, without QEMU (see
 [Building and running the tests](../developer/testing.md)).
 
-| Test | Checks |
-| --- | --- |
-| `interrupt-state` QEMU suite (`test/suites/interrupt_state.c`) | `DI()` and `EI()`; see the list below. |
-| `test/host/test_interrupt_state.c` | The PC regression test for `DI()` and `EI()`. |
-| `interrupt` QEMU suite | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run-qemu.md#the-interrupt-suite) lists what it checks. |
-| `test/host/test_intctl.c` (PC unit tests) | What QEMU cannot be made to produce (a claim with no source, a source beyond the table) and the PLIC threshold. |
+| Test                                                           | Checks                                                                                                                                                     |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interrupt-state` QEMU suite (`test/suites/interrupt_state.c`) | `DI()` and `EI()`; see the list below.                                                                                                                     |
+| `test/host/test_interrupt_state.c`                             | The PC regression test for `DI()` and `EI()`.                                                                                                              |
+| `interrupt` QEMU suite                                         | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run-qemu.md#the-interrupt-suite) lists what it checks. |
+| `test/host/test_intctl.c` (PC unit tests)                      | What QEMU cannot be made to produce (a claim with no source, a source beyond the table) and the PLIC threshold.                                            |
 
 The `interrupt-state` suite:
 
@@ -678,8 +678,8 @@ The `interrupt-state` suite:
 
 These records give further validation results:
 
-| Record | Covers |
-| --- | --- |
-| [ClearInt validation record](../developer/notes/clearint-validation.md) | Target isolation, controller-state restoration and fault detection. |
-| [Completion validation record](../developer/notes/interrupt-completion-validation.md) | Explicit EOI cases, actual MMIO counts and isolated fault detection. |
-| [CheckInt validation record](../developer/notes/checkint-validation.md) | Host and real-ISR checks, public consumer linkage and fault experiments. |
+| Record                                                                                | Covers                                                                   |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [ClearInt validation record](../developer/notes/clearint-validation.md)               | Target isolation, controller-state restoration and fault detection.      |
+| [Completion validation record](../developer/notes/interrupt-completion-validation.md) | Explicit EOI cases, actual MMIO counts and isolated fault detection.     |
+| [CheckInt validation record](../developer/notes/checkint-validation.md)               | Host and real-ISR checks, public consumer linkage and fault experiments. |

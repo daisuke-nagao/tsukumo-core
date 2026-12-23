@@ -21,11 +21,11 @@ QEMU test, so for those six the host tests are the only check.
 the tasks that already wait (the `may_take` block in `kernel/semaphore.c`).
 The rule depends on the semaphore's attributes:
 
-| Attribute | Meaning |
-| --- | --- |
+| Attribute             | Meaning                                                     |
+| --------------------- | ----------------------------------------------------------- |
 | `TA_TFIFO`, `TA_TPRI` | The wait queue is in order of arrival, or of task priority. |
-| `TA_FIRST` | The task at the head of the wait queue is served first. |
-| `TA_CNT` | The task with the smallest request is served first. |
+| `TA_FIRST`            | The task at the head of the wait queue is served first.     |
+| `TA_CNT`              | The task with the smallest request is served first.         |
 
 The current rule is:
 
@@ -58,40 +58,40 @@ a deliberate change to the code that a test should detect. The columns are:
   instruction-count and the host-clock run. "none" means that all four QEMU
   tests passed. The QEMU tests are the same in both comparisons.
 
-| Change to the rule | Host before | Host after | QEMU |
-| --- | --- | --- | --- |
-| M0 the old code: count only (`may_take = semcnt >= cnt`) | order table, for-ever, outranks-later | order table, head-not-later | `semaphore_fifo_first_keeps_head_ahead`, `semaphore_tpri_first_lets_only_higher_priority_pass`, `semaphore_refused_request_is_served_after_head` |
-| M1 refuse whenever a task waits, also under `TA_TPRI` (`TA_CNT` stays exempt) | order table | order table, head-not-later | `semaphore_tpri_first_lets_only_higher_priority_pass` |
-| M2 apply the rule under `TA_CNT` too | order table | order table | `semaphore_cnt_lets_small_request_pass` |
-| M3 `TA_TPRI` takes at once, whatever the priority | order table, outranks-later | order table, head-not-later | `semaphore_tpri_first_lets_only_higher_priority_pass` |
-| M4 `<=` for `<` | order table | order table, head-not-later | `semaphore_tpri_first_lets_only_higher_priority_pass` |
-| M5 `>` for `<` | order table, outranks-later | order table, head-not-later | `semaphore_tpri_first_lets_only_higher_priority_pass` |
-| M6 weigh the request against the last waiter, not the head | outranks-later | head-not-later | none |
-| M7 skip the rule for a poll | order table, outranks-later | order table, head-not-later | `semaphore_fifo_first_keeps_head_ahead`, `semaphore_tpri_first_lets_only_higher_priority_pass` |
-| M8 skip the rule for a request with a time limit | order table | order table, head-not-later | `semaphore_refused_request_is_served_after_head` |
-| M9 skip the rule for a wait for ever | for-ever | order table | none |
-| M9b skip the rule for a wait for ever, under `TA_TPRI` only | none | order table | none |
-| M10 let a request that may go first take units without a count check | order table | order table | none |
-| M11 check one unit, not the request, when tasks wait | none | order table | none |
-| M12 a refused request returns `E_TMOUT` instead of waiting | 38 tests | 37 tests | all four QEMU tests |
-| M13 with no task waiting, take whenever any unit is left (`semcnt > 0`) | maximum-counts | maximum-counts | none |
+| Change to the rule                                                            | Host before                           | Host after                  | QEMU                                                                                                                                             |
+| ----------------------------------------------------------------------------- | ------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| M0 the old code: count only (`may_take = semcnt >= cnt`)                      | order table, for-ever, outranks-later | order table, head-not-later | `semaphore_fifo_first_keeps_head_ahead`, `semaphore_tpri_first_lets_only_higher_priority_pass`, `semaphore_refused_request_is_served_after_head` |
+| M1 refuse whenever a task waits, also under `TA_TPRI` (`TA_CNT` stays exempt) | order table                           | order table, head-not-later | `semaphore_tpri_first_lets_only_higher_priority_pass`                                                                                            |
+| M2 apply the rule under `TA_CNT` too                                          | order table                           | order table                 | `semaphore_cnt_lets_small_request_pass`                                                                                                          |
+| M3 `TA_TPRI` takes at once, whatever the priority                             | order table, outranks-later           | order table, head-not-later | `semaphore_tpri_first_lets_only_higher_priority_pass`                                                                                            |
+| M4 `<=` for `<`                                                               | order table                           | order table, head-not-later | `semaphore_tpri_first_lets_only_higher_priority_pass`                                                                                            |
+| M5 `>` for `<`                                                                | order table, outranks-later           | order table, head-not-later | `semaphore_tpri_first_lets_only_higher_priority_pass`                                                                                            |
+| M6 weigh the request against the last waiter, not the head                    | outranks-later                        | head-not-later              | none                                                                                                                                             |
+| M7 skip the rule for a poll                                                   | order table, outranks-later           | order table, head-not-later | `semaphore_fifo_first_keeps_head_ahead`, `semaphore_tpri_first_lets_only_higher_priority_pass`                                                   |
+| M8 skip the rule for a request with a time limit                              | order table                           | order table, head-not-later | `semaphore_refused_request_is_served_after_head`                                                                                                 |
+| M9 skip the rule for a wait for ever                                          | for-ever                              | order table                 | none                                                                                                                                             |
+| M9b skip the rule for a wait for ever, under `TA_TPRI` only                   | none                                  | order table                 | none                                                                                                                                             |
+| M10 let a request that may go first take units without a count check          | order table                           | order table                 | none                                                                                                                                             |
+| M11 check one unit, not the request, when tasks wait                          | none                                  | order table                 | none                                                                                                                                             |
+| M12 a refused request returns `E_TMOUT` instead of waiting                    | 38 tests                              | 37 tests                    | all four QEMU tests                                                                                                                              |
+| M13 with no task waiting, take whenever any unit is left (`semcnt > 0`)       | maximum-counts                        | maximum-counts              | none                                                                                                                                             |
 
 The table shortens the test names. These three tests are checked in and
 registered by `test/host/test_semaphore.c`:
 
-| Short name | Test |
-| --- | --- |
-| order table | `test_tk_wai_sem_new_request_takes_units_only_in_semaphore_order` |
+| Short name     | Test                                                                 |
+| -------------- | -------------------------------------------------------------------- |
+| order table    | `test_tk_wai_sem_new_request_takes_units_only_in_semaphore_order`    |
 | head-not-later | `test_tk_wai_sem_weighs_request_against_queue_head_not_later_waiter` |
-| maximum-counts | `test_tk_sig_sem_counts_maximum_before_serving_waiters` |
+| maximum-counts | `test_tk_sig_sem_counts_maximum_before_serving_waiters`              |
 
 These two were baseline cases. The widened tests absorbed them, so they are not
 separate tests in the checkout:
 
-| Short name | Test |
-| --- | --- |
-| for-ever | `test_a_request_refused_by_the_order_waits_for_ever_without_a_timer` |
-| outranks-later | `test_a_request_that_outranks_only_a_later_waiter_takes_nothing` |
+| Short name     | Test                                                                 |
+| -------------- | -------------------------------------------------------------------- |
+| for-ever       | `test_a_request_refused_by_the_order_waits_for_ever_without_a_timer` |
+| outranks-later | `test_a_request_that_outranks_only_a_later_waiter_takes_nothing`     |
 
 M12 breaks every wait, so most host tests fail, and its two numbers count the
 failing host tests. They differ by one because the for-ever test was removed.

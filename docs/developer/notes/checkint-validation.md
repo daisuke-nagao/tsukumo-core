@@ -76,10 +76,10 @@ Each experiment copied the source to an isolated directory and built the
 `host-tests` target with the host preset. One `CheckInt` function fault was
 applied at a time.
 
-| Fault | Observed result |
-| --- | --- |
-| Read the claim register in place of the pending word | The pending-query test expected true and observed false. |
-| Test bit `(intno + 1) % 32` | The same case expected true and observed false. |
+| Fault                                                      | Observed result                                                       |
+| ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| Read the claim register in place of the pending word       | The pending-query test expected true and observed false.              |
+| Test bit `(intno + 1) % 32`                                | The same case expected true and observed false.                       |
 | Require `is_enabled(intno)` before returning a pending bit | The same case expected true for a disabled source and observed false. |
 
 All three variants built and reached that case's assertion. Each changed

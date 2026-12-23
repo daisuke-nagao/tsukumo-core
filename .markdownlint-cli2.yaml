@@ -6,6 +6,9 @@ config:
     line_length: 120
     code_blocks: false
     tables: false
+  # Table pipes line up when the file is read as plain text.
+  MD060:
+    style: aligned
   # Keep a Changelog repeats "Added", "Fixed" and so on under each version.
   MD024:
     siblings_only: true

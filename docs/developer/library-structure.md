@@ -87,15 +87,15 @@ adds a marker to each.
 Every macro of the file expands to a plain integer literal, because the assembly
 files include it: the assembler takes no suffix such as `UL` and no cast.
 
-| Macro | Meaning |
-| --- | --- |
-| `TKM_BOARD_CLINT_BASE_ADDRESS` | Base address of the CLINT, the core-local interruptor (`msip`, `mtimecmp`, `mtime`). |
-| `TKM_BOARD_PLIC_BASE_ADDRESS` | Base address of the PLIC, the platform-level interrupt controller. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
-| `TKM_BOARD_PLIC_SOURCE_COUNT` | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1. |
-| `TKM_BOARD_PLIC_MAX_PRIORITY` | Highest PLIC priority. The priorities are 1 to this value. |
-| `TKM_BOARD_RAM_BASE_ADDRESS` | Address of the first byte of the RAM of the machine. |
-| `TKM_BOARD_RAM_SIZE` | Size of that RAM in bytes. See [RAM size](#ram-size). |
-| `TKM_BOARD_MTIME_FREQUENCY` | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100. |
+| Macro                          | Meaning                                                                                                                                      |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TKM_BOARD_CLINT_BASE_ADDRESS` | Base address of the CLINT, the core-local interruptor (`msip`, `mtimecmp`, `mtime`).                                                         |
+| `TKM_BOARD_PLIC_BASE_ADDRESS`  | Base address of the PLIC, the platform-level interrupt controller. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
+| `TKM_BOARD_PLIC_SOURCE_COUNT`  | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1.                                                  |
+| `TKM_BOARD_PLIC_MAX_PRIORITY`  | Highest PLIC priority. The priorities are 1 to this value.                                                                                   |
+| `TKM_BOARD_RAM_BASE_ADDRESS`   | Address of the first byte of the RAM of the machine.                                                                                         |
+| `TKM_BOARD_RAM_SIZE`           | Size of that RAM in bytes. See [RAM size](#ram-size).                                                                                        |
+| `TKM_BOARD_MTIME_FREQUENCY`    | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100.                                                     |
 
 The register layout inside the CLINT and the PLIC is the same on every board
 and is not configurable.
@@ -111,14 +111,14 @@ treats this RAM as the only block of contiguous memory.
 The kernel's assembly and C code use these linker symbols and sections. Your
 linker script must define them.
 
-| Symbol or section | What the kernel needs |
-| --- | --- |
-| `_start`, in section `.reset` | The entry point. The code in `.reset` must be at the first byte of RAM, where the machine starts. |
-| `__global_pointer$` | The value of `gp`, for linker relaxation. |
-| `_stack_end` | The top of the boot stack, which the kernel starts on. |
-| `_bss_start`, `_bss_end` | The range that the kernel clears at boot. |
-| `_isr_stack_end` | The top of the interrupt stack, which every external-interrupt handler shares. |
-| `_isr_stack_guard` | The start of the guard: `TKMC_ISR_STACK_GUARD_BYTES` (16) bytes directly below the interrupt stack. |
+| Symbol or section             | What the kernel needs                                                                               |
+| ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| `_start`, in section `.reset` | The entry point. The code in `.reset` must be at the first byte of RAM, where the machine starts.   |
+| `__global_pointer$`           | The value of `gp`, for linker relaxation.                                                           |
+| `_stack_end`                  | The top of the boot stack, which the kernel starts on.                                              |
+| `_bss_start`, `_bss_end`      | The range that the kernel clears at boot.                                                           |
+| `_isr_stack_end`              | The top of the interrupt stack, which every external-interrupt handler shares.                      |
+| `_isr_stack_guard`            | The start of the guard: `TKMC_ISR_STACK_GUARD_BYTES` (16) bytes directly below the interrupt stack. |
 
 [boards/qemu-virt/linker.ld](../../boards/qemu-virt/linker.ld) places the
 interrupt stack after the boot stack. An overflow of the interrupt stack then
@@ -137,33 +137,33 @@ The kernel library is a static library, and the linker takes an object file out
 of a static library only when the application refers to a symbol in it. The
 kernel uses this to leave out the modules that the application does not use:
 
-| Module | Linked when the application calls |
-| --- | --- |
-| Event flags (`event_flag.c`) | `tk_cre_flg`, `tk_del_flg`, `tk_set_flg`, `tk_clr_flg`, `tk_wai_flg`, `tk_wai_flg_u`, `tk_ref_flg`, `td_lst_flg`, `td_ref_flg` or `td_flg_que` |
-| Mailboxes (`mailbox.c`) | `tk_cre_mbx`, `tk_del_mbx`, `tk_snd_mbx`, `tk_rcv_mbx`, `tk_rcv_mbx_u`, `tk_ref_mbx`, `td_lst_mbx`, `td_ref_mbx` or `td_mbx_que` |
-| Semaphores (`semaphore.c`) | `tk_cre_sem`, `tk_del_sem`, `tk_sig_sem`, `tk_wai_sem`, `tk_wai_sem_u`, `tk_ref_sem`, `td_lst_sem`, `td_ref_sem` or `td_sem_que` |
-| Message buffers (`message_buffer.c`) | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_snd_mbf_u`, `tk_rcv_mbf`, `tk_rcv_mbf_u`, `tk_ref_mbf`, `td_lst_mbf`, `td_ref_mbf`, `td_smbf_que` or `td_rmbf_que` |
-| Mutexes (`mutex.c`) | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_loc_mtx_u`, `tk_unl_mtx`, `tk_ref_mtx`, `td_lst_mtx`, `td_ref_mtx` or `td_mtx_que` |
-| Fixed-size memory pools (`fixed_memory_pool.c`) | `tk_cre_mpf`, `tk_del_mpf`, `tk_get_mpf`, `tk_get_mpf_u`, `tk_rel_mpf`, `tk_ref_mpf`, `td_lst_mpf`, `td_ref_mpf` or `td_mpf_que` |
-| Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_get_mpl_u`, `tk_rel_mpl`, `tk_ref_mpl`, `td_lst_mpl`, `td_ref_mpl` or `td_mpl_que` |
-| Task events (`task_event.c`) | `tk_sig_tev`, `tk_wai_tev` or `tk_wai_tev_u` |
-| System state (`system.c`) | `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp`, `tk_ena_dsp`, `td_ref_sys`, `td_ref_dsname` or `td_set_dsname` |
-| System call hook registration (`svc_hook_api.c`) | `td_hok_svc` |
-| Task exceptions (`task_exception.c`) | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex` or `td_ref_tex` |
-| Subsystems (`subsystem.c`) | `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `td_lst_ssy` or `td_ref_ssy` |
-| Micro wait (`micro_wait.c`) | `WaitUsec` or `WaitNsec` |
-| Cache control (`cache.c`) | `SetCacheMode` or `ControlCache` |
-| Power saving (`power.c`) | `tk_set_pow` |
-| System configuration information (`sysconf.c`) | `tk_get_cfn` or `tk_get_cfs` |
-| Fast locks (`fastlock.c`) | `CreateLock`, `DeleteLock`, `Lock` or `Unlock` |
-| Fast multi-locks (`fastmlock.c`) | `CreateMLock`, `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u` or `MUnlock` |
-| Device registration (`device.c`) | `tk_def_dev`, `tk_ref_idv`, `tk_get_dev`, `tk_ref_dev`, `tk_oref_dev` or `tk_lst_dev`; also the table of `CFN_MAX_REGDEV` devices and the table of `CFN_MAX_OPNDEV` open devices |
-| Device I/O (`deviceio.c`) | `tk_opn_dev`, `tk_cls_dev`, `tk_rea_dev`, `tk_srea_dev`, `tk_wri_dev`, `tk_swri_dev`, `tk_wai_dev`, `tk_rea_dev_du`, `tk_srea_dev_d`, `tk_wri_dev_du`, `tk_swri_dev_d`, `tk_wai_dev_u`, `tk_sus_dev` or `tk_evt_dev`; also the table of `CFN_MAX_REQDEV` requests |
-| Task registers (`regops.c`) | `tk_get_reg`, `tk_set_reg`, `td_get_reg` or `td_set_reg` |
-| System memory allocation (`kmalloc.c`) | `Kmalloc`, `Kcalloc`, `Krealloc` or `Kfree`; also the area of `TKM_KMALLOC_SIZE` bytes and `variable_memory_pool.c` |
-| Cyclic handlers (`cyclic.c`) | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u`, `tk_ref_cyc_u`, `td_lst_cyc`, `td_ref_cyc` or `td_ref_cyc_u` |
-| Alarm handlers (`alarm.c`) | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u`, `tk_ref_alm_u`, `td_lst_alm`, `td_ref_alm` or `td_ref_alm_u` |
-| Interrupt management (`intctl.c`) | `tk_def_int`, `td_hok_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` or `GetCtrlIntLevel` |
+| Module                                                | Linked when the application calls                                                                                                                                                                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Event flags (`event_flag.c`)                          | `tk_cre_flg`, `tk_del_flg`, `tk_set_flg`, `tk_clr_flg`, `tk_wai_flg`, `tk_wai_flg_u`, `tk_ref_flg`, `td_lst_flg`, `td_ref_flg` or `td_flg_que`                                                                                                                    |
+| Mailboxes (`mailbox.c`)                               | `tk_cre_mbx`, `tk_del_mbx`, `tk_snd_mbx`, `tk_rcv_mbx`, `tk_rcv_mbx_u`, `tk_ref_mbx`, `td_lst_mbx`, `td_ref_mbx` or `td_mbx_que`                                                                                                                                  |
+| Semaphores (`semaphore.c`)                            | `tk_cre_sem`, `tk_del_sem`, `tk_sig_sem`, `tk_wai_sem`, `tk_wai_sem_u`, `tk_ref_sem`, `td_lst_sem`, `td_ref_sem` or `td_sem_que`                                                                                                                                  |
+| Message buffers (`message_buffer.c`)                  | `tk_cre_mbf`, `tk_del_mbf`, `tk_snd_mbf`, `tk_snd_mbf_u`, `tk_rcv_mbf`, `tk_rcv_mbf_u`, `tk_ref_mbf`, `td_lst_mbf`, `td_ref_mbf`, `td_smbf_que` or `td_rmbf_que`                                                                                                  |
+| Mutexes (`mutex.c`)                                   | `tk_cre_mtx`, `tk_del_mtx`, `tk_loc_mtx`, `tk_loc_mtx_u`, `tk_unl_mtx`, `tk_ref_mtx`, `td_lst_mtx`, `td_ref_mtx` or `td_mtx_que`                                                                                                                                  |
+| Fixed-size memory pools (`fixed_memory_pool.c`)       | `tk_cre_mpf`, `tk_del_mpf`, `tk_get_mpf`, `tk_get_mpf_u`, `tk_rel_mpf`, `tk_ref_mpf`, `td_lst_mpf`, `td_ref_mpf` or `td_mpf_que`                                                                                                                                  |
+| Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_get_mpl_u`, `tk_rel_mpl`, `tk_ref_mpl`, `td_lst_mpl`, `td_ref_mpl` or `td_mpl_que`                                                                                                                                  |
+| Task events (`task_event.c`)                          | `tk_sig_tev`, `tk_wai_tev` or `tk_wai_tev_u`                                                                                                                                                                                                                      |
+| System state (`system.c`)                             | `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp`, `tk_ena_dsp`, `td_ref_sys`, `td_ref_dsname` or `td_set_dsname`                                                                                                                              |
+| System call hook registration (`svc_hook_api.c`)      | `td_hok_svc`                                                                                                                                                                                                                                                      |
+| Task exceptions (`task_exception.c`)                  | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex` or `td_ref_tex`                                                                                                                                                                |
+| Subsystems (`subsystem.c`)                            | `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `td_lst_ssy` or `td_ref_ssy`                                                                                                                                                                                            |
+| Micro wait (`micro_wait.c`)                           | `WaitUsec` or `WaitNsec`                                                                                                                                                                                                                                          |
+| Cache control (`cache.c`)                             | `SetCacheMode` or `ControlCache`                                                                                                                                                                                                                                  |
+| Power saving (`power.c`)                              | `tk_set_pow`                                                                                                                                                                                                                                                      |
+| System configuration information (`sysconf.c`)        | `tk_get_cfn` or `tk_get_cfs`                                                                                                                                                                                                                                      |
+| Fast locks (`fastlock.c`)                             | `CreateLock`, `DeleteLock`, `Lock` or `Unlock`                                                                                                                                                                                                                    |
+| Fast multi-locks (`fastmlock.c`)                      | `CreateMLock`, `DeleteMLock`, `MLock`, `MLockTmo`, `MLockTmo_u` or `MUnlock`                                                                                                                                                                                      |
+| Device registration (`device.c`)                      | `tk_def_dev`, `tk_ref_idv`, `tk_get_dev`, `tk_ref_dev`, `tk_oref_dev` or `tk_lst_dev`; also the table of `CFN_MAX_REGDEV` devices and the table of `CFN_MAX_OPNDEV` open devices                                                                                  |
+| Device I/O (`deviceio.c`)                             | `tk_opn_dev`, `tk_cls_dev`, `tk_rea_dev`, `tk_srea_dev`, `tk_wri_dev`, `tk_swri_dev`, `tk_wai_dev`, `tk_rea_dev_du`, `tk_srea_dev_d`, `tk_wri_dev_du`, `tk_swri_dev_d`, `tk_wai_dev_u`, `tk_sus_dev` or `tk_evt_dev`; also the table of `CFN_MAX_REQDEV` requests |
+| Task registers (`regops.c`)                           | `tk_get_reg`, `tk_set_reg`, `td_get_reg` or `td_set_reg`                                                                                                                                                                                                          |
+| System memory allocation (`kmalloc.c`)                | `Kmalloc`, `Kcalloc`, `Krealloc` or `Kfree`; also the area of `TKM_KMALLOC_SIZE` bytes and `variable_memory_pool.c`                                                                                                                                               |
+| Cyclic handlers (`cyclic.c`)                          | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u`, `tk_ref_cyc_u`, `td_lst_cyc`, `td_ref_cyc` or `td_ref_cyc_u`                                                                                                                |
+| Alarm handlers (`alarm.c`)                            | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u`, `tk_ref_alm_u`, `td_lst_alm`, `td_ref_alm` or `td_ref_alm_u`                                                                                                                |
+| Interrupt management (`intctl.c`)                     | `tk_def_int`, `td_hok_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` or `GetCtrlIntLevel`                                                                                                                   |
 
 The application needs no setting for this: `add_subdirectory()` and
 `target_link_libraries()` are enough. The task, timer and dispatch code is
@@ -195,12 +195,12 @@ the module's own definition replaces the empty one.
 Code that is always linked also calls into some modules. A weak default of each
 call keeps that code from linking the module.
 
-| Caller and why it calls | Module | Weak default in | What the default does |
-| --- | --- | --- | --- |
-| Task code: to serve the waiters after a time-out, to release the mutexes of an ending task, and to change a priority | Semaphore, message buffer, variable-size memory pool and mutex | `kernel/task.c` | Does nothing, or answers for a task that holds no mutex |
-| Dispatch: `tkmc_resume_frame()` starts the handler of a task exception in the task about to run | Task exception | `kernel/task.c` | Returns the frame it is given |
-| Timer handler, on every tick | Cyclic and alarm handlers | `kernel/timer.c` | Does nothing |
-| External-interrupt entry in `kernel/asm/rv32/start.S` | Interrupt management | `start.S` | Stops the system |
+| Caller and why it calls                                                                                              | Module                                                         | Weak default in  | What the default does                                   |
+| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------- | ------------------------------------------------------- |
+| Task code: to serve the waiters after a time-out, to release the mutexes of an ending task, and to change a priority | Semaphore, message buffer, variable-size memory pool and mutex | `kernel/task.c`  | Does nothing, or answers for a task that holds no mutex |
+| Dispatch: `tkmc_resume_frame()` starts the handler of a task exception in the task about to run                      | Task exception                                                 | `kernel/task.c`  | Returns the frame it is given                           |
+| Timer handler, on every tick                                                                                         | Cyclic and alarm handlers                                      | `kernel/timer.c` | Does nothing                                            |
+| External-interrupt entry in `kernel/asm/rv32/start.S`                                                                | Interrupt management                                           | `start.S`        | Stops the system                                        |
 
 `tk_ret_int` has an object file of its own (`ret_int.S`) so that calling it
 links the interrupt management module.
@@ -278,12 +278,12 @@ memory allocation library; it is not a `CFN_` setting.
 These items were left out on purpose. Each has a trigger: the first need that
 the current structure cannot meet.
 
-| Item | Start it when |
-| --- | --- |
+| Item                                   | Start it when                                                                                                                                                       |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A `board.cmake` in the board directory | A board needs sources, compile options or definitions that `tsukumo_board.h` and `linker.ld` cannot give. Today the architecture options are in the toolchain file. |
-| A board initialization hook | A board must set up a clock, a UART or memory before the scheduler starts. `tkmc_start()` has no hook, so such code runs in `usermain()` after the kernel is up. |
-| `install()` and `find_package()` | A project wants a prebuilt library. See [A prebuilt library](#a-prebuilt-library). |
-| Targets other than RV32 | A second architecture is needed. The kernel's names are bound to RV32: `kernel/asm/rv32`, `include/tk/asm/rv32` and the CLINT and PLIC layout of the board. |
+| A board initialization hook            | A board must set up a clock, a UART or memory before the scheduler starts. `tkmc_start()` has no hook, so such code runs in `usermain()` after the kernel is up.    |
+| `install()` and `find_package()`       | A project wants a prebuilt library. See [A prebuilt library](#a-prebuilt-library).                                                                                  |
+| Targets other than RV32                | A second architecture is needed. The kernel's names are bound to RV32: `kernel/asm/rv32`, `include/tk/asm/rv32` and the CLINT and PLIC layout of the board.         |
 
 ### A prebuilt library
 

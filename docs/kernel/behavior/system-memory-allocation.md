@@ -30,23 +30,23 @@ from this area.
 
 The calls never wait. `Kmalloc()` and `Kcalloc()` return NULL:
 
-| Case | Detail |
-| --- | --- |
-| Size of 0 | Also a `nmemb` of 0. |
-| Size that the area cannot hold | Also a product of `nmemb` and `size` that does not fit `size_t`. |
-| No free area is big enough | |
-| No pool is left for the library | |
+| Case                            | Detail                                                           |
+| ------------------------------- | ---------------------------------------------------------------- |
+| Size of 0                       | Also a `nmemb` of 0.                                             |
+| Size that the area cannot hold  | Also a product of `nmemb` and `size` that does not fit `size_t`. |
+| No free area is big enough      |                                                                  |
+| No pool is left for the library |                                                                  |
 
 ## Resizing with `Krealloc()`
 
 `Krealloc()` of NULL is `Kmalloc()`. For an existing block, the result depends
 on the new size:
 
-| New size | Result |
-| --- | --- |
-| 0, or a block that cannot be made | Frees the old block and returns NULL. |
-| No bigger than the block has | Returns the block at the same address. |
-| Bigger | Takes a new block, copies the contents and frees the old one. |
+| New size                          | Result                                                        |
+| --------------------------------- | ------------------------------------------------------------- |
+| 0, or a block that cannot be made | Frees the old block and returns NULL.                         |
+| No bigger than the block has      | Returns the block at the same address.                        |
+| Bigger                            | Takes a new block, copies the contents and frees the old one. |
 
 The first row follows the specification. In contrast, a `realloc()` of the C
 library that cannot make the new block keeps the old one.
@@ -86,7 +86,7 @@ The library does not check a pointer. These are undefined:
 
 ## Tests
 
-| Tests | What they cover |
-| --- | --- |
+| Tests                      | What they cover                                                                                                                                                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `test/host/test_kmalloc.c` | The sizes and addresses of the blocks, every NULL result, the contents that `Krealloc()` keeps, the memory that a shrink gives back, the pool that the library takes, the contexts, and a long random run that checks that no two blocks overlap and that all the memory comes back. |
-| `kmalloc` QEMU suite | With real tasks: tasks that hold blocks together, a block that `Krealloc()` moves among other tasks, a block that another task frees, and a task with dispatch disabled. |
+| `kmalloc` QEMU suite       | With real tasks: tasks that hold blocks together, a block that `Krealloc()` moves among other tasks, a block that another task frees, and a task with dispatch disabled.                                                                                                             |

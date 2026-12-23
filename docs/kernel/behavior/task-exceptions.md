@@ -104,10 +104,10 @@ While it has not ended, a raise of code 0 is ignored and returns `E_OK`.
 `tk_end_tex(enatex)` returns the pending code of the highest priority, which is
 the lowest number, or 0 when none is pending.
 
-| Case | Result |
-| --- | --- |
+| Case                              | Result                                                                                                                                                |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enatex` FALSE and a code pending | The handler does not end. The code leaves `pendtex`, and the caller goes on as the handler of that code, as in the loop that the specification shows. |
-| Every other case | The handler has ended. |
+| Every other case                  | The handler has ended.                                                                                                                                |
 
 With `enatex` TRUE the pending codes stay, and the handler of the lowest one
 starts before the call returns, or when the caller enables interrupts if it has
@@ -149,13 +149,13 @@ kernel adds the cases of the
 
 Each call checks its errors in this order, and a refusal changes nothing:
 
-| Call | Errors |
-| --- | --- |
-| `tk_def_tex` | `E_ID`; `E_RSATR` for `texatr`; `E_PAR` for a NULL `texhdr`; `E_CTX` in an ISR; `E_NOEXS`; `E_OBJ` for a `TA_RNG0` task |
-| `tk_ena_tex`, `tk_dis_tex` | `E_ID`; `E_CTX` in an ISR; `E_NOEXS` for a task that does not exist and for one without a handler |
-| `tk_ref_tex` | `E_ID`; `E_PAR` for a NULL packet; `E_CTX` in an ISR; `E_NOEXS` |
-| `tk_ras_tex` | `E_ID`; `E_PAR` for a code outside 0 to 31; `E_CTX`; `E_NOEXS`; `E_OBJ` for a dormant task; `E_NOEXS` for a task without a handler |
-| `tk_end_tex` | `E_CTX` |
+| Call                       | Errors                                                                                                                             |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `tk_def_tex`               | `E_ID`; `E_RSATR` for `texatr`; `E_PAR` for a NULL `texhdr`; `E_CTX` in an ISR; `E_NOEXS`; `E_OBJ` for a `TA_RNG0` task            |
+| `tk_ena_tex`, `tk_dis_tex` | `E_ID`; `E_CTX` in an ISR; `E_NOEXS` for a task that does not exist and for one without a handler                                  |
+| `tk_ref_tex`               | `E_ID`; `E_PAR` for a NULL packet; `E_CTX` in an ISR; `E_NOEXS`                                                                    |
+| `tk_ras_tex`               | `E_ID`; `E_PAR` for a code outside 0 to 31; `E_CTX`; `E_NOEXS`; `E_OBJ` for a dormant task; `E_NOEXS` for a task without a handler |
+| `tk_end_tex`               | `E_CTX`                                                                                                                            |
 
 For a task without a handler, `tk_ref_tex` returns `E_OK` and writes 0 to
 `texmask` and `pendtex`.
@@ -166,11 +166,11 @@ changes nothing.
 
 ## Tests
 
-| Test | What it checks |
-| --- | --- |
+| Test                                         | What it checks                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_task_exception.c`, on the PC | The order of the checks of each call in each context, `TSK_SELF`, what each call does to `texmask` and `pendtex`, the loss of the handler when a task ends, the codes that may start over a handler that has not ended, the record and the frame that start a handler, and what `tk_end_tex` returns and leaves. |
-| `task-exception` QEMU suite | The cases listed below this table. |
-| `minimal-app-symbols` tests | An application that does not call these functions does not link the module. |
+| `task-exception` QEMU suite                  | The cases listed below this table.                                                                                                                                                                                                                                                                               |
+| `minimal-app-symbols` tests                  | An application that does not call these functions does not link the module.                                                                                                                                                                                                                                      |
 
 The `task-exception` suite checks:
 

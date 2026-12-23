@@ -74,18 +74,18 @@ explains.
 Instructions in the timer handler, under QEMU `-icount shift=5`:
 
 | Waits ended in one call | `debug` | `minsizerel` |
-| --- | --- | --- |
-| 1 (+1 other) | 873 | 197 |
-| 8 (+1 other) | 3589 | 1002 |
-| 29 (+1 other) | 21439 | 6651 |
+| ----------------------- | ------- | ------------ |
+| 1 (+1 other)            | 873     | 197          |
+| 8 (+1 other)            | 3589    | 1002         |
+| 29 (+1 other)           | 21439   | 6651         |
 
 Instructions per ended wait, counting the other one (2, 9 and 30 waits):
 
 | Waits ended in one call | `debug` | `minsizerel` |
-| --- | --- | --- |
-| 2 | 437 | 99 |
-| 9 | 399 | 111 |
-| 30 | 715 | 222 |
+| ----------------------- | ------- | ------------ |
+| 2                       | 437     | 99           |
+| 9                       | 399     | 111          |
+| 30                      | 715     | 222          |
 
 From 9 to 30 waits, the cost per wait rises by about 1.8 times in `debug` and
 2.0 times in `minsizerel`. A cost that was only linear would not rise. This

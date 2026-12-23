@@ -10,10 +10,10 @@ The target has no cache, and the specification says a system without one does
 nothing for `ControlCache`. `SetCacheMode` can only set `CM_OFF`, as the cache is
 off already.
 
-| Profile item | Value |
-| --- | --- |
-| `TK_SUPPORT_CACHECTRL`, `TK_SUPPORT_SETCACHEMODE` | TRUE |
-| `TK_SUPPORT_WBCACHE`, `TK_SUPPORT_WTCACHE` | FALSE |
+| Profile item                                      | Value |
+| ------------------------------------------------- | ----- |
+| `TK_SUPPORT_CACHECTRL`, `TK_SUPPORT_SETCACHEMODE` | TRUE  |
+| `TK_SUPPORT_WBCACHE`, `TK_SUPPORT_WTCACHE`        | FALSE |
 
 The calls take no lock and change no state. They work in every context,
 including the task-independent portion, which the specification marks as
@@ -43,25 +43,25 @@ a memory map, except for `CM_CONT`.
 
 ### Modes
 
-| Call | Mode | Result |
-| --- | --- | --- |
-| `SetCacheMode` | `CM_OFF`, with `CM_CONT` if wanted | Succeeds |
-| `SetCacheMode` | `CM_WB` or `CM_WT` | `E_NOSPT` |
-| `SetCacheMode` | A bit of an implementation-specific mode | `E_NOSPT` |
+| Call           | Mode                                                          | Result                                                             |
+| -------------- | ------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `SetCacheMode` | `CM_OFF`, with `CM_CONT` if wanted                            | Succeeds                                                           |
+| `SetCacheMode` | `CM_WB` or `CM_WT`                                            | `E_NOSPT`                                                          |
+| `SetCacheMode` | A bit of an implementation-specific mode                      | `E_NOSPT`                                                          |
 | `SetCacheMode` | The value that has both `CM_WB` and `CM_WT`; it names no mode | `E_PAR`, unless it also has an unknown bit, which is checked first |
-| `ControlCache` | `CC_FLUSH`, `CC_INVALIDATE` or both | Succeeds and changes nothing |
-| `ControlCache` | 0 | `E_PAR` |
-| `ControlCache` | Any other bit | `E_NOSPT` |
+| `ControlCache` | `CC_FLUSH`, `CC_INVALIDATE` or both                           | Succeeds and changes nothing                                       |
+| `ControlCache` | 0                                                             | `E_PAR`                                                            |
+| `ControlCache` | Any other bit                                                 | `E_NOSPT`                                                          |
 
 The specification gives no values for the mode names. `include/sys/cache.h`
 defines them, so a program must use the names.
 
 ### Tests
 
-| Test | What it covers |
-| --- | --- |
+| Test                     | What it covers                                                            |
+| ------------------------ | ------------------------------------------------------------------------- |
 | `test/host/test_cache.c` | The sizes, the end of the address space, every mode row and the contexts. |
-| `cache` QEMU suite | The calls on a RAM area and in an alarm handler. |
+| `cache` QEMU suite       | The calls on a RAM area and in an alarm handler.                          |
 
 ## Power saving
 
@@ -119,7 +119,7 @@ with a real low-power or suspend mode defines its own.
 
 ### Tests
 
-| Test | What it covers |
-| --- | --- |
+| Test                     | What it covers                                  |
+| ------------------------ | ----------------------------------------------- |
 | `test/host/test_power.c` | The errors, the count and the suspend sequence. |
-| `power` QEMU suite | The idle task and the suspend on the target. |
+| `power` QEMU suite       | The idle task and the suspend on the target.    |

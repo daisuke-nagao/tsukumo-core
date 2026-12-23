@@ -44,7 +44,7 @@ td_set_dsname](debugger-support.md#td_ref_dsname-and-td_set_dsname)).
 
 ## Tests
 
-| Test | What it covers |
-| --- | --- |
-| `test/host/test_objname.c` | The bytes that the macro leaves, on a variable between guard bytes and on the `exinf` of a `T_CTSK`, for names of four, fewer and more characters; the bytes of a larger variable, the evaluation of `name`, and the use as one statement. |
-| `test/public_declarations/consumer.c` | Compiles the macro for RV32. |
+| Test                                  | What it covers                                                                                                                                                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/host/test_objname.c`            | The bytes that the macro leaves, on a variable between guard bytes and on the `exinf` of a `T_CTSK`, for names of four, fewer and more characters; the bytes of a larger variable, the evaluation of `name`, and the use as one statement. |
+| `test/public_declarations/consumer.c` | Compiles the macro for RV32.                                                                                                                                                                                                               |

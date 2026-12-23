@@ -18,13 +18,13 @@ measures each job's APT install step. The container trials measure
 `Initialize containers`, which includes pulling the image and starting
 the job container.
 
-| Run | Host setup | RV32 median setup | RV32 setup range | CI |
-| --- | ---: | ---: | ---: | ---: |
-| [Baseline on main][baseline] | 10 s | 21.5 s | 17 to 460 s | 13/13 |
-| [Container attempt 1][container-1] | 24 s | 30 s | 24 to 39 s | 13/13 |
-| [Container attempt 2][container-2] | 23 s | 22.5 s | 17 to 26 s | 13/13 |
-| [Container attempt 3][container-3] | 31 s | 31.5 s | 25 to 35 s | 13/13 |
-| All container samples | 24 s | 27 s | 17 to 39 s | 39/39 |
+| Run                                | Host setup | RV32 median setup | RV32 setup range |    CI |
+| ---------------------------------- | ---------: | ----------------: | ---------------: | ----: |
+| [Baseline on main][baseline]       |       10 s |            21.5 s |      17 to 460 s | 13/13 |
+| [Container attempt 1][container-1] |       24 s |              30 s |       24 to 39 s | 13/13 |
+| [Container attempt 2][container-2] |       23 s |            22.5 s |       17 to 26 s | 13/13 |
+| [Container attempt 3][container-3] |       31 s |            31.5 s |       25 to 35 s | 13/13 |
+| All container samples              |       24 s |              27 s |       17 to 39 s | 39/39 |
 
 The three host samples ranged from 23 to 31 s. The RV32 statistics pool
 thirty samples. Both medians met the 60 s target. In the earlier
@@ -37,12 +37,12 @@ All three trials matched the latest `main` run's CTest registration. The
 host registered four tests. Nine RV32 presets registered 136 tests each,
 and `debug-isr-stack-check-off` registered 129.
 
-| Tool | Runner baseline | Ubuntu 26.04 container |
-| --- | --- | --- |
-| Clang, LLD, LLVM | 21.1.8 | 21.1.8 |
-| QEMU | 10.2.1 | 10.2.1 |
-| CMake | 4.5.1 | 4.2.3 |
-| Ninja | 1.13.2 | 1.13.2 |
+| Tool             | Runner baseline | Ubuntu 26.04 container |
+| ---------------- | --------------- | ---------------------- |
+| Clang, LLD, LLVM | 21.1.8          | 21.1.8                 |
+| QEMU             | 10.2.1          | 10.2.1                 |
+| CMake            | 4.5.1           | 4.2.3                  |
+| Ninja            | 1.13.2          | 1.13.2                 |
 
 The container's CMake exceeds the project's minimum of 3.22. The image
 workflow built the container and passed the host and RV32 Debug smoke tests

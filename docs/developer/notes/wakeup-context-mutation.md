@@ -127,13 +127,13 @@ instruction-count clock and the host clock (see
 The QEMU columns count failures per clock; the two clocks gave identical
 results.
 
-| Implementation | Host failures | task-timer failures | wakeup-context failures |
-| --- | --- | --- | --- |
-| Correct, before the changes | 0 | 0 | 0 |
-| M0 | 2 | 1 | 1 |
-| M1 | 1 | 0 | 4 |
-| M2 | 4 | 1 | 4 |
-| Correct, restored | 0 | 0 | 0 |
+| Implementation              | Host failures | task-timer failures | wakeup-context failures |
+| --------------------------- | ------------- | ------------------- | ----------------------- |
+| Correct, before the changes | 0             | 0                   | 0                       |
+| M0                          | 2             | 1                   | 1                       |
+| M1                          | 1             | 0                   | 4                       |
+| M2                          | 4             | 1                   | 4                       |
+| Correct, restored           | 0             | 0                   | 0                       |
 
 Each expected failure was an assertion in its named case, and no run timed
 out. With M2, `tk_wup_tsk_from_isr_wakes_sleeping_task` joined its child after the child's
