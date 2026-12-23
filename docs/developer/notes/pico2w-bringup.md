@@ -9,12 +9,6 @@ of the RP2350, a Hazard3 core. It starts from SRAM and prints one line a second
 over UART0. The lines show whether the 10 ms tick, the task switch and the
 return to an interrupted task work on the board.
 
-> **Not yet run on the board.** Only the program without the kernel,
-> [examples/pico2w-hello](../../../examples/pico2w-hello), has run on the
-> hardware. It stays until a run of `pico2w-tasks` is recorded under
-> [Hardware results](#hardware-results). To build and run it, use its name in
-> place of `pico2w-tasks` below.
-
 The RP2350 datasheet (RP-008373-DS-4) agrees with the IMAGE_DEF words and the
 register values for the crystal oscillator (XOSC), clocks, resets, pads, the
 tick generator (TICKS) and UART0 that the program uses. The 500 ms restart delay
@@ -132,24 +126,44 @@ Hazard3 hardwires `mtval` to 0, so for an exception of the CPU it says nothing:
 
 ## Hardware results
 
-`pico2w-tasks` has not run on the board yet. A run passes if, in each of three
-starts with the power off in between:
+A run passes if, in each of three starts with the power off in between:
 
 - the first line appears within five seconds of the copy;
 - for at least 60 seconds each line follows the one before as the table above
   says, with `bad=0`;
-- the difference in `t` over 60 seconds of the PC's clock is within one second.
+- the difference between `t` and the clock of the PC over 60 seconds is within
+  one second.
 
-`pico2w-hello` ran on the board before the kernel was ported, with an earlier
-layout of the stack in `linker.ld`. The board was power-cycled between three
-runs. In all three runs, the banner appeared within five seconds of completing
-the UF2 transfer, UART0 printed `hartid=0 cpuid=0`, and the heartbeat continued
-for at least 60 seconds. The first log excerpt showed consecutive messages from
-`alive 1` through `alive 21`.
+The program met these conditions on 2026-12-24, on a Pico 2 WH with a Debug
+Probe at 115200 baud, built as this page says (MinSizeRel, Clang 20.1.7), except
+that `t` was not compared with the clock of the PC in run 1: its log has no
+receive times. The first line appeared at once in all three runs.
+
+| Run | Lines | `bad` | `work`               | `t` against the clock of the PC, over 60 seconds |
+| --- | ----- | ----- | -------------------- | ------------------------------------------------ |
+| 1   | 61    | 0     | 1,989,144..1,992,775 | not recorded                                     |
+| 2   | 67    | 0     | 1,989,144..1,992,775 | within 18 ms                                     |
+| 3   | 71    | 0     | 1,989,144..1,992,775 | within 15 ms                                     |
+
+The times are those at which the terminal received the lines, so they include
+the delays of the PC.
+
+### Without the wait for mip
+
+The kernel waits until `mip` shows a software interrupt that it has raised (see
+[What the kernel port relies on](#what-the-kernel-port-relies-on)). A build
+without the wait ran once, for 60 lines, also with `bad=0`. The hardware
+therefore did not show the fault that the wait prevents, and the only ground for
+the wait is the source of Hazard3. This program makes few kinds of call, so the
+run does not show that the wait is not needed. With the wait, the low priority
+task counted about 60 less in each second, or 0.003 %.
+
+### Clock
 
 The readable output at 115200 baud is consistent with the 12 MHz crystal
-frequency used to calculate the UART divisor. The frequency was not measured
-directly. The RP2350 silicon revision was not recorded.
+frequency used to calculate the UART divisor, and `t` agreed with the clock of
+the PC in runs 2 and 3. The frequency was not measured directly. The RP2350
+silicon revision was not recorded.
 
 ## Troubleshooting
 
@@ -190,8 +204,9 @@ not build the UF2 file.
 The addresses and values in `boards/pico2w/tsukumo_board.h`, the values for the
 tick generator in `examples/pico2w-tasks/board.c` and the facts about
 Hazard3 below come from pico-sdk (commit 079c6f3), the Hazard3 source (commit
-8af9929) and the RP2350 datasheet. No test checks them, because QEMU has no
-RP2350. The tests do check that the vector table is on a 64-byte boundary.
+8af9929) and the RP2350 datasheet. No automatic test checks them, because QEMU
+has no RP2350: the runs under [Hardware results](#hardware-results) do. The tests
+do check that the vector table is on a 64-byte boundary.
 
 - Hazard3 makes the address of a trap entry by ORing the vector offset into the
   base in `mtvec`. The kernel therefore puts its vector table on a 64-byte

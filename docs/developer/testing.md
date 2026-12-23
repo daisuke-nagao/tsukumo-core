@@ -115,7 +115,7 @@ these tests:
 | `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                 | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
 | `pico2w-kernel-configure`, `pico2w-kernel-build`, `pico2w-kernel-unavailable`, `no-plic-configure`, `no-plic-build`, `qemu-no-plic`     | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
 | `qemu-pico2w-tasks`, `qemu-pico2w-tasks-disturbed`                                                                                      | The tasks and the log of the program for the Raspberry Pi Pico 2 W, on QEMU. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                 |
-| `pico2w-tasks-*` and `pico2w-hello-*` (`configure`, `build`, `image`), `pico2w-uf2-self-test`, `pico2w-check_image-self-test`           | The programs for the Raspberry Pi Pico 2 W and the two Python tools that handle their images. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                |
+| `pico2w-tasks-configure`, `pico2w-tasks-build`, `pico2w-tasks-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`            | The program for the Raspberry Pi Pico 2 W and the two Python tools that handle its image. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                    |
 | `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*` | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
 | `sysconf-limits-test`                                                                                                                   | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
 | `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title`       | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests).                                                                                                                                                          |
@@ -182,12 +182,10 @@ register addresses of the board are right.
 the kernel with two tasks for the Raspberry Pi Pico 2 W
 (`examples/pico2w-tasks`) with the options of the preset.
 `tools/check_image.py` then checks its UF2 file against what the RP2350 boot ROM
-needs and against the ELF. The `pico2w-hello-*` tests do the same for the
-program without the kernel (`examples/pico2w-hello`), with only the toolchain
-and build type of the preset. See
+needs and against the ELF. See
 [Kernel on the Pico 2 W](notes/pico2w-bringup.md).
 
-- The programs cannot run on QEMU, so this is no run on the board.
+- The program cannot run on QEMU, so this is no run on the board.
 - The three tests depend on one another through a fixture.
 - They need `uv`, not QEMU, and CMake registers them only where it finds `uv`.
 

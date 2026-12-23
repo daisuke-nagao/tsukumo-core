@@ -212,7 +212,7 @@ if(WIN32)
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()
 
-# The Python tools of the Pico 2 W programs (examples/pico2w-tasks) check
+# The Python tools of the Pico 2 W program (examples/pico2w-tasks) check
 # themselves with the PC build: the UF2 converter, and the checker that the
 # RISC-V build runs on the UF2 file it makes.
 find_program(UV uv)

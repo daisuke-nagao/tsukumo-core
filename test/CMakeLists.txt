@@ -1259,49 +1259,43 @@ if(QEMU_EXECUTABLE)
                        PROPERTIES PASS_REGULAR_EXPRESSION "${disturbed_log}")
 endif()
 
-# The programs for the Raspberry Pi Pico 2 W, built like the consumer: the
-# kernel with two tasks (examples/pico2w-tasks), with the options of this
-# build's preset, and the first program without the kernel
-# (examples/pico2w-hello), which takes no such option. No QEMU runs them: they
-# need the RP2350, so the test checks the UF2 file the build makes against what
-# the boot ROM requires (tools/check_image.py). The three tests of a program
-# depend on one another through a fixture, as the consumer's do.
-function(add_pico2w_image program)
-  set(build_dir ${CMAKE_CURRENT_BINARY_DIR}/${program})
-  add_test(
-    NAME ${program}-configure
-    COMMAND
-      ${CMAKE_COMMAND} -S ${PROJECT_SOURCE_DIR}/examples/${program} -B
-      ${build_dir} -G ${CMAKE_GENERATOR}
-      -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
-      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DUV=${UV} ${ARGN})
-  add_test(NAME ${program}-build COMMAND ${CMAKE_COMMAND} --build ${build_dir})
-  add_test(
-    NAME ${program}-image
-    COMMAND
-      ${UV} run --offline --no-project
-      ${PROJECT_SOURCE_DIR}/examples/pico2w-tasks/tools/check_image.py
-      ${build_dir}/${program}.elf ${build_dir}/${program}.uf2)
-  set_tests_properties(${program}-configure PROPERTIES FIXTURES_SETUP
-                                                       ${program}-configured)
-  set_tests_properties(
-    ${program}-build PROPERTIES FIXTURES_REQUIRED ${program}-configured
-                                FIXTURES_SETUP ${program}-built)
-  set_tests_properties(${program}-image PROPERTIES FIXTURES_REQUIRED
-                                                   ${program}-built)
-endfunction()
+# The program for the Raspberry Pi Pico 2 W (examples/pico2w-tasks), built like
+# the consumer, with the options of this build's preset. No QEMU runs it: it
+# needs the RP2350, so the test checks the UF2 file the build makes against what
+# the boot ROM requires (tools/check_image.py). The three tests depend on one
+# another through a fixture, as the consumer's do.
 find_program(UV uv)
 if(UV)
-  add_pico2w_image(pico2w-hello)
-  add_pico2w_image(
-    pico2w-tasks
-    -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
-    -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
-    -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
-    -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
+  set(pico2w_example_dir ${PROJECT_SOURCE_DIR}/examples/pico2w-tasks)
+  set(pico2w_dir ${CMAKE_CURRENT_BINARY_DIR}/pico2w-tasks)
+  add_test(
+    NAME pico2w-tasks-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${pico2w_example_dir} -B ${pico2w_dir} -G
+      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DUV=${UV}
+      -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
+      -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
+      -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
+  add_test(NAME pico2w-tasks-build COMMAND ${CMAKE_COMMAND} --build
+                                           ${pico2w_dir})
+  add_test(
+    NAME pico2w-tasks-image
+    COMMAND
+      ${UV} run --offline --no-project
+      ${pico2w_example_dir}/tools/check_image.py ${pico2w_dir}/pico2w-tasks.elf
+      ${pico2w_dir}/pico2w-tasks.uf2)
+  set_tests_properties(pico2w-tasks-configure PROPERTIES FIXTURES_SETUP
+                                                         pico2w-configured)
+  set_tests_properties(
+    pico2w-tasks-build PROPERTIES FIXTURES_REQUIRED pico2w-configured
+                                  FIXTURES_SETUP pico2w-built)
+  set_tests_properties(pico2w-tasks-image PROPERTIES FIXTURES_REQUIRED
+                                                     pico2w-built)
 else()
   message(
-    WARNING "uv not found: the Pico 2 W programs are not built by the tests.")
+    WARNING "uv not found: the Pico 2 W program is not built by the tests.")
 endif()
 
 # The graphics demo (examples/taskballs), built like the consumer and played on
