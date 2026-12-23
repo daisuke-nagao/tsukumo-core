@@ -8,9 +8,7 @@ The program checks that the board can start from SRAM and print over UART0
 before the kernel is ported. It runs on hart 0 (a RISC-V hardware thread) of the
 RP2350, a Hazard3 core, and does not link the kernel.
 
-No run on a board is recorded yet. The boot behavior and the expected log on
-this page come from the program's source, the boot ROM source and the pico-sdk
-register headers. The RP2350 datasheet (RP-008373-DS-4) agrees with the
+The RP2350 datasheet (RP-008373-DS-4) agrees with the
 IMAGE_DEF words, the register values for the crystal oscillator (XOSC), clocks,
 resets, pads and UART0, and the hart ID 0 that the program uses. The 500 ms
 restart delay comes from the boot ROM source only.
@@ -82,9 +80,9 @@ specification (RP-003139-SP), the UART pins of the JST SH connector are 1 RX,
    `RPI-RP2`).
 3. Copy `pico2w-hello.uf2` to the drive.
 
-The boot ROM restarts the board after 500 ms and runs the program, and the drive
-disappears. The program is in SRAM, so it is lost when the power goes off. Repeat
-from step 2 for each run.
+The drive disappears as the boot ROM restarts the board and runs the program.
+The program is in SRAM, so it is lost when the power goes off. Repeat from
+step 2 for each run.
 
 ## Expected output
 
@@ -98,15 +96,23 @@ alive 2
 `alive` repeats about once a second. The program does not measure the period, so
 treat it as approximate.
 
-- `hartid` is the `mhartid` register, and `cpuid` is the CPUID register of the
-  SIO block. Both should be 0 on core 0. The first run shows whether the program
-  can read `mhartid`.
-- The program sets the UART divisor for a 12 MHz crystal. The Pico 2 W datasheet
-  names the crystal (Abracon ABM8-272-T3) but its text gives no frequency.
-  Readable text confirms 12 MHz.
+`hartid` is the value of the `mhartid` register, and `cpuid` is the value of
+the SIO CPUID register. Both should be 0 on core 0.
 
 If the core traps after the UART is set up, the program prints
 `trap mcause=0x........ mepc=0x........` and stops.
+
+## Hardware results
+
+The board was power-cycled between three runs. In all three runs, the banner
+appeared within five seconds of completing the UF2 transfer, UART0 printed
+`hartid=0 cpuid=0`, and the heartbeat continued for at least 60 seconds.
+The first log excerpt showed consecutive messages from `alive 1` through
+`alive 21`.
+
+The readable output at 115200 baud is consistent with the 12 MHz crystal
+frequency used to calculate the UART divisor. The frequency was not measured
+directly. The RP2350 silicon revision was not recorded.
 
 ## Troubleshooting
 
