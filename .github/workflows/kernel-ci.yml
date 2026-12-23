@@ -110,6 +110,8 @@ jobs:
               "no-plic-configure",
               "no-plic-build",
               "qemu-no-plic",
+              "qemu-pico2w-tasks",
+              "qemu-pico2w-tasks-disturbed",
               "qemu-minimal-app",
               "qemu-minimal-app-hostclock",
               "minimal-app-symbols",

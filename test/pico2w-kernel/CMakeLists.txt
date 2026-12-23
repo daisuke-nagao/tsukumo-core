@@ -38,3 +38,21 @@ foreach(target app.elf unavailable.elf)
   target_compile_features(${target} PRIVATE c_std_11)
   target_link_options(${target} PRIVATE LINKER:-T,${linker_script})
 endforeach()
+
+# The tasks and the log of examples/pico2w-tasks, which do not touch the RP2350,
+# with board functions for QEMU virt (tasks_board.c). tasks-disturbed.elf is the
+# same program on a board that makes its checks fail.
+if(NO_PLIC_ON_QEMU)
+  set(tasks_example_dir ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks)
+  foreach(target tasks.elf tasks-disturbed.elf)
+    add_executable(${target} ${tasks_example_dir}/main.c tasks_board.c)
+    target_link_libraries(${target} PRIVATE tsukumo-core::kernel)
+    target_include_directories(
+      ${target} PRIVATE ${tasks_example_dir} ${CMAKE_CURRENT_SOURCE_DIR}/..
+                        ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
+    target_compile_options(${target} PRIVATE -ffreestanding -nostdinc)
+    target_compile_features(${target} PRIVATE c_std_11)
+    target_link_options(${target} PRIVATE LINKER:-T,${linker_script})
+  endforeach()
+  target_compile_definitions(tasks-disturbed.elf PRIVATE TASKS_BOARD_DISTURBS)
+endif()

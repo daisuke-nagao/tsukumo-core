@@ -11,8 +11,11 @@ cmake_minimum_required(VERSION 3.22)
 project(tsukumo-pico2w-hello LANGUAGES C ASM)
 
 set(PICO2W_BOARD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../boards/pico2w)
+# The IMAGE_DEF block and the UF2 tools are those of the program with the
+# kernel.
+set(PICO2W_TASKS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../pico2w-tasks)
 
-add_executable(pico2w-hello.elf image_def.S start.S main.c)
+add_executable(pico2w-hello.elf ${PICO2W_TASKS_DIR}/image_def.S start.S main.c)
 target_compile_options(pico2w-hello.elf PRIVATE -ffreestanding)
 target_compile_features(pico2w-hello.elf PRIVATE c_std_11)
 target_link_options(pico2w-hello.elf PRIVATE
@@ -34,8 +37,8 @@ add_custom_command(
   VERBATIM)
 add_custom_command(
   OUTPUT ${PICO2W_UF2}
-  COMMAND ${UV} run --offline --no-project
-          ${CMAKE_CURRENT_SOURCE_DIR}/tools/uf2.py ${PICO2W_BIN} ${PICO2W_UF2}
-  DEPENDS ${PICO2W_BIN} ${CMAKE_CURRENT_SOURCE_DIR}/tools/uf2.py
+  COMMAND ${UV} run --offline --no-project ${PICO2W_TASKS_DIR}/tools/uf2.py
+          ${PICO2W_BIN} ${PICO2W_UF2}
+  DEPENDS ${PICO2W_BIN} ${PICO2W_TASKS_DIR}/tools/uf2.py
   VERBATIM)
 add_custom_target(pico2w-hello-uf2 ALL DEPENDS ${PICO2W_UF2})

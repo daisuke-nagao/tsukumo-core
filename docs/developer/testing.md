@@ -114,7 +114,8 @@ these tests:
 | `interrupt-completion-trace-self-test`                                                                                                  | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
 | `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                 | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
 | `pico2w-kernel-configure`, `pico2w-kernel-build`, `pico2w-kernel-unavailable`, `no-plic-configure`, `no-plic-build`, `qemu-no-plic`     | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
-| `pico2w-hello-configure`, `pico2w-hello-build`, `pico2w-hello-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`            | The first program for the Raspberry Pi Pico 2 W and the two Python tools that handle its image. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                              |
+| `qemu-pico2w-tasks`, `qemu-pico2w-tasks-disturbed`                                                                                      | The tasks and the log of the program for the Raspberry Pi Pico 2 W, on QEMU. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                 |
+| `pico2w-tasks-*` and `pico2w-hello-*` (`configure`, `build`, `image`), `pico2w-uf2-self-test`, `pico2w-check_image-self-test`           | The programs for the Raspberry Pi Pico 2 W and the two Python tools that handle their images. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                |
 | `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*` | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
 | `sysconf-limits-test`                                                                                                                   | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
 | `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title`       | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests).                                                                                                                                                          |
@@ -165,25 +166,33 @@ are built with the options of the preset.
 - `qemu-no-plic` runs the first application on QEMU `virt` with the PLIC left
   out of `tsukumo_board.h`. It checks a task switch, a sleep that times out and
   that `td_hok_int` returns `E_NOSPT`.
+- `qemu-pico2w-tasks` runs `main.c` of `examples/pico2w-tasks` on the same board,
+  with the board functions in `tasks_board.c`, and checks the log that a run on
+  the hardware is judged by.
+- `qemu-pico2w-tasks-disturbed` runs it on a board that ends the first sleep
+  early, delays a wake, stops the low priority task and executes an illegal
+  instruction. The log must count or report each one.
 
 The `pico2w-kernel-*` tests run no program, so they cannot tell whether the
 register addresses of the board are right.
 
 #### Pico 2 W tests
 
-`pico2w-hello-configure`, `pico2w-hello-build` and `pico2w-hello-image` build
-the first program for the Raspberry Pi Pico 2 W (`examples/pico2w-hello`, no
-kernel) with the toolchain and build type of the preset.
+`pico2w-tasks-configure`, `pico2w-tasks-build` and `pico2w-tasks-image` build
+the kernel with two tasks for the Raspberry Pi Pico 2 W
+(`examples/pico2w-tasks`) with the options of the preset.
 `tools/check_image.py` then checks its UF2 file against what the RP2350 boot ROM
-needs and against the ELF. See
-[First program on the Pico 2 W](notes/pico2w-bringup.md).
+needs and against the ELF. The `pico2w-hello-*` tests do the same for the
+program without the kernel (`examples/pico2w-hello`), with only the toolchain
+and build type of the preset. See
+[Kernel on the Pico 2 W](notes/pico2w-bringup.md).
 
-- The program cannot run on QEMU, so this is no run on the board.
+- The programs cannot run on QEMU, so this is no run on the board.
 - The three tests depend on one another through a fixture.
 - They need `uv`, not QEMU, and CMake registers them only where it finds `uv`.
 
 `pico2w-uf2-self-test` and `pico2w-check_image-self-test` are the self-tests of
-the two Python tools of that program. The `host` preset runs them, and only
+the two Python tools. The `host` preset runs them, and only
 where CMake finds `uv`.
 
 #### Example application tests
