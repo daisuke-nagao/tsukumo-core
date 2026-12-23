@@ -26,10 +26,24 @@ extern "C" {
 // RV32, so no test run would show the difference.
 extern void *schedule(void *sp);
 
+// Asks for a task switch, by raising the machine software interrupt. The trap
+// that serves the request comes when interrupts are enabled. Interrupts must be
+// disabled: a trap taken inside would clear the request that the loop waits
+// for.
 static inline void dispatch(void) {
   tkmc_compiler_barrier();
-  // Trigger a machine software interrupt
-  out_w(CLINT_MSIP_ADDRESS, 1);
+  out_w(TKM_BOARD_MSIP_ADDRESS, TKM_BOARD_MSIP_SET);
+#ifdef __riscv
+  // mip shows the request later than the write (Hazard3 has a register between
+  // the two). Without the wait, a caller that enables interrupts and disables
+  // them again could go on before the switch, and read the result of a wait
+  // that has not ended.
+  enum { MIP_MSIP = 1 << 3 };
+  UW pending;
+  do {
+    asm volatile("csrr %0, mip" : "=r"(pending));
+  } while ((pending & MIP_MSIP) == 0);
+#endif
   tkmc_compiler_barrier();
 }
 

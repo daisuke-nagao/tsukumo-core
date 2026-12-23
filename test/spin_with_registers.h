@@ -107,7 +107,7 @@
   PATTERN s11, 22
 
   \store t1, 0(t0)
-  li t0, CLINT_BASE_ADDRESS+CLINT_MTIME_OFFSET
+  li t0, TKM_BOARD_MTIME_ADDRESS
 2:
   lw t1, 0(a0)
   bnez t1, 3f

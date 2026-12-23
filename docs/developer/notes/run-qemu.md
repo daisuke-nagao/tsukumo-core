@@ -1162,6 +1162,9 @@ The success marker requires both the boot argument and cleared memory checks.
 
 ### The minimal-app suite
 
+- The entry of the test starts the kernel with interrupts and the external
+  interrupt enabled and a software interrupt pending, as firmware might leave
+  them.
 - The application calls only task APIs (`tk_cre_tsk()`, `tk_sta_tsk()`).
 - It reads `mie` and finds the software and timer interrupts enabled and the
   external interrupt not.
@@ -1180,7 +1183,8 @@ There are six ELFs: `success`, `initial-create`, `initial-start`,
 - A link-time wrap makes one of those four calls fail, and startup must stop
   through `tkmc_startup_panic()` with the stage and error recorded, without
   reaching later steps.
-- `success` checks normal startup through the same wraps.
+- `success` checks normal startup through the same wraps, and that the vector
+  table is on a 64-byte boundary.
 - `idle-start-mie` injects the idle-start failure with interrupts enabled.
 
 ### The panic-isr-stack suites

@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `examples/lwip`, a port of lwIP 2.2.1 to the kernel that pings the gateway and echoes UDP on QEMU's
   user-mode network, with a test that runs it when `LWIP_DIR` names a clone of lwIP (see
   [examples/lwip/README.md](examples/lwip/README.md))
+- Add `boards/pico2w`, a board definition with which the kernel builds for the Raspberry Pi Pico 2 W
+  (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md))
+- Support boards without a PLIC, on which the interrupt management calls are not available
+  (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#boards-without-a-plic))
+
+### Changed
+
+- **Breaking:** Replace the board macro `TKM_BOARD_CLINT_BASE_ADDRESS` with the addresses of `mtime`, `mtimecmp` and
+  `msip` and the values that set and clear `msip`
+  (see [docs/developer/library-structure.md](docs/developer/library-structure.md#tsukumo_boardh))
 
 ## [0.1.0] - 2026-12-22
 

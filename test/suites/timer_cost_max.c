@@ -200,7 +200,7 @@ void __wrap_tkmc_timer_handler(void) {
   // Late: the pending interrupt is for the edge at the compare value, and the
   // spin goes on to an eighth of a tick past LATE_TICKS edges after it. Under
   // -icount the guest clock follows the instructions, so it is repeatable.
-  const UW compare_before = in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET);
+  const UW compare_before = in_w(TKM_BOARD_MTIMECMP_ADDRESS);
   const UW until = compare_before + LATE_TICKS * TICK_COUNTS + TICK_COUNTS / 8;
   while ((W)(test_mtime() - until) < 0) {
   }
@@ -208,9 +208,7 @@ void __wrap_tkmc_timer_handler(void) {
   const UW before = test_instret();
   __real_tkmc_timer_handler();
   r->worst = test_instret() - before;
-  r->edges =
-      (in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET) - compare_before) /
-      TICK_COUNTS;
+  r->edges = (in_w(TKM_BOARD_MTIMECMP_ADDRESS) - compare_before) / TICK_COUNTS;
   r->ended = waiting_before - waiting_tasks();
 }
 

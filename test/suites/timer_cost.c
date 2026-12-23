@@ -141,13 +141,12 @@ void __wrap_tkmc_timer_handler(void) {
   UINT length_before = test_timer_queue_length();
   // The handler moves the compare value on by one tick for each edge it finds
   // passed.
-  const UW compare_before = in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET);
+  const UW compare_before = in_w(TKM_BOARD_MTIMECMP_ADDRESS);
   UW before = test_instret();
   __real_tkmc_timer_handler();
   UW used = test_instret() - before;
   const UINT edges =
-      (in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET) - compare_before) /
-      TICK_COUNTS;
+      (in_w(TKM_BOARD_MTIMECMP_ADDRESS) - compare_before) / TICK_COUNTS;
   UINT ended = waiting_before - waiting_children(watched);
   if (!s_active) {
     return;
@@ -219,7 +218,7 @@ static void assert_waits_ended_in_deadline_order(const scenario_t *s) {
 static void hold_interrupts_off(UINT late_ticks) {
   UINT intsts;
   DI(intsts);
-  const UW compare = in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET);
+  const UW compare = in_w(TKM_BOARD_MTIMECMP_ADDRESS);
   const UW until = compare + late_ticks * TICK_COUNTS + TICK_COUNTS / 8;
   while ((W)(test_mtime() - until) < 0) {
   }

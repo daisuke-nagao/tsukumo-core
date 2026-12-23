@@ -13,6 +13,19 @@
 #include "panic.h"
 #include <tk/dbgspt.h>
 
+#ifndef TKM_BOARD_PLIC_BASE_ADDRESS
+
+// A board without a PLIC has no interrupt management: an application that calls
+// one of its APIs does not link. td_hok_int() is here all the same, because
+// TK_SUPPORT_DBGSPT, which is TRUE, promises it. No interrupt handler can be
+// defined, so there is nothing to hook.
+ER td_hok_int(CONST TD_HINT *hint) {
+  (void)hint;
+  return E_NOSPT;
+}
+
+#else
+
 #define PLIC_PRIORITY(src)                                                     \
   (PLIC_BASE_ADDRESS + PLIC_PRIORITY_OFFSET + 4 * (src))
 #define PLIC_ENABLE(src)                                                       \
@@ -414,8 +427,8 @@ __attribute__((__noreturn__)) void tkmc_ret_int_from_sp(void *entry_sp) {
   }
   UINT depth = ctx->depth;
   tkmc_finish_external_interrupt(ctx);
-  if (depth == 1 && in_w(CLINT_MSIP_ADDRESS) != 0) {
-    out_w(CLINT_MSIP_ADDRESS, 0);
+  if (depth == 1 && (in_w(TKM_BOARD_MSIP_ADDRESS) & 1u) != 0) {
+    out_w(TKM_BOARD_MSIP_ADDRESS, TKM_BOARD_MSIP_CLEAR);
     resume_frame = schedule(resume_frame);
   }
   tkmc_isr_depth = tkmc_isr_depth - 1;
@@ -436,3 +449,5 @@ ER td_hok_int(CONST TD_HINT *hint) {
 
 #define TKMC_SVC_WRAP_INTCTL
 #include "svc_trace_wrappers.h"
+
+#endif /* TKM_BOARD_PLIC_BASE_ADDRESS */

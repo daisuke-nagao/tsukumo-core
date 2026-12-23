@@ -318,7 +318,7 @@ void usermain(int argument) {
   }
   if (CONTEXT_TEST_MODE == RET_SOFTWARE) {
     isr_probes_capture();
-    dispatch();
+    out_w(TKM_BOARD_MSIP_ADDRESS, TKM_BOARD_MSIP_SET);
     fail("software interrupt did not run");
   }
   if (CONTEXT_TEST_MODE == DI_EXT || CONTEXT_TEST_MODE == DI_EXD) {

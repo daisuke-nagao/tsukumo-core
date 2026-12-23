@@ -55,7 +55,8 @@ static void software_trap_exit_with_broken_guard_stops_system(void) {
                    "csrs mie, t0\n"
                    "2: j 2b\n"
                    : "=m"(panic_expect.mepc), "=m"(panic_expect.mcause)
-                   : "i"(CLINT_MSIP_ADDRESS), "i"(MSIP_RAISE), "i"(MIE_TIMER)
+                   : "i"(TKM_BOARD_MSIP_ADDRESS), "i"(MSIP_RAISE),
+                     "i"(MIE_TIMER)
                    : "t0", "t1", "memory");
 }
 

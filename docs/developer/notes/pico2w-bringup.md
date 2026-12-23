@@ -146,6 +146,24 @@ The program does not need SWD, and the repository has no tested OpenOCD setup.
 The program does not use the kernel, the timer (`mtime`), interrupts, core 1,
 the PLL, the wireless chip or the on-board LED. CI does not build or run it.
 
-The board directory [boards/pico2w](../../../boards/pico2w) has only a linker
-script. Without a `tsukumo_board.h`, you cannot pass it to the kernel as
-`TSUKUMO_BOARD_DIR`.
+The kernel builds and links for the board directory
+[boards/pico2w](../../../boards/pico2w), which the tests `pico2w-kernel-*` check,
+but it has not run on the board. Before it can, an application has to set up the
+clocks and start the tick generator (TICKS) that drives `mtime` at 1 MHz.
+
+## What the kernel port relies on
+
+The addresses and values in `boards/pico2w/tsukumo_board.h` and the facts about
+Hazard3 below come from pico-sdk (commit 079c6f3), the Hazard3 source (commit
+8af9929) and the RP2350 datasheet. No test checks them, because QEMU has no
+RP2350. The tests do check that the vector table is on a 64-byte boundary.
+
+- Hazard3 makes the address of a trap entry by ORing the vector offset into the
+  base in `mtvec`. The kernel therefore puts its vector table on a 64-byte
+  boundary.
+- Hazard3 passes the software interrupt through a register before `mip` shows
+  it, so the interrupt can come later than the write that raises it. The kernel
+  reads `mip` until the interrupt is there each time it asks for a task switch.
+- The interrupt controller of Hazard3 (Xh3irq) is not a PLIC, so the kernel has
+  no external interrupts on this board (see
+  [Boards without a PLIC](../../kernel/interrupts.md#boards-without-a-plic)).

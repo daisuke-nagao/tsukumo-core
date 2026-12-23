@@ -652,6 +652,23 @@ priority argument to `EnableInt`. `TK_SUPPORT_CTRLINTLEVEL` selects
 | `SetCpuIntLevel`, `GetCpuIntLevel` | `TK_SUPPORT_CPUINTLEVEL` | The CPU of the target has no interrupt mask level. |
 | `SetIntMode`                       | `TK_SUPPORT_INTMODE`     | The PLIC has no interrupt mode to set.             |
 
+## Boards without a PLIC
+
+The external interrupts of this page need a PLIC. A board whose
+`tsukumo_board.h` does not define `TKM_BOARD_PLIC_BASE_ADDRESS`, such as
+`boards/pico2w`, has none, and the kernel never enables the machine external
+interrupt there. The timer interrupt, the software interrupt that switches
+tasks, `DI()` and `EI()` work as on other boards.
+
+- `TK_SUPPORT_INTCTRL`, `TK_HAS_ENAINTLEVEL` and `TK_SUPPORT_CTRLINTLEVEL` are
+  false, and `INTLEVEL_EI` and `INTLEVEL_DI` are not defined.
+- `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`,
+  `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` and `GetCtrlIntLevel` are declared
+  but not defined, so an application that uses one of them does not link. For
+  `tk_ret_int` the linker names `tkmc_ret_int_from_sp` as the undefined symbol.
+  The assembly macro `TKMC_RET_INT_ASM` is not defined.
+- `td_hok_int` returns `E_NOSPT`, because no interrupt handler can be defined.
+
 ## How the interrupt behavior is tested
 
 Two kinds of test check these rules. QEMU suites run on the emulated RV32

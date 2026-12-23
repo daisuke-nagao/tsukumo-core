@@ -26,6 +26,8 @@ extern TCB *__real_tkmc_get_highest_priority_task(void);
 extern void __real_tkmc_start_timer(void);
 extern void __real___launch_task(void **sp);
 
+enum { VECTOR_TABLE_SIZE = 16 * 4 };
+
 static UINT step, selections, timer_starts, launches;
 static ID created[2];
 static INT boot_argument;
@@ -148,6 +150,13 @@ void usermain(int argument) {
       tkmc_last_startup_failure.stage != TKMC_STARTUP_NONE ||
       tkmc_last_startup_failure.error != 0) {
     fail("wrong successful startup state");
+  }
+  // A CPU may OR the vector offset into the base instead of adding it (Hazard3
+  // does), so the table of 16 entries needs a 64-byte boundary.
+  UW mtvec;
+  __asm__ volatile("csrr %0, mtvec" : "=r"(mtvec));
+  if (((mtvec & ~3U) % VECTOR_TABLE_SIZE) != 0) {
+    fail("the trap vector table is not on a 64-byte boundary");
   }
   putstring("STARTUP SUCCESS OK\n");
   test_exit(0);

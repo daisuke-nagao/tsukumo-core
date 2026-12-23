@@ -1165,6 +1165,70 @@ if(QEMU_EXECUTABLE)
                ":FAIL:")
 endif()
 
+# The kernel on a board without a PLIC (test/pico2w-kernel), built like the
+# consumer, with the options of this build's preset. For the Raspberry Pi Pico 2
+# W an application that uses what the board supports must link, and one that
+# refers to the APIs that need a PLIC must not, for each API: tk_ret_int() is
+# there, but the function it goes to is not. The first application also runs on
+# QEMU virt with the PLIC left out of the board header. The tests that run no
+# QEMU are registered only with the QEMU tests, for the reason given at
+# word-access-tbaa.
+function(add_no_plic_build name)
+  set(build_dir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(
+    NAME ${name}-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/pico2w-kernel -B
+      ${build_dir} -G ${CMAKE_GENERATOR}
+      -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
+      -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
+      -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR}
+      ${ARGN})
+  add_test(NAME ${name}-build COMMAND ${CMAKE_COMMAND} --build ${build_dir})
+  set_tests_properties(${name}-configure PROPERTIES FIXTURES_SETUP
+                                                    ${name}-configured)
+  set_tests_properties(
+    ${name}-build PROPERTIES FIXTURES_REQUIRED ${name}-configured
+                             FIXTURES_SETUP ${name}-built)
+endfunction()
+if(QEMU_EXECUTABLE)
+  add_no_plic_build(pico2w-kernel)
+  set(plic_only_symbols
+      tk_def_int
+      tkmc_ret_int_from_sp
+      EnableInt
+      DisableInt
+      CheckInt
+      ClearInt
+      EndOfInt
+      SetCtrlIntLevel
+      GetCtrlIntLevel)
+  add_test(
+    NAME pico2w-kernel-unavailable
+    COMMAND
+      ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}/pico2w-kernel
+      -DTARGET=unavailable.elf "-DSYMBOLS=${plic_only_symbols}" -P
+      ${CMAKE_CURRENT_SOURCE_DIR}/check_undefined_symbols.cmake)
+  set_tests_properties(pico2w-kernel-unavailable PROPERTIES FIXTURES_REQUIRED
+                                                            pico2w-kernel-built)
+  add_no_plic_build(no-plic -DNO_PLIC_ON_QEMU=ON)
+  add_test(NAME qemu-no-plic
+           COMMAND ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
+                   ${CMAKE_CURRENT_BINARY_DIR}/no-plic/app.elf)
+  set_tests_properties(
+    qemu-no-plic
+    PROPERTIES ${QEMU_TEST_PROPERTIES}
+               FIXTURES_REQUIRED
+               no-plic-built
+               PASS_REGULAR_EXPRESSION
+               "NO PLIC APP OK"
+               FAIL_REGULAR_EXPRESSION
+               ":FAIL:")
+endif()
+
 # The first program for the Raspberry Pi Pico 2 W (examples/pico2w-hello), built
 # like the consumer with the toolchain of this build. No QEMU runs it: the
 # program needs the RP2350, so the test checks the UF2 file the build makes

@@ -67,6 +67,10 @@ Later changes added these costs:
   that case. The check that decides whether to walk adds 7 instructions to each
   wait that the handler ends in `debug`. The largest call measured since is
   30241.
+- The wait for the software interrupt in `dispatch()` adds 8 instructions to a
+  call in `debug`. The largest call measured with it is 26611 (85%), because
+  earlier changes to the kernel had lowered the count
+  (see [2026-12-24](#2026-12-24-jst)).
 
 ### Which measurements describe the current handler
 
@@ -485,6 +489,22 @@ until now.
 `qemu-timer-cost`, `qemu-mbf-cost` and `qemu-mutex-cost` passed in `debug`, the
 last with the [exception](#when-a-case-fails) (37163 in `debug` with every task
 timed). The tables of this note keep the counts from before.
+
+### 2026-12-24 (JST)
+
+`dispatch()` began to read `mip` after its write until the software interrupt is
+pending. `qemu-timer-cost-max` was run in `debug` before and after the change,
+and each of the seven cases took 8 more instructions. Apart from the cyclic and
+alarm handlers that it calls, the handler asks for at most one switch per call,
+so the cost does not grow with the waits it ends.
+
+The largest call was 26603 instructions before and is 26611 (85%) after, the
+`TA_FIRST` case with the longest wait first; in `minsizerel` it is 9755 (31%)
+after. The kernel changed in other ways since the entry above, whose 30241 is no
+longer reached.
+
+The five cost suites passed in all ten RV32 presets, `qemu-mutex-cost` with the
+[exception](#when-a-case-fails).
 
 ## Single-sample measurements
 

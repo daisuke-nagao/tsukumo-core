@@ -7,6 +7,8 @@
 #ifndef UUID_01946E67_323D_7643_BC6D_0CBFBCC20897
 #define UUID_01946E67_323D_7643_BC6D_0CBFBCC20897
 
+#include <tsukumo_board.h>
+
 /* Device Driver Functions */
 #define TK_SUPPORT_TASKEVENT TRUE /* Support of task event */
 #define TK_SUPPORT_DISWAI TRUE    /* Support of disabling wait */
@@ -51,14 +53,21 @@
 /* EnableInt() (whose level is the PLIC priority), DisableInt(), CheckInt(),
  * ClearInt(), EndOfInt(), SetCtrlIntLevel() and GetCtrlIntLevel() are provided
  * (docs/kernel/interrupts.md). The CPU has no interrupt mask level, so
- * SetCpuIntLevel() and GetCpuIntLevel() are not.
+ * SetCpuIntLevel() and GetCpuIntLevel() are not. A board without a PLIC has
+ * none of them.
  */
-#define TK_SUPPORT_INTCTRL TRUE      /* Interrupt controller management */
-#define TK_HAS_ENAINTLEVEL TRUE      /* Can specify interrupt priority level */
-#define TK_SUPPORT_CPUINTLEVEL FALSE /* Support of CPU interrupt mask level */
+#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
+#define TK_SUPPORT_INTCTRL TRUE /* Interrupt controller management */
+#define TK_HAS_ENAINTLEVEL TRUE /* Can specify interrupt priority level */
 #define TK_SUPPORT_CTRLINTLEVEL                                                \
   TRUE /* Support of interrupt controller mask level */
-#define TK_SUPPORT_INTMODE FALSE /* Support of setting interrupt mode */
+#else
+#define TK_SUPPORT_INTCTRL FALSE
+#define TK_HAS_ENAINTLEVEL FALSE
+#define TK_SUPPORT_CTRLINTLEVEL FALSE
+#endif
+#define TK_SUPPORT_CPUINTLEVEL FALSE /* Support of CPU interrupt mask level */
+#define TK_SUPPORT_INTMODE FALSE     /* Support of setting interrupt mode */
 
 /* Memory Cache Control Functions */
 #define TK_SUPPORT_CACHECTRL                                                   \

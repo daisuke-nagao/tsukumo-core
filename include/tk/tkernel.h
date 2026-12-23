@@ -627,6 +627,10 @@ typedef struct T_DINT {
   FP inthdr;  /* Interrupt handler address */
 } T_DINT;
 
+/* The interrupt management calls, tk_ret_int() included, need a PLIC. On a
+ * board without one (no TKM_BOARD_PLIC_BASE_ADDRESS in tsukumo_board.h) they
+ * are declared but not defined, so an application that uses one does not link.
+ */
 extern ER tk_def_int(UINT intno, CONST T_DINT *pk_dint);
 extern __attribute__((__noreturn__)) void tk_ret_int(void);
 extern void EnableInt(UINT intno, INT level);
@@ -639,8 +643,10 @@ extern void ClearInt(UINT intno);
  * through when its PLIC priority is at least the level, so INTLEVEL_EI lets
  * every source through and INTLEVEL_DI lets none through. A level of a higher
  * number lets fewer sources through. */
+#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 #define INTLEVEL_EI 1
 #define INTLEVEL_DI (TKM_BOARD_PLIC_MAX_PRIORITY + 1)
+#endif
 extern void SetCtrlIntLevel(INT level);
 extern INT GetCtrlIntLevel(void);
 

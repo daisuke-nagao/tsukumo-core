@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Daisuke Nagao
+#
+# SPDX-License-Identifier: MIT
+
+# Applications for a board without a PLIC, which take tsukumo-core in as a
+# subdirectory. By default the board is the Raspberry Pi Pico 2 W. No QEMU runs
+# that machine, so the tests only link for it (pico2w-kernel-* in
+# test/CMakeLists.txt). With NO_PLIC_ON_QEMU the board is QEMU virt with its
+# PLIC left out of tsukumo_board.h, and the tests run app.elf there (no-plic-*).
+cmake_minimum_required(VERSION 3.22)
+project(tsukumo-pico2w-kernel LANGUAGES C)
+
+option(NO_PLIC_ON_QEMU "Build for QEMU virt without its PLIC" OFF)
+
+set(TSUKUMO_CORE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+if(NO_PLIC_ON_QEMU)
+  set(TSUKUMO_BOARD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/qemu-no-plic)
+  set(linker_script ${TSUKUMO_CORE_SOURCE_DIR}/boards/qemu-virt/linker.ld)
+else()
+  set(TSUKUMO_BOARD_DIR ${TSUKUMO_CORE_SOURCE_DIR}/boards/pico2w)
+  set(linker_script ${TSUKUMO_BOARD_DIR}/linker.ld)
+endif()
+add_subdirectory(${TSUKUMO_CORE_SOURCE_DIR} tsukumo-core)
+
+# app.elf uses what the board supports and has to link. unavailable.elf refers
+# to every API that the board does not support and must fail to link, so only
+# check_undefined_symbols.cmake builds it.
+add_executable(app.elf app.c)
+add_executable(unavailable.elf EXCLUDE_FROM_ALL unavailable.c)
+foreach(target app.elf unavailable.elf)
+  target_link_libraries(${target} PRIVATE tsukumo-core::kernel)
+  # The shared headers of the QEMU tests (putstring.h, finish.h), which include
+  # a header of the kernel's own directory.
+  target_include_directories(
+    ${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..
+                      ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
+  target_compile_options(${target} PRIVATE -ffreestanding -nostdinc)
+  target_compile_features(${target} PRIVATE c_std_11)
+  target_link_options(${target} PRIVATE LINKER:-T,${linker_script})
+endforeach()

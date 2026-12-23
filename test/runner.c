@@ -71,7 +71,7 @@ static int s_aborted;
 enum { MAX_LIMIT_MS = 400000 };
 
 // mtime of the QEMU virt machine ticks at 10 MHz (TEST_MTIME_PER_MS per ms).
-UW test_mtime(void) { return in_w(CLINT_BASE_ADDRESS + CLINT_MTIME_OFFSET); }
+UW test_mtime(void) { return in_w(TKM_BOARD_MTIME_ADDRESS); }
 
 __attribute__((noinline)) UW test_read_sp(void) {
   UW sp;

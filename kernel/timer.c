@@ -20,10 +20,6 @@
 /* Timer queue to manage tasks waiting for a timer event */
 tkmc_list_head tkmc_timer_queue;
 
-/* Memory-mapped addresses for the CLINT (Core Local Interruptor) */
-#define CLINT_MTIME_ADDRESS (CLINT_BASE_ADDRESS + CLINT_MTIME_OFFSET)
-#define CLINT_MTIMECMP_ADDRESS (CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET)
-
 /* One kernel tick (10 ms) in machine timer counts */
 _Static_assert(TKM_BOARD_MTIME_FREQUENCY >= 100 &&
                    TKM_BOARD_MTIME_FREQUENCY % 100 == 0,
@@ -63,18 +59,18 @@ static UD s_utc_base_tick;
 UD tkmc_read_mtime(void) {
   UW high, low, next_high;
   do {
-    high = in_w(CLINT_MTIME_ADDRESS + 4);
-    low = in_w(CLINT_MTIME_ADDRESS);
-    next_high = in_w(CLINT_MTIME_ADDRESS + 4);
+    high = in_w(TKM_BOARD_MTIME_ADDRESS + 4);
+    low = in_w(TKM_BOARD_MTIME_ADDRESS);
+    next_high = in_w(TKM_BOARD_MTIME_ADDRESS + 4);
   } while (high != next_high);
   return ((UD)high << 32) | low;
 }
 
 static void write_mtimecmp(UD value) {
   // Keep the intermediate RV32 comparand from falling below either endpoint.
-  out_w(CLINT_MTIMECMP_ADDRESS, 0xffffffffu);
-  out_w(CLINT_MTIMECMP_ADDRESS + 4, (UW)(value >> 32));
-  out_w(CLINT_MTIMECMP_ADDRESS, (UW)value);
+  out_w(TKM_BOARD_MTIMECMP_ADDRESS, 0xffffffffu);
+  out_w(TKM_BOARD_MTIMECMP_ADDRESS + 4, (UW)(value >> 32));
+  out_w(TKM_BOARD_MTIMECMP_ADDRESS, (UW)value);
 }
 
 /*

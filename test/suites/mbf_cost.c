@@ -571,13 +571,12 @@ void __wrap_tkmc_timer_handler(void) {
     return;
   }
   const UINT waiting_before = senders_waiting();
-  const UW compare_before = in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET);
+  const UW compare_before = in_w(TKM_BOARD_MTIMECMP_ADDRESS);
   const UW before = test_instret();
   __real_tkmc_timer_handler();
   const UW used = test_instret() - before;
   const UINT edges =
-      (in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET) - compare_before) /
-      TICK_COUNTS;
+      (in_w(TKM_BOARD_MTIMECMP_ADDRESS) - compare_before) / TICK_COUNTS;
   const UINT ended = waiting_before - senders_waiting();
   if (used > s_timer_worst) {
     s_timer_worst = used;
@@ -629,7 +628,7 @@ static UB leaving_byte(UINT timed, UINT i, UINT b) {
 static void hold_interrupts_off(UINT late_ticks) {
   UINT intsts;
   DI(intsts);
-  const UW compare = in_w(CLINT_BASE_ADDRESS + CLINT_MTIMECMP_OFFSET);
+  const UW compare = in_w(TKM_BOARD_MTIMECMP_ADDRESS);
   const UW until = compare + late_ticks * TICK_COUNTS + TICK_COUNTS / 8;
   while ((W)(test_mtime() - until) < 0) {
   }

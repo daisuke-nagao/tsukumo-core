@@ -340,7 +340,9 @@ Both calls work from a task, from an ISR and with interrupts disabled.
 ## td_hok_svc, td_hok_dsp and td_hok_int
 
 These calls install the routines that trace system calls, task switches and
-interrupt handlers. Each returns `E_OK`.
+interrupt handlers. Each returns `E_OK`, except that `td_hok_int` returns
+`E_NOSPT` and sets nothing on a
+[board without a PLIC](../interrupts.md#boards-without-a-plic).
 
 - The calls copy the routine pointers, so the packet need not outlive the call.
 - A NULL packet clears the hook.

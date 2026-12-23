@@ -20,7 +20,7 @@
 #include "asm/rv32/address.h"
 #include "runner.h"
 
-enum { MSIP = CLINT_BASE_ADDRESS + CLINT_MSIP_OFFSET, MIE_MSIE = 1U << 3 };
+enum { MSIP = TKM_BOARD_MSIP_ADDRESS, MIE_MSIE = 1U << 3 };
 
 typedef struct {
   BOOL from_di;   // The saved value comes from DI(), else it is 0.
