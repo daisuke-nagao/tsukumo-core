@@ -165,6 +165,12 @@ passes when QEMU fails to start or the ELF is missing. The pairs have no
 | --- | --- | --- |
 | `word-access-tbaa` | Compiles `kernel/memcpy.c` and `kernel/memset.c` to LLVM IR and checks that their word loops access memory as a type that may alias any object (`test/check_word_tbaa.cmake`). | Runs no QEMU. CMake registers it only together with the QEMU suites, so a build without QEMU still has no tests and `--no-tests=error` still fails. |
 
+### Example applications
+
+| Test | What it checks | Notes |
+| --- | --- | --- |
+| `taskballs-play` | Boots the graphics demo with `-device ramfb` and drives it over a serial socket on 127.0.0.1 and QMP on QEMU's stdin and stdout (`examples/taskballs/test/play.py`): the six balls in full color on a screendump, with their trails fading; the move rates of the balls above and below the hog task after the first H and after the second; exit status 0 after Q; and `RAMFB ERROR -42` from a boot without `-device ramfb`. | Not a `qemu-` suite. Runs with the Python that CMake finds and on the host clock only, with the label `host-clock` and a time limit of 90 seconds. See [examples/taskballs/README.md](../../../examples/taskballs/README.md). |
+
 ## Suite details
 
 ### The task-context suites

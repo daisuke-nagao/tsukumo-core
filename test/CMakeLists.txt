@@ -5,8 +5,8 @@
 # The tests of tsukumo-core. The top-level CMakeLists.txt adds this directory
 # when TSUKUMO_CORE_BUILD_TESTS is on. A toolchain file makes it the RISC-V
 # build, with a QEMU ELF for each suite; without one it is the PC build, which
-# holds the unit tests of the kernel logic and nothing else (see the host
-# preset).
+# holds the unit tests of the kernel logic and of the graphics demo's
+# kernel-free modules (see the host preset).
 
 # download external libraries by using FetchContent
 include(FetchContent)
@@ -19,6 +19,10 @@ FetchContent_Declare(
 
 if(NOT CMAKE_CROSSCOMPILING)
   add_subdirectory(host)
+  # The PC unit tests of the graphics demo's kernel-free modules. They use the
+  # Unity and the tk/typedef.h that host/ has made available.
+  add_subdirectory(${PROJECT_SOURCE_DIR}/examples/taskballs/test
+                   ${CMAKE_CURRENT_BINARY_DIR}/taskballs)
   return()
 endif()
 
@@ -1155,6 +1159,49 @@ if(QEMU_EXECUTABLE)
                "CONSUMER OK"
                FAIL_REGULAR_EXPRESSION
                ":FAIL:")
+endif()
+
+# The graphics demo (examples/taskballs), built like the consumer and played on
+# QEMU with the ramfb display by its test/play.py, which checks the screen and
+# the move rates. The rates are real-time rates, so the play runs on the host
+# clock, carries the host-clock label and runs alone, like the other host-clock
+# tests. The demo is built with the options of this build's preset (constness
+# check, interrupt stack check, LTO, warnings as errors), so that each preset
+# checks it as it checks the suites.
+if(QEMU_EXECUTABLE)
+  set(taskballs_example_dir ${CMAKE_CURRENT_SOURCE_DIR}/../examples/taskballs)
+  set(taskballs_dir ${CMAKE_CURRENT_BINARY_DIR}/taskballs)
+  add_test(
+    NAME taskballs-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${taskballs_example_dir} -B ${taskballs_dir} -G
+      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
+      -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
+      -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
+  add_test(NAME taskballs-build COMMAND ${CMAKE_COMMAND} --build
+                                        ${taskballs_dir})
+  add_test(
+    NAME taskballs-play
+    COMMAND ${Python3_EXECUTABLE} ${taskballs_example_dir}/test/play.py
+            ${QEMU_EXECUTABLE} ${taskballs_dir}/taskballs.elf ${taskballs_dir})
+  set_tests_properties(taskballs-configure PROPERTIES FIXTURES_SETUP
+                                                      taskballs-configured)
+  set_tests_properties(
+    taskballs-build PROPERTIES FIXTURES_REQUIRED taskballs-configured
+                               FIXTURES_SETUP taskballs-built)
+  set_tests_properties(
+    taskballs-play
+    PROPERTIES FIXTURES_REQUIRED
+               taskballs-built
+               TIMEOUT
+               90
+               RUN_SERIAL
+               TRUE
+               LABELS
+               host-clock)
 endif()
 
 if(NOT QEMU_EXECUTABLE)

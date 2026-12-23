@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add TASKBALLS, an example graphics demo on QEMU's `ramfb` display in which each ball is a task, with a linker
+  script of its own that adds a `.framebuffer` section to the board's (see
+  [examples/taskballs/README.md](examples/taskballs/README.md))
+
 ## [0.1.0] - 2026-12-22
 
 ### Added

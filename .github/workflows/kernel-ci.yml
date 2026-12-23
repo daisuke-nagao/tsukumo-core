@@ -141,6 +141,9 @@ jobs:
               "cost-suite-links-alarm-mbf-cost",
               "cost-suite-links-alarm-timer-cost",
               "cost-suite-links-alarm-timer-cost-max",
+              "taskballs-configure",
+              "taskballs-build",
+              "taskballs-play",
           }
           # These suites break the guard below the interrupt stack and pass only
           # if TKERNEL_CHECK_ISR_STACK stops the system.
