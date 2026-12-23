@@ -68,7 +68,7 @@ build and QEMU is found, ctest runs it as `lwip-configure`, `lwip-build` and
 ```sh
 cmake --preset debug -DLWIP_DIR=/path/to/lwip
 cmake --build --preset debug
-ctest --test-dir ../build/debug -R lwip
+ctest --test-dir build/debug -R lwip
 ```
 
 The CI of this repository does not run it, because it needs the lwIP clone.
