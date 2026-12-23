@@ -144,6 +144,9 @@ jobs:
               "taskballs-configure",
               "taskballs-build",
               "taskballs-play",
+              "hoshifuri-configure",
+              "hoshifuri-build",
+              "hoshifuri-quit-from-title",
           }
           # These suites break the guard below the interrupt stack and pass only
           # if TKERNEL_CHECK_ISR_STACK stops the system.
