@@ -9,7 +9,7 @@ rules that the tests check are in [Kernel behavior](../kernel/behavior.md).
 | Kind | What it is | Preset | Run with |
 | --- | --- | --- | --- |
 | QEMU tests | One RISC-V program per test suite (`tsukumo-core-test-<suite>.elf`, in `<build dir>/test`). QEMU runs each one, and the suite ends the run by itself. | `debug` or another RISC-V preset | `ctest --test-dir <build dir> --output-on-failure --no-tests=error` |
-| PC unit tests | One program for the PC, `host-tests`, that compiles the kernel's logic and runs it without QEMU. The preset also runs `sysconf-limits-test` and the three [public-declaration checks](#other-ctest-tests). | `host` | `ctest --preset host` |
+| PC unit tests | `host-tests`, which compiles the kernel's logic and runs it without QEMU, and the unit tests of the graphics demo (`taskballs-*-tests`) and of the example game (`hoshifuri-*-tests`). The preset also runs `sysconf-limits-test` and the three [public-declaration checks](#other-ctest-tests). | `host` | `ctest --preset host` |
 
 Each preset builds in its own directory, `build/<preset>`, inside the
 repository. Git ignores `build/`.
@@ -113,11 +113,16 @@ these tests:
 | `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-interrupt-depth-<n>-trace` | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
 | `interrupt-completion-trace-self-test` | The self-test of that script. It runs no QEMU. |
 | `consumer-configure`, `consumer-build`, `qemu-consumer` | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests). |
+| `pico2w-hello-configure`, `pico2w-hello-build`, `pico2w-hello-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test` | The first program for the Raspberry Pi Pico 2 W and the two Python tools that handle its image. See [Pico 2 W tests](#pico-2-w-tests). |
 | `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*` | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests). |
 | `sysconf-limits-test` | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test). |
+| `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title` | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests). |
+| `lwip-configure`, `lwip-build`, `qemu-lwip` | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests). |
 | `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on` | Two translation units that include the public headers compile and link. See [Public-declaration checks](#public-declaration-checks). |
 
-The trace tests, the self-test, the consumer tests, the `minimal-app-symbols`,
+The trace tests, the self-test, the consumer tests, the `taskballs-configure`,
+`taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`
+and `hoshifuri-quit-from-title` tests, the lwIP tests, the `minimal-app-symbols`,
 `module-independence-*` and `cost-suite-links-*` tests and the `-link`
 checks are registered only when CMake finds QEMU, like the suites.
 
@@ -142,6 +147,46 @@ and runs on QEMU. See
 
 The three tests depend on one another, so a failed configure shows as one
 failed test.
+
+#### Pico 2 W tests
+
+`pico2w-hello-configure`, `pico2w-hello-build` and `pico2w-hello-image` build
+the first program for the Raspberry Pi Pico 2 W (`examples/pico2w-hello`, no
+kernel) with the toolchain and build type of the preset.
+`tools/check_image.py` then checks its UF2 file against what the RP2350 boot ROM
+needs and against the ELF. See
+[First program on the Pico 2 W](notes/pico2w-bringup.md).
+
+- The program cannot run on QEMU, so this is no run on the board.
+- The three tests depend on one another through a fixture.
+- They need `uv`, not QEMU, and CMake registers them only where it finds `uv`.
+
+`pico2w-uf2-self-test` and `pico2w-check_image-self-test` are the self-tests of
+the two Python tools of that program. The `host` preset runs them, and only
+where CMake finds `uv`.
+
+#### Example application tests
+
+The [graphics demo](../../examples/taskballs/README.md) and the
+[example game](../../examples/hoshifuri/README.md) are each built like the
+consumer, with the options of the preset (`TKERNEL_CHECK_CONST`,
+`TKERNEL_CHECK_ISR_STACK`, LTO, warnings as errors). The demo is then played on
+QEMU with the ramfb display, and the game with the key `q`. The three tests of
+each depend on one another like the consumer tests.
+[Example applications](notes/run-qemu.md#example-applications) says what the two
+play tests check.
+
+#### lwIP tests
+
+The [lwIP example](../../examples/lwip) is built like the consumer, then runs on
+QEMU with user-mode networking. It boots, pings the gateway, checks that a task
+that waits for a lwIP mutex lifts the lower task that holds it, and echoes UDP
+datagrams.
+
+- The tests exist only when `LWIP_DIR` names a clone of lwIP and CMake finds
+  QEMU.
+- `qemu-lwip` runs in real time, so it carries the `host-clock` label and runs
+  alone.
 
 #### sysconf-limits-test
 
@@ -289,9 +334,12 @@ that is meant to pass also runs once on the host clock, as
 qemu-system-riscv32 -machine virt -bios none -nographic -kernel <suite ELF>
 ```
 
-These tests carry the label `host-clock`: `ctest -L host-clock` runs only them,
-and `ctest -LE host-clock` skips them. They run one at a time (CTest
-`RUN_SERIAL`), because a stalled host would stretch the guest's waits.
+These tests carry the label `host-clock`, and so do the graphics demo's
+`taskballs-play` and the example game's `hoshifuri-quit-from-title`, which run
+only on the host clock.
+`ctest -L host-clock` runs only these tests, and `ctest -LE host-clock` skips
+them. They run one at a time (CTest `RUN_SERIAL`), because a stalled host
+would stretch the guest's waits.
 
 The cache variable `QEMU_ICOUNT_SHIFT` selects the clock:
 

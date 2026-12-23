@@ -20,6 +20,8 @@ kernel and run its tests on QEMU.
 | [Assembly entries](kernel/assembly-entry.md) | How do assembly tasks and external-interrupt handlers enter, call C and return? |
 | [Interrupts](kernel/interrupts.md) | How do I use `DI()` and `EI()`, define an interrupt handler, and size stacks for traps and nested interrupts? |
 | [Using tsukumo-core as a library](developer/library-structure.md) | How do I take the kernel into my CMake project, choose a board and the kernel limits, and what must my linker script define? |
+| [TASKBALLS graphics demo](../examples/taskballs/README.md) | What do task priorities and periods look like on screen, and how do I show graphics on QEMU's `ramfb` display? |
+| [HOSHIFURI example game](../examples/hoshifuri/README.md) | How do the kernel features fit together in an application, and how do I build and play the example game? |
 
 ## Understand behavior and specification conformance
 
@@ -39,6 +41,7 @@ kernel and run its tests on QEMU.
 | [Building and running the tests](developer/testing.md) | How do I run the QEMU and PC tests, at every optimization level, and how is each result judged? |
 | [Running on QEMU](developer/notes/run-qemu.md) | What does each QEMU test suite check? |
 | [RISC-V calling convention](developer/notes/calling-convention.md) | Which registers must a function save, and how large is each C type on RV32? |
+| [First program on the Pico 2 W](developer/notes/pico2w-bringup.md) | How do I build the UF2 file, wire the serial line and run the first program (without the kernel) on a Raspberry Pi Pico 2 W? |
 
 ## Measurement and test records
 

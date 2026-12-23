@@ -211,3 +211,20 @@ if(WIN32)
     PROPERTIES ENVIRONMENT
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()
+
+# The Python tools of the Pico 2 W program (examples/pico2w-hello) check
+# themselves with the PC build: the UF2 converter, and the checker that the
+# RISC-V build runs on the UF2 file it makes.
+find_program(UV uv)
+if(UV)
+  foreach(tool uf2 check_image)
+    add_test(
+      NAME pico2w-${tool}-self-test
+      COMMAND
+        ${UV} run --offline --no-project
+        ${PROJECT_SOURCE_DIR}/examples/pico2w-hello/tools/${tool}.py
+        --self-test)
+  endforeach()
+else()
+  message(WARNING "uv not found: the Pico 2 W tools are not tested.")
+endif()
