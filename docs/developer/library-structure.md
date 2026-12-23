@@ -33,6 +33,8 @@ target_link_options(my-app.elf PRIVATE LINKER:-T,${TSUKUMO_BOARD_DIR}/linker.ld)
 variables work with it. [test/consumer](../../test/consumer) is a complete
 example that the tests build and run on QEMU (`consumer-configure`,
 `consumer-build` and `qemu-consumer`), with `add_subdirectory()`.
+[examples/lwip](../../examples/lwip) is a larger one: the lwIP network stack on
+the kernel, which answers a UDP echo on QEMU's user-mode network.
 
 The library is built only for RISC-V: configure with a toolchain file that
 makes CMake cross-compile. The toolchain is the application's choice.
@@ -47,8 +49,10 @@ What the application must do:
   is no default, so a missing definition is a link error.
 - Link with a linker script of its own choice, usually the board's. The library
   does not pass `-T`.
-- Compile with `-ffreestanding -nostdinc`, as the kernel and the consumer test
-  do.
+- Compile with `-ffreestanding`, and with `-nostdinc` unless the code needs the
+  compiler's own headers (`<stddef.h>`, `<stdint.h>`). The kernel and the
+  consumer test use `-nostdinc`; the [lwIP example](../../examples/lwip) does
+  not.
 
 The options `TKERNEL_CHECK_CONST` and `TKERNEL_CHECK_ISR_STACK` are CMake
 options of the library, both on by default. Set them before

@@ -102,11 +102,12 @@ tests:
 | `sysconf-limits-test` | `kernel/sysconf.c` built again, with a different limit for every `CFN_MAX_*ID`, into a program of its own, `test/host/test_sysconf_limits.c`. The default limits repeat, so `host-tests` cannot tell a name that reports the limit of another object. It is a separate program because the limits are compile definitions. Run by the `host` preset. |
 | `taskballs-configure`, `taskballs-build`, `taskballs-play` | The [graphics demo](../../examples/taskballs/README.md) is built like the consumer, then played on QEMU with the ramfb display (see [Example applications](notes/run_qemu.md#example-applications)). The three depend on one another like the consumer tests, and the demo is built with the options of the preset (`TKERNEL_CHECK_CONST`, `TKERNEL_CHECK_ISR_STACK`, LTO, warnings as errors). |
 | `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title` | The [example game](../../examples/hoshifuri/README.md) is built like the consumer, then played on QEMU with the key `q` (see [Example applications](notes/run_qemu.md#example-applications)). The three depend on one another like the consumer tests, and the game is built with the options of the preset (`TKERNEL_CHECK_CONST`, `TKERNEL_CHECK_ISR_STACK`, LTO, warnings as errors). |
+| `lwip-configure`, `lwip-build`, `qemu-lwip` | The [lwIP example](../../examples/lwip) is built like the consumer, then runs on QEMU with user-mode networking: it boots, pings the gateway, checks that a task that waits for a lwIP mutex lifts the lower task that holds it, and echoes UDP datagrams. They exist only when `LWIP_DIR` names a clone of lwIP and CMake finds QEMU. `qemu-lwip` runs in real time, so it carries the `host-clock` label and runs alone. |
 | `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on` | Two translation units that include the public headers directly, through the umbrella header, and through it with `TKERNEL_CHECK_CONST`, compile and link. The `host` preset runs each as a program. The RISC-V presets register each as `<name>-link`, which builds it, one at a time. |
 
 The trace tests, the self-test, the consumer tests, the `taskballs-configure`,
 `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`
-and `hoshifuri-quit-from-title` tests, the `minimal-app-symbols`,
+and `hoshifuri-quit-from-title` tests, the lwIP tests, the `minimal-app-symbols`,
 `module-independence-*` and `cost-suite-links-*` tests and the `-link`
 checks are registered only when CMake finds QEMU, like the suites.
 
