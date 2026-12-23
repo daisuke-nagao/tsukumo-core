@@ -5,8 +5,8 @@
 # The tests of tsukumo-core. The top-level CMakeLists.txt adds this directory
 # when TSUKUMO_CORE_BUILD_TESTS is on. A toolchain file makes it the RISC-V
 # build, with a QEMU ELF for each suite; without one it is the PC build, which
-# holds the unit tests of the kernel logic and nothing else (see the host
-# preset).
+# holds the unit tests of the kernel logic and of the kernel-free modules of the
+# graphics demo and the example game (see the host preset).
 
 # download external libraries by using FetchContent
 include(FetchContent)
@@ -19,6 +19,14 @@ FetchContent_Declare(
 
 if(NOT CMAKE_CROSSCOMPILING)
   add_subdirectory(host)
+  # The PC unit tests of the graphics demo's kernel-free modules. They use the
+  # Unity and the tk/typedef.h that host/ has made available.
+  add_subdirectory(${PROJECT_SOURCE_DIR}/examples/taskballs/test
+                   ${CMAKE_CURRENT_BINARY_DIR}/taskballs)
+  # The PC unit tests of the example game's kernel-free modules. They use the
+  # Unity and the tk/typedef.h that host/ has made available.
+  add_subdirectory(${PROJECT_SOURCE_DIR}/examples/hoshifuri/test
+                   ${CMAKE_CURRENT_BINARY_DIR}/hoshifuri)
   return()
 endif()
 
@@ -1189,6 +1197,137 @@ if(UV)
 else()
   message(
     WARNING "uv not found: the Pico 2 W program is not built by the tests.")
+endif()
+
+# The graphics demo (examples/taskballs), built like the consumer and played on
+# QEMU with the ramfb display by its test/play.py, which checks the screen and
+# the move rates. The rates are real-time rates, so the play runs on the host
+# clock, carries the host-clock label and runs alone, like the other host-clock
+# tests. The demo is built with the options of this build's preset (constness
+# check, interrupt stack check, LTO, warnings as errors), so that each preset
+# checks it as it checks the suites.
+if(QEMU_EXECUTABLE)
+  set(taskballs_example_dir ${CMAKE_CURRENT_SOURCE_DIR}/../examples/taskballs)
+  set(taskballs_dir ${CMAKE_CURRENT_BINARY_DIR}/taskballs)
+  add_test(
+    NAME taskballs-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${taskballs_example_dir} -B ${taskballs_dir} -G
+      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
+      -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
+      -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
+  add_test(NAME taskballs-build COMMAND ${CMAKE_COMMAND} --build
+                                        ${taskballs_dir})
+  add_test(
+    NAME taskballs-play
+    COMMAND ${Python3_EXECUTABLE} ${taskballs_example_dir}/test/play.py
+            ${QEMU_EXECUTABLE} ${taskballs_dir}/taskballs.elf ${taskballs_dir})
+  set_tests_properties(taskballs-configure PROPERTIES FIXTURES_SETUP
+                                                      taskballs-configured)
+  set_tests_properties(
+    taskballs-build PROPERTIES FIXTURES_REQUIRED taskballs-configured
+                               FIXTURES_SETUP taskballs-built)
+  set_tests_properties(
+    taskballs-play
+    PROPERTIES FIXTURES_REQUIRED
+               taskballs-built
+               TIMEOUT
+               90
+               RUN_SERIAL
+               TRUE
+               LABELS
+               host-clock)
+endif()
+
+# The example game (examples/hoshifuri), built like the consumer and played on
+# QEMU with scripted keyboard input by its test/play.cmake. The play runs on the
+# host clock (the game reads the RTC), so it carries the host-clock label and
+# runs alone, like the other host-clock tests. The game is built with the
+# options of this build's preset (constness check, interrupt stack check, LTO,
+# warnings as errors), so that each preset checks it as it checks the suites.
+if(QEMU_EXECUTABLE)
+  set(hoshifuri_example_dir ${CMAKE_CURRENT_SOURCE_DIR}/../examples/hoshifuri)
+  set(hoshifuri_dir ${CMAKE_CURRENT_BINARY_DIR}/hoshifuri)
+  add_test(
+    NAME hoshifuri-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${hoshifuri_example_dir} -B ${hoshifuri_dir} -G
+      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
+      -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
+      -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
+  add_test(NAME hoshifuri-build COMMAND ${CMAKE_COMMAND} --build
+                                        ${hoshifuri_dir})
+  add_test(
+    NAME hoshifuri-quit-from-title
+    COMMAND
+      ${CMAKE_COMMAND} -DQEMU=${QEMU_EXECUTABLE}
+      -DELF=${hoshifuri_dir}/hoshifuri.elf -DKEYS=q
+      -DINPUT=${hoshifuri_dir}/quit-keys.txt -P
+      ${hoshifuri_example_dir}/test/play.cmake)
+  set_tests_properties(hoshifuri-configure PROPERTIES FIXTURES_SETUP
+                                                      hoshifuri-configured)
+  set_tests_properties(
+    hoshifuri-build PROPERTIES FIXTURES_REQUIRED hoshifuri-configured
+                               FIXTURES_SETUP hoshifuri-built)
+  set_tests_properties(
+    hoshifuri-quit-from-title
+    PROPERTIES FIXTURES_REQUIRED
+               hoshifuri-built
+               TIMEOUT
+               30
+               RUN_SERIAL
+               TRUE
+               LABELS
+               host-clock)
+endif()
+
+# The lwIP example (examples/lwip), built like the consumer and run on QEMU with
+# user-mode networking by test/echo.py of the example. lwIP is not part of this
+# repository: the tests exist only if LWIP_DIR names a clone of it (and QEMU is
+# found, which also finds Python for the script). The run is in real time (a
+# network has no instruction counter), so it takes the host clock and runs
+# alone, like the tests that carry the host-clock label.
+set(LWIP_DIR
+    ""
+    CACHE PATH
+          "A clone of lwIP: with it, the lwip-* tests of examples/lwip run")
+if(LWIP_DIR AND NOT QEMU_EXECUTABLE)
+  message(WARNING "LWIP_DIR is set, but QEMU is not found: no lwip-* tests.")
+endif()
+if(QEMU_EXECUTABLE AND LWIP_DIR)
+  set(lwip_example_dir ${CMAKE_CURRENT_SOURCE_DIR}/../examples/lwip)
+  set(lwip_dir ${CMAKE_CURRENT_BINARY_DIR}/lwip)
+  add_test(
+    NAME lwip-configure
+    COMMAND
+      ${CMAKE_COMMAND} -S ${lwip_example_dir} -B ${lwip_dir} -G
+      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DLWIP_DIR=${LWIP_DIR})
+  add_test(NAME lwip-build COMMAND ${CMAKE_COMMAND} --build ${lwip_dir})
+  add_test(NAME qemu-lwip
+           COMMAND ${Python3_EXECUTABLE} ${lwip_example_dir}/test/echo.py
+                   ${QEMU_EXECUTABLE} ${lwip_dir}/lwip.elf)
+  set_tests_properties(lwip-configure PROPERTIES FIXTURES_SETUP lwip-configured)
+  set_tests_properties(lwip-build PROPERTIES FIXTURES_REQUIRED lwip-configured
+                                             FIXTURES_SETUP lwip-built)
+  set_tests_properties(
+    qemu-lwip
+    PROPERTIES FIXTURES_REQUIRED
+               lwip-built
+               RUN_SERIAL
+               TRUE
+               TIMEOUT
+               90
+               LABELS
+               host-clock
+               FAIL_REGULAR_EXPRESSION
+               ":FAIL:")
 endif()
 
 if(NOT QEMU_EXECUTABLE)

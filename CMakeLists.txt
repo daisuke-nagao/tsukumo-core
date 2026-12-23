@@ -68,9 +68,8 @@ if(TSUKUMO_CONFIG_DIR)
 endif()
 
 # Only a toolchain file makes this the RISC-V build (it sets
-# CMAKE_CROSSCOMPILING). Without one this is the PC build, which holds the unit
-# tests of the kernel logic and nothing else (see the host preset), so the
-# kernel library is not defined.
+# CMAKE_CROSSCOMPILING). Without one this is the PC build, which holds only unit
+# tests (see the host preset), so the kernel library is not defined.
 if(CMAKE_CROSSCOMPILING)
   enable_language(ASM)
 
