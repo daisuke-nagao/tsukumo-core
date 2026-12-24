@@ -1764,8 +1764,15 @@ chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_function
 ### `tk_def_int` and `tk_ret_int` on a board without a PLIC
 
 On a board without a PLIC, such as `boards/pico2w`, the kernel does not provide
-`tk_def_int` and `tk_ret_int`. The specification makes both available on every
-system, with no service profile item to turn them off.
+`tk_def_int` and `tk_ret_int`. The specification makes `tk_def_int` available on
+every system. For `tk_ret_int` it is not consistent: its list of APIs says the
+same, but the chapter on interrupt management supports the call only where
+`TK_SUPPORT_ASM` is true.
+
+`TK_SUPPORT_ASM` is true on these boards too, although `tk_ret_int` and `TA_ASM`
+interrupt handlers are missing. The item also covers `TA_ASM` tasks, cyclic
+handlers and alarm handlers, which work there. `TK_SUPPORT_INTCTRL` tells an
+application whether the two calls are available.
 
 The kernel can take external interrupts only through a PLIC. So an application
 that calls one of them does not link, instead of defining a handler that never
@@ -1774,6 +1781,8 @@ runs.
 See [Boards without a PLIC](interrupts.md#boards-without-a-plic) and [the
 interrupt management
 chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_os.html).
+The API list is in [the list of APIs and service
+profiles](https://tron-forum.github.io/mtk3_spec_jp/list_of_api_and_service_profiles.html).
 
 ## Related rules that the kernel follows
 

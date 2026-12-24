@@ -232,8 +232,13 @@ links the interrupt management module.
 
 ### External interrupts at boot
 
-`_start` disables global interrupts (`mstatus.MIE`) first, so it does not matter
-whether firmware left them enabled.
+The first instruction of `_start` disables global interrupts (`mstatus.MIE`), so
+the kernel does not depend on firmware having done it. The kernel cannot stop an
+interrupt before that instruction: if firmware jumps to `_start` with MIE set
+and an interrupt that is enabled in `mie` pending, the hart takes the trap
+first, through the `mtvec` that firmware left. Firmware must therefore clear
+MIE, or leave no enabled interrupt that can become pending, before it jumps to
+`_start`.
 
 - The boot code clears `mie.MEIE` even if firmware left it set, then sets
   `mie.MSIE` and `mie.MTIE`.

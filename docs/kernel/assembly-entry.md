@@ -3,7 +3,10 @@
 How do you write a task or an external-interrupt handler in assembly? This RV32
 `rv32imac`/`ilp32`, single-hart port provides `TA_ASM` task and PLIC
 (platform-level interrupt controller) external-interrupt entries, and
-`TK_SUPPORT_ASM` advertises them. The entry conventions below are the
+`TK_SUPPORT_ASM` advertises them. A
+[board without a PLIC](interrupts.md#boards-without-a-plic) does not have the
+external-interrupt entries, although `TK_SUPPORT_ASM` is true there too. The
+entry conventions below are the
 implementation-defined part of the
 [task](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) and
 [interrupt](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_os.html)
