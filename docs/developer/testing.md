@@ -169,9 +169,9 @@ are built with the options of the preset.
 - `qemu-pico2w-tasks` runs `main.c` of `examples/pico2w-tasks` on the same board,
   with the board functions in `tasks_board.c`, and checks the log that a run on
   the hardware is judged by.
-- `qemu-pico2w-tasks-disturbed` runs it on a board that ends the first sleep
-  early, delays a wake, stops the low priority task and executes an illegal
-  instruction. The log must count or report each one.
+- `qemu-pico2w-tasks-disturbed` runs it on a board that delays the first wake
+  and a later one, makes a sleep return `E_OK`, stops the low priority task and
+  executes an illegal instruction. The log must count or report each one.
 
 The `pico2w-kernel-*` tests run no program, so they cannot tell whether the
 register addresses of the board are right.

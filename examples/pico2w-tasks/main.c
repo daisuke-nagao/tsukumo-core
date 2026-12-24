@@ -79,9 +79,12 @@ static void report_task(INT stacd, void *exinf) {
   (void)exinf;
   UW wakes = 0;
   UW bad = 0;
-  UW wake_ms = 0;
   UW work = 0;
   UW reported_work = 0;
+  SYSTIM now;
+  // The first wake is measured from here.
+  tk_get_otm(&now);
+  UW wake_ms = now.lo;
 
   put_text("tsukumo pico2w tasks\r\n");
   for (UW seq = 1;; seq++) {
@@ -89,10 +92,9 @@ static void report_task(INT stacd, void *exinf) {
       // tk_dly_tsk() would hide a call that goes on before the task switch: it
       // returns E_OK for a delay that ended and for one that has not begun.
       const ER result = tk_slp_tsk(SLEEP_MS);
-      SYSTIM now;
       tk_get_otm(&now);
       const UW work_now = s_work;
-      const BOOL late_or_early = wakes != 0 && now.lo - wake_ms != PERIOD_MS;
+      const BOOL late_or_early = now.lo - wake_ms != PERIOD_MS;
       if (result != E_TMOUT || late_or_early || work_now == work) {
         bad++;
       }

@@ -111,8 +111,8 @@ The numbers after `work=` are examples.
 
 A wake is `bad` if `tk_slp_tsk` did not return `E_TMOUT`, if the wake did not
 come 50 ms after the one before, or if the low priority task has not counted
-since the wake before. The count is never reset, because a fault can show only
-once, at the first sleep.
+since the wake before. The first wake must come 50 ms after the task starts. The
+count is never reset, because a fault can show only once, at the first sleep.
 
 If the system stops, the program prints one of these lines and nothing more.
 Hazard3 hardwires `mtval` to 0, so for an exception of the CPU it says nothing:
@@ -147,6 +147,10 @@ receive times. The first line appeared at once in all three runs.
 
 The times are those at which the terminal received the lines, so they include
 the delays of the PC.
+
+The program that ran did not yet check the time of the first wake. The logs show
+that time all the same: each has `t=1000` in its first line, and the 19 wakes
+after the first came 50 ms apart, so the first came at 50 ms.
 
 ### Without the wait for mip
 

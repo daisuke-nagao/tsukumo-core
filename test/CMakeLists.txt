@@ -1229,8 +1229,8 @@ if(QEMU_EXECUTABLE)
                ":FAIL:")
   # The program for the Pico 2 W (examples/pico2w-tasks) on this board: the log
   # that a run on the hardware is judged by. The disturbed program must count a
-  # sleep that ended early, a late wake and each wake without work, keep the
-  # count, and report a trap.
+  # late first wake, a late later one, a sleep that did not time out and each
+  # wake without work, keep the count, and report a trap.
   set(eol "[\r\n]+")
   set(work "work=\\+[1-9][0-9]*")
   string(
@@ -1241,9 +1241,10 @@ if(QEMU_EXECUTABLE)
            "task=hi seq=3 t=3000 wakes=60 ${work} bad=0${eol}")
   string(
     CONCAT disturbed_log
-           "seq=1 t=9[0-9]0 wakes=20 ${work} bad=1${eol}"
-           "task=hi seq=2 t=[0-9]+ wakes=40 ${work} bad=2${eol}"
-           "task=hi seq=3 t=[0-9]+ wakes=60 work=\\+0 bad=22${eol}"
+           "seq=1 t=1060 wakes=20 ${work} bad=1${eol}"
+           "task=hi seq=2 t=2120 wakes=40 ${work} bad=2${eol}"
+           "task=hi seq=3 t=3120 wakes=60 ${work} bad=3${eol}"
+           "task=hi seq=4 t=4120 wakes=80 work=\\+0 bad=23${eol}"
            "trap mcause=0x00000002 mepc=0x8[0-9a-f]+ mtval=0x")
   foreach(program IN ITEMS tasks tasks-disturbed)
     add_test(NAME qemu-pico2w-${program}
