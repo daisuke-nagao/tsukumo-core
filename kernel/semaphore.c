@@ -253,10 +253,10 @@ void tkmc_wait_lock(FastLock *lock, UINT intsts) {
  * or 1 to INT_MAX ms for finite timeout, counted as in tk_slp_tsk()).
  * @return E_OK upon success, or an error code like E_ID, E_PAR, E_TMOUT, or
  * E_NOEXS. E_PAR also for a cnt above the maximum of the semaphore, after
- * E_NOEXS: such a request could only wait for ever. E_CTX if interrupts are
- * disabled, no current task exists or execution is in an ISR (see
- * tk_slp_tsk()): checked before the semaphore is looked at, so
- * even a request that could succeed at once is refused and nothing is changed.
+ * E_NOEXS: such a request could only wait for ever. E_CTX if interrupts or
+ * dispatch are disabled, no current task exists or execution is in an ISR (see
+ * tk_slp_tsk()): checked before the semaphore is looked at, so even a request
+ * that could succeed at once is refused and nothing is changed.
  * E_DISWAI if the caller disabled TTW_SEM with tk_dis_wai() and the semaphore
  * was not made with TA_NODISWAI: checked after E_PAR for the count, so a
  * request that could succeed at once, or poll, is refused and nothing is

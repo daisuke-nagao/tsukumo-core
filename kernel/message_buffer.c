@@ -317,8 +317,8 @@ static ER snd_mbf_ticks(ID mbfid, CONST void *msg, INT msgsz, D tmout) {
  *
  * @return E_OK when the message was copied; E_ID; E_PAR for msgsz <= 0, a
  *         NULL msg or tmout below TMO_FEVR; E_CTX if there is no current
- *         task, execution is in an ISR, or interrupts are disabled (see
- *         tk_slp_tsk()), checked before the buffer is looked at; E_NOEXS;
+ *         task, execution is in an ISR, or interrupts or dispatch are disabled
+ *         (see tk_slp_tsk()), checked before the buffer is looked at; E_NOEXS;
  *         E_PAR for msgsz above maxmsz, after E_NOEXS because it needs the
  *         buffer; E_DISWAI if the caller disabled TTW_SMBF with tk_dis_wai()
  *         and the buffer was not made with TA_NODISWAI, checked after that

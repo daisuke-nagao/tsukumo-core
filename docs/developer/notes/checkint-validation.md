@@ -1,9 +1,11 @@
 # CheckInt pending-query validation
 
-`CheckInt(UINT)` returns a PLIC source's pending-bit snapshot. The
-[interrupt guide](../../kernel/interrupts.md) specifies its source range,
-invalid-input policy and calling contexts. This record describes the evidence
-for the non-destructive query.
+`CheckInt(UINT)` returns a snapshot of the pending bit of a source in the PLIC
+(platform-level interrupt controller). What shows that it does not consume the
+request? In the host and QEMU tests, the source stays pending through repeated
+queries, and its handler still runs afterwards. The [interrupt
+guide](../../kernel/interrupts.md) specifies the source range, invalid-input
+policy and calling contexts of `CheckInt`.
 
 ## Environment and normal results
 
@@ -11,10 +13,9 @@ Validation on 2026-11-15 used Clang 21.1.8 and a QEMU 9.2.50 development build
 for single-hart RV32 `rv32imac`/`ilp32`, QEMU `virt`. Host tests ran on Windows
 with AddressSanitizer and UBSan.
 
-The baseline passed 167 host Unity cases, three public consumers and all
-104 Debug CTests. C11 and C++17 consumers in both `TKERNEL_CHECK_CONST` modes
-failed to compile their `CheckInt` reference because the declaration was
-missing. This was evidence of the missing API.
+The baseline passed 167 host Unity cases, three public consumers and all 104
+Debug CTests. C11 and C++17 consumers in both `TKERNEL_CHECK_CONST` modes failed
+to compile their `CheckInt` reference because the declaration was missing.
 
 The implemented version passed 168 host Unity cases, three public consumers
 and all 104 CTests in each of `debug`, `debug-lto`, `relwithdebinfo`,
@@ -23,9 +24,10 @@ both QEMU clock modes and the existing timer and mailbox instruction budgets.
 The `interrupt` suite passed 32 cases, including the new pending-query case
 and the existing ASM return and nesting regressions.
 
-Independent read-only review led to enabled-pending observations, the full
-context/MIE matrix and corrected API inventory/history counts. The final
-review found no blocking issues. Formatting, REUSE and Markdown hooks passed.
+After an independent read-only review, the tests also covered an enabled pending
+source and every combination of context and MIE state, and the counts in the API
+inventory and history were corrected. The final review found no blocking issues.
+Formatting, REUSE and Markdown hooks passed.
 
 ## Host observations
 
@@ -44,9 +46,10 @@ the supported range.
 - Repeated queries retain the pending notification for a subsequent handler
   claim. After that claim, the pending query returns false.
 
-The fake derives its pending bitmap from its existing single pending-source
-slot. It retains that model's one-source limit. Port-log checks and later
-handler delivery supplement the kernel snapshot, which omits PLIC state.
+At that date, the fake (the simulated PLIC of the host tests) held one pending
+source at a time and computed its pending bitmap from that single slot. Port-log
+checks and later handler delivery supplement the kernel snapshot, which omits
+PLIC state.
 
 ## QEMU and public consumers
 
@@ -73,10 +76,10 @@ Each experiment copied the source to an isolated directory and built the
 `host-tests` target with the host preset. One `CheckInt` function fault was
 applied at a time.
 
-| Fault | Observed result |
-| --- | --- |
-| Read the claim register in place of the pending word | The pending-query test expected true and observed false. |
-| Test bit `(intno + 1) % 32` | The same case expected true and observed false. |
+| Fault                                                      | Observed result                                                       |
+| ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| Read the claim register in place of the pending word       | The pending-query test expected true and observed false.              |
+| Test bit `(intno + 1) % 32`                                | The same case expected true and observed false.                       |
 | Require `is_enabled(intno)` before returning a pending bit | The same case expected true for a disabled source and observed false. |
 
 All three variants built and reached that case's assertion. Each changed
@@ -107,8 +110,11 @@ file before rebuilding and rerunning the same tests.
 
 The evidence covers the configured source range and QEMU platform. Physical
 devices, a larger source configuration and deeper interrupt nesting require
-additional platform validation. Later, on 2026-11-18, the [deep nesting record](deep-interrupt-nesting-validation.md)
-validated chains of three to seven levels on QEMU. Later additions complete the
+additional platform validation. Later, on 2026-11-18, the
+[deep nesting record](deep-interrupt-nesting-validation.md)
+validated chains of three to seven levels on QEMU.
+
+Later additions complete the
 [interrupt-controller profile](../../kernel/spec-conformance-review.md#interrupt-controller-profile).
 The [ClearInt record](clearint-validation.md) and
 [EndOfInt record](interrupt-completion-validation.md) describe their checks.

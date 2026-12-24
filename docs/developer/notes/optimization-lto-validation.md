@@ -45,14 +45,14 @@ checked commands were the compile commands for `kernel/memcpy.c`,
 for the test runner, and the link commands of the memcpy and mailbox ELFs. No
 configuration used `-fno-strict-aliasing` as a workaround.
 
-| Preset | Effective optimization | Compile/link LTO | Focused CTest | Full CTest |
-| --- | --- | --- | --- | --- |
-| debug | Clang default, no `-O` flag (-O0) | OFF | 7/7 | 43/43 |
-| relwithdebinfo | `-O2` | OFF | 7/7 | 43/43 |
-| minsizerel | `-Os` | OFF | 7/7 | 43/43 |
-| debug-lto | Clang default, no `-O` flag (-O0) | `-flto=thin` | 7/7 | 43/43 |
-| relwithdebinfo-lto | `-O2` | `-flto=thin` | 7/7 | 43/43 |
-| minsizerel-lto | `-Os` | `-flto=thin` | 7/7 | 43/43 |
+| Preset             | Effective optimization            | Compile/link LTO | Focused CTest | Full CTest |
+| ------------------ | --------------------------------- | ---------------- | ------------- | ---------- |
+| debug              | Clang default, no `-O` flag (-O0) | OFF              | 7/7           | 43/43      |
+| relwithdebinfo     | `-O2`                             | OFF              | 7/7           | 43/43      |
+| minsizerel         | `-Os`                             | OFF              | 7/7           | 43/43      |
+| debug-lto          | Clang default, no `-O` flag (-O0) | `-flto=thin`     | 7/7           | 43/43      |
+| relwithdebinfo-lto | `-O2`                             | `-flto=thin`     | 7/7           | 43/43      |
+| minsizerel-lto     | `-Os`                             | `-flto=thin`     | 7/7           | 43/43      |
 
 The seven focused tests were `qemu-memcpy`, `qemu-memset`, `qemu-mailbox`,
 their three `-hostclock` runs on the host clock, and `word-access-tbaa`. The
@@ -60,7 +60,7 @@ full CTest run included these tests again and every other registered test,
 including the runner self-tests, whose expected failures CTest evaluates. Each
 full run included 15 host-clock tests. No test was skipped or disabled to
 obtain a passing result. [Running the test suites on
-QEMU](run_qemu.md) describes each suite and the host-clock runs.
+QEMU](run-qemu.md) describes each suite and the host-clock runs.
 
 The existing tests covered:
 
@@ -147,12 +147,12 @@ build directories and logs are not part of the clone.
 
 ## Limits
 
-`word-access-tbaa` generates its own IR at `-O2` with the LLVM passes
-disabled. It checks the alias metadata of the compiler front end, so running it
-in six build directories does not make it a check of six final LTO outputs. The
-QEMU tests and the observed compile and link flags are the separate evidence
-for each configuration. `debug-lto` uses ThinLTO but keeps the limited
-optimization of -O0.
+`word-access-tbaa` generates its own IR (LLVM intermediate representation) at
+`-O2` with the LLVM passes disabled. It checks the alias metadata of the
+compiler front end, so running it in six build directories does not make it a
+check of six final LTO outputs. The QEMU tests and the observed compile and link
+flags are the separate evidence for each configuration. `debug-lto` uses ThinLTO
+but keeps the limited optimization of -O0.
 
 This comparison covers the recorded toolchain and test inputs. It does not
 prove the absence of undefined behavior for all inputs, validate other compiler

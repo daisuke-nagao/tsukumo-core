@@ -1,8 +1,8 @@
 # Interrupt-disabled time of a mailbox send into a long queue
 
-This note records the instruction budget for the one mailbox send whose cost
-grows with the number of queued messages, the existing tested 256-message
-threshold, and per-build measurement results. Read it before you change
+How long does a mailbox send keep interrupts disabled when the queue is long?
+The worst send with 256 queued messages took 7167 instructions in `debug`,
+inside the budget of 31250. Read this note before you change
 `tk_snd_mbx()` or `insert_msg_pri()` in [mailbox.c](../../../kernel/mailbox.c),
 or when you need to know how long a mailbox call keeps interrupts disabled.
 
@@ -17,11 +17,10 @@ or when you need to know how long a mailbox call keeps interrupts disabled.
   took 7167 instructions (23% of the budget) in the `debug` preset and 1079
   (3.5%) in `minsizerel`. (`debug` and `minsizerel` are CMake presets in
   `CMakePresets.json` with the Debug and MinSizeRel build types.)
-- The checked-in regression still tests and promises the budget for 256
-  messages. An isolated sweep measured the adjacent budget boundary in all six
-  CMake presets, but those per-build observations do not extend that promise.
-- Earlier linear estimates are compared with direct adjacent-point
-  measurements in [Results](#results).
+- The checked-in test checks the budget with 256 queued messages, and the kernel
+  promises the budget up to that length only. A separate sweep measured, in each
+  of six CMake presets, the longest queue that stays within the budget (see
+  [Results](#results)). Those lengths do not extend the promise.
 - The kernel does not limit the number of queued messages. Past 256, only the
   existing time promise ends; the measured boundaries are not a cap or a new
   guarantee.
@@ -43,52 +42,50 @@ constant number of steps. One does not: a message that goes between two queued
 messages makes `insert_msg_pri()` visit the messages ahead of it one by one, so
 the time that interrupts stay off grows with the length of the queue.
 
-The other mailbox calls take a time that does not grow with the queue, and
-`qemu-mailbox-cost` checks that. Each of them takes at most 100 instructions
-more with 256 queued messages than with none. They are the send behind the
-last message, the send ahead of every message, and `tk_del_mbx()`. The two
-sends are also checked with 1 queued message.
+The send behind the last message, the send ahead of every message, and
+`tk_del_mbx()` take a time that does not grow with the queue.
+`qemu-mailbox-cost` checks this (see [What is measured](#what-is-measured)).
 
 ## The budget
 
 The send, by itself, may take at most a tenth of a kernel tick: 31250
 instructions. It is the budget of the timer handler, so the kernel has one
-budget for the time that interrupts stay off. As there, the budget is that
-count at any `-icount` shift.
-[How instructions are counted](timer-delay-budget.md#how-instructions-are-counted)
-explains the tick, the shift and the `minstret` counter.
+budget for the time that interrupts stay off. As for the timer handler, the
+budget is 31250 instructions at any `-icount` shift. [How instructions are
+counted](timer-delay-budget.md#how-instructions-are-counted) explains the tick,
+the shift and the `minstret` counter.
 
 The measured task-context interval is the `minstret` difference around the
 call. It includes call-boundary and counter-measurement overhead, not just the
-DI-to-EI section. There is no trap entry in the interval.
+DI-to-EI section (from disabling interrupts with `DI()` to restoring them with
+`EI()`). There is no trap entry in the interval.
 
 The kernel accepts queues longer than 256 messages, and the budget is promised
 for 256 only. The μT-Kernel 3.0 Specification (December 2019, section 4.4.3,
-"Additional Notes", in the
-[synchronization and communication chapter](https://tron-forum.github.io/mtk3_spec_jp/synchronzation_and_communication_functions.html))
-says that, because the application allocates the message headers, the number
-of messages that can be queued has no limit, and `tk_snd_mbx()` has no error
-for a full queue. So the kernel refuses nothing, and a program that queues
-more still works. The tested time promise ends at 256; the [results](#results)
-record measurements beyond it without extending that promise.
+"Additional Notes", in the [synchronization and communication
+chapter](https://tron-forum.github.io/mtk3_spec_jp/synchronzation_and_communication_functions.html))
+says that the number of messages that can be queued has no limit, because the
+application allocates the message headers. `tk_snd_mbx()` has no error for a
+full queue. So the kernel refuses nothing, and a program that queues more still
+works.
 
 ## What is measured
 
 Each case starts on a tick edge, so that no tick handler runs inside the
 measurement. It queues messages into a `TA_TFIFO | TA_MPRI` mailbox (waiting
-tasks in FIFO order, messages in priority order) and reads `minstret` around
-one `tk_snd_mbx()`. The queued messages are of priority 5, then of priority 7.
-The message that is sent has the priority that puts it where the case means.
-The checked-in fixture tests up to 256 queued messages. The six-preset boundary
+tasks in FIFO order, messages in priority order) and reads `minstret` around one
+`tk_snd_mbx()`. The queued messages are of priority 5, then of priority 7. The
+priority of the message sent puts it at the position that the case measures. The
+checked-in fixture tests up to 256 queued messages. The six-preset boundary
 sweep below used a temporary extension of that fixture in a disposable source
 copy; it is measurement data, not a new regression threshold.
 
-| Where the message goes | Queue | Priority of the message | Messages the scan visits |
-| --- | --- | --- | --- |
-| ahead of every message | 256 of priority 5 | 4 | 1 |
-| into the middle | 128 of priority 5, then 128 of priority 7 | 6 | 129 |
-| before the last message (the worst) | 255 of priority 5, then 1 of priority 7 | 6 | 256 |
-| behind the last message | 256 of priority 5 | 5 or 6 | 0 |
+| Where the message goes              | Queue                                     | Priority of the message | Messages the scan visits |
+| ----------------------------------- | ----------------------------------------- | ----------------------- | ------------------------ |
+| ahead of every message              | 256 of priority 5                         | 4                       | 1                        |
+| into the middle                     | 128 of priority 5, then 128 of priority 7 | 6                       | 129                      |
+| before the last message (the worst) | 255 of priority 5, then 1 of priority 7   | 6                       | 256                      |
+| behind the last message             | 256 of priority 5                         | 5 or 6                  | 0                        |
 
 The last column counts the message the scan stops at. A send behind the last
 message returns before the scan starts.
@@ -119,32 +116,36 @@ budget checks remain the guarantee; the values below describe these measured
 binaries and fixture only.
 
 Since 2026-12-08 the mailbox no longer checks the state of the receiver it
-picks: every end of a wait takes the task off the wait queue, so a task on it
-is always waiting for the mailbox. The table and the fits below keep the counts
-from before, which the summary above does not: the stock sends into the middle
-and before the last message are 2 instructions lower in `relwithdebinfo` and
-`relwithdebinfo-lto`, 9 lower in `minsizerel` and 14 lower in `minsizerel-lto`
-(1079 and 1074 before the last of 256 messages) than they show, and the `debug`
-builds did not change. The boundaries `N` were not measured again.
+picks: every end of a wait takes the task off the wait queue, so a task on it is
+always waiting for the mailbox. The summary above has the counts since that
+change, and the table and the fits below keep the counts from before. In the
+checked-in ("stock") fixture, the sends into the middle and before the last
+message now take fewer instructions than the table and the fits show:
+
+- 2 fewer in `relwithdebinfo` and `relwithdebinfo-lto`.
+- 9 fewer in `minsizerel` and 14 fewer in `minsizerel-lto` (1079 and 1074 before
+  the last of 256 messages).
+- The same in the `debug` builds.
+
+The boundaries `N` were not measured again.
 
 The isolated sweep measured adjacent points `N` within the 31250 instruction
 budget and `N+1` above it. Each endpoint was measured five times with a fresh
-mailbox; all five repeats produced the listed count.
-All counts in the table are instructions.
-The stock column is the checked-in fixture's count at 1 and 256 queued
-messages. The wrapper delta is the extra count in the temporary measurement
-fixture versus stock, measured only at 1 and 256. Append counts are for the
-priority-8 control at the measured boundary; they were also flat at queue
-lengths 1, 256, and 512.
+mailbox; all five repeats produced the listed count. All counts in the table are
+instructions. The stock column is the checked-in fixture's count at 1 and 256
+queued messages. The wrapper delta is the extra count in the temporary
+measurement fixture versus stock, measured only at 1 and 256. The append column
+is the count of a priority-8 send, which goes behind the last message, at the
+measured boundary. That count was the same at queue lengths 1, 256, and 512.
 
-| Preset | Stock count at 1 / 256 | Wrapper delta at 1 / 256 | `N` (instructions) | `N+1` (instructions) | Append at `N` / `N+1` |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `debug` | 282 / 7167 | 0 / 0 | 1147 (31224) | 1148 (31251) | 257 / 257 |
-| `relwithdebinfo` | 61 / 1081 | 1 / 1 | 7798 (31250) | 7799 (31254) | 57 / 57 |
-| `minsizerel` | 68 / 1088 | 2 / 2 | 7796 (31250) | 7797 (31254) | 65 / 65 |
-| `debug-lto` | 274 / 7159 | 0 / 0 | 1148 (31243) | 1149 (31270) | 249 / 249 |
-| `relwithdebinfo-lto` | 50 / 1070 | 1 / 1 | 7800 (31247) | 7801 (31251) | 46 / 46 |
-| `minsizerel-lto` | 68 / 1088 | 2 / 2 | 7796 (31250) | 7797 (31254) | 65 / 65 |
+| Preset               | Stock count at 1 / 256 | Wrapper delta at 1 / 256 | `N` (instructions) | `N+1` (instructions) | Append at `N` / `N+1` |
+| -------------------- | ---------------------: | -----------------------: | -----------------: | -------------------: | --------------------: |
+| `debug`              |             282 / 7167 |                    0 / 0 |       1147 (31224) |         1148 (31251) |             257 / 257 |
+| `relwithdebinfo`     |              61 / 1081 |                    1 / 1 |       7798 (31250) |         7799 (31254) |               57 / 57 |
+| `minsizerel`         |              68 / 1088 |                    2 / 2 |       7796 (31250) |         7797 (31254) |               65 / 65 |
+| `debug-lto`          |             274 / 7159 |                    0 / 0 |       1148 (31243) |         1149 (31270) |             249 / 249 |
+| `relwithdebinfo-lto` |              50 / 1070 |                    1 / 1 |       7800 (31247) |         7801 (31251) |               46 / 46 |
+| `minsizerel-lto`     |              68 / 1088 |                    2 / 2 |       7796 (31250) |         7797 (31254) |               65 / 65 |
 
 The earlier `debug` and `minsizerel` formulas, `255 + 27n` and `64 + 4n`,
 were fits to the stock fixture's 1- and 256-message sends plus its middle
@@ -155,13 +156,12 @@ builds. The formula values remain estimates for other builds and targets.
 
 ### Interpretation
 
-The stock 256-message case passed in all six presets; its largest measured
-send was 7167 of the 31250-instruction budget. These results give no evidence
-that the existing 256-message envelope needs a redesign. A per-priority list
+The stock 256-message case passed in all six presets; its largest measured send
+was 7167 of the 31250-instruction budget. These results give no evidence that
+the queue needs a redesign to keep the 256-message promise. A per-priority list
 would need a bound on `msgpri` that the specification does not supply, while
 enabling interrupts during the scan could invalidate its cursor. For longer
-workloads, establish the queue depth and measure latency on the target. These
-QEMU results add no queue cap or timing guarantee beyond 256.
+workloads, establish the queue depth and measure latency on the target.
 
 ## How to reproduce the counts
 
@@ -200,14 +200,17 @@ foreach ($preset in $presets) {
 In the disposable copy, add a temporary measurement case to
 `test/suites/mailbox_cost.c` with a dedicated 10001-entry message array and a
 maximum `N` of 10000, following the existing mailbox setup, send,
-counter-read, drain, and order-check patterns. For each `N`, queue `N-1`
-messages at priority 5 followed by one at priority 7; after `tk_dly_tsk(1)`
-starts the sample at a tick edge, read `minstret`, send a priority-6 probe,
-then read `minstret` again. Assert `E_OK`, drain exactly `N+1` messages, check
-that the probe is at index `N-1`, and delete the mailbox. Keep setup and drain
-outside the measured interval. Assert each measured interval is below 312500
-instructions (ten times the 31250 budget, or one full 10 ms tick at shift 5)
-so a timer handler cannot enter the sample.
+counter-read, drain, and order-check patterns. For each `N`:
+
+1. Queue `N-1` messages at priority 5 followed by one at priority 7.
+2. Call `tk_dly_tsk(1)`, which starts the sample at a tick edge.
+3. Read `minstret`, send a priority-6 probe, then read `minstret` again.
+4. Assert `E_OK`, drain exactly `N+1` messages, check that the probe is at index
+   `N-1`, and delete the mailbox.
+
+Keep setup and drain outside the measured interval. Assert each measured
+interval is below 312500 instructions (ten times the 31250 budget, or one full
+10 ms tick at shift 5) so a timer handler cannot enter the sample.
 
 Sweep queue lengths 1, 256, 512, 768, 1024, 1536, 2048, 4096, 8192, and
 10000; assert the near-tail count increases and use the first over-budget point
@@ -224,7 +227,7 @@ CMake configuration fetches the project's pinned Unity 2.6.1 dependency when
 it is not already available.
 
 The suite is registered only when CMake finds QEMU at configure time and
-`QEMU_ICOUNT_SHIFT` is a number of 8 or less. [run_qemu.md](run_qemu.md)
+`QEMU_ICOUNT_SHIFT` is a number of 8 or less. [run-qemu.md](run-qemu.md)
 describes the QEMU suites.
 
 ## Limits of the measurement
@@ -259,6 +262,7 @@ restore the interrupt state that `DI()` saved (see
 [What EI restores](../../kernel/interrupts.md#what-ei-restores)). The isolated
 six-preset sweep was run on 2026-11-21 (JST). The stock counts of the nine
 RV32 presets were measured again on 2026-12-08 (JST), with the same QEMU
-options, after the change to the receiver pick (see [Results](#results)). These QEMU instruction counts do
+options, after the change to the receiver pick (see [Results](#results)).
+These QEMU instruction counts do
 not depend on host timing in this setup, but compiler, build options, QEMU
 behavior, and target hardware can change the result.

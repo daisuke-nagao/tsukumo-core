@@ -1,0 +1,125 @@
+# Memory cache and power saving
+
+This page tells you what `ControlCache` and `SetCacheMode` return on a target
+without a cache, when the idle task calls `low_pow()`, and what `tk_set_pow`
+does.
+
+## Memory cache
+
+The target has no cache, and the specification says a system without one does
+nothing for `ControlCache`. `SetCacheMode` can only set `CM_OFF`, as the cache is
+off already.
+
+| Profile item                                      | Value |
+| ------------------------------------------------- | ----- |
+| `TK_SUPPORT_CACHECTRL`, `TK_SUPPORT_SETCACHEMODE` | TRUE  |
+| `TK_SUPPORT_WBCACHE`, `TK_SUPPORT_WTCACHE`        | FALSE |
+
+The calls take no lock and change no state. They work in every context,
+including the task-independent portion, which the specification marks as
+unavailable without giving an error code.
+
+### Size and area
+
+Both calls return the size of the area, which is `len`, when they succeed. The
+one exception is `SetCacheMode` with [`CM_CONT`](#cm_cont).
+
+The area is checked first: a `len` below 1, or an area that ends past the last
+byte of the 32-bit address space, is `E_PAR`. The address is not checked against
+a memory map, except for `CM_CONT`.
+
+### `CM_CONT`
+
+- `SetCacheMode` with `CM_CONT` sets only the contiguous area from `addr`, and
+  stops just before memory that does not exist.
+- The kernel has no memory map, so it takes the RAM of the board
+  (`TKM_BOARD_RAM_BASE_ADDRESS` and `TKM_BOARD_RAM_SIZE`) as the only memory: it
+  returns `len`, or the number of bytes from `addr` to the end of the RAM if
+  that is less.
+- For an `addr` outside the RAM it returns 0, a size, as the specification
+  allows, not an error.
+- Without `CM_CONT` the call returns `len` wherever the area lies.
+- `ControlCache` has no such rule in the specification and always returns `len`.
+
+### Modes
+
+| Call           | Mode                                                          | Result                                                             |
+| -------------- | ------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `SetCacheMode` | `CM_OFF`, with `CM_CONT` if wanted                            | Succeeds                                                           |
+| `SetCacheMode` | `CM_WB` or `CM_WT`                                            | `E_NOSPT`                                                          |
+| `SetCacheMode` | A bit of an implementation-specific mode                      | `E_NOSPT`                                                          |
+| `SetCacheMode` | The value that has both `CM_WB` and `CM_WT`; it names no mode | `E_PAR`, unless it also has an unknown bit, which is checked first |
+| `ControlCache` | `CC_FLUSH`, `CC_INVALIDATE` or both                           | Succeeds and changes nothing                                       |
+| `ControlCache` | 0                                                             | `E_PAR`                                                            |
+| `ControlCache` | Any other bit                                                 | `E_NOSPT`                                                          |
+
+The specification gives no values for the mode names. `include/sys/cache.h`
+defines them, so a program must use the names.
+
+### Tests
+
+| Test                     | What it covers                                                            |
+| ------------------------ | ------------------------------------------------------------------------- |
+| `test/host/test_cache.c` | The sizes, the end of the address space, every mode row and the contexts. |
+| `cache` QEMU suite       | The calls on a RAM area and in an alarm handler.                          |
+
+## Power saving
+
+The kernel has no dispatcher that runs when no task is ready, because the idle
+task takes its place. While no `tk_set_pow(TPW_DISLOWPOW)` request is pending,
+the idle task calls `low_pow()` with interrupts disabled. Otherwise it spins and
+yields.
+
+`TK_SUPPORT_LOWPOWER` is TRUE, and `tk_sus_dev`, which the specification ties to
+it, is provided; see [Device I/O](devices.md#device-io). The kernel links
+`tk_set_pow` only when a program calls it.
+
+### Request count
+
+`tk_set_pow(TPW_DISLOWPOW)` and `tk_set_pow(TPW_ENALOWPOW)` count the requests.
+The idle task halts only at a count of 0.
+
+- `TPW_ENALOWPOW` with none pending is `E_OBJ`.
+- A `TPW_DISLOWPOW` at 65535 pending requests is `E_QOVR`. The specification
+  asks for at least 255.
+
+### Suspend
+
+`tk_set_pow(TPW_DOSUSPEND)` masks the machine timer interrupt, calls `off_pow()`
+with interrupts disabled, and then restores the timer interrupt and the
+interrupt state. Only another interrupt therefore ends the suspend.
+
+- A dispatch request that is pending ends the suspend at once. This happens when
+  a caller with interrupts disabled has just made a task ready.
+- The suspend leaves the request count as it was.
+- The system time does not stop. The ticks that fell due are counted when the
+  timer interrupt is taken again, in a loop with interrupts disabled whose
+  length grows with the time suspended.
+- The default `off_pow()` waits for any interrupt that is enabled. A program
+  without such a source, for example one that links no interrupt management and
+  enables no PLIC source, does not return from `tk_set_pow(TPW_DOSUSPEND)`.
+
+### Board functions
+
+`low_pow()` and `off_pow()` are weak functions that execute `wfi`, so a board
+with a real low-power or suspend mode defines its own.
+
+- A board's `low_pow()` and `off_pow()` must be in an object file that is linked
+  directly, or in a library linked with `--whole-archive`. The linker keeps the
+  weak definitions of the kernel library when the board's strong definitions are
+  only in a later library.
+- `low_pow()` runs on the 512 byte stack of the idle task.
+
+### Errors
+
+- A `powmode` outside 1 to 3 is `E_PAR` in every context.
+- A call from an ISR or before the first task starts is `E_CTX`, because the
+  specification marks the task-independent portion as unavailable without an
+  error code.
+
+### Tests
+
+| Test                     | What it covers                                  |
+| ------------------------ | ----------------------------------------------- |
+| `test/host/test_power.c` | The errors, the count and the suspend sequence. |
+| `power` QEMU suite       | The idle task and the suspend on the target.    |

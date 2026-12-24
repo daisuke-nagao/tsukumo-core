@@ -390,9 +390,9 @@ static ER rcv_mbx_ticks(ID mbxid, T_MSG **ppk_msg, D tmout) {
  * tmout is TMO_POL, TMO_FEVR, or 1 to INT_MAX ms, counted as in tk_slp_tsk().
  *
  * Returns E_CTX if there is no current task, execution is in an ISR, or
- * interrupts are disabled (see tk_slp_tsk()). The context check comes before
- * the mailbox is looked at, so even a queued message is refused; nothing is
- * changed and *ppk_msg is not written.
+ * interrupts or dispatch are disabled (see tk_slp_tsk()). The context check
+ * comes before the mailbox is looked at, so even a queued message is refused;
+ * nothing is changed and *ppk_msg is not written.
  *
  * Returns E_DISWAI if the caller disabled TTW_MBX with tk_dis_wai() and the
  * mailbox was not made with TA_NODISWAI. That check follows E_NOEXS and comes

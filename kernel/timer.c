@@ -389,10 +389,10 @@ static ER slp_tsk_ticks(D tmout) {
  * - E_OK if the task was woken up or a wakeup request was queued.
  * - E_TMOUT if tmout ran out, or at once for TMO_POL without a queued wakeup.
  * - E_PAR if tmout is below TMO_FEVR.
- * - E_CTX if interrupts are disabled, no current task exists, or execution is
- *   in an ISR, even when a wakeup is queued. Nothing is changed. ISR state is
- *   recorded by the trap entry independently of MIE, so it also holds in a
- *   handler that has turned interrupts on.
+ * - E_CTX if interrupts or dispatch are disabled, no current task exists, or
+ *   execution is in an ISR, even when a wakeup is queued. Nothing is changed.
+ *   ISR state is recorded by the trap entry independently of MIE, so it also
+ *   holds in a handler that has turned interrupts on.
  * - E_DISWAI if the caller disabled TTW_SLP with tk_dis_wai(), even when a
  *   wakeup is queued, and even for TMO_POL. The check follows E_PAR and E_CTX,
  *   and nothing is changed: the queued wakeup stays. A sleep that tk_dis_wai()
@@ -417,8 +417,9 @@ ER tk_slp_tsk(TMO tmout) { return slp_tsk_ticks(tkmc_timeout_ticks(tmout)); }
  * Returns:
  * - E_OK when the delay has passed.
  * - E_RLWAI if tk_rel_wai() ended the delay early.
- * - E_CTX if interrupts are disabled, no current task exists, or execution is
- *   in an ISR, even for dlytm == 0. Nothing is changed. See tk_slp_tsk().
+ * - E_CTX if interrupts or dispatch are disabled, no current task exists, or
+ *   execution is in an ISR, even for dlytm == 0. Nothing is changed. See
+ *   tk_slp_tsk().
  * - E_DISWAI if the caller disabled TTW_DLY with tk_dis_wai(), even for
  *   dlytm == 0. The check follows E_CTX, and nothing is changed. A delay that
  *   tk_dis_wai() ends returns E_DISWAI too.

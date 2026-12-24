@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Expand μT-Kernel API coverage from 34 to 220 APIs.
-  See [API support status](docs/kernel/API_Support_Status.md).
+  See [API support status](docs/kernel/api-support-status.md).
 - Add task suspension, termination, priority changes and task exceptions, plus subsystem event handling.
 - Add mutexes with priority inheritance and priority ceilings, message buffers, and fixed- and variable-size memory pools.
 - Add alarm and cyclic handlers, UTC clock setting and reading, uptime queries, microsecond timeouts,
@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add system memory allocation, fast locks, system configuration queries, cache and power controls, and
   interrupt-controller priority access.
 - Add `CheckInt`, `ClearInt` and `EndOfInt` for PLIC interrupts, and support RV32 assembly task and interrupt handlers.
-- Add `TSK_SELF` for calls that [accept the calling task](docs/kernel/API_Support_Status.md#tsk_self).
+- Add `TSK_SELF` for calls that [accept the calling task](docs/kernel/api-support-status.md#tsk_self).
 
 ### Changed
 
@@ -65,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add tasks under a preemptive priority scheduler with create, start, exit, sleep, wake up, release and delay
-  (see [docs/kernel/API_Support_Status.md](docs/kernel/API_Support_Status.md))
+  (see [docs/kernel/api-support-status.md](docs/kernel/api-support-status.md))
 - Add semaphores with FIFO or priority wait queues and the `TA_FIRST` and `TA_CNT` request orders
 - Add event flags, and mailboxes whose messages can be ordered by priority (`TA_MPRI`)
 - Add time limits on waits, counted in 10 ms ticks of the 64-bit machine timer

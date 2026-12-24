@@ -289,10 +289,10 @@ ER tkmc_wait_mlock(FastMLock *lock, UINT mask, D ticks, UINT intsts) {
  * A NULL p_flgptn is E_PAR, after the ID range check but before any context,
  * existence, single-waiter or pattern check, even for a poll. Nothing changes.
  *
- * With valid arguments, returns E_CTX if interrupts are disabled, no current
- * task exists or execution is in an ISR (see tk_slp_tsk()), before looking at
- * the flag. Even a pattern that is already
- * set is refused; nothing changes and *p_flgptn is not written.
+ * With valid arguments, returns E_CTX if interrupts or dispatch are disabled,
+ * no current task exists or execution is in an ISR (see tk_slp_tsk()), before
+ * looking at the flag. Even a pattern that is already set is refused; nothing
+ * changes and *p_flgptn is not written.
  *
  * Returns E_DISWAI if the caller disabled TTW_FLG with tk_dis_wai() and the
  * flag was not made with TA_NODISWAI. That check follows E_NOEXS and comes

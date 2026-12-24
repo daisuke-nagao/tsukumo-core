@@ -26,12 +26,14 @@ budget and measures the worst cases that this note leaves out.
 ## Why the cost grows with the number of waits
 
 `tkmc_timer_handler()` in [timer.c](../../../kernel/timer.c) runs in the timer
-interrupt, with interrupts disabled. For every wait it ends, it scans the
-timer queue twice: once to find the earliest deadline, and once to take the
-elapsed ticks off every entry. If n waits end in the same tick, the work grows
-with the square of n. The kernel has at most 32 tasks (`CFN_MAX_TSKID`). A
-comment in the handler says to revisit the scans when the instruction budget
-that the `qemu-timer-cost` suites check is exceeded.
+interrupt, with interrupts disabled. When this cost was measured, the handler
+scanned the timer queue twice for every wait it ended: once to find the earliest
+deadline, and once to take the elapsed ticks off every entry. It now takes the
+ticks off in one pass at the end (see [Aging the
+queue](timer-delay-budget.md#aging-the-queue)). If n waits end in the same tick,
+the work grows with the square of n. The kernel has at most 32 tasks
+(`CFN_MAX_TSKID`). A comment in the handler says to revisit the scans when the
+instruction budget that the `qemu-timer-cost` suites check is exceeded.
 
 This note measured the cost so that a decision about the scans rests on a
 number. It set no budget and changed no kernel code.
@@ -60,8 +62,8 @@ explains.
   Each count below therefore covers the n waits plus one other. The report line
   says how many others there were.
 - A case fails if the sleeps do not have the same number of ticks left, which
-  means the burst crossed a tick edge. It also fails if no handler call ended
-  all n sleeps, or if a task did not wake.
+  means the burst of `tk_dly_tsk(50)` calls crossed a tick edge. It also fails
+  if no handler call ended all n sleeps, or if a task did not wake.
 - 29 is the most this suite can make: 32 tasks, less the idle task, the runner
   and the case. The kernel allows 31, every task but the idle task, and
   `qemu-timer-cost-max` measures the worst cases there (see
@@ -72,18 +74,18 @@ explains.
 Instructions in the timer handler, under QEMU `-icount shift=5`:
 
 | Waits ended in one call | `debug` | `minsizerel` |
-| --- | --- | --- |
-| 1 (+1 other) | 873 | 197 |
-| 8 (+1 other) | 3589 | 1002 |
-| 29 (+1 other) | 21439 | 6651 |
+| ----------------------- | ------- | ------------ |
+| 1 (+1 other)            | 873     | 197          |
+| 8 (+1 other)            | 3589    | 1002         |
+| 29 (+1 other)           | 21439   | 6651         |
 
 Instructions per ended wait, counting the other one (2, 9 and 30 waits):
 
 | Waits ended in one call | `debug` | `minsizerel` |
-| --- | --- | --- |
-| 2 | 437 | 99 |
-| 9 | 399 | 111 |
-| 30 | 715 | 222 |
+| ----------------------- | ------- | ------------ |
+| 2                       | 437     | 99           |
+| 9                       | 399     | 111          |
+| 30                      | 715     | 222          |
 
 From 9 to 30 waits, the cost per wait rises by about 1.8 times in `debug` and
 2.0 times in `minsizerel`. A cost that was only linear would not rise. This
@@ -135,9 +137,10 @@ instructions only under `-icount`.
 - Only waits with the same limit, started in one tick, were measured here.
   Waits that end together because an interrupt came late have different
   deadlines; [timer-delay-budget.md](timer-delay-budget.md) measures them.
-- The extra wait is the runner's. Its tick parity is fixed by the schedule
-  under `-icount`, so it was there in every run, but a change to the runner or
-  to the suite can move it out of the call. The report line shows it.
+- The extra wait is the runner's. The schedule under `-icount` fixes the ticks
+  in which it ends, so it was there in every run, but a change to the runner or
+  to the suite can move it out of the call. The report line shows whether it was
+  there.
 - At `QEMU_ICOUNT_SHIFT=8` a tick holds about 39000 instructions. The burst of
   29 may not fit in one tick, and the case then fails with the message that
   the waits did not start in one tick.

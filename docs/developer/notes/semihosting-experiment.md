@@ -3,22 +3,25 @@
 Semihosting lets a program on the target ask the host, through an emulator or
 a debugger, to print text or to end the run. This note records whether it
 works here and whether the test runner should use it instead of the QEMU virt
-test finisher in [test/finish.h](../../../test/finish.h).
+test finisher in [test/finish.h](../../../test/finish.h). It works on QEMU, but
+the project does not use it now (see [Decision](#decision)).
 
-The experiment used a small ELF that does not link the kernel. Its source is
-below; it is not in the repository.
+The experiment used a small ELF, the probe, that does not link the kernel. It
+prints a string and then makes one of five exit calls; the probe number in the
+table is the `MODE` it was built with. Its source is [below](#reproduce) and is
+not in the repository.
 
 ## Result
 
-| Probe | Call after the string | With semihosting | Without semihosting |
-| --- | --- | --- | --- |
-| 1 | `SYS_EXIT`, `a1` = `0x20026` (`ADP_Stopped_ApplicationExit`) | string printed, status 0 | trap, `mcause` 3, status 67 |
-| 2 | `SYS_EXIT`, `a1` = `0x20023` (`ADP_Stopped_RunTimeErrorUnknown`) | string printed, status 1 | trap, `mcause` 3, status 67 |
-| 3 | `SYS_EXIT`, `a1` = address of `{0x20026, 3}` | string printed, status 1 | trap, `mcause` 3, status 67 |
-| 4 | `SYS_EXIT_EXTENDED`, `a1` = address of `{0x20026, 3}` | string printed, status 3 | trap, `mcause` 3, status 67 |
-| 5 | `SYS_EXIT_EXTENDED`, `a1` = address of `{0x20026, 0}` | string printed, status 0 | trap, `mcause` 3, status 67 |
+| Probe | Call after the string                                            | With semihosting         | Without semihosting         |
+| ----- | ---------------------------------------------------------------- | ------------------------ | --------------------------- |
+| 1     | `SYS_EXIT`, `a1` = `0x20026` (`ADP_Stopped_ApplicationExit`)     | string printed, status 0 | trap, `mcause` 3, status 67 |
+| 2     | `SYS_EXIT`, `a1` = `0x20023` (`ADP_Stopped_RunTimeErrorUnknown`) | string printed, status 1 | trap, `mcause` 3, status 67 |
+| 3     | `SYS_EXIT`, `a1` = address of `{0x20026, 3}`                     | string printed, status 1 | trap, `mcause` 3, status 67 |
+| 4     | `SYS_EXIT_EXTENDED`, `a1` = address of `{0x20026, 3}`            | string printed, status 3 | trap, `mcause` 3, status 67 |
+| 5     | `SYS_EXIT_EXTENDED`, `a1` = address of `{0x20026, 0}`            | string printed, status 0 | trap, `mcause` 3, status 67 |
 
-"Status" is the exit status of the QEMU process. Status 67 (0x43) is the
+"Status" is the exit status of the QEMU process. Status 67 (0x43) comes from the
 probe's own trap handler, which exits through the finisher with 0x40 plus
 `mcause`.
 
