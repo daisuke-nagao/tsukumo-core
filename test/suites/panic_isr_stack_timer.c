@@ -38,7 +38,7 @@ void __wrap_tkmc_timer_handler(void) {
     panic_expect.mcause = 0;
   }
   __real_tkmc_timer_handler();
-  if (s_state == ARMED && in_w(CLINT_MSIP_ADDRESS) == 0) {
+  if (s_state == ARMED && in_w(TKM_BOARD_MSIP_ADDRESS) == 0) {
     volatile UW *guard = (volatile UW *)_isr_stack_guard;
     guard[TKMC_ISR_STACK_GUARD_BYTES / 4 - 1] = ~TKMC_ISR_STACK_GUARD_WORD;
     s_state = BROKEN;

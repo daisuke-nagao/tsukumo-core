@@ -29,11 +29,14 @@
 #define TKMC_ISR_STACK_GUARD_WORD 0x15a5c0de
 
 /* The RV32 PLIC. Its base is the board's (tsukumo_board.h); C checks the
- * offsets against address.h. */
+ * offsets against address.h. A board without a PLIC has neither these nor
+ * TKMC_RET_INT_ASM. */
+#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 #define TKMC_PLIC_BASE_ADDRESS TKM_BOARD_PLIC_BASE_ADDRESS
 #define TKMC_PLIC_ENABLE_OFFSET 0x2000
 #define TKMC_PLIC_THRESHOLD_OFFSET 0x200000
 #define TKMC_PLIC_CLAIM_OFFSET 0x200004
+#endif
 
 #ifdef __ASSEMBLER__
 
@@ -57,6 +60,7 @@
 #endif
 .endm
 
+#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 /* The valid path returns inline without a C exit call or dispatch. */
 .macro TKMC_RET_INT_ASM
   la t0, tkmc_active_interrupt_context
@@ -172,6 +176,7 @@
 9:
   j tkmc_invalid_ret_int
 .endm
+#endif
 // clang-format on
 
 #endif /* __ASSEMBLER__ */

@@ -11,7 +11,7 @@
 #include "runner.h"
 #include "timer.h"
 
-enum { MTIME = CLINT_BASE_ADDRESS + CLINT_MTIME_OFFSET };
+enum { MTIME = TKM_BOARD_MTIME_ADDRESS };
 
 static UD machine_time(void) {
   UW high, low, next_high;

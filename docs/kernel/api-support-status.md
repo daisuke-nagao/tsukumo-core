@@ -292,6 +292,12 @@ caller owns the storage and must keep it valid until the object is deleted.
 `tk_cre_mpf` and `tk_cre_mpl`. The create calls refuse `TA_DSNAME` with
 `E_RSATR`.
 
+On a board without a PLIC, such as `boards/pico2w`, the calls that need one are
+not provided: `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`,
+`ClearInt`, `EndOfInt`, `SetCtrlIntLevel` and `GetCtrlIntLevel`. The list and
+the counts on this page are for a board with a PLIC. See
+[Boards without a PLIC](interrupts.md#boards-without-a-plic).
+
 | Feature                                                                                                              | Service profile and limits                                                                              | Conditions                                                                                                                                                                                                                      |
 | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Tasks](behavior/tasks.md#task-stacks)                                                                               |                                                                                                         | `TA_USERSTACK` returns `E_NOSPT` and `TA_SSTKSZ` returns `E_RSATR`.                                                                                                                                                             |

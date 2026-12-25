@@ -13,16 +13,8 @@
 extern "C" {
 #endif /* __cplusplus */
 
-/* Where the CLINT and the PLIC are is the board's (tsukumo_board.h). The
- * register layout inside them is the same on every board. */
-#define CLINT_BASE_ADDRESS TKM_BOARD_CLINT_BASE_ADDRESS
-
-#define CLINT_MSIP_OFFSET 0x0
-#define CLINT_MTIMECMP_OFFSET 0x4000
-#define CLINT_MTIME_OFFSET 0xBFF8
-
-#define CLINT_MSIP_ADDRESS (CLINT_BASE_ADDRESS + CLINT_MSIP_OFFSET)
-
+/* Where the PLIC is is the board's (tsukumo_board.h). The register layout
+ * inside it is the same on every board that has one. */
 #define PLIC_BASE_ADDRESS TKM_BOARD_PLIC_BASE_ADDRESS
 
 #define PLIC_PRIORITY_OFFSET 0x0   /* A word for each source. */

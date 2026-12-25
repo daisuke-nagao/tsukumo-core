@@ -18,11 +18,12 @@ if(TSUKUMO_CORE_BUILD_TESTS)
 endif()
 
 # The board: a directory with tsukumo_board.h, which the kernel includes as
-# <tsukumo_board.h> (where the CLINT and the PLIC are, the frequency of mtime),
-# and linker.ld, the linker script that the application links with (-T). An
-# application sets this before add_subdirectory(), or with -D, to use a board of
-# its own; the default is the QEMU virt machine. The library does not link with
-# linker.ld itself: the linker script is a property of the executable.
+# <tsukumo_board.h> (the addresses of the timer, the software interrupt and the
+# PLIC, the frequency of mtime), and linker.ld, the linker script that the
+# application links with (-T). An application sets this before
+# add_subdirectory(), or with -D, to use a board of its own; the default is the
+# QEMU virt machine. The library does not link with linker.ld itself: the linker
+# script is a property of the executable.
 if(NOT DEFINED TSUKUMO_BOARD_DIR)
   set(TSUKUMO_BOARD_DIR
       ${CMAKE_CURRENT_SOURCE_DIR}/boards/qemu-virt

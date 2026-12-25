@@ -17,8 +17,17 @@
  * include this too, and the assembler takes no suffix such as UL or a cast.
  */
 
-/* Base address of the CLINT, which holds msip, mtimecmp and mtime. */
-#define TKM_BOARD_CLINT_BASE_ADDRESS 0x2000000
+/* The machine timer registers of hart 0, in the CLINT. Each is 64 bits wide,
+ * with the high word 4 bytes above the low one. */
+#define TKM_BOARD_MTIME_ADDRESS 0x200BFF8
+#define TKM_BOARD_MTIMECMP_ADDRESS 0x2004000
+
+/* The register of the machine software interrupt of hart 0, and the values
+ * that raise and clear the interrupt when written to it. Bit 0 reads as 1 while
+ * the interrupt is raised. */
+#define TKM_BOARD_MSIP_ADDRESS 0x2000000
+#define TKM_BOARD_MSIP_SET 1
+#define TKM_BOARD_MSIP_CLEAR 0
 
 /* Base address of the PLIC. Context 0 is the machine mode external interrupt of
  * hart 0 (the device tree lists it first, then the supervisor mode one). */

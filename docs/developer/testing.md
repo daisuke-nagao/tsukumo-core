@@ -113,6 +113,7 @@ these tests:
 | `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-interrupt-depth-<n>-trace`                                              | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
 | `interrupt-completion-trace-self-test`                                                                                                  | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
 | `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                 | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
+| `pico2w-kernel-configure`, `pico2w-kernel-build`, `pico2w-kernel-unavailable`, `no-plic-configure`, `no-plic-build`, `qemu-no-plic`     | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
 | `pico2w-hello-configure`, `pico2w-hello-build`, `pico2w-hello-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`            | The first program for the Raspberry Pi Pico 2 W and the two Python tools that handle its image. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                              |
 | `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*` | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
 | `sysconf-limits-test`                                                                                                                   | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
@@ -120,11 +121,13 @@ these tests:
 | `lwip-configure`, `lwip-build`, `qemu-lwip`                                                                                             | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests).                                                                                                                                                                                                            |
 | `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on`                                     | Two translation units that include the public headers compile and link. See [Public-declaration checks](#public-declaration-checks).                                                                                                                                                |
 
-The trace tests, the self-test, the consumer tests, the `taskballs-configure`,
-`taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`
-and `hoshifuri-quit-from-title` tests, the lwIP tests, the `minimal-app-symbols`,
-`module-independence-*` and `cost-suite-links-*` tests and the `-link`
-checks are registered only when CMake finds QEMU, like the suites.
+The trace tests, the self-test, the consumer tests, the
+[tests of boards without a PLIC](#tests-of-boards-without-a-plic), the
+`taskballs-configure`, `taskballs-build`, `taskballs-play`,
+`hoshifuri-configure`, `hoshifuri-build` and `hoshifuri-quit-from-title` tests,
+the lwIP tests, the `minimal-app-symbols`, `module-independence-*` and
+`cost-suite-links-*` tests and the `-link` checks are registered only when CMake
+finds QEMU, like the suites.
 
 #### word-access-tbaa
 
@@ -147,6 +150,24 @@ and runs on QEMU. See
 
 The three tests depend on one another, so a failed configure shows as one
 failed test.
+
+#### Tests of boards without a PLIC
+
+The applications are in `test/pico2w-kernel`, a CMake project of its own, and
+are built with the options of the preset.
+
+- `pico2w-kernel-build` links, for the Raspberry Pi Pico 2 W (`boards/pico2w`),
+  an application that uses tasks and `td_hok_int`. The application also checks
+  that the service profile says that the interrupt controller calls are missing.
+- `pico2w-kernel-unavailable` checks that an application that refers to every
+  call that needs a PLIC fails to link for exactly those calls
+  (`test/check_undefined_symbols.cmake`).
+- `qemu-no-plic` runs the first application on QEMU `virt` with the PLIC left
+  out of `tsukumo_board.h`. It checks a task switch, a sleep that times out and
+  that `td_hok_int` returns `E_NOSPT`.
+
+The `pico2w-kernel-*` tests run no program, so they cannot tell whether the
+register addresses of the board are right.
 
 #### Pico 2 W tests
 

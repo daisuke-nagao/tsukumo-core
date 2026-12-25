@@ -19,6 +19,8 @@ Related pages:
 The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
+- A board with a PLIC. For the others, see
+  [the difference below](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic).
 - The service profile in `include/sys/profile.h`.
 - The 220 entries checked in [API support status](api-support-status.md) (all
   provided APIs), cross-checked against their public declarations and their
@@ -69,11 +71,12 @@ All 220 entries in scope were reviewed. For ISR, PLIC and other terms, see
 
 ### Remaining differences
 
-| Calls                | What differs                                                                                  |
-| -------------------- | --------------------------------------------------------------------------------------------- |
-| `tk_ref_mbf`         | [An empty ring with a waiting sender](#tk_ref_mbf-with-an-empty-ring-and-a-waiting-sender)    |
-| Task exception calls | [Where a handler starts](#start-of-a-task-exception-handler)                                  |
-| Subsystem calls      | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls) |
+| Calls                      | What differs                                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| `tk_ref_mbf`               | [An empty ring with a waiting sender](#tk_ref_mbf-with-an-empty-ring-and-a-waiting-sender)     |
+| Task exception calls       | [Where a handler starts](#start-of-a-task-exception-handler)                                   |
+| Subsystem calls            | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls)  |
+| `tk_def_int`, `tk_ret_int` | [Not provided on a board without a PLIC](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic) |
 
 ### Corrected differences
 
@@ -1757,6 +1760,29 @@ management functions:
 
 See [kernel behavior](behavior/subsystems.md) and [the subsystem management
 chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html).
+
+### `tk_def_int` and `tk_ret_int` on a board without a PLIC
+
+On a board without a PLIC, such as `boards/pico2w`, the kernel does not provide
+`tk_def_int` and `tk_ret_int`. The specification makes `tk_def_int` available on
+every system. For `tk_ret_int` it is not consistent: its list of APIs says the
+same, but the chapter on interrupt management supports the call only where
+`TK_SUPPORT_ASM` is true.
+
+`TK_SUPPORT_ASM` is true on these boards too, although `tk_ret_int` and `TA_ASM`
+interrupt handlers are missing. The item also covers `TA_ASM` tasks, cyclic
+handlers and alarm handlers, which work there. `TK_SUPPORT_INTCTRL` tells an
+application whether the two calls are available.
+
+The kernel can take external interrupts only through a PLIC. So an application
+that calls one of them does not link, instead of defining a handler that never
+runs.
+
+See [Boards without a PLIC](interrupts.md#boards-without-a-plic) and [the
+interrupt management
+chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_os.html).
+The API list is in [the list of APIs and service
+profiles](https://tron-forum.github.io/mtk3_spec_jp/list_of_api_and_service_profiles.html).
 
 ## Related rules that the kernel follows
 

@@ -136,6 +136,29 @@
   .endm
 
 /*
+ * Clears the software interrupt, which is the request to switch tasks. Every
+ * trap entry that serves the request clears it with this macro. Changes t0 and
+ * t1.
+ */
+  .macro CLEAR_SWITCH_REQUEST
+  li t0, TKM_BOARD_MSIP_ADDRESS
+  li t1, TKM_BOARD_MSIP_CLEAR
+  sw t1, 0(t0)
+  .endm
+
+/*
+ * Branches to label if no switch is requested. Bit 0 of the register is the
+ * request; a board may keep something else in the other bits (tsukumo_board.h).
+ * Changes t0 and t1.
+ */
+  .macro BRANCH_IF_NO_SWITCH_REQUEST label
+  li t0, TKM_BOARD_MSIP_ADDRESS
+  lw t1, 0(t0)
+  andi t1, t1, 1
+  beqz t1, \label
+  .endm
+
+/*
  * void __launch_task(void **sp): resumes the task whose frame is at *sp, as a
  * trap exit would, and saves nothing of the context that calls it. It starts
  * the first task, and switches away from a task that ends
@@ -196,6 +219,10 @@ tkmc_restore_external_interrupt_frame:
   .global _start, @function
   .balign 4
 _start:
+  /* Firmware may leave MIE set. Interrupts stay off until the first task
+     runs, which turns them on (see tkmc_start() in kernel/start.c). */
+  csrci mstatus, 8
+
   .option norelax
   la gp, __global_pointer$
   .option relax
@@ -234,9 +261,7 @@ mtrap_handler:
   SAVE_FRAME
   ENTER_ISR
 
-  /* Clear software interrupt */
-  li t0, CLINT_MSIP_ADDRESS
-  sw zero, 0(t0)
+  CLEAR_SWITCH_REQUEST
 
   /*
    * Always call schedule(): it is the request itself that brought us here.
@@ -277,10 +302,8 @@ timer_interrupt:
 
   call tkmc_timer_handler
 
-  li t0, CLINT_MSIP_ADDRESS
-  lw t1, 0(t0)
-  beqz t1, 1f
-  sw zero, 0(t0)
+  BRANCH_IF_NO_SWITCH_REQUEST 1f
+  CLEAR_SWITCH_REQUEST
   mv a0, s0
   call schedule
   mv sp, a0
@@ -379,10 +402,8 @@ external_interrupt:
   li t0, 1
   bne t1, t0, 4f
 
-  li t0, CLINT_MSIP_ADDRESS
-  lw t1, 0(t0)
-  beqz t1, 2f
-  sw zero, 0(t0)
+  BRANCH_IF_NO_SWITCH_REQUEST 2f
+  CLEAR_SWITCH_REQUEST
   mv a0, s0
   call schedule
   mv sp, a0
@@ -483,7 +504,11 @@ tkmc_invalid_ret_int:
 default_handler:
   mret
 
-  .balign 16
+  /*
+   * 64 bytes for the 16 entries: Hazard3 ORs the offset of the entry into the
+   * base in mtvec, so the base must have none of those bits set.
+   */
+  .balign 64
 trap_handlers:
   j sync_exception_handler /* 0: Synchronous exceptions */
   .balign 4

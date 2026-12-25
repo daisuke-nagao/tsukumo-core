@@ -521,7 +521,7 @@ static void test_tk_del_sem_with_waiters_keeps_free_list_whole(void) {
 // task outranks the running one, and not otherwise. Without the request the
 // woken task would run only at the next switch the system happens to make. The
 // kernel asks for a switch by writing 1 to the machine software interrupt
-// register of the machine timer block (CLINT); a wrong address or value would
+// register (TKM_BOARD_MSIP_ADDRESS); a wrong address or value would
 // leave the woken task waiting for a switch that never comes.
 typedef struct {
   const char *name;

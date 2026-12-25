@@ -98,6 +98,10 @@ interrupt state. Only another interrupt therefore ends the suspend.
 - The default `off_pow()` waits for any interrupt that is enabled. A program
   without such a source, for example one that links no interrupt management and
   enables no PLIC source, does not return from `tk_set_pow(TPW_DOSUSPEND)`.
+- On a [board without a PLIC](../interrupts.md#boards-without-a-plic) the kernel
+  enables only the timer and software interrupts, so there the default
+  `off_pow()` returns only for a dispatch request that is already pending. A
+  board that suspends defines its own `off_pow()`, which sets up what wakes it.
 
 ### Board functions
 

@@ -87,18 +87,37 @@ adds a marker to each.
 Every macro of the file expands to a plain integer literal, because the assembly
 files include it: the assembler takes no suffix such as `UL` and no cast.
 
-| Macro                          | Meaning                                                                                                                                      |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TKM_BOARD_CLINT_BASE_ADDRESS` | Base address of the CLINT, the core-local interruptor (`msip`, `mtimecmp`, `mtime`).                                                         |
-| `TKM_BOARD_PLIC_BASE_ADDRESS`  | Base address of the PLIC, the platform-level interrupt controller. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
-| `TKM_BOARD_PLIC_SOURCE_COUNT`  | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1.                                                  |
-| `TKM_BOARD_PLIC_MAX_PRIORITY`  | Highest PLIC priority. The priorities are 1 to this value.                                                                                   |
-| `TKM_BOARD_RAM_BASE_ADDRESS`   | Address of the first byte of the RAM of the machine.                                                                                         |
-| `TKM_BOARD_RAM_SIZE`           | Size of that RAM in bytes. See [RAM size](#ram-size).                                                                                        |
-| `TKM_BOARD_MTIME_FREQUENCY`    | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100.                                                     |
+| Macro                         | Meaning                                                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TKM_BOARD_MTIME_ADDRESS`     | Address of `mtime`, the 64-bit machine timer. The high word is 4 bytes above the low one.                                                    |
+| `TKM_BOARD_MTIMECMP_ADDRESS`  | Address of the `mtimecmp` of the hart that runs the kernel, laid out like `mtime`.                                                           |
+| `TKM_BOARD_MSIP_ADDRESS`      | Address of the register that raises and clears the machine software interrupt of that hart. See [Software interrupt](#software-interrupt).   |
+| `TKM_BOARD_MSIP_SET`          | The value that raises the interrupt when written to that register.                                                                           |
+| `TKM_BOARD_MSIP_CLEAR`        | The value that clears it.                                                                                                                    |
+| `TKM_BOARD_PLIC_BASE_ADDRESS` | Base address of the PLIC, the platform-level interrupt controller. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
+| `TKM_BOARD_PLIC_SOURCE_COUNT` | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1.                                                  |
+| `TKM_BOARD_PLIC_MAX_PRIORITY` | Highest PLIC priority. The priorities are 1 to this value.                                                                                   |
+| `TKM_BOARD_RAM_BASE_ADDRESS`  | Address of the first byte of the RAM of the machine.                                                                                         |
+| `TKM_BOARD_RAM_SIZE`          | Size of that RAM in bytes. See [RAM size](#ram-size).                                                                                        |
+| `TKM_BOARD_MTIME_FREQUENCY`   | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100.                                                     |
 
-The register layout inside the CLINT and the PLIC is the same on every board
-and is not configurable.
+The register layout inside the PLIC is the same on every board and is not
+configurable.
+
+A board whose interrupt controller is not a PLIC leaves out the three
+`TKM_BOARD_PLIC_*` macros. The kernel then has no interrupt management: see
+[Boards without a PLIC](../kernel/interrupts.md#boards-without-a-plic).
+
+The repository has two boards: `boards/qemu-virt`, and
+[boards/pico2w](../../boards/pico2w), the Raspberry Pi Pico 2 W, which has no
+PLIC. No test runs the kernel on the Pico 2 W.
+
+#### Software interrupt
+
+- Bit 0 of the register at `TKM_BOARD_MSIP_ADDRESS` must read as 1 while the
+  interrupt is raised. The kernel ignores the other bits.
+- After a write of `TKM_BOARD_MSIP_SET`, `mip.MSIP` must become 1. The kernel
+  waits for it, with interrupts disabled, each time it asks for a task switch.
 
 #### RAM size
 
@@ -113,7 +132,7 @@ linker script must define them.
 
 | Symbol or section             | What the kernel needs                                                                               |
 | ----------------------------- | --------------------------------------------------------------------------------------------------- |
-| `_start`, in section `.reset` | The entry point. The code in `.reset` must be at the first byte of RAM, where the machine starts.   |
+| `_start`, in section `.reset` | The entry point. The code in `.reset` must be [where the machine starts](#entry-point).             |
 | `__global_pointer$`           | The value of `gp`, for linker relaxation.                                                           |
 | `_stack_end`                  | The top of the boot stack, which the kernel starts on.                                              |
 | `_bss_start`, `_bss_end`      | The range that the kernel clears at boot.                                                           |
@@ -130,6 +149,12 @@ levels of the priorities 1 to 7. A board whose `TKM_BOARD_PLIC_MAX_PRIORITY` is
 above 7 needs a larger stack. The script also defines `_isr_stack_start`, which
 the tests use. [Interrupts](../kernel/interrupts.md#interrupt-stack) gives the
 size of the interrupt stack and the reason for its layout.
+
+#### Entry point
+
+- On QEMU `virt` the machine starts at the first byte of RAM.
+- On the Pico 2 W the boot ROM reads the entry point from the IMAGE_DEF block,
+  which comes first.
 
 ## Kernel modules that are linked only when used
 
@@ -207,8 +232,13 @@ links the interrupt management module.
 
 ### External interrupts at boot
 
-Enter `_start` with global interrupts disabled (`mstatus.MIE` clear), as at
-reset.
+The first instruction of `_start` disables global interrupts (`mstatus.MIE`), so
+the kernel does not depend on firmware having done it. The kernel cannot stop an
+interrupt before that instruction: if firmware jumps to `_start` with MIE set
+and an interrupt that is enabled in `mie` pending, the hart takes the trap
+first, through the `mtvec` that firmware left. Firmware must therefore clear
+MIE, or leave no enabled interrupt that can become pending, before it jumps to
+`_start`.
 
 - The boot code clears `mie.MEIE` even if firmware left it set, then sets
   `mie.MSIE` and `mie.MTIE`.
@@ -278,12 +308,12 @@ memory allocation library; it is not a `CFN_` setting.
 These items were left out on purpose. Each has a trigger: the first need that
 the current structure cannot meet.
 
-| Item                                   | Start it when                                                                                                                                                       |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A `board.cmake` in the board directory | A board needs sources, compile options or definitions that `tsukumo_board.h` and `linker.ld` cannot give. Today the architecture options are in the toolchain file. |
-| A board initialization hook            | A board must set up a clock, a UART or memory before the scheduler starts. `tkmc_start()` has no hook, so such code runs in `usermain()` after the kernel is up.    |
-| `install()` and `find_package()`       | A project wants a prebuilt library. See [A prebuilt library](#a-prebuilt-library).                                                                                  |
-| Targets other than RV32                | A second architecture is needed. The kernel's names are bound to RV32: `kernel/asm/rv32`, `include/tk/asm/rv32` and the CLINT and PLIC layout of the board.         |
+| Item                                   | Start it when                                                                                                                                                                    |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A `board.cmake` in the board directory | A board needs sources, compile options or definitions that `tsukumo_board.h` and `linker.ld` cannot give. Today the architecture options are in the toolchain file.              |
+| A board initialization hook            | A board must set up a clock, a UART or memory before the scheduler starts. `tkmc_start()` has no hook, so such code runs in `usermain()` after the kernel is up.                 |
+| `install()` and `find_package()`       | A project wants a prebuilt library. See [A prebuilt library](#a-prebuilt-library).                                                                                               |
+| Targets other than RV32                | A second architecture is needed. The kernel's names are bound to RV32: `kernel/asm/rv32`, `include/tk/asm/rv32` and the machine timer, software interrupt and PLIC of the board. |
 
 ### A prebuilt library
 

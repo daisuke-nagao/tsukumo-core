@@ -8,10 +8,8 @@
  * Linker script for the Raspberry Pi Pico 2 W (RP2350, Hazard3 core 0). The
  * whole image lives in SRAM and a UF2 file loads it through BOOTSEL, so nothing
  * is copied at start-up. The boot ROM looks for an IMAGE_DEF block from the
- * lowest address of the UF2 file, so .image_def comes first.
- *
- * This board has no tsukumo_board.h yet: the directory cannot be given to the
- * kernel as TSUKUMO_BOARD_DIR until it has one.
+ * lowest address of the UF2 file, so .image_def comes first. The application
+ * provides the block, which has to name _start as the entry point.
  */
 OUTPUT_ARCH("riscv")
 
@@ -27,6 +25,7 @@ SECTIONS
 {
   .text : {
     KEEP(*(.image_def))
+    *(.reset)
     *(.text .text.*)
   } >ram
 
@@ -62,9 +61,27 @@ SECTIONS
     PROVIDE(_bss_end = .);
   } >ram
 
-  /* The stack takes the top of the SRAM and grows down. The assertion counts
-   * only the sections named above: one that this script does not name would be
-   * placed after them, outside the check. */
-  _stack_end = ORIGIN(ram) + LENGTH(ram);
-  ASSERT(_bss_end + 4K <= _stack_end, "the image leaves less than 4 KiB of stack")
+  /* The boot stack and the interrupt stack of the kernel, with the order, the
+   * sizes and the guard of boards/qemu-virt/linker.ld, which explains them. */
+  .stack (NOLOAD) : {
+    . = ALIGN(16);
+    PROVIDE(_stack_start = .);
+    . = . + 1024;
+    PROVIDE(_stack_end = .);
+  } >ram
+
+  .isr_stack (NOLOAD) : {
+    . = ALIGN(16);
+    PROVIDE(_isr_stack_guard = .);
+    . = . + 16;
+    PROVIDE(_isr_stack_start = .);
+    . = . + 2048;
+    PROVIDE(_isr_stack_end = .);
+  } >ram
+  ASSERT(_isr_stack_end - _isr_stack_start == 2048,
+         "the interrupt stack is not 2048 bytes")
+  ASSERT(_isr_stack_start - _isr_stack_guard == 16,
+         "the guard below the interrupt stack is not 16 bytes")
+  ASSERT(_isr_stack_guard >= _stack_end,
+         "the interrupt stack is not above the boot stack")
 }

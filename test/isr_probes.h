@@ -51,7 +51,7 @@ extern MBXCB tkmc_mbxcbs[CFN_MAX_MBXID];
 extern tkmc_list_head tkmc_timer_queue;
 
 enum {
-  PROBE_MSIP = CLINT_BASE_ADDRESS + CLINT_MSIP_OFFSET,
+  PROBE_MSIP = TKM_BOARD_MSIP_ADDRESS,
   PROBE_SENTINEL = 0x12345678,
   // The message buffer of the wait probes has room for a message and, once a
   // task runs, holds one, so a send and a receive could succeed at once.
