@@ -1227,36 +1227,72 @@ if(QEMU_EXECUTABLE)
                "NO PLIC APP OK"
                FAIL_REGULAR_EXPRESSION
                ":FAIL:")
+  # The program for the Pico 2 W (examples/pico2w-tasks) on this board: the log
+  # that a run on the hardware is judged by. The disturbed program must count a
+  # late first wake, a late later one, a sleep that did not time out and each
+  # wake without work, keep the count, and report a trap.
+  set(eol "[\r\n]+")
+  set(work "work=\\+[1-9][0-9]*")
+  string(
+    CONCAT tasks_log
+           "tsukumo pico2w tasks${eol}"
+           "task=hi seq=1 t=1000 wakes=20 ${work} bad=0${eol}"
+           "task=hi seq=2 t=2000 wakes=40 ${work} bad=0${eol}"
+           "task=hi seq=3 t=3000 wakes=60 ${work} bad=0${eol}")
+  string(
+    CONCAT disturbed_log
+           "seq=1 t=1060 wakes=20 ${work} bad=1${eol}"
+           "task=hi seq=2 t=2120 wakes=40 ${work} bad=2${eol}"
+           "task=hi seq=3 t=3120 wakes=60 ${work} bad=3${eol}"
+           "task=hi seq=4 t=4120 wakes=80 work=\\+0 bad=23${eol}"
+           "trap mcause=0x00000002 mepc=0x8[0-9a-f]+ mtval=0x")
+  foreach(program IN ITEMS tasks tasks-disturbed)
+    add_test(NAME qemu-pico2w-${program}
+             COMMAND ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
+                     ${CMAKE_CURRENT_BINARY_DIR}/no-plic/${program}.elf)
+    set_tests_properties(
+      qemu-pico2w-${program} PROPERTIES ${QEMU_TEST_PROPERTIES}
+                                        FIXTURES_REQUIRED no-plic-built)
+  endforeach()
+  set_tests_properties(qemu-pico2w-tasks PROPERTIES PASS_REGULAR_EXPRESSION
+                                                    "${tasks_log}")
+  set_tests_properties(qemu-pico2w-tasks-disturbed
+                       PROPERTIES PASS_REGULAR_EXPRESSION "${disturbed_log}")
 endif()
 
-# The first program for the Raspberry Pi Pico 2 W (examples/pico2w-hello), built
-# like the consumer with the toolchain of this build. No QEMU runs it: the
-# program needs the RP2350, so the test checks the UF2 file the build makes
-# against what the boot ROM requires (tools/check_image.py). The three tests
-# depend on one another through a fixture, as the consumer's do.
+# The program for the Raspberry Pi Pico 2 W (examples/pico2w-tasks), built like
+# the consumer, with the options of this build's preset. No QEMU runs it: it
+# needs the RP2350, so the test checks the UF2 file the build makes against what
+# the boot ROM requires (tools/check_image.py). The three tests depend on one
+# another through a fixture, as the consumer's do.
 find_program(UV uv)
 if(UV)
-  set(pico2w_dir ${CMAKE_CURRENT_BINARY_DIR}/pico2w-hello)
-  set(pico2w_tools ${PROJECT_SOURCE_DIR}/examples/pico2w-hello/tools)
+  set(pico2w_example_dir ${PROJECT_SOURCE_DIR}/examples/pico2w-tasks)
+  set(pico2w_dir ${CMAKE_CURRENT_BINARY_DIR}/pico2w-tasks)
   add_test(
-    NAME pico2w-hello-configure
+    NAME pico2w-tasks-configure
     COMMAND
-      ${CMAKE_COMMAND} -S ${PROJECT_SOURCE_DIR}/examples/pico2w-hello -B
-      ${pico2w_dir} -G ${CMAKE_GENERATOR}
-      -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
-      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DUV=${UV})
-  add_test(NAME pico2w-hello-build COMMAND ${CMAKE_COMMAND} --build
+      ${CMAKE_COMMAND} -S ${pico2w_example_dir} -B ${pico2w_dir} -G
+      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DUV=${UV}
+      -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
+      -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
+      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
+      -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
+  add_test(NAME pico2w-tasks-build COMMAND ${CMAKE_COMMAND} --build
                                            ${pico2w_dir})
   add_test(
-    NAME pico2w-hello-image
-    COMMAND ${UV} run --offline --no-project ${pico2w_tools}/check_image.py
-            ${pico2w_dir}/pico2w-hello.elf ${pico2w_dir}/pico2w-hello.uf2)
-  set_tests_properties(pico2w-hello-configure PROPERTIES FIXTURES_SETUP
+    NAME pico2w-tasks-image
+    COMMAND
+      ${UV} run --offline --no-project
+      ${pico2w_example_dir}/tools/check_image.py ${pico2w_dir}/pico2w-tasks.elf
+      ${pico2w_dir}/pico2w-tasks.uf2)
+  set_tests_properties(pico2w-tasks-configure PROPERTIES FIXTURES_SETUP
                                                          pico2w-configured)
   set_tests_properties(
-    pico2w-hello-build PROPERTIES FIXTURES_REQUIRED pico2w-configured
+    pico2w-tasks-build PROPERTIES FIXTURES_REQUIRED pico2w-configured
                                   FIXTURES_SETUP pico2w-built)
-  set_tests_properties(pico2w-hello-image PROPERTIES FIXTURES_REQUIRED
+  set_tests_properties(pico2w-tasks-image PROPERTIES FIXTURES_REQUIRED
                                                      pico2w-built)
 else()
   message(

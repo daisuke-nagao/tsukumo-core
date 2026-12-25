@@ -110,7 +110,8 @@ A board whose interrupt controller is not a PLIC leaves out the three
 
 The repository has two boards: `boards/qemu-virt`, and
 [boards/pico2w](../../boards/pico2w), the Raspberry Pi Pico 2 W, which has no
-PLIC. No test runs the kernel on the Pico 2 W.
+PLIC. No automatic test runs the kernel on the Pico 2 W:
+[Kernel on the Pico 2 W](notes/pico2w-bringup.md) says how to run it by hand.
 
 #### Software interrupt
 

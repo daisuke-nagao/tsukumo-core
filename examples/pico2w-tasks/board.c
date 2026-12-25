@@ -5,16 +5,17 @@
  */
 
 /*
- * Boots hart 0 of the RP2350 from SRAM, switches the clocks to the 12 MHz
- * crystal and prints to UART0 (GP0 transmits, GP1 receives) at 115200 baud.
- * The kernel is not linked. The register offsets and values are those of the
- * RP2350 header files of the pico-sdk, and the base addresses come from its
- * addressmap.h.
+ * The clocks, the tick generator and UART0 of the RP2350. The clocks run from
+ * the 12 MHz crystal without a PLL. UART0 (GP0 transmits, GP1 receives) runs at
+ * 115200 baud. The register offsets and values are those of the RP2350 header
+ * files of the pico-sdk, and the base addresses come from its addressmap.h.
  */
 
-#include <stdint.h>
+#include "board.h"
 
-#define REG(address) (*(volatile uint32_t *)(address))
+#include <tk/tkernel.h>
+
+#define REG(address) (*(volatile UW *)(address))
 
 #define XOSC_BASE 0x40048000u
 #define XOSC_CTRL REG(XOSC_BASE + 0x00)
@@ -41,6 +42,13 @@
 #define CLK_SYS_SRC_MASK 0x1u
 #define CLK_SYS_SRC_CLK_REF 0x0u
 #define CLK_PERI_ENABLE (1u << 11)
+
+#define TICKS_BASE 0x40108000u
+#define TICKS_RISCV_CTRL REG(TICKS_BASE + 0x3c)
+#define TICKS_RISCV_CYCLES REG(TICKS_BASE + 0x40)
+#define TICKS_CTRL_ENABLE 1u
+/* Cycles of clk_ref in one count of mtime. */
+#define TICKS_CYCLES (12000000u / TKM_BOARD_MTIME_FREQUENCY)
 
 #define RESETS_BASE 0x40020000u
 #define RESETS_RESET REG(RESETS_BASE + 0x00)
@@ -75,43 +83,6 @@
 #define UART_IBRD_115200 6u
 #define UART_FBRD_115200 33u
 
-#define SIO_CPUID REG(0xd0000000u)
-
-/* One pass of the delay loop takes a few cycles of the 12 MHz clock: this is
- * about one second. The period is a rough one, nothing measures it. */
-#define HEARTBEAT_LOOPS 2000000u
-
-static void uart_putc(char c) {
-  while (UART0_FR & UART_FR_TXFF) {
-  }
-  UART0_DR = (uint32_t)c;
-}
-
-static void uart_puts(const char *s) {
-  for (; *s; s++) {
-    uart_putc(*s);
-  }
-}
-
-static void uart_put_decimal(uint32_t value) {
-  char digits[10];
-  int count = 0;
-  do {
-    digits[count++] = (char)('0' + value % 10);
-    value /= 10;
-  } while (value);
-  while (count) {
-    uart_putc(digits[--count]);
-  }
-}
-
-static void uart_put_hex(uint32_t value) {
-  uart_puts("0x");
-  for (int shift = 28; shift >= 0; shift -= 4) {
-    uart_putc("0123456789abcdef"[(value >> shift) & 0xf]);
-  }
-}
-
 static void clocks_init(void) {
   XOSC_CTRL = XOSC_CTRL_FREQ_RANGE_1_15MHZ;
   XOSC_STARTUP = XOSC_STARTUP_DELAY;
@@ -139,8 +110,18 @@ static void clocks_init(void) {
   CLK_PERI_CTRL = CLK_PERI_ENABLE;
 }
 
+/* mtime starts to count here. The kernel has set the first tick before it
+ * started the first task, from an mtime that stood still, so the first tick
+ * comes one period after this and none is lost. The generator must be stopped
+ * while CYCLES changes. */
+static void ticks_init(void) {
+  TICKS_RISCV_CTRL = 0;
+  TICKS_RISCV_CYCLES = TICKS_CYCLES;
+  TICKS_RISCV_CTRL = TICKS_CTRL_ENABLE;
+}
+
 static void uart_init(void) {
-  const uint32_t blocks = RESETS_IO_BANK0 | RESETS_PADS_BANK0 | RESETS_UART0;
+  const UW blocks = RESETS_IO_BANK0 | RESETS_PADS_BANK0 | RESETS_UART0;
   RESETS_RESET |= blocks;
   RESETS_RESET &= ~blocks;
   while ((RESETS_RESET_DONE & blocks) != blocks) {
@@ -155,34 +136,14 @@ static void uart_init(void) {
   UART0_CR = UART_CR_ENABLE_TX_RX;
 }
 
-/* Called by start.S from the trap entry. */
-void trap_report(uint32_t mcause, uint32_t mepc) {
-  uart_puts("\r\ntrap mcause=");
-  uart_put_hex(mcause);
-  uart_puts(" mepc=");
-  uart_put_hex(mepc);
-  uart_puts("\r\n");
+void board_init(void) {
+  clocks_init();
+  ticks_init();
+  uart_init();
 }
 
-int main(void) {
-  uint32_t hartid;
-  __asm__ volatile("csrr %0, mhartid" : "=r"(hartid));
-
-  clocks_init();
-  uart_init();
-
-  uart_puts("tsukumo pico2w hello\r\n");
-  uart_puts("hartid=");
-  uart_put_decimal(hartid);
-  uart_puts(" cpuid=");
-  uart_put_decimal(SIO_CPUID);
-  uart_puts("\r\n");
-
-  for (uint32_t beat = 1;; beat++) {
-    uart_puts("alive ");
-    uart_put_decimal(beat);
-    uart_puts("\r\n");
-    for (volatile uint32_t i = 0; i < HEARTBEAT_LOOPS; i++) {
-    }
+void board_putc(char c) {
+  while (UART0_FR & UART_FR_TXFF) {
   }
+  UART0_DR = (UW)c;
 }

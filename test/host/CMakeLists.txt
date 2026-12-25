@@ -212,7 +212,7 @@ if(WIN32)
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()
 
-# The Python tools of the Pico 2 W program (examples/pico2w-hello) check
+# The Python tools of the Pico 2 W program (examples/pico2w-tasks) check
 # themselves with the PC build: the UF2 converter, and the checker that the
 # RISC-V build runs on the UF2 file it makes.
 find_program(UV uv)
@@ -222,7 +222,7 @@ if(UV)
       NAME pico2w-${tool}-self-test
       COMMAND
         ${UV} run --offline --no-project
-        ${PROJECT_SOURCE_DIR}/examples/pico2w-hello/tools/${tool}.py
+        ${PROJECT_SOURCE_DIR}/examples/pico2w-tasks/tools/${tool}.py
         --self-test)
   endforeach()
 else()
