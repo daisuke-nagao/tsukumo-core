@@ -180,13 +180,15 @@ register addresses of the board are right.
 
 `pico2w-tasks-configure`, `pico2w-tasks-build` and `pico2w-tasks-image` build
 the kernel with two tasks for the Raspberry Pi Pico 2 W
-(`examples/pico2w-tasks`) with the options of the preset.
+(`examples/pico2w-tasks`) with the options of the preset and the default
+`PICO2W_BOOT=sram`. A separate configure, build and image check use
+`PICO2W_BOOT=flash`. Flash boot has not been verified on hardware.
 `tools/check_image.py` then checks its UF2 file against what the RP2350 boot ROM
 needs and against the ELF. See
 [Kernel on the Pico 2 W](notes/pico2w-bringup.md).
 
 - The program cannot run on QEMU, so this is no run on the board.
-- The three tests depend on one another through a fixture.
+- Each boot mode has its own fixtures to order the three tests.
 - They need `uv`, not QEMU, and CMake registers them only where it finds `uv`.
 
 `pico2w-uf2-self-test` and `pico2w-check_image-self-test` are the self-tests of

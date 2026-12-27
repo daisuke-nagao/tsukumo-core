@@ -4,18 +4,19 @@
 
 """Check a UF2 file and its ELF against what the RP2350 boot ROM needs.
 
-    uv run check_image.py <image.elf> <image.uf2>
+    uv run check_image.py [--boot {sram,flash}] <image.elf> <image.uf2>
     uv run check_image.py --self-test
 
-The boot ROM runs the UF2 only if every block is an SRAM block of the RISC-V
-family and an IMAGE_DEF block starts the image. A file that fails one of these
-still copies to the board without an error, and the board then shows the
-RP2350 drive again or does nothing, so each condition is checked here. The
-check also compares the UF2 with the loadable segments of the ELF, because the
-ROM copies the file to the addresses in its blocks and not to the ones the
-linker chose.
+The boot ROM runs the UF2 only if every block is in the selected boot memory,
+is an RP2350 RISC-V block, and an IMAGE_DEF block starts the image. A file that
+fails one of these still copies to the board without an error, and the board
+then shows the RP2350 drive again or does nothing, so each condition is checked
+here. The check also compares the UF2 with the loadable segments of the ELF,
+because the ROM copies the file to the addresses in its blocks and not to the
+ones the linker chose.
 """
 
+import argparse
 import contextlib
 import io
 import struct
@@ -29,6 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uf2 as uf2lib  # noqa: E402
 
 SRAM_END = 0x20082000
+FLASH_BASE = 0x10000000
+FLASH_SIZE = 4 * 1024 * 1024
+FLASH_END = FLASH_BASE + FLASH_SIZE
 IMAGE_DEF_START = 0xFFFFDED3
 IMAGE_DEF_END = 0xAB123579
 IMAGE_TYPE_RISCV_EXE_RP2350 = 0x11010142
@@ -39,12 +43,14 @@ EM_RISCV = 243
 PT_LOAD = 1
 
 
-def check_image(uf2, entry, segments):
+def check_image(uf2, entry, segments, boot="sram"):
     """Return the problems of the UF2 file as messages; no message means none.
 
     entry and segments (a list of (address, bytes) for the loadable segments)
     are those of the ELF that the file was made from.
     """
+    if boot not in ("sram", "flash"):
+        return [f"unknown boot mode {boot!r}"]
     if not uf2:
         return ["empty file"]
     try:
@@ -68,10 +74,13 @@ def check_image(uf2, entry, segments):
         if addr != first + index * uf2lib.PAYLOAD_SIZE:
             errors.append(f"{where}: address gap, {addr:#x} does not follow the block before")
     end = first + len(blocks) * uf2lib.PAYLOAD_SIZE
-    if first < uf2lib.SRAM_BASE:
-        errors.append(f"image starts below sram at {first:#x}")
-    if end > SRAM_END:
-        errors.append(f"image ends above sram at {end:#x}")
+    image_base, image_end = (
+        (FLASH_BASE, FLASH_END) if boot == "flash" else (uf2lib.SRAM_BASE, SRAM_END)
+    )
+    if first < image_base:
+        errors.append(f"image starts below {boot} at {first:#x}")
+    if end > image_end:
+        errors.append(f"image ends above {boot} at {end:#x}")
 
     head = blocks[0][6]
     if len(head) < IMAGE_DEF_SIZE:
@@ -159,6 +168,10 @@ def self_test():
     good, segments = make()
     assert check_image(good, entry, segments) == []
 
+    flash_entry = FLASH_BASE + 0x40
+    flash_good, flash_segments = make(entry=flash_entry, base=FLASH_BASE)
+    assert check_image(flash_good, flash_entry, flash_segments, boot="flash") == []
+
     # The checker's own constants against the literal values of the format, as
     # in uf2.py: a changed constant would otherwise pass with the good image.
     assert struct.unpack_from("<8I", good) == (
@@ -171,6 +184,13 @@ def self_test():
     # The image may end exactly at the end of the SRAM.
     top, top_segments = make(entry=0x20081F20, base=0x20081F00, length=256)
     assert check_image(top, 0x20081F20, top_segments) == []
+    flash_top_base = FLASH_END - 256
+    flash_top, flash_top_segments = make(
+        entry=flash_top_base + 0x20, base=flash_top_base, length=256
+    )
+    assert check_image(
+        flash_top, flash_top_base + 0x20, flash_top_segments, boot="flash"
+    ) == []
 
     def block(uf2, index):
         return uf2[index * uf2lib.BLOCK_SIZE : (index + 1) * uf2lib.BLOCK_SIZE]
@@ -222,6 +242,25 @@ def self_test():
     for keyword, broken, broken_entry, broken_segments in cases:
         errors = check_image(broken, broken_entry, broken_segments)
         assert errors, f"accepted a broken image: {keyword}"
+        assert any(keyword in e for e in errors), (keyword, errors)
+
+    # Flash boot rejects an SRAM destination, an out-of-range stack, an entry
+    # that differs from the ELF, and an image that crosses the flash boundary.
+    flash_bad_sp = patch(flash_good, 0, 32 + 16, 0x20090000)
+    flash_bad_entry = patch(flash_good, 0, 32 + 12, flash_entry + 4)
+    sram_delivery = uf2lib.bin_to_uf2(flash_segments[0][1], base=uf2lib.SRAM_BASE)
+    flash_over, flash_over_segments = make(
+        entry=FLASH_END - 0xC0, base=FLASH_END - 256, length=512
+    )
+    flash_cases = [
+        ("stack", flash_bad_sp, flash_entry, flash_segments),
+        ("entry", flash_bad_entry, flash_entry, flash_segments),
+        ("flash", sram_delivery, flash_entry, flash_segments),
+        ("flash", flash_over, FLASH_END - 0xC0, flash_over_segments),
+    ]
+    for keyword, broken, broken_entry, broken_segments in flash_cases:
+        errors = check_image(broken, broken_entry, broken_segments, boot="flash")
+        assert errors, f"accepted a broken flash image: {keyword}"
         assert any(keyword in e for e in errors), (keyword, errors)
 
     # The ELF reader: entry and segments, and the headers it refuses.
@@ -279,17 +318,20 @@ def self_test():
         elf_path = Path(tmp) / "image.elf"
         uf2_path = Path(tmp) / "image.uf2"
 
-        def run(elf_bytes, uf2_bytes, elf_file=elf_path):
+        def run(elf_bytes, uf2_bytes, elf_file=elf_path, boot="sram"):
             elf_path.write_bytes(elf_bytes)
             uf2_path.write_bytes(uf2_bytes)
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
-                    main([str(elf_file), str(uf2_path)])
+                    args = ["--boot", boot, str(elf_file), str(uf2_path)]
+                    main(args if boot != "sram" else args[2:])
             except SystemExit as e:
                 return e.code
             raise AssertionError("main() returned instead of exiting")
 
         assert run(make_elf(entry, segments), good) == 0
+        assert run(make_elf(flash_entry, flash_segments), flash_good, boot="flash") == 0
+        assert run(make_elf(flash_entry, flash_segments), flash_good) == 1
         assert run(make_elf(0x20000040, segments), good) == 1
         assert run(b"not an ELF file", good) == 1
         assert run(make_elf(entry, segments), good, Path(tmp) / "missing.elf") == 1
@@ -299,11 +341,14 @@ def self_test():
 def main(argv):
     if argv == ["--self-test"]:
         return self_test()
-    if len(argv) != 2:
-        raise SystemExit(__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--boot", choices=("sram", "flash"), default="sram")
+    parser.add_argument("elf")
+    parser.add_argument("uf2")
+    args = parser.parse_args(argv)
     try:
-        entry, segments = read_elf(Path(argv[0]).read_bytes())
-        errors = check_image(Path(argv[1]).read_bytes(), entry, segments)
+        entry, segments = read_elf(Path(args.elf).read_bytes())
+        errors = check_image(Path(args.uf2).read_bytes(), entry, segments, args.boot)
     except (OSError, ValueError) as e:
         errors = [str(e)]
     for error in errors:

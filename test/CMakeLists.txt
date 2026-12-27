@@ -1263,37 +1263,45 @@ endif()
 # The program for the Raspberry Pi Pico 2 W (examples/pico2w-tasks), built like
 # the consumer, with the options of this build's preset. No QEMU runs it: it
 # needs the RP2350, so the test checks the UF2 file the build makes against what
-# the boot ROM requires (tools/check_image.py). The three tests depend on one
-# another through a fixture, as the consumer's do.
+# the boot ROM requires (tools/check_image.py). The SRAM and Flash image tests
+# each use their own configure and build fixtures.
 find_program(UV uv)
 if(UV)
   set(pico2w_example_dir ${PROJECT_SOURCE_DIR}/examples/pico2w-tasks)
-  set(pico2w_dir ${CMAKE_CURRENT_BINARY_DIR}/pico2w-tasks)
-  add_test(
-    NAME pico2w-tasks-configure
-    COMMAND
-      ${CMAKE_COMMAND} -S ${pico2w_example_dir} -B ${pico2w_dir} -G
-      ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
-      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DUV=${UV}
-      -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
-      -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
-      -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
-      -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
-  add_test(NAME pico2w-tasks-build COMMAND ${CMAKE_COMMAND} --build
-                                           ${pico2w_dir})
-  add_test(
-    NAME pico2w-tasks-image
-    COMMAND
-      ${UV} run --offline --no-project
-      ${pico2w_example_dir}/tools/check_image.py ${pico2w_dir}/pico2w-tasks.elf
-      ${pico2w_dir}/pico2w-tasks.uf2)
-  set_tests_properties(pico2w-tasks-configure PROPERTIES FIXTURES_SETUP
-                                                         pico2w-configured)
-  set_tests_properties(
-    pico2w-tasks-build PROPERTIES FIXTURES_REQUIRED pico2w-configured
-                                  FIXTURES_SETUP pico2w-built)
-  set_tests_properties(pico2w-tasks-image PROPERTIES FIXTURES_REQUIRED
-                                                     pico2w-built)
+  function(add_pico2w_image name)
+    if(ARGC GREATER 1)
+      set(boot_option -DPICO2W_BOOT=${ARGV1})
+      set(checker_option --boot ${ARGV1})
+    endif()
+    set(dir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+    add_test(
+      NAME ${name}-configure
+      COMMAND
+        ${CMAKE_COMMAND} -S ${pico2w_example_dir} -B ${dir} -G
+        ${CMAKE_GENERATOR} -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+        -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DUV=${UV} ${boot_option}
+        -DTKERNEL_CHECK_CONST=${TKERNEL_CHECK_CONST}
+        -DTKERNEL_CHECK_ISR_STACK=${TKERNEL_CHECK_ISR_STACK}
+        -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${CMAKE_INTERPROCEDURAL_OPTIMIZATION}
+        -DCMAKE_COMPILE_WARNING_AS_ERROR=${CMAKE_COMPILE_WARNING_AS_ERROR})
+    add_test(NAME ${name}-build COMMAND ${CMAKE_COMMAND} --build ${dir})
+    add_test(
+      NAME ${name}-image
+      COMMAND
+        ${UV} run --offline --no-project
+        ${pico2w_example_dir}/tools/check_image.py ${checker_option}
+        ${dir}/pico2w-tasks.elf ${dir}/pico2w-tasks.uf2)
+    set_tests_properties(${name}-configure PROPERTIES FIXTURES_SETUP
+                                                      ${name}-configured)
+    set_tests_properties(
+      ${name}-build PROPERTIES FIXTURES_REQUIRED ${name}-configured
+                               FIXTURES_SETUP ${name}-built)
+    set_tests_properties(${name}-image PROPERTIES FIXTURES_REQUIRED
+                                                  ${name}-built)
+  endfunction()
+
+  add_pico2w_image(pico2w-tasks)
+  add_pico2w_image(pico2w-tasks-flash flash)
 else()
   message(
     WARNING "uv not found: the Pico 2 W program is not built by the tests.")

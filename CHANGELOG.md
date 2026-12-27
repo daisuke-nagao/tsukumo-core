@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add an opt-in Flash boot image for [Pico 2 W tasks](docs/developer/notes/pico2w-bringup.md#flash-build).
+  SRAM remains the default. Flash boot has not been verified on hardware.
 - Add TASKBALLS, an example graphics demo on QEMU's `ramfb` display in which each ball is a task, with a linker
   script of its own that adds a `.framebuffer` section to the board's (see
   [examples/taskballs/README.md](examples/taskballs/README.md))
