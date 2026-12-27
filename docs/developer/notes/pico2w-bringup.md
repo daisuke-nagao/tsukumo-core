@@ -5,7 +5,7 @@ on a Raspberry Pi Pico 2 W and read its output on a serial terminal. A Pico 2 WH
 works the same way: it has the same circuit and a pin header.
 
 The program runs the kernel with two tasks on hart 0 (a RISC-V hardware thread)
-of the RP2350, a Hazard3 core. It starts from SRAM and prints one line a second
+of the RP2350, a Hazard3 core. By default it starts from SRAM and prints one line a second
 over UART0. The lines show whether the 10 ms tick, the task switch and the
 return to an interrupted task work on the board.
 
@@ -42,20 +42,55 @@ The build directory then holds `pico2w-tasks.elf`, `pico2w-tasks.bin` and
 [tools/uf2.py](../../../examples/pico2w-tasks/tools/uf2.py) through `uv`, without
 the network, to make the UF2 file.
 
+### Flash build
+
+The commands above use `PICO2W_BOOT=sram`. To build an experimental image
+that runs from Flash (XIP), use a separate directory. Both builds use the
+same file names.
+
+```sh
+cmake -S examples/pico2w-tasks -B build/pico2w-flash -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/toolchain.cmake" -DCMAKE_BUILD_TYPE=MinSizeRel -DPICO2W_BOOT=flash
+cmake --build build/pico2w-flash
+```
+
+The Flash image starts at `0x10000000`. Its entry point, `_flash_start`,
+copies initialized data to SRAM before jumping to `_start`. The tasks check
+the initial values and can report a failure through `bad`.
+
+**Flash boot has not been verified on hardware.** The BOOTSEL steps and
+hardware results below apply to the SRAM build. Use the SRAM UF2 for those
+steps. Copying the Flash UF2 to the board can overwrite existing firmware.
+
 ### Tests
 
 If CMake finds `uv`, the repository's tests `pico2w-tasks-configure`,
 `pico2w-tasks-build` and `pico2w-tasks-image` build the program for each RISC-V
-preset with the options of the preset. The tests `qemu-pico2w-tasks` and
+preset with the options of the preset. A second set builds and checks the
+Flash image. The tests `qemu-pico2w-tasks` and
 `qemu-pico2w-tasks-disturbed` run its tasks on QEMU with other board functions,
 and check the log and the count of `bad` wakes.
 
 [tools/check_image.py](../../../examples/pico2w-tasks/tools/check_image.py)
-checks what the boot ROM needs in the UF2 file: the family ID, the SRAM
-addresses, the IMAGE_DEF block at the start and the entry point. It also compares
+checks the family ID, the target range for the selected boot mode, the initial
+stack pointer in SRAM, the IMAGE_DEF block at the start and the entry point. It also compares
 the file with the loadable segments of the ELF. It cannot tell whether the board
 starts the program. CI runs only the two `qemu-` tests, because its image has no
 `uv`.
+
+### What the emulator checks
+
+In a local trial, [Bramble](https://github.com/Night-Traders-Dev/Bramble)
+read the Flash UF2, selected the RP2350 RISC-V core and parsed the entry
+point from IMAGE_DEF. Three runs and a final repeat produced identical UART0
+logs with 999 consecutive reports and `bad=0` in each run.
+
+Skipping the startup copy gave `bad=1` on the first report. Disabling UART0
+in its control register left the log empty. Both runs returned exit code
+zero, so check the [UART output](#expected-output) even on a clean exit.
+
+The same log checks passed with GP0 isolated, with the RISC-V tick generator
+left off and with UART0 put back in reset, each tested separately. Use
+hardware to verify these settings and the boot ROM's handling of the image.
 
 ## Connect
 
@@ -107,7 +142,11 @@ The numbers after `work=` are examples.
 | `t`     | Operating time in ms (`tk_get_otm`) at the last wake. It goes up by 1000, in step with a clock.                    |
 | `wakes` | How often the high priority task has woken. It sleeps for 50 ms each time, so the number goes up by 20.            |
 | `work`  | What the low priority task has counted since the line before. It is above 0: that task goes on after an interrupt. |
-| `bad`   | Wakes since the start that failed a check. It stays 0.                                                             |
+| `bad`   | Cumulative failures of the startup data check and wake checks. It stays 0.                                         |
+
+The reporting task first checks that initialized variables in `.data` and
+`.sdata` have their expected values and are writable. A failure adds one to
+`bad` before the first sleep.
 
 A wake is `bad` if `tk_slp_tsk` did not return `E_TMOUT`, if the wake did not
 come 50 ms after the one before, or if the low priority task has not counted
@@ -148,7 +187,7 @@ receive times. The first line appeared at once in all three runs.
 The times are those at which the terminal received the lines, so they include
 the delays of the PC.
 
-The program that ran did not yet check the time of the first wake. The logs show
+The program that ran did not yet check initialized data or the time of the first wake. The logs show
 that time all the same: each has `t=1000` in its first line, and the 19 wakes
 after the first came 50 ms apart, so the first came at 50 ms.
 

@@ -68,7 +68,7 @@ When tsukumo-core is not the top-level project, its tests are off. Set
 
 ## The board
 
-A board is a directory with two files, `tsukumo_board.h` and `linker.ld`.
+A board directory provides `tsukumo_board.h` and a default `linker.ld`.
 `TSUKUMO_BOARD_DIR` names it, and its default is
 [boards/qemu-virt](../../boards/qemu-virt), the QEMU `virt` machine with one
 RV32 hart.
@@ -133,7 +133,7 @@ linker script must define them.
 
 | Symbol or section             | What the kernel needs                                                                               |
 | ----------------------------- | --------------------------------------------------------------------------------------------------- |
-| `_start`, in section `.reset` | The entry point. The code in `.reset` must be [where the machine starts](#entry-point).             |
+| `_start`, in section `.reset` | The kernel entry point. [Board startup](#entry-point) must transfer control here.                   |
 | `__global_pointer$`           | The value of `gp`, for linker relaxation.                                                           |
 | `_stack_end`                  | The top of the boot stack, which the kernel starts on.                                              |
 | `_bss_start`, `_bss_end`      | The range that the kernel clears at boot.                                                           |
@@ -155,7 +155,12 @@ size of the interrupt stack and the reason for its layout.
 
 - On QEMU `virt` the machine starts at the first byte of RAM.
 - On the Pico 2 W the boot ROM reads the entry point from the IMAGE_DEF block,
-  which comes first.
+  which comes first. The [two-task example](notes/pico2w-bringup.md#flash-build)
+  uses `linker.ld` and enters `_start` directly by default (`PICO2W_BOOT=sram`).
+  With `PICO2W_BOOT=flash`, [linker_flash.ld](../../boards/pico2w/linker_flash.ld)
+  places code and constants in Flash. The example's `_flash_start` copies
+  `.data` and `.sdata` into SRAM before entering `_start`. Flash boot has not
+  been verified on hardware.
 
 ## Kernel modules that are linked only when used
 

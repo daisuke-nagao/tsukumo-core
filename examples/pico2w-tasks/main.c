@@ -37,7 +37,24 @@ static UINT s_report_stack[STACK_BYTES / sizeof(UINT)]
 static UINT s_work_stack[STACK_BYTES / sizeof(UINT)]
     __attribute__((aligned(16)));
 
+static volatile UW s_flash_data __attribute__((section(".data.flash_check"))) =
+    0x12345678u;
+static volatile UW s_flash_sdata[2]
+    __attribute__((section(".sdata.flash_check"))) = {0x2468ace0u, 0x13579bdfu};
+
 static volatile UW s_work;
+
+static UW check_flash_data(void) {
+  const BOOL initialized = s_flash_data == 0x12345678u &&
+                           s_flash_sdata[0] == 0x2468ace0u &&
+                           s_flash_sdata[1] == 0x13579bdfu;
+  s_flash_data = 0;
+  s_flash_sdata[0] = 0;
+  s_flash_sdata[1] = 0;
+  const BOOL writable =
+      s_flash_data == 0 && s_flash_sdata[0] == 0 && s_flash_sdata[1] == 0;
+  return initialized && writable ? 0 : 1;
+}
 
 static void put_text(const char *text) {
   for (; *text != '\0'; text++) {
@@ -78,7 +95,7 @@ static void report_task(INT stacd, void *exinf) {
   (void)stacd;
   (void)exinf;
   UW wakes = 0;
-  UW bad = 0;
+  UW bad = check_flash_data();
   UW work = 0;
   UW reported_work = 0;
   SYSTIM now;
