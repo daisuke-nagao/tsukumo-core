@@ -1771,8 +1771,9 @@ same, but the chapter on interrupt management supports the call only where
 
 `TK_SUPPORT_ASM` is true on these boards too, although `tk_ret_int` and `TA_ASM`
 interrupt handlers are missing. The item also covers `TA_ASM` tasks, cyclic
-handlers and alarm handlers, which work there. `TK_SUPPORT_INTCTRL` tells an
-application whether the two calls are available.
+handlers and alarm handlers, which work there. No service profile macro tells an
+application whether the two calls are available. The
+[table of calls per board](interrupts.md#boards-without-a-plic) does.
 
 The kernel can take external interrupts only through a PLIC. So an application
 that calls one of them does not link, instead of defining a handler that never
