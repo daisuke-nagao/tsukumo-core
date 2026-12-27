@@ -989,8 +989,9 @@ if(QEMU_EXECUTABLE)
   # that module would fail on the name of the other.
   list(APPEND unused_module_symbols can_hold_pool)
 
-  # kernel/intctl.c, and tk_ret_int of kernel/asm/rv32/ret_int.S, which refers
-  # to it. The hooks that start.S calls (tkmc_prepare_external_interrupt,
+  # kernel/intctl.c with the header of its interrupt controller
+  # (kernel/intctl_plic.h), and tk_ret_int of kernel/asm/rv32/ret_int.S, which
+  # refers to it. The hooks that start.S calls (tkmc_prepare_external_interrupt,
   # tkmc_finish_external_interrupt and tkmc_invalid_ret_int) are listed: start.S
   # defines a weak default of each, which has the type W in the ELF even under
   # LTO, and the checker ignores weak symbols.
@@ -1011,10 +1012,15 @@ if(QEMU_EXECUTABLE)
       tk_ret_int
       tkmc_ret_int_from_sp
       tkmc_complete_external_interrupt
+      enable_at_level
+      enter_handler
+      init_controller
       is_enabled
       is_intno
+      leave_interrupt
       s_handlers
-      set_enabled)
+      set_enabled
+      take_interrupt)
   list(APPEND unused_module_symbols ${intctl_symbols})
 
   # The hooks that task.c, timer.c and start.c call into these modules
