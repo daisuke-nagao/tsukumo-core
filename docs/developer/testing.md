@@ -108,20 +108,20 @@ one plain test, `qemu-selftest-pass`, that must pass.
 Besides the suites, CMake registers [word-access-tbaa](#word-access-tbaa) and
 these tests:
 
-| Test                                                                                                                                                       | What it checks                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-interrupt-depth-<n>-trace`                                                                 | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
-| `interrupt-completion-trace-self-test`                                                                                                                     | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
-| `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                                    | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
-| `pico2w-kernel-configure`, `pico2w-kernel-build`, `pico2w-kernel-unavailable`, `no-plic-configure`, `no-plic-build`, `no-plic-unavailable`, `qemu-no-plic` | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
-| `qemu-pico2w-tasks`, `qemu-pico2w-tasks-disturbed`                                                                                                         | The tasks and the log of the program for the Raspberry Pi Pico 2 W, on QEMU. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                 |
-| `pico2w-tasks-configure`, `pico2w-tasks-build`, `pico2w-tasks-image`, `pico2w-xh3irq-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`        | The programs for the Raspberry Pi Pico 2 W and the two Python tools that handle their images. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                |
-| `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*`                    | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
-| `host-xh3irq-tests`, `xh3irq-and-plic-compile-error`, `xh3irq-max-intno-compile-error`                                                                     | The interrupt management on Xh3irq, on the PC. See [What the PC tests compile](#what-the-pc-tests-compile).                                                                                                                                                                         |
-| `sysconf-limits-test`                                                                                                                                      | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
-| `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title`                          | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests).                                                                                                                                                          |
-| `lwip-configure`, `lwip-build`, `qemu-lwip`                                                                                                                | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests).                                                                                                                                                                                                            |
-| `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on`                                                        | Two translation units that include the public headers compile and link. See [Public-declaration checks](#public-declaration-checks).                                                                                                                                                |
+| Test                                                                                                                                                                                                                      | What it checks                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-interrupt-depth-<n>-trace`                                                                                                                                | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
+| `interrupt-completion-trace-self-test`                                                                                                                                                                                    | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
+| `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                                                                                                   | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
+| `pico2w-kernel-configure`, `pico2w-kernel-build`, `pico2w-kernel-unavailable`, `no-plic-configure`, `no-plic-build`, `no-plic-unavailable`, `qemu-no-plic`, `xh3irq-model-configure`, `xh3irq-model-build`, `qemu-xh3irq` | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
+| `qemu-pico2w-tasks`, `qemu-pico2w-tasks-disturbed`                                                                                                                                                                        | The tasks and the log of the program for the Raspberry Pi Pico 2 W, on QEMU. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                 |
+| `pico2w-tasks-configure`, `pico2w-tasks-build`, `pico2w-tasks-image`, `pico2w-xh3irq-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`                                                                       | The programs for the Raspberry Pi Pico 2 W and the two Python tools that handle their images. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                |
+| `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*`                                                                                   | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
+| `host-xh3irq-tests`, `xh3irq-and-plic-compile-error`, `xh3irq-max-intno-compile-error`                                                                                                                                    | The interrupt management on Xh3irq, on the PC. See [What the PC tests compile](#what-the-pc-tests-compile).                                                                                                                                                                         |
+| `sysconf-limits-test`                                                                                                                                                                                                     | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
+| `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title`                                                                                         | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests).                                                                                                                                                          |
+| `lwip-configure`, `lwip-build`, `qemu-lwip`                                                                                                                                                                               | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests).                                                                                                                                                                                                            |
+| `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on`                                                                                                                       | Two translation units that include the public headers compile and link. See [Public-declaration checks](#public-declaration-checks).                                                                                                                                                |
 
 The trace tests, the self-test, the consumer tests, the
 [tests of boards without a PLIC](#tests-of-boards-without-a-plic), the
@@ -185,8 +185,23 @@ are built with the options of the preset.
   and a later one, makes a sleep return `E_OK`, stops the low priority task and
   executes an illegal instruction. The log must count or report each one.
 
+- `qemu-xh3irq` runs the suite for external interrupts on the Pico 2 W
+  (`test/pico2w-kernel/xh3irq.c`) on QEMU `virt` with a model of its interrupt
+  controller, Xh3irq. `xh3irq-model-build` builds it. The kernel is unchanged:
+  its Xh3irq instructions raise an illegal instruction exception on QEMU, and
+  the test carries them out on the model (`xh3irq_qemu.c`). The model raises the
+  real external interrupt of the hart, so the test covers the trap entry, the
+  return from it and the task switch on the way out. The model does not raise
+  and lower the priority in `MEICONTEXT` as the hart does.
+- `qemu-xh3irq` has no `-hostclock` test, because the timers of QEMU can be
+  milliseconds late on the host clock and the suite has limits of 1 ms and 2 ms.
+  CMake registers it only if `QEMU_ICOUNT_SHIFT` is from 0 to 6: each access to
+  the model costs guest time, and with a larger value it costs more than the
+  limits allow in a debug build.
+
 The `pico2w-kernel-*` tests run no program, so they cannot tell whether the
-register addresses of the board are right.
+register addresses of the board are right. The model follows the datasheet, so
+`qemu-xh3irq` cannot find a misread datasheet.
 
 #### Pico 2 W tests
 
@@ -206,7 +221,8 @@ needs and against the ELF. See
 `test/pico2w-kernel/xh3irq.c` is a suite for external interrupts that runs on
 the board and reports over UART0. `pico2w-xh3irq-image` checks its UF2 file in
 the same way, where CMake finds both `uv` and QEMU. No automatic test runs the
-suite. See
+suite on the hardware or uses TIMER0; `qemu-xh3irq`
+[runs it on a model](#tests-of-boards-without-a-plic). See
 [External interrupt suite](notes/pico2w-bringup.md#external-interrupt-suite).
 
 `pico2w-uf2-self-test` and `pico2w-check_image-self-test` are the self-tests of
@@ -378,7 +394,9 @@ the same on every run, and a suite takes a fraction of a second.
 
 A fixed schedule can hide a race that only the host clock shows. So every suite
 that is meant to pass also runs once on the host clock, as
-`qemu-<suite>-hostclock`, with this command:
+`qemu-<suite>-hostclock`, except `qemu-xh3irq` (see
+[Tests of boards without a PLIC](#tests-of-boards-without-a-plic)). The command
+is:
 
 ```sh
 qemu-system-riscv32 -machine virt -bios none -nographic -kernel <suite ELF>
@@ -487,11 +505,12 @@ The kernel sources are compiled unchanged, with these stand-ins:
 
 `host-tests` has the board definition of QEMU `virt` and a model of the PLIC
 (`test/host/fakes_plic.c`). `host-xh3irq-tests` compiles the same kernel sources
-with the board definition of the Pico 2 W and has a model of Xh3irq
-(`test/host/fakes_xh3irq.c`). It runs only `test/host/test_xh3irq.c`, because
-the rest of the kernel does not depend on the interrupt controller. The two
-`xh3irq-*-compile-error` tests check that a board with both controllers and a
-`CFN_MAX_INTNO` above the number of IRQs do not compile, by the error message.
+with the board definition of the Pico 2 W and has the model of Xh3irq that
+`qemu-xh3irq` uses too (`test/xh3irq_model.c`). It runs only
+`test/host/test_xh3irq.c`, because the rest of the kernel does not depend on the
+interrupt controller. The two `xh3irq-*-compile-error` tests check that a board
+with both controllers and a `CFN_MAX_INTNO` above the number of IRQs do not
+compile, by the error message.
 
 ### What the PC tests cannot check
 

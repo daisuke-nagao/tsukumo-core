@@ -709,10 +709,11 @@ external interrupt then stays disabled, and the last point applies to it too.
 ### Interrupts on Xh3irq
 
 **The entry to a handler and the return from it have not been verified on
-hardware.** The PC unit tests check the kernel against a model of the controller
-that follows section 3.8.6.1 of the RP2350 datasheet. The suite for the board is
-described in [Running the kernel on the Raspberry Pi Pico 2
-W](../developer/notes/pico2w-bringup.md#external-interrupt-suite).
+hardware.** The PC unit tests and a suite on QEMU check the kernel against a
+model of the controller that follows section 3.8.6.1 of the RP2350 datasheet. On
+QEMU the kernel really enters and leaves the handlers. The suite also builds for
+the board (see [Running the kernel on the Raspberry Pi Pico 2
+W](../developer/notes/pico2w-bringup.md#external-interrupt-suite)).
 
 The interrupt number is the IRQ number of the RP2350:
 
@@ -776,6 +777,7 @@ fake machine, without QEMU (see
 | `interrupt` QEMU suite                                         | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run-qemu.md#the-interrupt-suite) lists what it checks. |
 | `test/host/test_intctl.c` (PC unit tests)                      | What QEMU cannot be made to produce (a claim with no source, a source beyond the table) and the PLIC threshold.                                            |
 | `test/host/test_xh3irq.c` (PC unit tests)                      | [Interrupts on Xh3irq](#interrupts-on-xh3irq), on a model of the controller.                                                                               |
+| `test/pico2w-kernel/xh3irq.c` (on QEMU as `qemu-xh3irq`)       | The same with the trap entry, the return and the task switch, on that model.                                                                               |
 
 The `interrupt-state` suite:
 

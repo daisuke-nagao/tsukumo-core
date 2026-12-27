@@ -166,8 +166,15 @@ add_test(NAME host-tests COMMAND host-tests)
 set(xh3irq_board_dir ${PROJECT_SOURCE_DIR}/boards/pico2w)
 add_host_kernel(kernel-host-xh3irq ${xh3irq_board_dir})
 add_executable(
-  host-xh3irq-tests main_xh3irq.c fakes.c fakes_xh3irq.c test_xh3irq.c
-                    cfn_max_intno.c memset_under_test.c)
+  host-xh3irq-tests
+  main_xh3irq.c
+  fakes.c
+  fakes_xh3irq.c
+  ../xh3irq_model.c
+  test_xh3irq.c
+  cfn_max_intno.c
+  memset_under_test.c)
+target_include_directories(host-xh3irq-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(host-xh3irq-tests PRIVATE kernel-host-xh3irq
                                                 unity::framework)
 target_compile_options(host-xh3irq-tests PRIVATE -Wno-macro-redefined

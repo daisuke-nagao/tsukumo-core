@@ -213,8 +213,11 @@ silicon revision was not recorded.
 `test/pico2w-kernel/xh3irq.c` checks external interrupts through Xh3irq, the
 interrupt controller of Hazard3 (see
 [Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). **It
-has not run on hardware yet**, so nothing shows so far that the kernel enters
-and leaves a handler on this board.
+has not run on hardware yet.** On QEMU `virt` it runs with a model of Xh3irq as
+the test `qemu-xh3irq` (see
+[Tests of boards without a PLIC](../testing.md#tests-of-boards-without-a-plic)).
+That shows how the kernel enters and leaves a handler, but not that the hardware
+behaves like the model, and it does not use TIMER0.
 
 The suite uses alarm 0 of TIMER0 (IRQ 0) and the spare IRQ 51, and needs no
 wiring besides UART0. Each RISC-V preset builds it in the test
@@ -232,18 +235,18 @@ These tests need QEMU, and `uv` for the UF2 file. The file is
 [as above](#write-the-program-to-the-board).
 
 A run that passes prints these lines, with a `RUN` line and a `PASS` line for
-each of the 11 cases:
+each of the 12 cases:
 
 ```text
 RUN irq_0_runs_its_handler_once_with_number_0
 xh3irq:<line>:irq_0_runs_its_handler_once_with_number_0:PASS
 ...
 -----------------------
-11 Tests 0 Failures 0 Ignored
+12 Tests 0 Failures 0 Ignored
 OK
 ```
 
-A run without the line `11 Tests 0 Failures 0 Ignored` has failed. An interrupt
+A run without the line `12 Tests 0 Failures 0 Ignored` has failed. An interrupt
 that comes again and again stops every task, and the output then ends in the
 middle. After a fatal error the last line contains `:FAIL:` and the cause.
 
@@ -295,8 +298,11 @@ The addresses and values in `boards/pico2w/tsukumo_board.h`, the values for the
 tick generator in `examples/pico2w-tasks/board.c` and the facts about
 Hazard3 below come from pico-sdk (commit 079c6f3), the Hazard3 source (commit
 8af9929) and the RP2350 datasheet. No automatic test checks them, because QEMU
-has no RP2350: the runs under [Hardware results](#hardware-results) do. The tests
-do check that the vector table is on a 64-byte boundary.
+has no RP2350: the runs under [Hardware results](#hardware-results) do, except
+for the last fact below. That one is about Xh3irq and comes from the datasheet
+alone. No run on hardware has confirmed it, and `qemu-xh3irq` cannot: its model
+assumes the same windows and leaves out the change of the priority. The tests do
+check that the vector table is on a 64-byte boundary.
 
 - Hazard3 makes the address of a trap entry by ORing the vector offset into the
   base in `mtvec`. The kernel therefore puts its vector table on a 64-byte

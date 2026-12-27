@@ -4,16 +4,17 @@
  * SPDX-License-Identifier: MIT
  */
 
-// External interrupts through Xh3irq on the Raspberry Pi Pico 2 W. It runs on
-// the board only: no QEMU has Xh3irq, and the emulator Bramble differs from the
-// datasheet in it (docs/developer/notes/pico2w-bringup.md). The result goes to
-// UART0. A run without the summary line of Unity at the end has failed: an
-// interrupt that comes back forever stops every task.
+// External interrupts through Xh3irq, the interrupt controller of the Raspberry
+// Pi Pico 2 W. It runs on the board, where the result goes to UART0, and on
+// QEMU virt with a model of the controller (xh3irq_qemu.c), which shows how the
+// kernel enters and leaves a handler but not that the hardware is as the model.
+// A run without the summary line of Unity at the end has failed: an interrupt
+// that comes back forever stops every task.
 //
-// Two sources raise the interrupts. Alarm 0 of TIMER0 is IRQ 0 and keeps its
-// request up until the cause is cleared, as a device does. IRQ 51 is a spare
-// one that MEIFA raises; reading MEINEXT takes that request back, so IRQ 51
-// cannot show that a source is switched off to stop it from coming again.
+// Two sources raise the interrupts. The alarm is IRQ 0 and keeps its request up
+// until the cause is cleared, as a device does. IRQ 51 is a spare one that
+// MEIFA raises; reading MEINEXT takes that request back, so IRQ 51 cannot show
+// that a source is switched off to stop it from coming again.
 //
 // Whether a handler runs is judged after a wait with a limit, because a request
 // takes a few cycles to reach the hart.
@@ -22,12 +23,14 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
-#include "board.h"
 #include "panic.h"
 #include "putstring.h"
 #include "runner.h"
+#include "xh3irq_board.h"
 
 enum { ALARM_IRQ = 0, SPARE_IRQ = 51, BEYOND = 52 };
+// Another spare IRQ, in the enable and the priority window of SPARE_IRQ.
+enum { NEIGHBOUR_IRQ = 50 };
 enum { LOWEST_LEVEL = 1, MIDDLE_LEVEL = 5, HIGHEST_LEVEL = 15 };
 // An alarm must be set before its time comes, or it waits until the counter of
 // 32 bits comes round again, 71 minutes later.
@@ -35,53 +38,6 @@ enum { ALARM_US = 500, ALARM_MISSED_US = 3 * ALARM_US };
 // How long a handler that must not run is waited for.
 enum { SETTLE_US = 50 };
 enum { TICK_MS = 10, WAIT_MS = 100 };
-
-#define REG(address) (*(volatile UW *)(address))
-#define RESETS_RESET REG(0x40020000u)
-#define RESETS_RESET_DONE REG(0x40020008u)
-#define RESETS_TIMER0 (1u << 23)
-#define TICKS_TIMER0_CTRL REG(0x40108018u)
-#define TICKS_TIMER0_CYCLES REG(0x4010801cu)
-#define TIMER0_BASE 0x400b0000u
-#define TIMER0_ALARM0 REG(TIMER0_BASE + 0x10)
-#define TIMER0_ARMED REG(TIMER0_BASE + 0x20)
-#define TIMER0_TIMERAWL REG(TIMER0_BASE + 0x28)
-#define TIMER0_INTR REG(TIMER0_BASE + 0x3c)
-#define TIMER0_INTE REG(TIMER0_BASE + 0x40)
-#define TIMER0_INTS REG(TIMER0_BASE + 0x48)
-#define ALARM0_BIT 1u
-
-// TIMER0 out of reset, counting microseconds of the 12 MHz clk_ref, with the
-// interrupt of alarm 0 on. The generator must be stopped while CYCLES changes.
-static void timer0_init(void) {
-  RESETS_RESET |= RESETS_TIMER0;
-  RESETS_RESET &= ~RESETS_TIMER0;
-  while (!(RESETS_RESET_DONE & RESETS_TIMER0)) {
-  }
-  TICKS_TIMER0_CTRL = 0;
-  TICKS_TIMER0_CYCLES = 12;
-  TICKS_TIMER0_CTRL = 1;
-  TIMER0_INTE = ALARM0_BIT;
-}
-
-// Sets the alarm and returns the time it is due.
-static UW set_alarm(UW delay_us) {
-  UINT intsts;
-  DI(intsts);
-  const UW due = TIMER0_TIMERAWL + delay_us;
-  TIMER0_ALARM0 = due;
-  EI(intsts);
-  return due;
-}
-
-// The register is read back, so that the request is down when this returns: a
-// handler that returned earlier could be entered again for the same alarm.
-static void clear_alarm(void) {
-  TIMER0_INTR = ALARM0_BIT;
-  (void)TIMER0_INTR;
-}
-
-static BOOL alarm_is_pending(void) { return (TIMER0_INTS & ALARM0_BIT) != 0; }
 
 // The array CSRs of Xh3irq show the window that the low bits of the operand
 // select in their high 16 bits: 16 enable or force bits, or 4 priorities.
@@ -93,6 +49,17 @@ static BOOL is_enabled(UINT irq) {
                    : "memory");
   return (window >> (16 + irq % 16)) & 1;
 }
+
+#ifdef XH3IRQ_ON_QEMU
+static BOOL is_forced(UINT irq) {
+  UW window;
+  __asm__ volatile("csrrs %0, 0xbe2, %1"
+                   : "=r"(window)
+                   : "r"(irq / 16)
+                   : "memory");
+  return (window >> (16 + irq % 16)) & 1;
+}
+#endif
 
 static UINT priority_of(UINT irq) {
   UW window;
@@ -129,7 +96,7 @@ static volatile UW s_called_at;
 static ID s_task;
 
 static void note_call(UINT intno) {
-  s_called_at = TIMER0_TIMERAWL;
+  s_called_at = alarm_time();
   s_was_pending = alarm_is_pending();
   s_intno = intno;
   ++s_calls;
@@ -152,13 +119,13 @@ static void define(UINT intno, void (*handler)(UINT)) {
 
 // Takes back what the case before left, also when it failed half way.
 static void begin(void) {
-  static const UINT irqs[] = {ALARM_IRQ, SPARE_IRQ};
+  static const UINT irqs[] = {ALARM_IRQ, SPARE_IRQ, NEIGHBOUR_IRQ};
   for (UINT i = 0; i < sizeof(irqs) / sizeof(irqs[0]); ++i) {
     DisableInt(irqs[i]);
     TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_def_int(irqs[i], NULL), "tk_def_int");
   }
   TEST_ASSERT_EQUAL(E_OK, td_hok_int(NULL));
-  TIMER0_ARMED = ALARM0_BIT;
+  stop_alarm();
   clear_alarm();
   take_spare_back();
   s_calls = 0;
@@ -174,6 +141,23 @@ static void expect_calls(UINT calls) {
   spin_us(SETTLE_US);
   TEST_ASSERT_EQUAL_UINT(calls, s_calls);
 }
+
+#ifdef XH3IRQ_ON_QEMU
+// Runs first, without begin(), to see what the start of the kernel left. The
+// model starts with every source enabled, forced and at the highest priority. A
+// reset of the board clears all that, so there the case would show nothing.
+static void the_kernel_starts_with_every_source_off(void) {
+  enum { CONTEXT_AT_RESET = 0x8000 };
+  for (UINT irq = 0; irq < BEYOND; ++irq) {
+    TEST_ASSERT_FALSE_MESSAGE(is_enabled(irq), "enabled");
+    TEST_ASSERT_FALSE_MESSAGE(is_forced(irq), "forced");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, priority_of(irq), "priority");
+  }
+  UW context;
+  __asm__ volatile("csrr %0, 0xbe5" : "=r"(context)::"memory");
+  TEST_ASSERT_EQUAL_HEX32(CONTEXT_AT_RESET, context);
+}
+#endif
 
 static void irq_0_runs_its_handler_once_with_number_0(void) {
   begin();
@@ -286,9 +270,9 @@ static void an_interrupt_ends_the_idle_wait_at_once(void) {
   tk_dly_tsk(1); // Returns right after a tick.
   const UW due = set_alarm(AFTER_TICK_US);
   const ER ercd = tk_slp_tsk(WAIT_MS);
-  const UW late = TIMER0_TIMERAWL - due;
+  const UW late = alarm_time() - due;
   TEST_ASSERT_EQUAL(E_OK, ercd);
-  TEST_ASSERT_LESS_THAN_UINT32(LATE_US, late);
+  TEST_ASSERT_LESS_THAN_UINT32(LATE_US * (TEST_MTIME_PER_MS / 1000), late);
 }
 
 // IRQ 0 has no handler and its request stays up. The kernel switches it off, so
@@ -360,6 +344,7 @@ static void a_handler_with_interrupts_on_is_not_nested(void) {
   TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "IRQ 51 comes second");
 
   EnableInt(SPARE_IRQ, LOWEST_LEVEL);
+  TEST_ASSERT_EQUAL_UINT(LOWEST_LEVEL, priority_of(SPARE_IRQ));
   force_spare();
   expect_calls(3);
 }
@@ -422,7 +407,47 @@ static void bad_numbers_attributes_and_levels_are_refused(void) {
   TEST_ASSERT_EQUAL_UINT(0, s_calls);
 }
 
+// The sources share the array CSRs in windows, so an instruction that writes a
+// window instead of setting or clearing bits would change the neighbours.
+static void a_source_keeps_its_state_when_its_neighbour_changes(void) {
+  begin();
+  EnableInt(NEIGHBOUR_IRQ, MIDDLE_LEVEL);
+  EnableInt(SPARE_IRQ, HIGHEST_LEVEL);
+  TEST_ASSERT_TRUE_MESSAGE(is_enabled(NEIGHBOUR_IRQ), "after EnableInt()");
+  TEST_ASSERT_EQUAL_UINT(MIDDLE_LEVEL, priority_of(NEIGHBOUR_IRQ));
+  TEST_ASSERT_TRUE(is_enabled(SPARE_IRQ));
+  TEST_ASSERT_EQUAL_UINT(HIGHEST_LEVEL, priority_of(SPARE_IRQ));
+
+  DisableInt(SPARE_IRQ);
+  TEST_ASSERT_FALSE(is_enabled(SPARE_IRQ));
+  TEST_ASSERT_TRUE_MESSAGE(is_enabled(NEIGHBOUR_IRQ), "after DisableInt()");
+  TEST_ASSERT_EQUAL_UINT(MIDDLE_LEVEL, priority_of(NEIGHBOUR_IRQ));
+}
+
+#ifdef XH3IRQ_ON_QEMU
+// The request of a source can go away before the kernel asks which one it was.
+// The trap then leaves everything as it was. No source of the RP2350 does that
+// on demand, so only the model can show it.
+static void a_trap_without_a_source_returns_and_changes_nothing(void) {
+  begin();
+  define(ALARM_IRQ, clearing_handler);
+  EnableInt(ALARM_IRQ, LOWEST_LEVEL);
+  const UINT reads = reads_without_a_source();
+  raise_without_a_source();
+  spin_us(SETTLE_US);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(reads + 1, reads_without_a_source(), "traps");
+  TEST_ASSERT_EQUAL_UINT(0, s_calls);
+  TEST_ASSERT_TRUE(test_irq_enabled());
+
+  set_alarm(ALARM_US);
+  expect_calls(1);
+}
+#endif
+
 static const test_case_t cases[] = {
+#ifdef XH3IRQ_ON_QEMU
+    CASE(the_kernel_starts_with_every_source_off),
+#endif
     CASE(irq_0_runs_its_handler_once_with_number_0),
     CASE(irq_51_runs_its_handler_once_with_number_51),
     CASE(a_disabled_source_waits_and_fires_again_after_enable_int),
@@ -434,34 +459,11 @@ static const test_case_t cases[] = {
     CASE(a_handler_with_interrupts_on_is_not_nested),
     CASE(the_interrupt_hook_runs_around_the_handler_of_irq_0),
     CASE(bad_numbers_attributes_and_levels_are_refused),
+    CASE(a_source_keeps_its_state_when_its_neighbour_changes),
+#ifdef XH3IRQ_ON_QEMU
+    CASE(a_trap_without_a_source_returns_and_changes_nothing),
+#endif
 };
-
-// A fatal error can be reported before usermain() has set the board up.
-static BOOL s_board_is_ready;
-
-static void prepare_board(void) {
-  if (!s_board_is_ready) {
-    board_init();
-    s_board_is_ready = TRUE;
-  }
-}
-
-void test_board_putc(INT c) {
-  prepare_board();
-  if (c == '\n') {
-    board_putc('\r');
-  }
-  board_putc((char)c);
-}
-
-// The summary line that Unity has printed is the result.
-__attribute__((__noreturn__)) void test_board_exit(UW failures) {
-  (void)failures;
-  __asm__ volatile("csrci mstatus, 8");
-  for (;;) {
-    __asm__ volatile("wfi");
-  }
-}
 
 __attribute__((__noreturn__)) void tkmc_startup_panic(tkmc_startup_stage stage,
                                                       ER error) {
@@ -480,13 +482,12 @@ __attribute__((__noreturn__)) void tkmc_context_panic(tkmc_context_api api) {
   test_exit(1);
 }
 
-// Not TEST_SUITE_MAIN(): mtime stands still until board_init(), and the runner
-// measures its limits on it.
+// Not TEST_SUITE_MAIN(): on the board mtime stands still until
+// xh3irq_board_init(), and the runner measures its limits on it.
 void usermain(INT stacd) {
   enum { LIMIT_MS = 10000 };
   (void)stacd;
-  prepare_board();
-  timer0_init();
+  xh3irq_board_init();
   test_start_runner("xh3irq", cases, sizeof(cases) / sizeof(cases[0]),
                     LIMIT_MS);
 }

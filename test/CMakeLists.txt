@@ -1155,7 +1155,8 @@ endif()
 # with the PLIC left out of the board header, which has none. For both an
 # application that uses what every board supports must link, and one that refers
 # to the APIs of the interrupt management must not, for each API that the board
-# does not support. The first application also runs on the QEMU board. The tests
+# does not support. The first application also runs on the QEMU board. A third
+# build has the suite for Xh3irq, for QEMU virt with a model of it. The tests
 # that run no QEMU are registered only with the QEMU tests, for the reason given
 # at word-access-tbaa.
 function(add_no_plic_build name)
@@ -1188,6 +1189,8 @@ if(QEMU_EXECUTABLE)
   add_no_plic_build(pico2w-kernel ${uv_option}
                     -DFETCHCONTENT_SOURCE_DIR_UNITY=${unity_SOURCE_DIR})
   add_no_plic_build(no-plic -DNO_PLIC_ON_QEMU=ON)
+  add_no_plic_build(xh3irq-model -DXH3IRQ_ON_QEMU=ON
+                    -DFETCHCONTENT_SOURCE_DIR_UNITY=${unity_SOURCE_DIR})
   # tk_ret_int() is there on every board, but the function it goes to is not.
   set(plic_only_symbols tkmc_ret_int_from_sp CheckInt ClearInt EndOfInt
                         SetCtrlIntLevel GetCtrlIntLevel)
@@ -1215,6 +1218,28 @@ if(QEMU_EXECUTABLE)
                "NO PLIC APP OK"
                FAIL_REGULAR_EXPRESSION
                ":FAIL:")
+  # The suite for the Pico 2 W on a model of Xh3irq, whose interrupts come from
+  # the RTC on the clock of mtime. Not on the host clock: there the RTC of QEMU
+  # is up to milliseconds late, and the suite has limits of 1 ms and 2 ms. Every
+  # access to the model costs guest time, and from a shift of 7 on it costs more
+  # than the limits allow in a debug build.
+  if(QEMU_ICOUNT_SHIFT MATCHES "^[0-6]$")
+    add_test(NAME qemu-xh3irq
+             COMMAND ${QEMU_EXECUTABLE} -rtc clock=vm ${QEMU_RUN_ARGS}
+                     ${CMAKE_CURRENT_BINARY_DIR}/xh3irq-model/xh3irq.elf)
+    set_tests_properties(
+      qemu-xh3irq
+      PROPERTIES ${QEMU_TEST_PROPERTIES}
+                 FIXTURES_REQUIRED
+                 xh3irq-model-built
+                 PASS_REGULAR_EXPRESSION
+                 "14 Tests 0 Failures 0 Ignored"
+                 FAIL_REGULAR_EXPRESSION
+                 ":FAIL:")
+  else()
+    message(STATUS "qemu-xh3irq: not run, it needs QEMU_ICOUNT_SHIFT to be "
+                   "from 0 to 6")
+  endif()
   # The program for the Pico 2 W (examples/pico2w-tasks) on this board: the log
   # that a run on the hardware is judged by. The disturbed program must count a
   # late first wake, a late later one, a sleep that did not time out and each
