@@ -4,11 +4,12 @@
 
 # Applications for a board without a PLIC, which take tsukumo-core in as a
 # subdirectory. By default the board is the Raspberry Pi Pico 2 W. No QEMU runs
-# that machine, so the tests only link for it (pico2w-kernel-* in
+# that machine, so the tests only build for it (pico2w-kernel-* in
 # test/CMakeLists.txt). With NO_PLIC_ON_QEMU the board is QEMU virt with its
-# PLIC left out of tsukumo_board.h, and the tests run app.elf there (no-plic-*).
+# PLIC left out of tsukumo_board.h, so it has no interrupt controller that the
+# kernel supports, and the tests run app.elf there (no-plic-*).
 cmake_minimum_required(VERSION 3.22)
-project(tsukumo-pico2w-kernel LANGUAGES C)
+project(tsukumo-pico2w-kernel LANGUAGES C ASM)
 
 option(NO_PLIC_ON_QEMU "Build for QEMU virt without its PLIC" OFF)
 
@@ -78,4 +79,23 @@ if(NO_PLIC_ON_QEMU)
     target_link_options(${target} PRIVATE LINKER:-T,${linker_script})
   endforeach()
   target_compile_definitions(tasks-disturbed.elf PRIVATE TASKS_BOARD_DISTURBS)
+  return()
 endif()
+
+# The suite for external interrupts through Xh3irq, on the test runner of the
+# QEMU suites. It runs on the board only: xh3irq.uf2 is the file to copy to it.
+include(${CMAKE_CURRENT_SOURCE_DIR}/../unity.cmake)
+include(
+  ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/tools/pico2w_image.cmake)
+add_executable(
+  xh3irq.elf xh3irq.c ../runner.c ../panic_fail.c
+             ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/board.c)
+target_link_libraries(xh3irq.elf PRIVATE tsukumo-core::kernel unity::framework)
+target_include_directories(
+  xh3irq.elf
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${TSUKUMO_CORE_SOURCE_DIR}/kernel
+          ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks)
+target_compile_definitions(xh3irq.elf PRIVATE TEST_BOARD_HOOKS)
+target_compile_options(xh3irq.elf PRIVATE -ffreestanding -nostdinc)
+target_compile_features(xh3irq.elf PRIVATE c_std_11)
+add_pico2w_image(xh3irq)

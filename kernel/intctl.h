@@ -38,7 +38,7 @@ tkmc_restore_external_interrupt_frame(void *frame, UW saved_mie_bits);
 extern __attribute__((__noreturn__)) void tkmc_invalid_ret_int(void);
 
 // Brings the interrupt controller to a known state: no handler defined, every
-// source off and with priority 0, and the threshold at 0, and then enables the
+// source off and with priority 0, and no level masked, and then enables the
 // external interrupt in mie (start.S leaves it off, so that a system without
 // this module accepts none). Called once at boot, after .bss is cleared and
 // before mstatus.MIE is turned on.

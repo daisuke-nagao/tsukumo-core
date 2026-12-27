@@ -18,6 +18,14 @@
 #include <tsukumo_config.h>
 #endif
 
+/* The default of CFN_MAX_INTNO is the board's. */
+#include <tsukumo_board.h>
+
+#if defined(TKM_BOARD_PLIC_BASE_ADDRESS) &&                                    \
+    defined(TKM_BOARD_XH3IRQ_SOURCE_COUNT)
+#error "a board has a PLIC or Xh3irq, not both"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
@@ -50,11 +58,17 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 #define CFN_MAX_MBXID 8
 #endif
 
-/* Number of interrupt numbers (PLIC source IDs). Number 0 does not exist, so
- * the highest one is CFN_MAX_INTNO - 1. A board without a PLIC has this value
- * too, although no interrupt number can be used there. */
+/* Number of interrupt numbers, so the highest one is CFN_MAX_INTNO - 1. With a
+ * PLIC they are its source IDs, and number 0 does not exist. With Xh3irq they
+ * are the IRQ numbers from 0, and the default covers every IRQ of the board. A
+ * board with neither has the value too, although no interrupt number can be
+ * used there. The value must not exceed the sources of the board. */
 #ifndef CFN_MAX_INTNO
+#ifdef TKM_BOARD_XH3IRQ_SOURCE_COUNT
+#define CFN_MAX_INTNO TKM_BOARD_XH3IRQ_SOURCE_COUNT
+#else
 #define CFN_MAX_INTNO 32
+#endif
 #endif
 
 /* Maximum number of mutexes */

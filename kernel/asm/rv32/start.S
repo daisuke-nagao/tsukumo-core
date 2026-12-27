@@ -188,7 +188,8 @@ __launch_task:
   RESTORE_FRAME
   mret
 
-  /* Called with MIE off at boot, by tkmc_init_intctl(). */
+  /* Called with MIE off: at boot by tkmc_init_intctl(), and with Xh3irq after
+     each handler too. */
   .global tkmc_enable_external_interrupt, @function
   .balign 4
 tkmc_enable_external_interrupt:
@@ -234,7 +235,8 @@ _start:
   csrw mtvec, t0
 
   /* Firmware may leave MEIE set. Only the linked interrupt management
-     module may enable external interrupts, after initializing the PLIC. */
+     module may enable external interrupts, after initializing the interrupt
+     controller. */
   li t0, 1<<11
   csrc mie, t0
   li t0, (1<<3) | (1<<7)
@@ -318,7 +320,8 @@ timer_interrupt:
 
   /*
    * External interrupts may nest only when a handler enables mstatus.MIE; the
-   * PLIC threshold admits only sources above the active source's priority. The
+   * PLIC threshold admits only sources above the active source's priority, and
+   * with Xh3irq none nests (see kernel/intctl_xh3irq.h). The
    * outer trap masks MTIE/MSIE and saves those mie bits in frame word 29. They
    * remain masked until the outermost exit, where an MSIP request is dispatched
    * once. Nested traps stay on the ISR stack and leave scheduling to the outer
@@ -362,7 +365,12 @@ external_interrupt:
   call tkmc_prepare_external_interrupt
 
   lw t0, TKMC_IRQCTX_INTNO(sp)
+#ifdef TKM_BOARD_XH3IRQ_SOURCE_COUNT
+  /* 0 is an interrupt number there, and "no interrupt" is 0xffffffff. */
+  bltz t0, .Lexternal_epilog
+#else
   beqz t0, .Lexternal_epilog
+#endif
   lw t1, TKMC_IRQCTX_KIND(sp)
   andi t1, t1, TKMC_INTERRUPT_KIND_MASK
   beqz t1, .Lexternal_default

@@ -71,12 +71,12 @@ All 220 entries in scope were reviewed. For ISR, PLIC and other terms, see
 
 ### Remaining differences
 
-| Calls                      | What differs                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------- |
-| `tk_ref_mbf`               | [An empty ring with a waiting sender](#tk_ref_mbf-with-an-empty-ring-and-a-waiting-sender)     |
-| Task exception calls       | [Where a handler starts](#start-of-a-task-exception-handler)                                   |
-| Subsystem calls            | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls)  |
-| `tk_def_int`, `tk_ret_int` | [Not provided on a board without a PLIC](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic) |
+| Calls                      | What differs                                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `tk_ref_mbf`               | [An empty ring with a waiting sender](#tk_ref_mbf-with-an-empty-ring-and-a-waiting-sender)           |
+| Task exception calls       | [Where a handler starts](#start-of-a-task-exception-handler)                                         |
+| Subsystem calls            | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls)        |
+| `tk_def_int`, `tk_ret_int` | [Missing or limited on a board without a PLIC](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic) |
 
 ### Corrected differences
 
@@ -1763,9 +1763,11 @@ chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_function
 
 ### `tk_def_int` and `tk_ret_int` on a board without a PLIC
 
-On a board without a PLIC, such as `boards/pico2w`, the kernel does not provide
-`tk_def_int` and `tk_ret_int`. The specification makes `tk_def_int` available on
-every system. For `tk_ret_int` it is not consistent: its list of APIs says the
+On a board without an interrupt controller the kernel does not provide
+`tk_def_int` and `tk_ret_int`. On the Raspberry Pi Pico 2 W (`boards/pico2w`,
+interrupt controller Xh3irq) it provides `tk_def_int` for `TA_HLNG` handlers and
+not `tk_ret_int`. The specification makes `tk_def_int` available on every
+system. For `tk_ret_int` it is not consistent: its list of APIs says the
 same, but the chapter on interrupt management supports the call only where
 `TK_SUPPORT_ASM` is true.
 
@@ -1775,9 +1777,13 @@ handlers and alarm handlers, which work there. No service profile macro tells an
 application whether the two calls are available. The
 [table of calls per board](interrupts.md#boards-without-a-plic) does.
 
-The kernel can take external interrupts only through a PLIC. So an application
-that calls one of them does not link, instead of defining a handler that never
-runs.
+An application that uses a call that its board does not have does not link,
+instead of defining a handler that never runs. On the Pico 2 W `tk_def_int`
+returns `E_RSATR` for `TA_ASM`, the error for an attribute that cannot be used.
+
+The specification lets a handler that enables interrupts be interrupted by
+another one. On the Pico 2 W the kernel does not nest handlers: the other
+interrupt is served after the handler has returned.
 
 See [Boards without a PLIC](interrupts.md#boards-without-a-plic) and [the
 interrupt management

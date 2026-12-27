@@ -70,7 +70,7 @@ static int s_aborted;
 
 enum { MAX_LIMIT_MS = 400000 };
 
-// mtime of the QEMU virt machine ticks at 10 MHz (TEST_MTIME_PER_MS per ms).
+// The low word of mtime, which counts TEST_MTIME_PER_MS per ms.
 UW test_mtime(void) { return in_w(TKM_BOARD_MTIME_ADDRESS); }
 
 __attribute__((noinline)) UW test_read_sp(void) {
@@ -285,8 +285,9 @@ void test_start_runner(const char *suite, const test_case_t *cases, UINT count,
   s_suite = suite;
   s_cases = cases;
   s_case_count = count;
-  // The limit is measured in 32 bit mtime counts, which wrap after about 429 s;
-  // a longer limit would silently become a shorter one.
+  // The limit is measured in 32 bit mtime counts, which wrap after about 429 s
+  // at the 10 MHz of QEMU virt; a longer limit would silently become a shorter
+  // one.
   if (limit_ms > MAX_LIMIT_MS) {
     limit_ms = MAX_LIMIT_MS;
   }

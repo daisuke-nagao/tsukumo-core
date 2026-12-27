@@ -44,6 +44,9 @@ _Static_assert(TKMC_PLIC_CLAIM_OFFSET == PLIC_CLAIM_OFFSET,
 // The highest level of EnableInt().
 #define MAX_LEVEL PLIC_MAX_PRIORITY
 
+// Whether tk_def_int() takes a TA_ASM handler.
+#define HAS_ASM_HANDLERS 1
+
 static BOOL is_intno(UINT intno) { return intno >= 1 && intno < CFN_MAX_INTNO; }
 
 static BOOL is_enabled(UINT src) {

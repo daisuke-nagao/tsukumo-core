@@ -1395,8 +1395,8 @@ See
 
 - The calls return `E_OK` for any argument, as the specification says, and a
   NULL pointer clears the hook. On a
-  [board without a PLIC](interrupts.md#boards-without-a-plic), where no interrupt
-  handler can be defined, `td_hok_int` returns `E_NOSPT`.
+  [board without an interrupt controller](interrupts.md#boards-without-a-plic),
+  where no interrupt handler can be defined, `td_hok_int` returns `E_NOSPT`.
 - A NULL routine of a pair is not called.
 - `td_hok_dsp` calls `stop()` and `exec()` for every switch, including the
   switch that follows `tk_ext_tsk` and `tk_exd_tsk`. There `stop()` gets the

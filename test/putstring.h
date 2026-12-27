@@ -11,7 +11,14 @@
 #include "finish.h"
 #include "qemu_virt.h"
 
+// TEST_BOARD_HOOKS is for a program that runs on another board than QEMU virt:
+// it defines the output of a character and, for finish.h, the end of the run.
+#ifdef TEST_BOARD_HOOKS
+extern void test_board_putc(INT c);
+static inline void tkmc_putchar(INT c) { test_board_putc(c); }
+#else
 static inline void tkmc_putchar(INT c) { out_w(UART_BASE, c); }
+#endif
 
 static inline void putstring(const char *str) {
   while (*str != '\0') {

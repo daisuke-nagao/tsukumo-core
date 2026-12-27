@@ -34,6 +34,29 @@ jobs:
         run: |
           cmake --preset host
           cmake --build --preset host
+      - name: Verify host test registration
+        run: |
+          ctest --test-dir build/host --show-only=json-v1 > "$RUNNER_TEMP/ctest-tests.json"
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "ctest-tests.json"), encoding="utf-8") as stream:
+              names = {test["name"] for test in json.load(stream)["tests"]}
+
+          required = {
+              "host-tests",
+              "host-xh3irq-tests",
+              "xh3irq-and-plic-compile-error",
+              "xh3irq-max-intno-compile-error",
+              "sysconf-limits-test",
+          }
+          missing = required - names
+          if missing:
+              sys.exit(f"Missing required host CTest registrations: {', '.join(sorted(missing))}")
+          print(f"Registered {len(names)} tests including: {', '.join(sorted(required))}")
+          PY
       - name: Run host tests
         run: ctest --preset host --output-on-failure --no-tests=error
 
@@ -109,6 +132,7 @@ jobs:
               "pico2w-kernel-unavailable",
               "no-plic-configure",
               "no-plic-build",
+              "no-plic-unavailable",
               "qemu-no-plic",
               "qemu-pico2w-tasks",
               "qemu-pico2w-tasks-disturbed",
@@ -220,11 +244,11 @@ jobs:
       - name: Write the SPDX document
         run: |
           reuse spdx -o "$RUNNER_TEMP/reuse.spdx"
-          python test/spdx_document.py write "$RUNNER_TEMP/reuse.spdx" test/CMakeLists.txt tsukumo-core.spdx
+          python test/spdx_document.py write "$RUNNER_TEMP/reuse.spdx" test/unity.cmake tsukumo-core.spdx
       - name: Validate the syntax
         run: pyspdxtools -i tsukumo-core.spdx
       - name: Check the content
-        run: python test/spdx_document.py check tsukumo-core.spdx test/CMakeLists.txt
+        run: python test/spdx_document.py check tsukumo-core.spdx test/unity.cmake
       - uses: actions/upload-artifact@v7
         with:
           name: spdx-document

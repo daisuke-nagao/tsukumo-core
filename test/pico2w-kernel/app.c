@@ -4,15 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
-// An application for a board without a PLIC. It links with what such a board
+// An application for a board without a PLIC. It links with what every board
 // supports: tasks, the timer, and td_hok_int(), which TK_SUPPORT_DBGSPT
-// promises on every board. test/public_declarations checks what the service
-// profile says about the interrupt controller calls.
+// promises. test/public_declarations checks what the service profile says about
+// the interrupt controller calls.
 //
-// Where the board is QEMU virt without its PLIC the application also runs. It
-// fails unless the startup code turns the external interrupt off, a task of a
-// higher priority runs at once and its sleep times out while usermain() goes
-// on, and td_hok_int() refuses with E_NOSPT.
+// Where the board is QEMU virt without its PLIC, and so without an interrupt
+// controller, the application also runs. It fails unless the startup code turns
+// the external interrupt off, a task of a higher priority runs at once and its
+// sleep times out while usermain() goes on, and td_hok_int() refuses with
+// E_NOSPT.
 
 #include <tk/dbgspt.h>
 #include <tk/tkernel.h>

@@ -13,12 +13,14 @@
 #include "panic.h"
 #include <tk/dbgspt.h>
 
-#ifndef TKM_BOARD_PLIC_BASE_ADDRESS
+#if !defined(TKM_BOARD_PLIC_BASE_ADDRESS) &&                                   \
+    !defined(TKM_BOARD_XH3IRQ_SOURCE_COUNT)
 
-// A board without a PLIC has no interrupt management: an application that calls
-// one of its APIs does not link. td_hok_int() is here all the same, because
-// TK_SUPPORT_DBGSPT, which is TRUE, promises it. No interrupt handler can be
-// defined, so there is nothing to hook.
+// A board without an interrupt controller that the kernel supports has no
+// interrupt management: an application that calls one of its APIs does not
+// link. td_hok_int() is here all the same, because TK_SUPPORT_DBGSPT, which is
+// TRUE, promises it. No interrupt handler can be defined, so there is nothing
+// to hook.
 ER td_hok_int(CONST TD_HINT *hint) {
   (void)hint;
   return E_NOSPT;
@@ -26,7 +28,12 @@ ER td_hok_int(CONST TD_HINT *hint) {
 
 #else
 
+// The operations on the interrupt controller of the board.
+#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 #include "intctl_plic.h"
+#else
+#include "intctl_xh3irq.h"
+#endif
 
 typedef struct {
   FP handler;
@@ -179,7 +186,8 @@ ER tk_def_int(UINT intno, CONST T_DINT *pk_dint) {
   } else if (pk_dint == NULL) {
     s_handlers[intno] =
         (interrupt_handler){.handler = NULL, .kind = TKMC_INTERRUPT_KIND_NONE};
-  } else if (pk_dint->intatr != TA_HLNG && pk_dint->intatr != TA_ASM) {
+  } else if (pk_dint->intatr != TA_HLNG &&
+             (pk_dint->intatr != TA_ASM || !HAS_ASM_HANDLERS)) {
     ercd = E_RSATR;
   } else if (pk_dint->inthdr == NULL) {
     ercd = E_PAR;
@@ -235,4 +243,4 @@ ER td_hok_int(CONST TD_HINT *hint) {
 #define TKMC_SVC_WRAP_INTCTL
 #include "svc_trace_wrappers.h"
 
-#endif /* TKM_BOARD_PLIC_BASE_ADDRESS */
+#endif /* TKM_BOARD_PLIC_BASE_ADDRESS || TKM_BOARD_XH3IRQ_SOURCE_COUNT */

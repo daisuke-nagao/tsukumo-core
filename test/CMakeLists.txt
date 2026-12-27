@@ -8,14 +8,7 @@
 # holds the unit tests of the kernel logic and of the kernel-free modules of the
 # graphics demo and the example game (see the host preset).
 
-# download external libraries by using FetchContent
-include(FetchContent)
-
-# fetch the unity test framework
-FetchContent_Declare(
-  Unity
-  GIT_REPOSITORY https://github.com/ThrowTheSwitch/Unity.git
-  GIT_TAG v2.6.1)
+include(unity.cmake)
 
 if(NOT CMAKE_CROSSCOMPILING)
   add_subdirectory(host)
@@ -42,21 +35,6 @@ function(add_bare_metal_executable exec_name)
   target_link_options(${exec_name} PRIVATE
                       LINKER:-T,${TSUKUMO_BOARD_DIR}/linker.ld)
 endfunction()
-
-# Make Unity available
-FetchContent_MakeAvailable(Unity)
-
-# UNITY_INCLUDE_CONFIG_H makes unity.h include test/unity_config.h, so every
-# target that includes unity.h needs test/ on its include path. Unity, the test
-# runner and each suite add it themselves (BEFORE keeps it first, where the
-# directory-wide setting used to put it); a new target that links Unity must add
-# it too.
-target_compile_definitions(unity PUBLIC UNITY_INCLUDE_CONFIG_H)
-target_include_directories(unity BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-
-# unity.c calls test_abort_hook (see test/unity_config.h), and unity.c is
-# compiled once for every ELF, so the definition travels with the library.
-target_sources(unity PRIVATE abort_hook.c)
 
 # The test runner, shared by every suite ELF. kernel/ is on its include path
 # because the runner reads task states from the kernel's task table.
@@ -1171,14 +1149,15 @@ if(QEMU_EXECUTABLE)
                ":FAIL:")
 endif()
 
-# The kernel on a board without a PLIC (test/pico2w-kernel), built like the
-# consumer, with the options of this build's preset. For the Raspberry Pi Pico 2
-# W an application that uses what the board supports must link, and one that
-# refers to the APIs that need a PLIC must not, for each API: tk_ret_int() is
-# there, but the function it goes to is not. The first application also runs on
-# QEMU virt with the PLIC left out of the board header. The tests that run no
-# QEMU are registered only with the QEMU tests, for the reason given at
-# word-access-tbaa.
+# The kernel on the two kinds of board without a PLIC (test/pico2w-kernel),
+# built like the consumer, with the options of this build's preset: the
+# Raspberry Pi Pico 2 W, whose interrupt controller is Xh3irq, and QEMU virt
+# with the PLIC left out of the board header, which has none. For both an
+# application that uses what every board supports must link, and one that refers
+# to the APIs of the interrupt management must not, for each API that the board
+# does not support. The first application also runs on the QEMU board. The tests
+# that run no QEMU are registered only with the QEMU tests, for the reason given
+# at word-access-tbaa.
 function(add_no_plic_build name)
   set(build_dir ${CMAKE_CURRENT_BINARY_DIR}/${name})
   add_test(
@@ -1201,26 +1180,29 @@ function(add_no_plic_build name)
                              FIXTURES_SETUP ${name}-built)
 endfunction()
 if(QEMU_EXECUTABLE)
-  add_no_plic_build(pico2w-kernel)
-  set(plic_only_symbols
-      tk_def_int
-      tkmc_ret_int_from_sp
-      EnableInt
-      DisableInt
-      CheckInt
-      ClearInt
-      EndOfInt
-      SetCtrlIntLevel
-      GetCtrlIntLevel)
-  add_test(
-    NAME pico2w-kernel-unavailable
-    COMMAND
-      ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}/pico2w-kernel
-      -DTARGET=unavailable.elf "-DSYMBOLS=${plic_only_symbols}" -P
-      ${CMAKE_CURRENT_SOURCE_DIR}/check_undefined_symbols.cmake)
-  set_tests_properties(pico2w-kernel-unavailable PROPERTIES FIXTURES_REQUIRED
-                                                            pico2w-kernel-built)
+  # The UF2 file of xh3irq.elf needs uv, and there is none without it.
+  find_program(UV uv)
+  if(UV)
+    set(uv_option -DUV=${UV})
+  endif()
+  add_no_plic_build(pico2w-kernel ${uv_option}
+                    -DFETCHCONTENT_SOURCE_DIR_UNITY=${unity_SOURCE_DIR})
   add_no_plic_build(no-plic -DNO_PLIC_ON_QEMU=ON)
+  # tk_ret_int() is there on every board, but the function it goes to is not.
+  set(plic_only_symbols tkmc_ret_int_from_sp CheckInt ClearInt EndOfInt
+                        SetCtrlIntLevel GetCtrlIntLevel)
+  set(pico2w-kernel_unavailable ${plic_only_symbols})
+  set(no-plic_unavailable ${plic_only_symbols} tk_def_int EnableInt DisableInt)
+  foreach(build IN ITEMS pico2w-kernel no-plic)
+    add_test(
+      NAME ${build}-unavailable
+      COMMAND
+        ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}/${build}
+        -DTARGET=unavailable.elf "-DSYMBOLS=${${build}_unavailable}" -P
+        ${CMAKE_CURRENT_SOURCE_DIR}/check_undefined_symbols.cmake)
+    set_tests_properties(${build}-unavailable PROPERTIES FIXTURES_REQUIRED
+                                                         ${build}-built)
+  endforeach()
   add_test(NAME qemu-no-plic
            COMMAND ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
                    ${CMAKE_CURRENT_BINARY_DIR}/no-plic/app.elf)
@@ -1305,6 +1287,19 @@ if(UV)
     set_tests_properties(${name}-image PROPERTIES FIXTURES_REQUIRED
                                                   ${name}-built)
   endfunction()
+
+  # The suite that runs on the board (test/pico2w-kernel/xh3irq.c).
+  if(QEMU_EXECUTABLE)
+    set(xh3irq_image ${CMAKE_CURRENT_BINARY_DIR}/pico2w-kernel/xh3irq)
+    add_test(
+      NAME pico2w-xh3irq-image
+      COMMAND
+        ${UV} run --offline --no-project
+        ${pico2w_example_dir}/tools/check_image.py ${xh3irq_image}.elf
+        ${xh3irq_image}.uf2)
+    set_tests_properties(pico2w-xh3irq-image PROPERTIES FIXTURES_REQUIRED
+                                                        pico2w-kernel-built)
+  endif()
 
   add_pico2w_image(pico2w-tasks)
   add_pico2w_image(pico2w-tasks-flash flash)

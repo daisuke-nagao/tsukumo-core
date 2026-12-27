@@ -54,8 +54,8 @@ typedef struct {
   BOOL interrupts_enabled;
 } host_access_t;
 
-// One kernel tick (10 ms) in machine timer counts (10 MHz).
-enum { HOST_TICK = 100000 };
+// One kernel tick (10 ms) in machine timer counts.
+enum { HOST_TICK = TKM_BOARD_MTIME_FREQUENCY / 100 };
 
 // A test that makes more accesses than this fails, rather than a log that
 // silently stops growing and answers from a truncated history.
@@ -87,10 +87,6 @@ extern BOOL host_timer_interrupt_enabled;
 // Whether interrupts are enabled. Every kernel call must leave them as it
 // found them, on every path out.
 extern BOOL host_interrupts_enabled(void);
-
-// How many times the kernel has enabled the external interrupt in mie since
-// host_reset() (tkmc_enable_external_interrupt(), which start.S defines).
-extern UINT host_external_interrupt_enable_count(void);
 
 // Compatibility C entry for host interrupt tests. The RV32 trap entry calls
 // prepare/finish directly.
@@ -211,6 +207,7 @@ enum {
   HOST_MTIMECMP_HIGH = HOST_MTIMECMP_LOW + 4,
   HOST_MTIME_LOW = TKM_BOARD_MTIME_ADDRESS,
   HOST_MTIME_HIGH = HOST_MTIME_LOW + 4,
+#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
   HOST_PLIC_PRIORITY_FIRST = PLIC_BASE_ADDRESS + PLIC_PRIORITY_OFFSET + 4,
   HOST_PLIC_PRIORITY_LAST = PLIC_BASE_ADDRESS + PLIC_PRIORITY_OFFSET +
       4 * (PLIC_SOURCE_COUNT - 1),
@@ -222,6 +219,7 @@ enum {
       4 * ((PLIC_SOURCE_COUNT - 1) / 32),
   HOST_PLIC_THRESHOLD = PLIC_BASE_ADDRESS + PLIC_THRESHOLD_OFFSET,
   HOST_PLIC_CLAIM = PLIC_BASE_ADDRESS + PLIC_CLAIM_OFFSET,
+#endif
 };
 
 #define HOST_COUNT(array) (sizeof(array) / sizeof((array)[0]))
@@ -349,6 +347,27 @@ extern UD host_last_write(INT port);
 // The number of accesses to port in the access log, of writes or of reads.
 extern UINT host_access_count(INT port, BOOL is_write);
 
+// The interrupt controller of the board. Each test program has the model of
+// one: fakes_plic.c or fakes_xh3irq.c, which defines the functions from here to
+// host_controller_reset() for fakes.c.
+
+// Whether the controller asks the hart to take the external interrupt.
+extern BOOL host_controller_raises(void);
+// An access to a register of the controller. FALSE if it has none at port.
+extern BOOL host_controller_out(INT port, UW data);
+extern BOOL host_controller_in(INT port, UW *value);
+extern void host_controller_reset(void);
+
+#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
+
+// The interrupt number that says that a trap found no source, as start.S takes
+// it.
+#define HOST_NO_INTERRUPT 0
+
+// How many times the kernel has enabled the external interrupt in mie since
+// host_reset() (tkmc_enable_external_interrupt(), which start.S defines).
+extern UINT host_external_interrupt_enable_count(void);
+
 // The PLIC: pending sources are claimed only when enabled with nonzero
 // priority; highest priority wins, then lowest source ID. Threshold does not
 // change a claim result.
@@ -368,6 +387,41 @@ extern UINT host_plic_ignored_completions(void);
 extern INT host_plic_claim_port(void);
 // The port of the priority register of src.
 extern INT host_plic_priority_port(UINT src);
+
+#else
+
+#define HOST_NO_INTERRUPT 0xffffffffu
+
+// Xh3irq. A source is pending while its line is up or its force bit is set.
+// MEINEXT shows the enabled pending source of the highest priority that is at
+// least PPREEMPT, the lowest number first, and reading it clears the force bit
+// of the source that it shows. The hart takes the trap for a source of at least
+// PREEMPT, and only while MEIE is set. The model does not change MEICONTEXT at
+// a trap, as the hart does.
+
+// A source has a line that a device holds up until its cause is gone, like the
+// alarm of TIMER0.
+extern void host_xh3irq_set_line(UINT irq, BOOL up);
+// The arrays, each with the state that a test puts in it.
+extern BOOL host_xh3irq_is_forced(UINT irq);
+extern void host_xh3irq_set_forced(UINT irq, BOOL on);
+extern BOOL host_xh3irq_is_enabled(UINT irq);
+extern void host_xh3irq_set_enabled(UINT irq, BOOL on);
+extern UINT host_xh3irq_priority(UINT irq);
+extern void host_xh3irq_set_priority(UINT irq, UINT priority);
+extern UW host_xh3irq_context(void);
+extern void host_xh3irq_set_context(UW context);
+// MEIE of mie, which every external interrupt needs.
+extern BOOL host_xh3irq_meie(void);
+extern void host_xh3irq_set_meie(BOOL on);
+// The CSR accesses of the kernel since the last host_reset() or call of
+// host_xh3irq_forget_accesses(), and those of them that came after MEIE was
+// last set.
+extern UINT host_xh3irq_accesses(void);
+extern UINT host_xh3irq_accesses_since_meie(void);
+extern void host_xh3irq_forget_accesses(void);
+
+#endif
 
 // A TA_HLNG handler that counts its calls in host_handler_calls and keeps the
 // interrupt number of the last one in host_handler_intno, and a definition of

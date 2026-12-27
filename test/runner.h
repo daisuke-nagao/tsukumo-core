@@ -64,9 +64,10 @@ extern void test_join_expect(UINT n);
 /// _Static_assert.
 enum { TEST_RUNNER_PRIORITY = 1, TEST_CASE_PRIORITY = 4 };
 
-/// The machine timer. It counts TEST_MTIME_PER_MS per millisecond and wraps
-/// after about 429 seconds, so compare differences only.
-enum { TEST_MTIME_PER_MS = 10000 };
+/// The machine timer. It counts TEST_MTIME_PER_MS per millisecond, at the rate
+/// of the board, and wraps after 2^32 counts (about 429 seconds at 10 MHz), so
+/// compare differences only.
+enum { TEST_MTIME_PER_MS = TKM_BOARD_MTIME_FREQUENCY / 1000 };
 extern UW test_mtime(void);
 
 /// Reads sp inside a non-inlined function. The sample includes any frame

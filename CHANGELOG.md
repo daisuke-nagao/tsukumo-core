@@ -23,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md))
 - Add `examples/pico2w-tasks`, the kernel with two tasks on the Raspberry Pi Pico 2 W, which logs over UART0
   (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md))
-- Support boards without a PLIC, on which the interrupt management calls are not available
+- Add external interrupts on the Raspberry Pi Pico 2 W: `tk_def_int` for C handlers, `EnableInt`, `DisableInt` and
+  `td_hok_int`, not verified on hardware (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#interrupts-on-xh3irq))
+- Support boards without an interrupt controller, on which the interrupt management calls are not available
   (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#boards-without-a-plic))
 
 ### Changed

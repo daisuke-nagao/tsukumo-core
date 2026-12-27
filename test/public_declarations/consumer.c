@@ -722,9 +722,9 @@ _Static_assert(TK_HAS_ENAINTLEVEL == TRUE,
 _Static_assert(TK_SUPPORT_CTRLINTLEVEL == FALSE,
                "the board has no interrupt controller mask level");
 _Static_assert(TK_SUPPORT_INTCTRL == FALSE,
-               "the board has no interrupt controller to manage");
+               "the board lacks calls that the profile covers");
 _Static_assert(TK_HAS_ENAINTLEVEL == FALSE,
-               "the board has no EnableInt() to give a level to");
+               "the level profile needs the controller profile");
 #if defined(INTLEVEL_EI) || defined(INTLEVEL_DI) ||                            \
     defined(TKMC_PLIC_BASE_ADDRESS)
 #error "a board without a PLIC defines the mask levels or a PLIC address"

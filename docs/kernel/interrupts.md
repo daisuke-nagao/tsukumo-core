@@ -21,6 +21,8 @@ The specification cited here is the official Japanese
   `EndOfInt(intno)` for explicit completion, or let the kernel complete the
   source when the handler exits.
 - Keep the handler short. Every handler shares one 2048-byte interrupt stack.
+- The Raspberry Pi Pico 2 W has a different interrupt controller and provides
+  fewer of these calls (see [Interrupts on Xh3irq](#interrupts-on-xh3irq)).
 - The kernel finds a stack overflow only afterwards, and only when it writes
   into the guard below the stack (see [Interrupt stack](#interrupt-stack)).
 - A `TA_HLNG` handler may turn interrupts on and return with them on. The
@@ -129,9 +131,11 @@ not 0.
 
 ## External interrupts
 
-External interrupts come through the PLIC (platform-level interrupt
-controller) of the QEMU `virt` machine. The interrupt number of a source is
-its PLIC source ID:
+This section and the ones up to [Nested interrupts](#nested-interrupts) describe
+the kernel on a board with a PLIC (platform-level interrupt controller), such as
+the QEMU `virt` machine. For the Raspberry Pi Pico 2 W, see
+[Interrupts on Xh3irq](#interrupts-on-xh3irq). The interrupt number of a source
+is its PLIC source ID:
 
 | Source                         | Interrupt number |
 | ------------------------------ | ---------------- |
@@ -654,33 +658,41 @@ priority argument to `EnableInt`. `TK_SUPPORT_CTRLINTLEVEL` selects
 
 ## Boards without a PLIC
 
-The external interrupts of this page need a PLIC. A board whose
-`tsukumo_board.h` does not define `TKM_BOARD_PLIC_BASE_ADDRESS`, such as
-`boards/pico2w`, has none, and the kernel never enables the machine external
-interrupt there. The timer interrupt, the software interrupt that switches
-tasks, `DI()` and `EI()` work as on other boards.
+A board whose `tsukumo_board.h` does not define `TKM_BOARD_PLIC_BASE_ADDRESS`
+has either Xh3irq, the interrupt controller of the Hazard3 core, or no interrupt
+controller that the kernel supports. The timer interrupt, the software interrupt
+that switches tasks, `DI()` and `EI()` work on every board.
 
 This table shows which of the calls that need an interrupt controller each board
 has:
 
-| Calls                                                         | `qemu-virt` | `pico2w` |
-| ------------------------------------------------------------- | ----------- | -------- |
-| `tk_def_int`, `tk_ret_int`, `TA_ASM` interrupt handlers       | Yes         | No       |
-| `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt` | Yes         | No       |
-| `SetCtrlIntLevel`, `GetCtrlIntLevel`                          | Yes         | No       |
+| Calls                                         | `qemu-virt` (PLIC) | `pico2w` (Xh3irq) | No controller |
+| --------------------------------------------- | ------------------ | ----------------- | ------------- |
+| `tk_def_int` with `TA_HLNG`                   | Yes                | Yes               | No            |
+| `tk_def_int` with `TA_ASM`                    | Yes                | `E_RSATR`         | No            |
+| `EnableInt`, `DisableInt`                     | Yes                | Yes               | No            |
+| `tk_ret_int`, `TKMC_RET_INT_ASM`              | Yes                | No                | No            |
+| `CheckInt`, `ClearInt`, `EndOfInt`            | Yes                | No                | No            |
+| `SetCtrlIntLevel`, `GetCtrlIntLevel`          | Yes                | No                | No            |
+| `td_hok_int`                                  | Yes                | Yes               | `E_NOSPT`     |
 
-On a board without a PLIC:
+On every board without a PLIC:
 
 - `TK_SUPPORT_INTCTRL`, `TK_HAS_ENAINTLEVEL` and `TK_SUPPORT_CTRLINTLEVEL` are
-  false, and `INTLEVEL_EI` and `INTLEVEL_DI` are not defined.
-- `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`,
-  `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` and `GetCtrlIntLevel` are declared
-  but not defined, so an application that uses one of them does not link. For
-  `tk_ret_int` the linker names `tkmc_ret_int_from_sp` as the undefined symbol.
-  The assembly macro `TKMC_RET_INT_ASM` is not defined.
+  false, and `INTLEVEL_EI` and `INTLEVEL_DI` are not defined. On the Pico 2 W
+  they are false although `EnableInt` and `DisableInt` work: see
+  [below](#when-a-profile-macro-may-become-true).
+- A call with "No" in the table is declared but not defined, so an application
+  that uses it does not link. For `tk_ret_int` the linker names
+  `tkmc_ret_int_from_sp` as the undefined symbol. The assembly macro
+  `TKMC_RET_INT_ASM` is not defined.
 - `TK_SUPPORT_ASM` stays true, because `TA_ASM` tasks, cyclic handlers and alarm
   handlers work. It does not say that `tk_ret_int` or `TA_ASM` interrupt
   handlers are available, and no other macro does: see the table above.
+
+On a board without an interrupt controller:
+
+- The kernel never enables the machine external interrupt.
 - `CFN_MAX_INTNO` is defined, with the default of 32. It does not say that an
   interrupt number can be used.
 - `td_hok_int` returns `E_NOSPT`, because no interrupt handler can be defined.
@@ -689,6 +701,51 @@ On a board without a PLIC:
   left to end the suspend. The same is true of the suspend of `tk_sus_dev`,
   which makes that call. A board that suspends needs its own `off_pow()` (see
   [Suspend](behavior/cache-and-power.md#suspend)).
+
+An application for the Pico 2 W that calls neither `tk_def_int`, `EnableInt`,
+`DisableInt` nor `td_hok_int` does not link the interrupt management. The
+external interrupt then stays disabled, and the last point applies to it too.
+
+### Interrupts on Xh3irq
+
+**The entry to a handler and the return from it have not been verified on
+hardware.** The PC unit tests check the kernel against a model of the controller
+that follows section 3.8.6.1 of the RP2350 datasheet. The suite for the board is
+described in [Running the kernel on the Raspberry Pi Pico 2
+W](../developer/notes/pico2w-bringup.md#external-interrupt-suite).
+
+The interrupt number is the IRQ number of the RP2350:
+
+| Interrupt number | Source                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| 0 to 45          | The IRQs of the peripherals. Number 0 exists: it is `TIMER0_IRQ_0`.                                        |
+| 46 to 51         | The spare IRQs. No peripheral raises them, only a write to the force array (`MEIFA`). The calls take them. |
+| 52 and above     | Do not exist. `tk_def_int` returns `E_PAR`. `EnableInt` and `DisableInt` do nothing.                       |
+
+- `CFN_MAX_INTNO` is 52 by default on this board. An application can lower it,
+  and a value above 52 is a compile error.
+- The `level` of `EnableInt` is the Xh3irq priority, 1 to 15. 1 is the lowest.
+  Any other level changes nothing. Of the pending sources, the one of the
+  highest priority is served first, and of equal priorities the lowest number.
+- `tk_def_int` returns `E_RSATR` for `TA_ASM`.
+
+Xh3irq has no claim and no completion:
+
+- A request stays up until its cause is gone. The handler must clear the cause
+  in the device. A handler that leaves this to a task calls `DisableInt` on its
+  source, and the task calls `EnableInt` after it has cleared the cause.
+  Otherwise the interrupt comes again as soon as the handler returns.
+- Read the device's register back after the write that clears the cause. If the
+  handler returned before the write arrived, the interrupt would come again.
+- `EnableInt` on a source whose request is up takes the interrupt.
+- The kernel switches off a source that has no handler, as on a PLIC. After the
+  handler is defined, the source needs `EnableInt` again.
+- When a trap finds that the request has gone, no handler runs.
+
+A handler may turn interrupts on with `EI()`, but nothing interrupts it: the
+kernel keeps the external interrupt off (`mie.MEIE`) until the handler returns,
+and [masks the timer and software interrupts](#timer-and-software-interrupts) as
+on a PLIC. A source of a higher level is served afterwards.
 
 ### When a profile macro may become true
 
@@ -718,6 +775,7 @@ fake machine, without QEMU (see
 | `test/host/test_interrupt_state.c`                             | The PC regression test for `DI()` and `EI()`.                                                                                                              |
 | `interrupt` QEMU suite                                         | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run-qemu.md#the-interrupt-suite) lists what it checks. |
 | `test/host/test_intctl.c` (PC unit tests)                      | What QEMU cannot be made to produce (a claim with no source, a source beyond the table) and the PLIC threshold.                                            |
+| `test/host/test_xh3irq.c` (PC unit tests)                      | [Interrupts on Xh3irq](#interrupts-on-xh3irq), on a model of the controller.                                                                               |
 
 The `interrupt-state` suite:
 

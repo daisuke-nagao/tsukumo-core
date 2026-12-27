@@ -13,6 +13,16 @@
 extern "C" {
 #endif /* __cplusplus */
 
+#ifdef TEST_BOARD_HOOKS
+
+// Not QEMU virt (see putstring.h): the program defines what ends its run.
+extern __attribute__((__noreturn__)) void test_board_exit(UW failures);
+static inline __attribute__((__noreturn__)) void test_exit(UW failures) {
+  test_board_exit(failures);
+}
+
+#else
+
 // Test finisher of the QEMU virt machine. Writing FINISHER_PASS makes QEMU exit
 // with status 0. Writing FINISHER_FAIL with a code in bits 31:16 makes it exit
 // with that code, so ctest can judge the run by its exit status. The code must
@@ -35,6 +45,8 @@ static inline __attribute__((__noreturn__)) void test_exit(UW failures) {
     __asm__ volatile("wfi");
   }
 }
+
+#endif /* TEST_BOARD_HOOKS */
 
 #ifdef __cplusplus
 } /* extern "C" */
