@@ -87,32 +87,37 @@ adds a marker to each.
 Every macro of the file expands to a plain integer literal, because the assembly
 files include it: the assembler takes no suffix such as `UL` and no cast.
 
-| Macro                         | Meaning                                                                                                                                      |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TKM_BOARD_MTIME_ADDRESS`     | Address of `mtime`, the 64-bit machine timer. The high word is 4 bytes above the low one.                                                    |
-| `TKM_BOARD_MTIMECMP_ADDRESS`  | Address of the `mtimecmp` of the hart that runs the kernel, laid out like `mtime`.                                                           |
-| `TKM_BOARD_MSIP_ADDRESS`      | Address of the register that raises and clears the machine software interrupt of that hart. See [Software interrupt](#software-interrupt).   |
-| `TKM_BOARD_MSIP_SET`          | The value that raises the interrupt when written to that register.                                                                           |
-| `TKM_BOARD_MSIP_CLEAR`        | The value that clears it.                                                                                                                    |
-| `TKM_BOARD_PLIC_BASE_ADDRESS` | Base address of the PLIC, the platform-level interrupt controller. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
-| `TKM_BOARD_PLIC_SOURCE_COUNT` | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1.                                                  |
-| `TKM_BOARD_PLIC_MAX_PRIORITY` | Highest PLIC priority. The priorities are 1 to this value.                                                                                   |
-| `TKM_BOARD_RAM_BASE_ADDRESS`  | Address of the first byte of the RAM of the machine.                                                                                         |
-| `TKM_BOARD_RAM_SIZE`          | Size of that RAM in bytes. See [RAM size](#ram-size).                                                                                        |
-| `TKM_BOARD_MTIME_FREQUENCY`   | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100.                                                     |
+| Macro                           | Meaning                                                                                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TKM_BOARD_MTIME_ADDRESS`       | Address of `mtime`, the 64-bit machine timer. The high word is 4 bytes above the low one.                                                    |
+| `TKM_BOARD_MTIMECMP_ADDRESS`    | Address of the `mtimecmp` of the hart that runs the kernel, laid out like `mtime`.                                                           |
+| `TKM_BOARD_MSIP_ADDRESS`        | Address of the register that raises and clears the machine software interrupt of that hart. See [Software interrupt](#software-interrupt).   |
+| `TKM_BOARD_MSIP_SET`            | The value that raises the interrupt when written to that register.                                                                           |
+| `TKM_BOARD_MSIP_CLEAR`          | The value that clears it.                                                                                                                    |
+| `TKM_BOARD_PLIC_BASE_ADDRESS`   | Base address of the PLIC, the platform-level interrupt controller. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
+| `TKM_BOARD_PLIC_SOURCE_COUNT`   | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1.                                                  |
+| `TKM_BOARD_PLIC_MAX_PRIORITY`   | Highest PLIC priority. The priorities are 1 to this value.                                                                                   |
+| `TKM_BOARD_XH3IRQ_SOURCE_COUNT` | Number of IRQs of Xh3irq, the interrupt controller of Hazard3. IRQ 0 exists, so the IRQs are 0 to the count minus 1.                         |
+| `TKM_BOARD_XH3IRQ_MAX_PRIORITY` | Highest Xh3irq priority. The levels of `EnableInt` are 1 to this value.                                                                      |
+| `TKM_BOARD_RAM_BASE_ADDRESS`    | Address of the first byte of the RAM of the machine.                                                                                         |
+| `TKM_BOARD_RAM_SIZE`            | Size of that RAM in bytes. See [RAM size](#ram-size).                                                                                        |
+| `TKM_BOARD_MTIME_FREQUENCY`     | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100.                                                     |
 
 The register layout inside the PLIC is the same on every board and is not
 configurable.
 
-A board whose interrupt controller is not a PLIC leaves out the three
-`TKM_BOARD_PLIC_*` macros. The kernel then has no interrupt management: see
-[Boards without a PLIC](../kernel/interrupts.md#boards-without-a-plic). Support
-for another controller may set the service profile macros to true only under
-[these conditions](../kernel/interrupts.md#when-a-profile-macro-may-become-true).
+The macros also tell the kernel which interrupt controller the board has. A
+board defines the three `TKM_BOARD_PLIC_*` macros or the two
+`TKM_BOARD_XH3IRQ_*` macros. Both sets together are a compile error. With
+neither, the kernel has no interrupt management. See [Boards without a
+PLIC](../kernel/interrupts.md#boards-without-a-plic) for what each kind of board
+provides. Support for another controller may set the service profile macros to
+true only under [these
+conditions](../kernel/interrupts.md#when-a-profile-macro-may-become-true).
 
 The repository has two boards: `boards/qemu-virt`, and
-[boards/pico2w](../../boards/pico2w), the Raspberry Pi Pico 2 W, which has no
-PLIC. No automatic test runs the kernel on the Pico 2 W:
+[boards/pico2w](../../boards/pico2w), the Raspberry Pi Pico 2 W, which has
+Xh3irq. No automatic test runs the kernel on the Pico 2 W:
 [Kernel on the Pico 2 W](notes/pico2w-bringup.md) says how to run it by hand.
 
 #### Software interrupt
@@ -250,8 +255,9 @@ MIE, or leave no enabled interrupt that can become pending, before it jumps to
 
 - The boot code clears `mie.MEIE` even if firmware left it set, then sets
   `mie.MSIE` and `mie.MTIE`.
-- Only `tkmc_init_intctl()` enables external interrupts, after initializing the
-  PLIC.
+- `tkmc_init_intctl()` is the first to enable external interrupts, after
+  initializing the interrupt controller. With Xh3irq the kernel also turns them
+  off while a handler runs, and on again afterwards.
 - Without the interrupt management module, `mie.MEIE` stays clear.
 - `DI()` and `EI()` are inline and do not link the module.
 
@@ -297,7 +303,8 @@ To change one, put a `tsukumo_config.h` in a directory, name it with
 The kernel keeps its range checks. Each of these is a compile error:
 
 - a `CFN_MAX_PRI` below 16
-- a `CFN_MAX_INTNO` above the number of PLIC sources of the board
+- a `CFN_MAX_INTNO` above the number of PLIC sources or of Xh3irq IRQs of the
+  board
 
 ### Maker code and product ID
 

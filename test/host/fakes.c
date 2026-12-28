@@ -38,19 +38,14 @@ BOOL host_timer_interrupt_enabled;
 // prepare/finish directly so TA_ASM handlers are entered without a live C
 // dispatcher frame; encountering TA_ASM here is a fatal context error.
 //
-// The hart takes the trap only when the PLIC raises a source: one that is
-// pending, enabled and above the threshold. A claim itself does not look at the
-// threshold (see plic_claim_pending()), so without this a source below the
-// threshold would be served.
-static BOOL plic_raises_a_source(void);
-
+// The hart takes the trap only when the interrupt controller raises a source.
 void host_external_interrupt(void) {
-  if (!plic_raises_a_source()) {
+  if (!host_controller_raises()) {
     return;
   }
   tkmc_interrupt_context ctx;
   tkmc_prepare_external_interrupt(&ctx, NULL);
-  if (ctx.intno == 0) {
+  if (ctx.intno == HOST_NO_INTERRUPT) {
     return;
   }
   if ((ctx.kind & TKMC_INTERRUPT_KIND_MASK) == TKMC_INTERRUPT_KIND_ASM) {
@@ -71,44 +66,6 @@ static ATR s_ring = TA_RNG0;
 static UD s_msip;
 static UD s_mtimecmp_low;
 static UD s_mtimecmp_high;
-static UW s_plic_enable[(PLIC_SOURCE_COUNT + 31) / 32];
-static UW s_plic_pending[(PLIC_SOURCE_COUNT + 31) / 32];
-static BOOL s_plic_claimed[PLIC_SOURCE_COUNT];
-static UW s_plic_priority[PLIC_SOURCE_COUNT];
-static UW s_plic_threshold;
-static UW s_plic_threshold_highest;
-static UINT s_plic_ignored_completions;
-
-static BOOL plic_enabled(UINT src) {
-  return (s_plic_enable[src / 32] & (1u << (src % 32))) != 0;
-}
-
-static UINT plic_claim_pending(void) {
-  UINT claimed = 0;
-  UW highest_priority = 0;
-  for (UINT src = 1; src < PLIC_SOURCE_COUNT; ++src) {
-    if ((s_plic_pending[src / 32] & (1u << (src % 32))) != 0 &&
-        plic_enabled(src) && s_plic_priority[src] > highest_priority) {
-      claimed = src;
-      highest_priority = s_plic_priority[src];
-    }
-  }
-  if (claimed != 0) {
-    s_plic_pending[claimed / 32] &= ~(1u << (claimed % 32));
-    s_plic_claimed[claimed] = TRUE;
-  }
-  return claimed;
-}
-
-static BOOL plic_raises_a_source(void) {
-  for (UINT src = 1; src < PLIC_SOURCE_COUNT; ++src) {
-    if ((s_plic_pending[src / 32] & (1u << (src % 32))) != 0 &&
-        plic_enabled(src) && s_plic_priority[src] > s_plic_threshold) {
-      return TRUE;
-    }
-  }
-  return FALSE;
-}
 
 static void record(INT port, UINT width, UD value, BOOL is_write) {
   TEST_ASSERT_LESS_THAN_UINT_MESSAGE(HOST_LOG_MAX, host_log_count,
@@ -122,7 +79,13 @@ void host_out(INT port, UINT width, UD data) {
   TEST_ASSERT_EQUAL_UINT_MESSAGE(4, width, "device registers are word wide");
   switch (port) {
   case HOST_MSIP:
-    s_msip = data;
+    // A write that is neither value does nothing on a board whose bits set and
+    // clear the request.
+    if (data == TKM_BOARD_MSIP_SET) {
+      s_msip = 1;
+    } else if (data == TKM_BOARD_MSIP_CLEAR) {
+      s_msip = 0;
+    }
     break;
   case HOST_MTIMECMP_LOW:
     s_mtimecmp_low = data;
@@ -130,37 +93,17 @@ void host_out(INT port, UINT width, UD data) {
   case HOST_MTIMECMP_HIGH:
     s_mtimecmp_high = data;
     break;
-  case HOST_PLIC_THRESHOLD:
-    s_plic_threshold = (UW)data;
-    if (s_plic_threshold > s_plic_threshold_highest) {
-      s_plic_threshold_highest = s_plic_threshold;
-    }
-    break;
-  case HOST_PLIC_CLAIM: // A completion for a disabled source is ignored, and
-                        // the source stays claimed until a later enabled
-                        // completion.
-    if (data >= PLIC_SOURCE_COUNT || !plic_enabled((UINT)data)) {
-      s_plic_ignored_completions += 1;
-    } else {
-      s_plic_claimed[(UINT)data] = FALSE;
-    }
-    break;
   default:
-    if (port >= HOST_PLIC_PRIORITY_FIRST && port <= HOST_PLIC_PRIORITY_LAST) {
-      s_plic_priority[(port - HOST_PLIC_PRIORITY_FIRST) / 4 + 1] = (UW)data;
-      break;
+    if (!host_controller_out(port, (UW)data)) {
+      TEST_FAIL_MESSAGE("the kernel wrote to an address the fake machine does "
+                        "not have");
     }
-    if (port >= HOST_PLIC_ENABLE_FIRST && port <= HOST_PLIC_ENABLE_LAST) {
-      s_plic_enable[(port - HOST_PLIC_ENABLE_FIRST) / 4] = (UW)data;
-      break;
-    }
-    TEST_FAIL_MESSAGE("the kernel wrote to an address the fake machine does "
-                      "not have");
   }
 }
 
 UD host_in(INT port, UINT width) {
   UD value = 0;
+  UW word = 0;
   switch (port) {
   case HOST_MSIP:
     value = s_msip;
@@ -179,30 +122,12 @@ UD host_in(INT port, UINT width) {
   case HOST_MTIME_HIGH:
     value = (UW)(host_mtime >> 32);
     break;
-  case HOST_PLIC_THRESHOLD:
-    value = s_plic_threshold;
-    break;
-  case HOST_PLIC_CLAIM: // Claim one enabled, nonzero-priority pending source.
-                        // The threshold affects notifications, not the claim
-                        // result.
-    value = plic_claim_pending();
-    s_plic_ignored_completions = 0;
-    break;
   default:
-    if (port >= HOST_PLIC_PRIORITY_FIRST && port <= HOST_PLIC_PRIORITY_LAST) {
-      value = s_plic_priority[(port - HOST_PLIC_PRIORITY_FIRST) / 4 + 1];
-      break;
+    if (!host_controller_in(port, &word)) {
+      TEST_FAIL_MESSAGE("the kernel read from an address the fake machine does "
+                        "not have");
     }
-    if (port >= HOST_PLIC_ENABLE_FIRST && port <= HOST_PLIC_ENABLE_LAST) {
-      value = s_plic_enable[(port - HOST_PLIC_ENABLE_FIRST) / 4];
-      break;
-    }
-    if (port >= HOST_PLIC_PENDING_FIRST && port <= HOST_PLIC_PENDING_LAST) {
-      value = s_plic_pending[(port - HOST_PLIC_PENDING_FIRST) / 4];
-      break;
-    }
-    TEST_FAIL_MESSAGE("the kernel read from an address the fake machine does "
-                      "not have");
+    value = word;
   }
   // The reads of a timer that runs (host_mtime_step) are a busy loop, which
   // would fill the log.
@@ -278,12 +203,6 @@ void tkmc_restore_timer_interrupt(BOOL was_enabled) {
     host_timer_interrupt_enabled = TRUE;
   }
 }
-
-static UINT s_external_interrupt_enables;
-UINT host_external_interrupt_enable_count(void) {
-  return s_external_interrupt_enables;
-}
-void tkmc_enable_external_interrupt(void) { ++s_external_interrupt_enables; }
 
 // The switch of a task that ends, which the PC cannot make (it would need the
 // task's stack). No test here ends a task in a valid context, so a call is a
@@ -750,17 +669,8 @@ void host_reset(void) {
   tkmc_dispatch_disabled = FALSE;
   host_log_count = 0;
   s_interrupts_enabled = 1;
-  s_external_interrupt_enables = 0;
   s_msip = s_mtimecmp_low = s_mtimecmp_high = 0;
-  memset(s_plic_enable, 0, sizeof(s_plic_enable));
-  memset(s_plic_pending, 0, sizeof(s_plic_pending));
-  memset(s_plic_claimed, 0, sizeof(s_plic_claimed));
-  s_plic_threshold = 0;
-  s_plic_threshold_highest = 0;
-  s_plic_ignored_completions = 0;
-  for (UINT src = 0; src < PLIC_SOURCE_COUNT; ++src) {
-    s_plic_priority[src] = 0;
-  }
+  host_controller_reset();
   host_mtime = 0;
   host_mtime_advance_after_low_read = 0;
   host_mtime_step = 0;
@@ -1061,10 +971,6 @@ UINT host_access_count(INT port, BOOL is_write) {
   return count;
 }
 
-INT host_plic_priority_port(UINT src) {
-  return PLIC_BASE_ADDRESS + PLIC_PRIORITY_OFFSET + 4 * src;
-}
-
 UINT host_handler_calls;
 UINT host_handler_intno;
 
@@ -1085,49 +991,3 @@ UD host_last_write(INT port) {
   TEST_FAIL_MESSAGE("no write to the port in the log");
   return 0;
 }
-
-void host_plic_set_enabled(UINT src, BOOL on) {
-  if (src >= PLIC_SOURCE_COUNT) {
-    return;
-  }
-  UW bit = 1u << (src % 32);
-  s_plic_enable[src / 32] =
-      on ? s_plic_enable[src / 32] | bit : s_plic_enable[src / 32] & ~bit;
-}
-
-BOOL host_plic_is_enabled(UINT src) {
-  return src < PLIC_SOURCE_COUNT && plic_enabled(src);
-}
-
-BOOL host_plic_pending(UINT src) {
-  if (src >= PLIC_SOURCE_COUNT) {
-    return FALSE;
-  }
-  INT port = HOST_PLIC_PENDING_FIRST + 4 * (src / 32);
-  return (in_w(port) & (1u << (src % 32))) != 0;
-}
-
-UINT host_plic_ignored_completions(void) { return s_plic_ignored_completions; }
-
-void host_plic_raise(UINT src) {
-  if (src == 0 || src >= PLIC_SOURCE_COUNT || s_plic_claimed[src]) {
-    return;
-  }
-  s_plic_pending[src / 32] |= 1u << (src % 32);
-}
-
-UW host_plic_threshold(void) { return s_plic_threshold; }
-
-void host_plic_set_threshold(UW value) { s_plic_threshold = value; }
-
-// The highest value the threshold register held since host_reset(), and so
-// whether the kernel ever raised it.
-UW host_plic_threshold_highest(void) { return s_plic_threshold_highest; }
-
-void host_plic_set_priority(UINT src, UW priority) {
-  if (src < PLIC_SOURCE_COUNT) {
-    s_plic_priority[src] = priority;
-  }
-}
-
-INT host_plic_claim_port(void) { return HOST_PLIC_CLAIM; }

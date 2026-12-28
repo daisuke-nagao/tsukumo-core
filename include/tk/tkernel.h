@@ -627,9 +627,11 @@ typedef struct T_DINT {
   FP inthdr;  /* Interrupt handler address */
 } T_DINT;
 
-/* The interrupt management calls, tk_ret_int() included, need a PLIC. On a
- * board without one (no TKM_BOARD_PLIC_BASE_ADDRESS in tsukumo_board.h) they
- * are declared but not defined, so an application that uses one does not link.
+/* The interrupt management calls need an interrupt controller, which the
+ * macros of tsukumo_board.h select. With a PLIC all of them are there, with
+ * Xh3irq only tk_def_int() for TA_HLNG handlers, EnableInt() and DisableInt(),
+ * and without a controller none. The others are declared but not defined, so an
+ * application that uses one does not link.
  */
 extern ER tk_def_int(UINT intno, CONST T_DINT *pk_dint);
 extern __attribute__((__noreturn__)) void tk_ret_int(void);

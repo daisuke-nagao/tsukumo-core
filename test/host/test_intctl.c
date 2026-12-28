@@ -295,8 +295,8 @@ static void enabling_handler(UINT intno) {
 }
 
 // EnableInt() writes the threshold so that the PLIC looks for a source again
-// (see kernel/intctl.c). It writes the value the threshold has: a 0 would let
-// every source into the handler that called it.
+// (see kernel/intctl_plic.h). It writes the value the threshold has: a 0 would
+// let every source into the handler that called it.
 static void test_enable_int_keeps_threshold_it_finds(void) {
   defines(HOST_OUTER_SOURCE, enabling_handler);
   EnableInt(HOST_OUTER_SOURCE, 4);

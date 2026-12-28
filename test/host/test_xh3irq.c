@@ -1,0 +1,375 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// The interrupt management on Xh3irq, the interrupt controller of Hazard3
+// (kernel/intctl.c with kernel/intctl_xh3irq.h). An interrupt number is the IRQ
+// number, so number 0 exists and a trap that finds no source needs a value of
+// its own. The model of the controller follows the datasheet; no test here
+// shows that the hardware does.
+
+#include <tk/dbgspt.h>
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "context.h"
+#include "fakes.h"
+#include "intctl.h"
+
+// TIMER0_IRQ_0, the first and the last of the spare IRQs, which only software
+// raises, and the number after the last one.
+enum { FIRST = 0, FIRST_SPARE = 46, LAST = 51, BEYOND = 52 };
+enum { LOWEST_LEVEL = 1, HIGHEST_LEVEL = 15 };
+// What MEICONTEXT holds after a reset: no pre-emption level and NOIRQ set.
+enum { CONTEXT_AT_RESET = 0x8000 };
+
+static void define(UINT intno, void (*handler)(UINT)) {
+  TEST_ASSERT_EQUAL(E_OK, tk_def_int(intno, &(T_DINT){.intatr = TA_HLNG,
+                                                      .inthdr = (FP)handler}));
+}
+
+// Takes the external interrupt as often as the hart would: again after each
+// return while the controller still asks for it. A source that is neither
+// silenced nor switched off would keep it there forever, so the count is
+// limited.
+static UINT take_interrupts(void) {
+  enum { MANY = 10 };
+  UINT traps = 0;
+  while (host_controller_raises() && traps < MANY) {
+    host_external_interrupt();
+    ++traps;
+  }
+  return traps;
+}
+
+// A restart of the kernel at _start finds the controller as the run before left
+// it, so the initialization puts back everything that a reset does. MEIE comes
+// last: before it, a source that is still enabled would be taken without a
+// handler table.
+static void test_init_intctl_resets_every_array_and_then_sets_meie(void) {
+  for (UINT irq = FIRST; irq <= LAST; ++irq) {
+    host_xh3irq_set_enabled(irq, TRUE);
+    host_xh3irq_set_forced(irq, TRUE);
+    host_xh3irq_set_priority(irq, HIGHEST_LEVEL);
+  }
+  host_xh3irq_set_context(0x12345678);
+  host_xh3irq_set_meie(FALSE);
+  tkmc_init_intctl();
+  for (UINT irq = FIRST; irq <= LAST; ++irq) {
+    TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_is_enabled(irq), "still enabled");
+    TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_is_forced(irq), "still forced");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, host_xh3irq_priority(irq), "priority");
+  }
+  TEST_ASSERT_EQUAL_HEX32(CONTEXT_AT_RESET, host_xh3irq_context());
+  TEST_ASSERT_TRUE(host_xh3irq_meie());
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, host_xh3irq_accesses_since_meie(),
+                                 "the controller was touched after MEIE");
+}
+
+// 15 and 16 are the two sides of a window of the enable and force arrays, 3 and
+// 4 those of a window of the priority array.
+static const UINT s_numbers[] = {FIRST, 3, 4, 15, 16, FIRST_SPARE, LAST};
+
+static void
+test_a_handler_runs_once_with_the_irq_number_as_its_interrupt_number(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_numbers); ++i) {
+    const UINT irq = s_numbers[i];
+    host_reset();
+    host_handler_intno = BEYOND;
+    TEST_ASSERT_EQUAL(E_OK, tk_def_int(irq, &host_counting_hlng));
+    EnableInt(irq, LOWEST_LEVEL);
+    host_xh3irq_set_forced(irq, TRUE);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, take_interrupts(), "traps");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, host_handler_calls, "handler calls");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(irq, host_handler_intno, "number");
+    TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_is_enabled(irq),
+                             "a handled source was switched off");
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), "interrupts");
+  }
+}
+
+// EnableInt() changes one source: four of them share a word of priorities and
+// 16 a word of enable bits.
+static void test_enable_int_sets_priority_and_enable_of_one_source_only(void) {
+  enum { OTHER_PRIORITY = 6 };
+  for (UINT i = 0; i < HOST_COUNT(s_numbers); ++i) {
+    for (INT level = LOWEST_LEVEL; level <= HIGHEST_LEVEL; ++level) {
+      const UINT irq = s_numbers[i];
+      host_reset();
+      for (UINT other = FIRST; other <= LAST; ++other) {
+        host_xh3irq_set_priority(other, OTHER_PRIORITY);
+      }
+      EnableInt(irq, level);
+      for (UINT other = FIRST; other <= LAST; ++other) {
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(other == irq ? (UINT)level
+                                                    : OTHER_PRIORITY,
+                                       host_xh3irq_priority(other), "priority");
+        TEST_ASSERT_EQUAL_MESSAGE(other == irq, host_xh3irq_is_enabled(other),
+                                  "enable bit");
+      }
+      TEST_ASSERT_TRUE(host_interrupts_enabled());
+    }
+  }
+}
+
+static void test_disable_int_switches_one_source_off_only(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_numbers); ++i) {
+    const UINT irq = s_numbers[i];
+    host_reset();
+    for (UINT other = FIRST; other <= LAST; ++other) {
+      host_xh3irq_set_enabled(other, TRUE);
+      host_xh3irq_set_priority(other, 5);
+    }
+    DisableInt(irq);
+    for (UINT other = FIRST; other <= LAST; ++other) {
+      TEST_ASSERT_EQUAL_MESSAGE(other != irq, host_xh3irq_is_enabled(other),
+                                "enable bit");
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(5, host_xh3irq_priority(other),
+                                     "priority");
+    }
+    TEST_ASSERT_TRUE(host_interrupts_enabled());
+  }
+}
+
+static void test_enable_int_and_disable_int_ignore_a_bad_number_or_level(void) {
+  host_xh3irq_forget_accesses();
+  EnableInt(BEYOND, LOWEST_LEVEL);
+  EnableInt(HOST_NO_INTERRUPT, LOWEST_LEVEL);
+  EnableInt(FIRST, 0);
+  EnableInt(FIRST, HIGHEST_LEVEL + 1);
+  EnableInt(FIRST, -1);
+  DisableInt(BEYOND);
+  DisableInt(HOST_NO_INTERRUPT);
+  TEST_ASSERT_EQUAL_UINT(0, host_xh3irq_accesses());
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+}
+
+// A higher level is served first.
+static UINT s_order[4];
+static UINT s_order_count;
+
+static void noting_handler(UINT intno) {
+  if (s_order_count < HOST_COUNT(s_order)) {
+    s_order[s_order_count] = intno;
+  }
+  ++s_order_count;
+}
+
+static void test_the_source_of_the_higher_level_is_served_first(void) {
+  s_order_count = 0;
+  define(FIRST, noting_handler);
+  define(LAST, noting_handler);
+  EnableInt(FIRST, LOWEST_LEVEL);
+  EnableInt(LAST, HIGHEST_LEVEL);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  host_xh3irq_set_forced(LAST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(2, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(2, s_order_count);
+  TEST_ASSERT_EQUAL_UINT(LAST, s_order[0]);
+  TEST_ASSERT_EQUAL_UINT(FIRST, s_order[1]);
+}
+
+static void test_tk_def_int_refuses_what_xh3irq_cannot_serve(void) {
+  static const struct {
+    UINT intno;
+    ATR intatr;
+    FP inthdr;
+    ER expected;
+    const char *what;
+  } cases[] = {
+      {BEYOND, TA_HLNG, (FP)host_counting_handler, E_PAR, "number 52"},
+      {HOST_NO_INTERRUPT, TA_HLNG, (FP)host_counting_handler, E_PAR,
+       "the value for no interrupt"},
+      {FIRST, TA_ASM, (FP)host_counting_handler, E_RSATR, "TA_ASM"},
+      {FIRST, 2, (FP)host_counting_handler, E_RSATR, "unknown attribute"},
+      {FIRST, TA_HLNG, NULL, E_PAR, "no handler"},
+  };
+  TEST_ASSERT_EQUAL(E_OK, tk_def_int(FIRST, &host_counting_hlng));
+  EnableInt(FIRST, LOWEST_LEVEL);
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  for (UINT i = 0; i < HOST_COUNT(cases); ++i) {
+    const T_DINT definition = {.intatr = cases[i].intatr,
+                               .inthdr = cases[i].inthdr};
+    TEST_ASSERT_EQUAL_MESSAGE(cases[i].expected,
+                              tk_def_int(cases[i].intno, &definition),
+                              cases[i].what);
+    host_assert_unchanged(&before, cases[i].what);
+    // The handler that was defined before the refused call still runs.
+    host_handler_calls = 0;
+    host_xh3irq_set_forced(FIRST, TRUE);
+    take_interrupts();
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, host_handler_calls, cases[i].what);
+  }
+  TEST_ASSERT_EQUAL(E_PAR, tk_def_int(BEYOND, NULL));
+}
+
+// A device keeps its line up until its cause is gone, so a source without a
+// handler would trap forever. The kernel switches it off, and no other source.
+static void check_only_the_source_without_a_handler_is_switched_off(UINT irq) {
+  for (UINT other = FIRST; other <= LAST; ++other) {
+    host_xh3irq_set_enabled(other, TRUE);
+    host_xh3irq_set_priority(other, LOWEST_LEVEL);
+  }
+  host_xh3irq_set_line(irq, TRUE);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, take_interrupts(), "traps");
+  for (UINT other = FIRST; other <= LAST; ++other) {
+    TEST_ASSERT_EQUAL_MESSAGE(other != irq, host_xh3irq_is_enabled(other),
+                              "enable bit");
+  }
+  TEST_ASSERT_TRUE(host_xh3irq_meie());
+  TEST_ASSERT_EQUAL_UINT(0, host_handler_calls);
+}
+
+static void test_a_source_without_a_handler_is_switched_off(void) {
+  for (UINT i = 0; i < HOST_COUNT(s_numbers); ++i) {
+    host_reset();
+    check_only_the_source_without_a_handler_is_switched_off(s_numbers[i]);
+  }
+}
+
+static void
+test_a_source_whose_handler_was_removed_is_switched_off_until_redefined(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_def_int(FIRST, &host_counting_hlng));
+  TEST_ASSERT_EQUAL(E_OK, tk_def_int(FIRST, NULL));
+  check_only_the_source_without_a_handler_is_switched_off(FIRST);
+
+  define(FIRST, host_counting_handler);
+  TEST_ASSERT_EQUAL_UINT(0, take_interrupts());
+  EnableInt(FIRST, LOWEST_LEVEL);
+  host_external_interrupt();
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, host_handler_calls,
+                                 "the pending source was lost");
+}
+
+// The source can be gone when the trap reads the controller. IRQ 0 has a
+// handler here: a number that stands for "none" must not reach it.
+static void test_a_trap_that_finds_no_source_changes_nothing(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_def_int(FIRST, &host_counting_hlng));
+  EnableInt(FIRST, LOWEST_LEVEL);
+  _Alignas(16) UW frame[32] = {0};
+  tkmc_interrupt_context context;
+  tkmc_isr_depth = 1;
+  tkmc_prepare_external_interrupt(&context, frame);
+  TEST_ASSERT_EQUAL_HEX32(HOST_NO_INTERRUPT, context.intno);
+  TEST_ASSERT_NULL(tkmc_active_interrupt_context);
+  tkmc_finish_external_interrupt(&context);
+  tkmc_isr_depth = 0;
+  TEST_ASSERT_EQUAL_UINT(0, host_handler_calls);
+  TEST_ASSERT_TRUE(host_xh3irq_is_enabled(FIRST));
+  TEST_ASSERT_TRUE(host_xh3irq_meie());
+}
+
+// The driver pattern of a line that stays up: the handler switches its source
+// off, and a task removes the cause and enables the source again.
+static void disabling_handler(UINT intno) {
+  ++host_handler_calls;
+  DisableInt(intno);
+}
+
+static void test_a_source_switched_off_in_its_handler_comes_back_later(void) {
+  define(FIRST, disabling_handler);
+  EnableInt(FIRST, LOWEST_LEVEL);
+  host_xh3irq_set_line(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
+
+  host_xh3irq_set_line(FIRST, FALSE);
+  EnableInt(FIRST, LOWEST_LEVEL);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, take_interrupts(), "no cause is left");
+
+  host_xh3irq_set_line(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(2, host_handler_calls);
+}
+
+// A handler that turns interrupts on is not interrupted by another source, not
+// by one of a higher level either: MEIE is off until it returns. The source
+// waits, and is served afterwards.
+static UINT s_running;
+static UINT s_nested;
+
+static void nesting_probe(UINT intno) {
+  s_nested += s_running;
+  ++s_running;
+  EI(0);
+  TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), "EI() in a handler");
+  TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
+  if (intno == FIRST) {
+    host_xh3irq_set_forced(LAST, TRUE);
+    host_external_interrupt();
+  }
+  noting_handler(intno);
+  --s_running;
+}
+
+static void
+test_a_handler_with_interrupts_on_is_not_nested_and_loses_nothing(void) {
+  s_order_count = s_running = s_nested = 0;
+  define(FIRST, nesting_probe);
+  define(LAST, nesting_probe);
+  EnableInt(FIRST, LOWEST_LEVEL);
+  EnableInt(LAST, HIGHEST_LEVEL);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(2, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(0, s_nested);
+  TEST_ASSERT_EQUAL_UINT(2, s_order_count);
+  TEST_ASSERT_EQUAL_UINT(FIRST, s_order[0]);
+  TEST_ASSERT_EQUAL_UINT(LAST, s_order[1]);
+  TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_meie(), "MEIE after the handlers");
+}
+
+static UINT s_steps[4];
+static UINT s_step_count;
+enum { ENTER = 100, HANDLER = 200, LEAVE = 300 };
+
+static void step(UINT what) {
+  if (s_step_count < HOST_COUNT(s_steps)) {
+    s_steps[s_step_count] = what;
+  }
+  ++s_step_count;
+}
+static void hook_enter(UINT intno) { step(ENTER + intno); }
+static void hooked_handler(UINT intno) { step(HANDLER + intno); }
+static void hook_leave(UINT intno) { step(LEAVE + intno); }
+
+static void test_the_interrupt_hook_runs_around_the_handler_of_irq_0(void) {
+  s_step_count = 0;
+  define(FIRST, hooked_handler);
+  EnableInt(FIRST, LOWEST_LEVEL);
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_int(&(TD_HINT){.enter = (FP)hook_enter,
+                                                    .leave = (FP)hook_leave}));
+  host_xh3irq_set_forced(FIRST, TRUE);
+  take_interrupts();
+  TEST_ASSERT_EQUAL_UINT(3, s_step_count);
+  TEST_ASSERT_EQUAL_UINT(ENTER, s_steps[0]);
+  TEST_ASSERT_EQUAL_UINT(HANDLER, s_steps[1]);
+  TEST_ASSERT_EQUAL_UINT(LEAVE, s_steps[2]);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, td_hok_int(NULL));
+  host_xh3irq_set_forced(FIRST, TRUE);
+  take_interrupts();
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(4, s_step_count, "after the clear");
+  TEST_ASSERT_EQUAL_UINT(HANDLER, s_steps[3]);
+}
+
+void run_xh3irq_tests(void) {
+  UnitySetTestFile(__FILE__);
+  RUN_TEST(test_init_intctl_resets_every_array_and_then_sets_meie);
+  RUN_TEST(
+      test_a_handler_runs_once_with_the_irq_number_as_its_interrupt_number);
+  RUN_TEST(test_enable_int_sets_priority_and_enable_of_one_source_only);
+  RUN_TEST(test_disable_int_switches_one_source_off_only);
+  RUN_TEST(test_enable_int_and_disable_int_ignore_a_bad_number_or_level);
+  RUN_TEST(test_the_source_of_the_higher_level_is_served_first);
+  RUN_TEST(test_tk_def_int_refuses_what_xh3irq_cannot_serve);
+  RUN_TEST(test_a_source_without_a_handler_is_switched_off);
+  RUN_TEST(
+      test_a_source_whose_handler_was_removed_is_switched_off_until_redefined);
+  RUN_TEST(test_a_trap_that_finds_no_source_changes_nothing);
+  RUN_TEST(test_a_source_switched_off_in_its_handler_comes_back_later);
+  RUN_TEST(test_a_handler_with_interrupts_on_is_not_nested_and_loses_nothing);
+  RUN_TEST(test_the_interrupt_hook_runs_around_the_handler_of_irq_0);
+}

@@ -71,12 +71,12 @@ All 220 entries in scope were reviewed. For ISR, PLIC and other terms, see
 
 ### Remaining differences
 
-| Calls                      | What differs                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------- |
-| `tk_ref_mbf`               | [An empty ring with a waiting sender](#tk_ref_mbf-with-an-empty-ring-and-a-waiting-sender)     |
-| Task exception calls       | [Where a handler starts](#start-of-a-task-exception-handler)                                   |
-| Subsystem calls            | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls)  |
-| `tk_def_int`, `tk_ret_int` | [Not provided on a board without a PLIC](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic) |
+| Calls                      | What differs                                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `tk_ref_mbf`               | [An empty ring with a waiting sender](#tk_ref_mbf-with-an-empty-ring-and-a-waiting-sender)           |
+| Task exception calls       | [Where a handler starts](#start-of-a-task-exception-handler)                                         |
+| Subsystem calls            | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls)        |
+| `tk_def_int`, `tk_ret_int` | [Missing or limited on a board without a PLIC](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic) |
 
 ### Corrected differences
 
@@ -1395,13 +1395,13 @@ and the
 | Entry                                | Assessment                                                 | Source and tests                                                                                                   | Checked evidence                                                                                                                                                                                                                                                                |
 | ------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tk_def_int`                         | Checked (Difference corrected 2026-11-20) / Defined choice | `kernel/intctl.c`, `kernel/asm/rv32/start.S`, `test/host/test_intctl.c`, `interrupt`                               | See [`tk_def_int` checks](#tk_def_int-checks).                                                                                                                                                                                                                                  |
-| `tk_ret_int`                         | Checked / Defined choice                                   | `kernel/intctl.c`, `kernel/asm/rv32/start.S`, `kernel/asm/rv32/ret_int.S`, `interrupt`                             | Matching ASM entry/depth/stack and disabled MIE required, fatal invalid context, exactly-once completion and outermost delayed dispatch. The [assembly contract](assembly-entry.md) also defines the direct-return alternative.                                                 |
+| `tk_ret_int`                         | Checked / Defined choice                                   | `kernel/intctl_plic.h`, `kernel/asm/rv32/start.S`, `kernel/asm/rv32/ret_int.S`, `interrupt`                        | Matching ASM entry/depth/stack and disabled MIE required, fatal invalid context, exactly-once completion and outermost delayed dispatch. The [assembly contract](assembly-entry.md) also defines the direct-return alternative.                                                 |
 | `EnableInt`                          | Checked (Difference corrected 2026-11-10) / Defined choice | `kernel/intctl.c`, `test/host/test_intctl.c`, `interrupt`                                                          | Setting the priority, enabling the source, and delivery of an interrupt that was already pending. A consumer written to the service profile compiles and sets the level ([history](spec-conformance-history.md#the-interrupt-profile-flags-disagreed-with-the-exported-calls)). |
 | `DisableInt`                         | Checked / Defined choice                                   | `kernel/intctl.c`, `test/host/test_intctl.c`, `interrupt`                                                          | Masking a source, a handler disabling its own source, and completion of the source. `TK_SUPPORT_INTCTRL` announces it.                                                                                                                                                          |
-| `CheckInt`                           | Checked / Defined choice                                   | `kernel/intctl.c`, `test/host/test_pending_int.c`, `interrupt`                                                     | Pending snapshots with disabled sources, repeated reads, and a claim observed from C and assembly handlers.                                                                                                                                                                     |
-| `ClearInt`                           | Checked / Defined choice                                   | `kernel/intctl.c`, `test/host/test_pending_int.c`, `interrupt`                                                     | One target-only claim and completion, full enable-word isolation, priority-zero handling, state restoration and active-claim preservation.                                                                                                                                      |
-| `EndOfInt`                           | Checked / Defined choice                                   | `kernel/intctl.c`, `test/host/test_asm_interrupt.c`, `interrupt`                                                   | Newest matching active context, synchronous EOI (end of interrupt, the PLIC completion write) once, repeated/inactive calls, source and CPU state preservation, and coordination with C and ASM exits.                                                                          |
-| `SetCtrlIntLevel`, `GetCtrlIntLevel` | Checked / Defined choice                                   | `kernel/intctl.c`, `include/tk/tkernel.h`, `test/host/test_intctl.c`, `int-level`                                  | The level is the lowest PLIC priority that gets through, and the PLIC threshold is one below it. The two calls work in every context, change no interrupt flag of the CPU and return no error.                                                                                  |
+| `CheckInt`                           | Checked / Defined choice                                   | `kernel/intctl_plic.h`, `test/host/test_pending_int.c`, `interrupt`                                                | Pending snapshots with disabled sources, repeated reads, and a claim observed from C and assembly handlers.                                                                                                                                                                     |
+| `ClearInt`                           | Checked / Defined choice                                   | `kernel/intctl_plic.h`, `test/host/test_pending_int.c`, `interrupt`                                                | One target-only claim and completion, full enable-word isolation, priority-zero handling, state restoration and active-claim preservation.                                                                                                                                      |
+| `EndOfInt`                           | Checked / Defined choice                                   | `kernel/intctl_plic.h`, `test/host/test_asm_interrupt.c`, `interrupt`                                              | Newest matching active context, synchronous EOI (end of interrupt, the PLIC completion write) once, repeated/inactive calls, source and CPU state preservation, and coordination with C and ASM exits.                                                                          |
+| `SetCtrlIntLevel`, `GetCtrlIntLevel` | Checked / Defined choice                                   | `kernel/intctl_plic.h`, `include/tk/tkernel.h`, `test/host/test_intctl.c`, `int-level`                             | The level is the lowest PLIC priority that gets through, and the PLIC threshold is one below it. The two calls work in every context, change no interrupt flag of the CPU and return no error.                                                                                  |
 | `DI`                                 | Checked                                                    | `include/sys/interrupt.h`, `wait-context`, `interrupt-state` (`di_fills_variable_named_status`), an RV32 probe     | Saves and clears MIE in one instruction and assigns the caller's variable.                                                                                                                                                                                                      |
 | `EI`                                 | Checked (Difference corrected 2026-11-09)                  | `include/sys/interrupt.h`, `interrupt-state` (`test/suites/interrupt_state.c`), `test/host/test_interrupt_state.c` | Restores the saved MIE state whatever MIE is when `EI` runs ([history](spec-conformance-history.md#ei-did-not-restore-a-saved-disabled-state)).                                                                                                                                 |
 | `isDI`                               | Checked                                                    | `include/sys/interrupt.h`, `wait-context`, an RV32 probe                                                           | Tests the MIE bit of the saved value.                                                                                                                                                                                                                                           |
@@ -1763,9 +1763,11 @@ chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_function
 
 ### `tk_def_int` and `tk_ret_int` on a board without a PLIC
 
-On a board without a PLIC, such as `boards/pico2w`, the kernel does not provide
-`tk_def_int` and `tk_ret_int`. The specification makes `tk_def_int` available on
-every system. For `tk_ret_int` it is not consistent: its list of APIs says the
+On a board without an interrupt controller the kernel does not provide
+`tk_def_int` and `tk_ret_int`. On the Raspberry Pi Pico 2 W (`boards/pico2w`,
+interrupt controller Xh3irq) it provides `tk_def_int` for `TA_HLNG` handlers and
+not `tk_ret_int`. The specification makes `tk_def_int` available on every
+system. For `tk_ret_int` it is not consistent: its list of APIs says the
 same, but the chapter on interrupt management supports the call only where
 `TK_SUPPORT_ASM` is true.
 
@@ -1775,9 +1777,13 @@ handlers and alarm handlers, which work there. No service profile macro tells an
 application whether the two calls are available. The
 [table of calls per board](interrupts.md#boards-without-a-plic) does.
 
-The kernel can take external interrupts only through a PLIC. So an application
-that calls one of them does not link, instead of defining a handler that never
-runs.
+An application that uses a call that its board does not have does not link,
+instead of defining a handler that never runs. On the Pico 2 W `tk_def_int`
+returns `E_RSATR` for `TA_ASM`, the error for an attribute that cannot be used.
+
+The specification lets a handler that enables interrupts be interrupted by
+another one. On the Pico 2 W the kernel does not nest handlers: the other
+interrupt is served after the handler has returned.
 
 See [Boards without a PLIC](interrupts.md#boards-without-a-plic) and [the
 interrupt management

@@ -292,10 +292,13 @@ caller owns the storage and must keep it valid until the object is deleted.
 `tk_cre_mpf` and `tk_cre_mpl`. The create calls refuse `TA_DSNAME` with
 `E_RSATR`.
 
-On a board without a PLIC, such as `boards/pico2w`, the calls that need one are
-not provided: `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`,
-`ClearInt`, `EndOfInt`, `SetCtrlIntLevel` and `GetCtrlIntLevel`. The list and
-the counts on this page are for a board with a PLIC. See
+The list and the counts on this page are for a board with a PLIC. The Raspberry
+Pi Pico 2 W (`boards/pico2w`) provides `EnableInt`, `DisableInt` and
+`tk_def_int` for `TA_HLNG` handlers, which have not been verified on hardware.
+It does not provide `tk_ret_int`, `CheckInt`, `ClearInt`, `EndOfInt`,
+`SetCtrlIntLevel` and
+`GetCtrlIntLevel`. A board without an interrupt controller has none of the nine
+calls. See
 [Boards without a PLIC](interrupts.md#boards-without-a-plic).
 
 | Feature                                                                                                              | Service profile and limits                                                                              | Conditions                                                                                                                                                                                                                      |

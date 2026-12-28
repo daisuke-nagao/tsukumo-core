@@ -53,8 +53,9 @@
 /* EnableInt() (whose level is the PLIC priority), DisableInt(), CheckInt(),
  * ClearInt(), EndOfInt(), SetCtrlIntLevel() and GetCtrlIntLevel() are provided
  * (docs/kernel/interrupts.md). The CPU has no interrupt mask level, so
- * SetCpuIntLevel() and GetCpuIntLevel() are not. A board without a PLIC has
- * none of them.
+ * SetCpuIntLevel() and GetCpuIntLevel() are not. A board with Xh3irq has only
+ * EnableInt() and DisableInt() of these, too few for a macro to be TRUE, and a
+ * board without an interrupt controller has none.
  */
 #ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 #define TK_SUPPORT_INTCTRL TRUE /* Interrupt controller management */

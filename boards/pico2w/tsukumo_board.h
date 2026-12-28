@@ -12,10 +12,17 @@
  * they mean in boards/qemu-virt/tsukumo_board.h, and every one must expand to a
  * plain integer literal, as there.
  *
- * The board defines no TKM_BOARD_PLIC_* macro. The interrupt controller of
- * Hazard3 (Xh3irq) is not a PLIC and the kernel does not support it, so the
- * kernel is built without the interrupt management calls.
+ * The board defines no TKM_BOARD_PLIC_* macro: the interrupt controller of
+ * Hazard3 is Xh3irq, which the TKM_BOARD_XH3IRQ_* macros select.
  */
+
+/* Number of IRQs, 0 to 51. The interrupt number of an IRQ is its number, so
+ * number 0 exists. */
+#define TKM_BOARD_XH3IRQ_SOURCE_COUNT 52
+
+/* Highest priority of Xh3irq, which has 16. EnableInt() takes the levels 1 to
+ * this value; priority 0 is what a source has until then. */
+#define TKM_BOARD_XH3IRQ_MAX_PRIORITY 15
 
 /* The RISC-V platform timer in the SIO block. It counts only after the
  * application has started the tick generator (TICKS) that drives it. */

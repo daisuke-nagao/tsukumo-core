@@ -5,13 +5,13 @@
 """Write and check the SPDX document of this repository.
 
 Usage:
-  spdx_document.py write <reuse output> <CMakeLists.txt> <out file>
-  spdx_document.py check <document> <CMakeLists.txt>
+  spdx_document.py write <reuse output> <unity.cmake> <out file>
+  spdx_document.py check <document> <unity.cmake>
 
 write  reads the SPDX 2.1 document that `reuse spdx` wrote, changes its version
        to SPDX-2.3 and appends two packages: tsukumo-core and Unity. Unity's
        version and download location come from its FetchContent_Declare in
-       CMakeLists.txt, and its license from REVIEWED_UNITY_LICENSES. It fails
+       unity.cmake, and its license from REVIEWED_UNITY_LICENSES. It fails
        when the first line of the input is not `SPDXVersion: SPDX-2.1`, so that
        a reuse upgrade does not go unnoticed, and when GIT_TAG has no reviewed
        license.
@@ -20,7 +20,7 @@ check  runs every check and names each one that fails:
 
   version    SPDXVersion is not SPDX-2.3
   unity      the document does not hold exactly one Unity package, its
-             PackageVersion differs from GIT_TAG in CMakeLists.txt, GIT_TAG has
+             PackageVersion differs from GIT_TAG in unity.cmake, GIT_TAG has
              no reviewed license, or PackageLicenseDeclared is not that license
   depends    no DEPENDS_ON relationship from tsukumo-core to Unity
   files      no File, or a File without a license or a copyright text
@@ -40,7 +40,7 @@ UNITY_ID = "SPDXRef-Package-Unity"
 # that is not here makes both `write` and `check` fail, so that a Unity upgrade
 # waits for that review. A single license constant would let the job pass for
 # a release under other terms, because `write` and `check` read the same
-# CMakeLists.txt in CI.
+# unity.cmake in CI.
 REVIEWED_UNITY_LICENSES = {"v2.6.1": "MIT"}
 
 UNITY_COMMENT = (
@@ -53,29 +53,29 @@ TAG_LINE = re.compile(r"^([A-Za-z]+):[ \t]*(.*)$")
 EMPTY = {"", "NONE", "NOASSERTION"}
 
 
-def unity_declaration(cmakelists):
+def unity_declaration(cmake_file):
     """Return (GIT_REPOSITORY, GIT_TAG) of the Unity FetchContent_Declare."""
-    text = Path(cmakelists).read_text(encoding="utf-8")
+    text = Path(cmake_file).read_text(encoding="utf-8")
     declarations = DECLARE.findall(text)
     if len(declarations) != 1:
         sys.exit(
-            f"{cmakelists}: found {len(declarations)} FetchContent_Declare(Unity ...), expected 1"
+            f"{cmake_file}: found {len(declarations)} FetchContent_Declare(Unity ...), expected 1"
         )
     values = []
     for key in ("GIT_REPOSITORY", "GIT_TAG"):
         found = re.findall(rf"\b{key}\s+(\S+)", declarations[0])
         if len(found) != 1:
-            sys.exit(f"{cmakelists}: found {len(found)} {key} in the Unity declaration, expected 1")
+            sys.exit(f"{cmake_file}: found {len(found)} {key} in the Unity declaration, expected 1")
         values.append(found[0])
     return tuple(values)
 
 
-def write(reuse_output, cmakelists, out_file):
+def write(reuse_output, cmake_file, out_file):
     lines = Path(reuse_output).read_text(encoding="utf-8").splitlines()
     if not lines or lines[0] != "SPDXVersion: SPDX-2.1":
         first = lines[0] if lines else "<empty>"
         sys.exit(f"{reuse_output}: first line is {first!r}, expected 'SPDXVersion: SPDX-2.1'")
-    repository, tag = unity_declaration(cmakelists)
+    repository, tag = unity_declaration(cmake_file)
     if tag not in REVIEWED_UNITY_LICENSES:
         sys.exit(f"unity: no reviewed license for GIT_TAG {tag}; read that release's license and add it")
     lines[0] = "SPDXVersion: SPDX-2.3"
@@ -145,8 +145,8 @@ def parse(path):
     return document, packages, files, relationships
 
 
-def check(path, cmakelists):
-    _, tag = unity_declaration(cmakelists)
+def check(path, cmake_file):
+    _, tag = unity_declaration(cmake_file)
     document, packages, files, relationships = parse(path)
     failures = []
 
@@ -160,7 +160,7 @@ def check(path, cmakelists):
     else:
         found = unity[0].get("PackageVersion")
         if found != tag:
-            failures.append(f"unity: PackageVersion is {found}, CMakeLists.txt has GIT_TAG {tag}")
+            failures.append(f"unity: PackageVersion is {found}, unity.cmake has GIT_TAG {tag}")
         license_ = unity[0].get("PackageLicenseDeclared")
         expected = REVIEWED_UNITY_LICENSES.get(tag)
         if expected is None:

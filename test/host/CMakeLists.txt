@@ -25,63 +25,68 @@ set(HOST_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all)
 # weak memcpy/memset aliases would fight with the C library's. memset.c is
 # tested on its own through memset_under_test.c (see there), which also gives
 # task.c the tkmc_memset() it calls, so host-tests must keep that file.
-add_library(
-  kernel-host STATIC
-  ${PROJECT_SOURCE_DIR}/kernel/context.c
-  ${PROJECT_SOURCE_DIR}/kernel/task.c
-  ${PROJECT_SOURCE_DIR}/kernel/task_event.c
-  ${PROJECT_SOURCE_DIR}/kernel/task_exception.c
-  ${PROJECT_SOURCE_DIR}/kernel/system.c
-  ${PROJECT_SOURCE_DIR}/kernel/svc_hook_api.c
-  ${PROJECT_SOURCE_DIR}/kernel/svc_trace.c
-  ${PROJECT_SOURCE_DIR}/kernel/timer.c
-  ${PROJECT_SOURCE_DIR}/kernel/semaphore.c
-  ${PROJECT_SOURCE_DIR}/kernel/event_flag.c
-  ${PROJECT_SOURCE_DIR}/kernel/mailbox.c
-  ${PROJECT_SOURCE_DIR}/kernel/message_buffer.c
-  ${PROJECT_SOURCE_DIR}/kernel/mutex.c
-  ${PROJECT_SOURCE_DIR}/kernel/fixed_memory_pool.c
-  ${PROJECT_SOURCE_DIR}/kernel/variable_memory_pool.c
-  ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
-  ${PROJECT_SOURCE_DIR}/kernel/alarm.c
-  ${PROJECT_SOURCE_DIR}/kernel/subsystem.c
-  ${PROJECT_SOURCE_DIR}/kernel/micro_wait.c
-  ${PROJECT_SOURCE_DIR}/kernel/cache.c
-  ${PROJECT_SOURCE_DIR}/kernel/power.c
-  ${PROJECT_SOURCE_DIR}/kernel/sysconf.c
-  ${PROJECT_SOURCE_DIR}/kernel/fastlock.c
-  ${PROJECT_SOURCE_DIR}/kernel/fastmlock.c
-  ${PROJECT_SOURCE_DIR}/kernel/kmalloc.c
-  ${PROJECT_SOURCE_DIR}/kernel/device.c
-  ${PROJECT_SOURCE_DIR}/kernel/deviceio.c
-  ${PROJECT_SOURCE_DIR}/kernel/regops.c
-  ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
-target_include_directories(
-  kernel-host
-  PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shadow ${PROJECT_SOURCE_DIR}/include
-         ${TSUKUMO_BOARD_DIR} ${CMAKE_BINARY_DIR}/include
-         ${PROJECT_SOURCE_DIR}/kernel)
-# A maker code and a product ID that differ from the defaults (0), so that
-# test_system_state.c sees whether tk_ref_ver() reports the configured values.
-target_compile_definitions(
-  kernel-host PUBLIC TKERNEL_CHECK_CONST TKM_VER_MAKER=0x1234
-                     TKM_VER_PRID=0x5678)
-target_compile_features(kernel-host PUBLIC c_std_11)
-target_compile_options(
-  kernel-host
-  PUBLIC ${HOST_SANITIZE} -g
-  PRIVATE # The kernel keeps 32 bit addresses in plain integers and the PC has
-          # wider pointers, and typedef.h defines NULL itself; none of that
-          # matters here.
-          -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast
-          -Wno-macro-redefined -include
-          ${PROJECT_SOURCE_DIR}/kernel/svc_trace_rename.h)
-target_link_options(kernel-host PUBLIC ${HOST_SANITIZE})
+set(kernel_host_sources
+    ${PROJECT_SOURCE_DIR}/kernel/context.c
+    ${PROJECT_SOURCE_DIR}/kernel/task.c
+    ${PROJECT_SOURCE_DIR}/kernel/task_event.c
+    ${PROJECT_SOURCE_DIR}/kernel/task_exception.c
+    ${PROJECT_SOURCE_DIR}/kernel/system.c
+    ${PROJECT_SOURCE_DIR}/kernel/svc_hook_api.c
+    ${PROJECT_SOURCE_DIR}/kernel/svc_trace.c
+    ${PROJECT_SOURCE_DIR}/kernel/timer.c
+    ${PROJECT_SOURCE_DIR}/kernel/semaphore.c
+    ${PROJECT_SOURCE_DIR}/kernel/event_flag.c
+    ${PROJECT_SOURCE_DIR}/kernel/mailbox.c
+    ${PROJECT_SOURCE_DIR}/kernel/message_buffer.c
+    ${PROJECT_SOURCE_DIR}/kernel/mutex.c
+    ${PROJECT_SOURCE_DIR}/kernel/fixed_memory_pool.c
+    ${PROJECT_SOURCE_DIR}/kernel/variable_memory_pool.c
+    ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
+    ${PROJECT_SOURCE_DIR}/kernel/alarm.c
+    ${PROJECT_SOURCE_DIR}/kernel/subsystem.c
+    ${PROJECT_SOURCE_DIR}/kernel/micro_wait.c
+    ${PROJECT_SOURCE_DIR}/kernel/cache.c
+    ${PROJECT_SOURCE_DIR}/kernel/power.c
+    ${PROJECT_SOURCE_DIR}/kernel/sysconf.c
+    ${PROJECT_SOURCE_DIR}/kernel/fastlock.c
+    ${PROJECT_SOURCE_DIR}/kernel/fastmlock.c
+    ${PROJECT_SOURCE_DIR}/kernel/kmalloc.c
+    ${PROJECT_SOURCE_DIR}/kernel/device.c
+    ${PROJECT_SOURCE_DIR}/kernel/deviceio.c
+    ${PROJECT_SOURCE_DIR}/kernel/regops.c
+    ${PROJECT_SOURCE_DIR}/kernel/intctl.c)
+
+# The kernel for the board whose tsukumo_board.h is in board_dir.
+function(add_host_kernel name board_dir)
+  add_library(${name} STATIC ${kernel_host_sources})
+  target_include_directories(
+    ${name}
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shadow ${PROJECT_SOURCE_DIR}/include
+           ${board_dir} ${CMAKE_BINARY_DIR}/include
+           ${PROJECT_SOURCE_DIR}/kernel)
+  # A maker code and a product ID that differ from the defaults (0), so that
+  # test_system_state.c sees whether tk_ref_ver() reports the configured values.
+  target_compile_definitions(
+    ${name} PUBLIC TKERNEL_CHECK_CONST TKM_VER_MAKER=0x1234 TKM_VER_PRID=0x5678)
+  target_compile_features(${name} PUBLIC c_std_11)
+  target_compile_options(
+    ${name}
+    PUBLIC ${HOST_SANITIZE} -g
+    PRIVATE # The kernel keeps 32 bit addresses in plain integers and the PC has
+            # wider pointers, and typedef.h defines NULL itself; none of that
+            # matters here.
+            -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast
+            -Wno-macro-redefined -include
+            ${PROJECT_SOURCE_DIR}/kernel/svc_trace_rename.h)
+  target_link_options(${name} PUBLIC ${HOST_SANITIZE})
+endfunction()
+add_host_kernel(kernel-host ${TSUKUMO_BOARD_DIR})
 
 add_executable(
   host-tests
   main.c
   fakes.c
+  fakes_plic.c
   test_alarm.c
   test_cyclic.c
   memset_under_test.c
@@ -154,6 +159,50 @@ set_source_files_properties(
 
 add_test(NAME host-tests COMMAND host-tests)
 
+# The interrupt management on Xh3irq, with the board header of the Raspberry Pi
+# Pico 2 W. The rest of the kernel does not depend on the interrupt controller,
+# so host-tests alone tests it. cfn_max_intno.c checks a constant and runs
+# nothing.
+set(xh3irq_board_dir ${PROJECT_SOURCE_DIR}/boards/pico2w)
+add_host_kernel(kernel-host-xh3irq ${xh3irq_board_dir})
+add_executable(
+  host-xh3irq-tests
+  main_xh3irq.c
+  fakes.c
+  fakes_xh3irq.c
+  ../xh3irq_model.c
+  test_xh3irq.c
+  cfn_max_intno.c
+  memset_under_test.c)
+target_include_directories(host-xh3irq-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(host-xh3irq-tests PRIVATE kernel-host-xh3irq
+                                                unity::framework)
+target_compile_options(host-xh3irq-tests PRIVATE -Wno-macro-redefined
+                                                 -Wno-pointer-to-int-cast)
+add_test(NAME host-xh3irq-tests COMMAND host-xh3irq-tests)
+set_tests_properties(host-xh3irq-tests PROPERTIES TIMEOUT 60)
+
+# Configurations that must not compile. The message is what passes the test,
+# because a compiler that fails for another reason fails too.
+function(add_compile_error_test name source message)
+  add_test(
+    NAME ${name}
+    COMMAND
+      ${CMAKE_C_COMPILER} -std=c11 -fsyntax-only -w
+      -I${CMAKE_CURRENT_SOURCE_DIR}/shadow -I${PROJECT_SOURCE_DIR}/include
+      -I${xh3irq_board_dir} -I${CMAKE_BINARY_DIR}/include
+      -I${PROJECT_SOURCE_DIR}/kernel ${ARGN} ${source})
+  set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
+                                          "error: .*${message}")
+endfunction()
+add_compile_error_test(
+  xh3irq-and-plic-compile-error ${CMAKE_CURRENT_SOURCE_DIR}/cfn_max_intno.c
+  "a board has a PLIC or Xh3irq, not both"
+  -DTKM_BOARD_PLIC_BASE_ADDRESS=0xC000000)
+add_compile_error_test(
+  xh3irq-max-intno-compile-error ${PROJECT_SOURCE_DIR}/kernel/intctl.c
+  "CFN_MAX_INTNO must not exceed the IRQs of the board" -DCFN_MAX_INTNO=53)
+
 # kernel/sysconf.c again, built with a different limit for every object: the
 # default limits repeat, so host-tests cannot tell a name that reports the limit
 # of another object. The limits are all different, and CFN_MAX_SSYPRI stays at
@@ -207,7 +256,7 @@ if(WIN32)
   # they are escaped.
   string(REPLACE ";" "\;" host_path "$ENV{PATH}")
   set_tests_properties(
-    host-tests sysconf-limits-test
+    host-tests host-xh3irq-tests sysconf-limits-test
     PROPERTIES ENVIRONMENT
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()
