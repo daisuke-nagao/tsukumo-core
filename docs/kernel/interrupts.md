@@ -660,6 +660,17 @@ The external interrupts of this page need a PLIC. A board whose
 interrupt there. The timer interrupt, the software interrupt that switches
 tasks, `DI()` and `EI()` work as on other boards.
 
+This table shows which of the calls that need an interrupt controller each board
+has:
+
+| Calls                                                         | `qemu-virt` | `pico2w` |
+| ------------------------------------------------------------- | ----------- | -------- |
+| `tk_def_int`, `tk_ret_int`, `TA_ASM` interrupt handlers       | Yes         | No       |
+| `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt` | Yes         | No       |
+| `SetCtrlIntLevel`, `GetCtrlIntLevel`                          | Yes         | No       |
+
+On a board without a PLIC:
+
 - `TK_SUPPORT_INTCTRL`, `TK_HAS_ENAINTLEVEL` and `TK_SUPPORT_CTRLINTLEVEL` are
   false, and `INTLEVEL_EI` and `INTLEVEL_DI` are not defined.
 - `tk_def_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`,
@@ -669,13 +680,29 @@ tasks, `DI()` and `EI()` work as on other boards.
   The assembly macro `TKMC_RET_INT_ASM` is not defined.
 - `TK_SUPPORT_ASM` stays true, because `TA_ASM` tasks, cyclic handlers and alarm
   handlers work. It does not say that `tk_ret_int` or `TA_ASM` interrupt
-  handlers are available: check `TK_SUPPORT_INTCTRL` for that.
+  handlers are available, and no other macro does: see the table above.
+- `CFN_MAX_INTNO` is defined, with the default of 32. It does not say that an
+  interrupt number can be used.
 - `td_hok_int` returns `E_NOSPT`, because no interrupt handler can be defined.
 - With the default `off_pow()`, `tk_set_pow(TPW_DOSUSPEND)` does not return
   unless a dispatch request is already pending, because no enabled interrupt is
   left to end the suspend. The same is true of the suspend of `tk_sus_dev`,
   which makes that call. A board that suspends needs its own `off_pow()` (see
   [Suspend](behavior/cache-and-power.md#suspend)).
+
+### When a profile macro may become true
+
+Support for another interrupt controller can arrive in steps. A macro becomes
+true for a board only when every call that it covers works there:
+
+| Macro                     | Condition                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------- |
+| `TK_SUPPORT_INTCTRL`      | `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` and `EndOfInt` all work.                        |
+| `TK_HAS_ENAINTLEVEL`      | `TK_SUPPORT_INTCTRL` is true, and the level given to `EnableInt` sets the priority of the source. |
+| `TK_SUPPORT_CTRLINTLEVEL` | `SetCtrlIntLevel` and `GetCtrlIntLevel` work, and `INTLEVEL_EI` and `INTLEVEL_DI` are defined.    |
+
+Until then the macro stays false, and the table of calls per board says which
+calls already work. No macro announces `tk_def_int`.
 
 ## How the interrupt behavior is tested
 

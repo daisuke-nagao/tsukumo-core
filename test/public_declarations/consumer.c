@@ -708,6 +708,7 @@ _Static_assert(_Generic(&SetCtrlIntLevel, void (*)(INT): 1, default: 0),
                "SetCtrlIntLevel must return void and take an INT");
 _Static_assert(_Generic(&GetCtrlIntLevel, INT (*)(void): 1, default: 0),
                "GetCtrlIntLevel must return an INT and take nothing");
+#if defined(TKM_BOARD_PLIC_BASE_ADDRESS)
 _Static_assert(TK_SUPPORT_CTRLINTLEVEL == TRUE,
                "controller mask level profile changed");
 _Static_assert(INTLEVEL_EI == 1 &&
@@ -715,6 +716,20 @@ _Static_assert(INTLEVEL_EI == 1 &&
                "the mask levels follow the PLIC priorities of the board");
 _Static_assert(TK_SUPPORT_INTCTRL == TRUE,
                "the interrupt controller profile must remain enabled");
+_Static_assert(TK_HAS_ENAINTLEVEL == TRUE,
+               "EnableInt() takes the PLIC priority of the source");
+#else
+_Static_assert(TK_SUPPORT_CTRLINTLEVEL == FALSE,
+               "the board has no interrupt controller mask level");
+_Static_assert(TK_SUPPORT_INTCTRL == FALSE,
+               "the board has no interrupt controller to manage");
+_Static_assert(TK_HAS_ENAINTLEVEL == FALSE,
+               "the board has no EnableInt() to give a level to");
+#if defined(INTLEVEL_EI) || defined(INTLEVEL_DI) ||                            \
+    defined(TKMC_PLIC_BASE_ADDRESS)
+#error "a board without a PLIC defines the mask levels or a PLIC address"
+#endif
+#endif
 #else
 #include <tk/typedef.h>
 #endif

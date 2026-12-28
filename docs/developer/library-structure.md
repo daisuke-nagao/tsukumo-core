@@ -106,7 +106,9 @@ configurable.
 
 A board whose interrupt controller is not a PLIC leaves out the three
 `TKM_BOARD_PLIC_*` macros. The kernel then has no interrupt management: see
-[Boards without a PLIC](../kernel/interrupts.md#boards-without-a-plic).
+[Boards without a PLIC](../kernel/interrupts.md#boards-without-a-plic). Support
+for another controller may set the service profile macros to true only under
+[these conditions](../kernel/interrupts.md#when-a-profile-macro-may-become-true).
 
 The repository has two boards: `boards/qemu-virt`, and
 [boards/pico2w](../../boards/pico2w), the Raspberry Pi Pico 2 W, which has no

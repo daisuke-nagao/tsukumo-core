@@ -158,14 +158,20 @@ The applications are in `test/pico2w-kernel`, a CMake project of its own, and
 are built with the options of the preset.
 
 - `pico2w-kernel-build` links, for the Raspberry Pi Pico 2 W (`boards/pico2w`),
-  an application that uses tasks and `td_hok_int`. The application also checks
-  that the service profile says that the interrupt controller calls are missing.
+  an application that uses tasks and `td_hok_int`. It also links the two
+  translation units of the
+  [public-declaration checks](#public-declaration-checks) in their three include
+  forms. The two forms with the umbrella header check that the service profile
+  says that the interrupt controller calls are missing. `no-plic-build` does the
+  same for the board of `qemu-no-plic`.
 - `pico2w-kernel-unavailable` checks that an application that refers to every
   call that needs a PLIC fails to link for exactly those calls
   (`test/check_undefined_symbols.cmake`).
 - `qemu-no-plic` runs the first application on QEMU `virt` with the PLIC left
   out of `tsukumo_board.h`. It checks a task switch, a sleep that times out and
-  that `td_hok_int` returns `E_NOSPT`.
+  that `td_hok_int` returns `E_NOSPT`. It also sets the external interrupt enable
+  bit (`mie.MEIE`) and jumps to `_start`, and fails if the startup code leaves
+  the bit set. QEMU resets the bit to 0, so a single boot could not show this.
 - `qemu-pico2w-tasks` runs `main.c` of `examples/pico2w-tasks` on the same board,
   with the board functions in `tasks_board.c`, and checks the log that a run on
   the hardware is judged by.
@@ -233,6 +239,8 @@ The two translation units include the public headers directly, through the
 umbrella header, and through it with `TKERNEL_CHECK_CONST`. The `host` preset
 runs each check as a program. The RISC-V presets register each check as
 `<name>-link`, which only builds the program. These builds run one at a time.
+The [tests of boards without a PLIC](#tests-of-boards-without-a-plic) build the
+same files for those boards.
 
 ### Link-content tests
 

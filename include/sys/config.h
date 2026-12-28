@@ -51,7 +51,8 @@ _Static_assert(CFN_MAX_PRI >= 16, "CFN_MAX_PRI must be greater than or equal "
 #endif
 
 /* Number of interrupt numbers (PLIC source IDs). Number 0 does not exist, so
- * the highest one is CFN_MAX_INTNO - 1. */
+ * the highest one is CFN_MAX_INTNO - 1. A board without a PLIC has this value
+ * too, although no interrupt number can be used there. */
 #ifndef CFN_MAX_INTNO
 #define CFN_MAX_INTNO 32
 #endif

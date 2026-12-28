@@ -39,6 +39,29 @@ foreach(target app.elf unavailable.elf)
   target_link_options(${target} PRIVATE LINKER:-T,${linker_script})
 endforeach()
 
+# The two translation units of test/public_declarations, in its three include
+# forms, against this board's headers. They take only the include directories of
+# the kernel library, because its TKERNEL_CHECK_CONST follows the preset. They
+# do not run: a wrong declaration or profile stops the build.
+set(public_declarations_dir ${CMAKE_CURRENT_SOURCE_DIR}/../public_declarations)
+foreach(form direct umbrella-off umbrella-on)
+  set(target public-declarations-${form})
+  add_executable(${target} ${public_declarations_dir}/definitions.c
+                           ${public_declarations_dir}/consumer.c)
+  target_include_directories(
+    ${target}
+    PRIVATE
+      $<TARGET_PROPERTY:tsukumo-core::kernel,INTERFACE_INCLUDE_DIRECTORIES>)
+  target_compile_features(${target} PRIVATE c_std_11)
+  target_compile_options(${target} PRIVATE -fno-common -Wno-macro-redefined)
+  target_link_options(${target} PRIVATE LINKER:-T,${linker_script})
+endforeach()
+target_compile_definitions(public-declarations-umbrella-off
+                           PRIVATE PUBLIC_DECLARATIONS_UMBRELLA)
+target_compile_definitions(
+  public-declarations-umbrella-on PRIVATE PUBLIC_DECLARATIONS_UMBRELLA
+                                          TKERNEL_CHECK_CONST)
+
 # The tasks and the log of examples/pico2w-tasks, which do not touch the RP2350,
 # with board functions for QEMU virt (tasks_board.c). tasks-disturbed.elf is the
 # same program on a board that makes its checks fail.
