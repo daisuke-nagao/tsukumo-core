@@ -173,7 +173,7 @@ A run passes if, in each of three starts with the power off in between:
 - the difference between `t` and the clock of the PC over 60 seconds is within
   one second.
 
-The program met these conditions on 2026-12-24, on a Pico 2 WH with a Debug
+The program met these conditions on a Pico 2 WH with a Debug
 Probe at 115200 baud, built as this page says (MinSizeRel, Clang 20.1.7), except
 that `t` was not compared with the clock of the PC in run 1: its log has no
 receive times. The first line appeared at once in all three runs.
@@ -250,17 +250,17 @@ A run without the line `12 Tests 0 Failures 0 Ignored` has failed. An interrupt
 that comes again and again stops every task, and the output then ends in the
 middle. After a fatal error the last line contains `:FAIL:` and the cause.
 
-Do not judge this suite by Bramble. At commit `b4380de5` its Xh3irq differs from
-the datasheet: `MEINEXT` returns the IRQ number without the shift, bits of
-`MEIEA` cannot be cleared, and the request of TIMER0 stays up after its cause is
-cleared. The first case therefore never ends there. A Flash build of the
-two-task program with the interrupt management linked in, which sets `MEIE`, did
-run on Bramble: 999 reports with `bad=0`.
+Do not judge this suite by Bramble. In the version that was tried, its
+Xh3irq differs from the datasheet: `MEINEXT` returns the IRQ number without the
+shift, bits of `MEIEA` cannot be cleared, and the request of TIMER0 stays up
+after its cause is cleared. The first case therefore never ends there. A Flash
+build of the two-task program with the interrupt management linked in, which
+sets `MEIE`, did run on Bramble: 999 reports with `bad=0`.
 
 ### Result on the board
 
-The suite ran once on the board, on 2026-12-28, built as this section says from
-commit `f13865cb` (MinSizeRel, Clang 20.1.7). All 12 cases passed:
+The suite ran once on the board, built as this section says
+(MinSizeRel, Clang 20.1.7). All 12 cases passed:
 `12 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
 
 - in each of 1000 rounds IRQ 0 called its handler exactly once and woke the task
@@ -312,8 +312,8 @@ crystal. CI does not build the UF2 files.
 
 The addresses and values in `boards/pico2w/tsukumo_board.h`, the values for the
 tick generator in `examples/pico2w-tasks/board.c` and the facts about
-Hazard3 below come from pico-sdk (commit 079c6f3), the Hazard3 source (commit
-8af9929) and the RP2350 datasheet. No automatic test checks them, because QEMU
+Hazard3 below come from the RP2350 datasheet and from the pico-sdk and Hazard3
+sources. No automatic test checks them, because QEMU
 has no RP2350: the runs under [Hardware results](#hardware-results) do, except
 for the last fact below. That one is about Xh3irq and comes from the datasheet.
 `qemu-xh3irq` cannot confirm it: its model assumes the same windows and leaves

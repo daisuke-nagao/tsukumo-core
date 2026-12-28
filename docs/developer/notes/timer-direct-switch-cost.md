@@ -1,14 +1,13 @@
 # Timer wake-up before and after the direct switch
 
-PR #157 (283d1a0) made the timer trap switch to the task it wakes. Before it,
-the timer handler raised a software interrupt (MSIP) and returned, and a second
-trap made the switch. This note measures what that change saved: the
-instructions and traps from the moment the timer interrupt can be taken to the
-first instruction of the woken task.
+The timer trap switches directly to the task it wakes. The alternative is that
+the timer handler raises a software interrupt (MSIP) and returns, and a second
+trap makes the switch, as earlier versions did. This note measures what the
+direct switch saves: the instructions and traps from the moment the timer
+interrupt can be taken to the first instruction of the woken task.
 
 Read the numbers as QEMU instruction counts, not time on hardware. Cycles and
-interrupt latency on a board belong to the ticket for hardware measurements;
-no RV32 board is available.
+interrupt latency on a board were not measured.
 
 ## Summary
 
@@ -20,19 +19,19 @@ no RV32 board is available.
   exit written in assembly.
 * At `debug` that is 6% of the path (905 to 848 instructions for a normal
   tick); at `minsizerel` 18% (311 to 254).
-* Current main (6f8e666) differs from 283d1a0 by other changes as well: at
+* A later version of the kernel (C below) also differs by other changes: at
   `minsizerel` the path grew by 34 instructions, at `debug` it shrank by 8.
   This note does not split those changes apart.
 
 ## What is measured
 
-One probe, byte for byte the same file, was built into each of three commits:
+One probe, byte for byte the same file, was built into three versions of the kernel:
 
-| Name | Commit             | What it is                                                                     |
-| ---- | ------------------ | ------------------------------------------------------------------------------ |
-| A    | 217a188 (283d1a0^) | Before: the timer trap requests a second trap to switch tasks.                 |
-| B    | 283d1a0            | After: PR #157. It also adds nested external interrupts and reworks `start.S`. |
-| C    | 6f8e666            | Current main.                                                                  |
+| Name | What it is                                                                                               |
+| ---- | -------------------------------------------------------------------------------------------------------- |
+| A    | The last version in which the timer trap requests a second trap to switch tasks.                         |
+| B    | The first version with the direct switch. It also adds nested external interrupts and reworks `start.S`. |
+| C    | A later version, with UTC accounting, interrupt completion and another way to sample `mtime`.            |
 
 The probe runs two tasks and nothing else that can wake:
 
@@ -56,7 +55,7 @@ The probe runs two tasks and nothing else that can wake:
   (cause 7 timer or cause 3 software); no exception appeared.
 
 The probe does not use the test runner. The runner keeps a timed sleep of its
-own, which could end inside the measured window, and commit A has no
+own, which could end inside the measured window, and version A has no
 `test_instret()`.
 
 ## Results
@@ -81,7 +80,7 @@ Traps per wake-up, the same in all four configurations:
 | normal | 4: 2 timer, 2 software | 3: 2 timer, 1 software | 3: 2 timer, 1 software |
 | late   | 3: 1 timer, 2 software | 2: 1 timer, 1 software | 2: 1 timer, 1 software |
 
-One software interrupt per wake-up in every commit is H's own `tk_dly_tsk`,
+One software interrupt per wake-up in every version is H's own `tk_dly_tsk`,
 which switches to L through a software interrupt. It falls outside the measured
 window. The normal case shows two timer traps because `tk_dly_tsk(1)` waits into
 the second tick; the window covers only the second of these traps. So inside the
@@ -101,12 +100,12 @@ because the more frequent value changed.
 The direct switch is worth one trap, 56 to 58 instructions, per wake-up from
 the timer. That is the whole of the difference between A and B in this
 measurement: the gap between the minimums is the same for a normal tick and a
-late one and at every optimization level. Other changes in PR #157 may also
+late one and at every optimization level. The other changes in B may also
 move the count, but they would have to add up to the same 56 to 58
 instructions everywhere, so the probe shows no sign of them.
 
-Commit C changed the timer and trap code further, for example UTC accounting
-(PR #167), interrupt completion (PR #170) and mtime sampling (PR #182).
+Version C changed the timer and trap code further, for example UTC accounting,
+interrupt completion and `mtime` sampling.
 
 ## Limits
 
@@ -133,16 +132,16 @@ Commit C changed the timer and trap code further, for example UTC accounting
   The trap counts add `-d int -D <log>` and count the lines that start with
   `riscv_cpu_do_interrupt`.
 * clang 20.1.7, the presets `debug`, `debug-lto`, `minsizerel` and
-  `minsizerel-lto` of each commit, configured with `cmake --preset <name> -S
+  `minsizerel-lto` of each version, configured with `cmake --preset <name> -S
   <worktree> -B <build dir>`. The kernel tick is 100000 `mtime` counts (10 ms)
-  in all three commits (`TICK_COUNTS` in `kernel/timer.c`).
-* Each commit was checked out in its own `git worktree`. The probe was added
+  in all three versions (`TICK_COUNTS` in `kernel/timer.c`).
+* Each version was checked out in its own `git worktree`. The probe was added
   there and is not in the repository.
 
 ## Reproduce
 
-Add `test/suites/direct_switch_probe.c` below to a worktree of the commit and
-append this to its `CMakeLists.txt`. It builds one ELF per case and sample
+Add `test/suites/direct_switch_probe.c` below to a worktree of the kernel
+and append this to its `CMakeLists.txt`. It builds one ELF per case and sample
 count:
 
 ```cmake
