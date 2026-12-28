@@ -45,6 +45,10 @@ static UINT plic_claim_pending(void) {
 // A source that is pending, enabled and above the threshold. A claim itself
 // does not look at the threshold (see plic_claim_pending()).
 BOOL host_controller_raises(void) {
+  // A line that stayed up over the completion asks again.
+  if (host_rtc_line()) {
+    host_plic_raise(TKM_BOARD_GOLDFISH_RTC_INTNO);
+  }
   for (UINT src = 1; src < PLIC_SOURCE_COUNT; ++src) {
     if ((s_plic_pending[src / 32] & (1u << (src % 32))) != 0 &&
         plic_enabled(src) && s_plic_priority[src] > s_plic_threshold) {

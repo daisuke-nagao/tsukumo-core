@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `td_hok_int` (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#interrupts-on-xh3irq))
 - Support boards without an interrupt controller, on which the interrupt management calls are not available
   (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#boards-without-a-plic))
+- Add the five physical timer calls, such as `StartPhysicalTimer`, with one timer on QEMU `virt` and four on the
+  Raspberry Pi Pico 2 W (see [docs/kernel/behavior/physical-timers.md](docs/kernel/behavior/physical-timers.md))
 
 ### Changed
 

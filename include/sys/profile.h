@@ -7,6 +7,7 @@
 #ifndef UUID_01946E67_323D_7643_BC6D_0CBFBCC20897
 #define UUID_01946E67_323D_7643_BC6D_0CBFBCC20897
 
+#include <sys/config.h>
 #include <tsukumo_board.h>
 
 /* Device Driver Functions */
@@ -93,9 +94,13 @@
 #define TK_BIGENDIAN FALSE      /* Is big endian (Must be defined) */
 #define TK_TRAP_SVC FALSE /* Use CPU Trap instruction for system call entry */
 #define TK_HAS_SYSSTACK FALSE /* Task has a separate system stack */
-/* The only hardware timer of the target is the machine timer, which the system
- * tick uses, so no timer is left for the physical timer functions. */
-#define TK_SUPPORT_PTIMER FALSE  /* Support of physical timer function */
+/* The physical timers are the hardware timers of the board that the system tick
+ * leaves free. sys/config.h sets their number. */
+#if TKM_PTIMER_COUNT > 0
+#define TK_SUPPORT_PTIMER TRUE /* Support of physical timer function */
+#else
+#define TK_SUPPORT_PTIMER FALSE
+#endif
 #define TK_SUPPORT_UTC TRUE      /* Support of UNIX time */
 #define TK_SUPPORT_TRONTIME TRUE /* Support of TRON time */
 
@@ -116,6 +121,6 @@
 #define TK_MEM_RNG1 0
 #define TK_MEM_RNG2 0
 #define TK_MEM_RNG3 0
-#define TK_MAX_PTIMER 0
+#define TK_MAX_PTIMER TKM_PTIMER_COUNT
 
 #endif /* UUID_01946E67_323D_7643_BC6D_0CBFBCC20897 */

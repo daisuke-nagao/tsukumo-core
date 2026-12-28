@@ -94,6 +94,7 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 | `cyclic`       | Cyclic handlers called by the real timer trap.                                                  | [Details](#the-cyclic-suite)       |
 | `alarm`        | Alarm handlers called by the real timer trap.                                                   | [Details](#the-alarm-suite)        |
 | `usec`         | The microsecond calls on the target.                                                            | [Details](#the-usec-suite)         |
+| `ptimer`       | Physical timers on the RTC of QEMU, beside the tick of the kernel.                              | [Details](#the-ptimer-suite)       |
 | `timer-switch` | Which trap switches tasks.                                                                      | [Details](#the-timer-switch-suite) |
 
 ### Instruction-count suites
@@ -959,6 +960,34 @@ The exact schedule is checked by the PC unit tests.
   phase.
 
 The exact tick counts and the argument ranges are checked by the PC unit tests.
+
+### The ptimer suite
+
+The suite checks [physical timers](../../kernel/behavior/physical-timers.md)
+against `mtime`, which they do not use:
+
+- A one-shot timer calls its handler once, at the end of its period, in an ISR
+  with interrupts off. A cyclic timer keeps its phase over 25 periods.
+- Periods of 1 to 40 microseconds all end with a call.
+- A stopped timer keeps its count and calls nothing, also when the period ended
+  while interrupts were disabled.
+- A handler that was held back, or that ran longer than the period, is called
+  once for the missed periods and then in phase.
+- A handler wakes a task before the next tick of the kernel.
+- The count follows `mtime`.
+- All five calls return `E_CTX` in a handler.
+- The operating time and `tk_dly_tsk()` are the same with a timer of 1 ms
+  running as without it.
+
+QEMU runs with `-rtc clock=vm`, so that the RTC follows the clock of `mtime`. The
+suite has no `-hostclock` run, because the RTC can be milliseconds late there.
+CMake registers it only when `QEMU_ICOUNT_SHIFT` is from 0 to 6. The larger the
+value, the more guest time an instruction takes, and with 8 a debug build misses
+the time limits of the suite.
+
+`qemu-ptimer-trace` checks how many RTC interrupts each case completes. The same
+source runs on the Raspberry Pi Pico 2 W (see
+[Physical timer suite](pico2w-bringup.md#physical-timer-suite)).
 
 ### The timer-switch suite
 

@@ -87,21 +87,25 @@ adds a marker to each.
 Every macro of the file expands to a plain integer literal, because the assembly
 files include it: the assembler takes no suffix such as `UL` and no cast.
 
-| Macro                           | Meaning                                                                                                                                      |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TKM_BOARD_MTIME_ADDRESS`       | Address of `mtime`, the 64-bit machine timer. The high word is 4 bytes above the low one.                                                    |
-| `TKM_BOARD_MTIMECMP_ADDRESS`    | Address of the `mtimecmp` of the hart that runs the kernel, laid out like `mtime`.                                                           |
-| `TKM_BOARD_MSIP_ADDRESS`        | Address of the register that raises and clears the machine software interrupt of that hart. See [Software interrupt](#software-interrupt).   |
-| `TKM_BOARD_MSIP_SET`            | The value that raises the interrupt when written to that register.                                                                           |
-| `TKM_BOARD_MSIP_CLEAR`          | The value that clears it.                                                                                                                    |
-| `TKM_BOARD_PLIC_BASE_ADDRESS`   | Base address of the PLIC, the platform-level interrupt controller. The kernel uses context 0, the machine-mode external interrupt of hart 0. |
-| `TKM_BOARD_PLIC_SOURCE_COUNT`   | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1.                                                  |
-| `TKM_BOARD_PLIC_MAX_PRIORITY`   | Highest PLIC priority. The priorities are 1 to this value.                                                                                   |
-| `TKM_BOARD_XH3IRQ_SOURCE_COUNT` | Number of IRQs of Xh3irq, the interrupt controller of Hazard3. IRQ 0 exists, so the IRQs are 0 to the count minus 1.                         |
-| `TKM_BOARD_XH3IRQ_MAX_PRIORITY` | Highest Xh3irq priority. The levels of `EnableInt` are 1 to this value.                                                                      |
-| `TKM_BOARD_RAM_BASE_ADDRESS`    | Address of the first byte of the RAM of the machine.                                                                                         |
-| `TKM_BOARD_RAM_SIZE`            | Size of that RAM in bytes. See [RAM size](#ram-size).                                                                                        |
-| `TKM_BOARD_MTIME_FREQUENCY`     | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100.                                                     |
+| Macro                                 | Meaning                                                                                                                                            |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TKM_BOARD_MTIME_ADDRESS`             | Address of `mtime`, the 64-bit machine timer. The high word is 4 bytes above the low one.                                                          |
+| `TKM_BOARD_MTIMECMP_ADDRESS`          | Address of the `mtimecmp` of the hart that runs the kernel, laid out like `mtime`.                                                                 |
+| `TKM_BOARD_MSIP_ADDRESS`              | Address of the register that raises and clears the machine software interrupt of that hart. See [Software interrupt](#software-interrupt).         |
+| `TKM_BOARD_MSIP_SET`                  | The value that raises the interrupt when written to that register.                                                                                 |
+| `TKM_BOARD_MSIP_CLEAR`                | The value that clears it.                                                                                                                          |
+| `TKM_BOARD_PLIC_BASE_ADDRESS`         | Base address of the PLIC, the platform-level interrupt controller. The kernel uses context 0, the machine-mode external interrupt of hart 0.       |
+| `TKM_BOARD_PLIC_SOURCE_COUNT`         | Number of PLIC sources. Source 0 does not exist, so the sources are 1 to the count minus 1.                                                        |
+| `TKM_BOARD_PLIC_MAX_PRIORITY`         | Highest PLIC priority. The priorities are 1 to this value.                                                                                         |
+| `TKM_BOARD_XH3IRQ_SOURCE_COUNT`       | Number of IRQs of Xh3irq, the interrupt controller of Hazard3. IRQ 0 exists, so the IRQs are 0 to the count minus 1.                               |
+| `TKM_BOARD_XH3IRQ_MAX_PRIORITY`       | Highest Xh3irq priority. The levels of `EnableInt` are 1 to this value.                                                                            |
+| `TKM_BOARD_RP2350_TIMER_BASE_ADDRESS` | Address of a TIMER block of the RP2350 whose four alarms are the [physical timers](../kernel/behavior/physical-timers.md). Optional. Needs Xh3irq. |
+| `TKM_BOARD_RP2350_TIMER_FIRST_INTNO`  | Interrupt number of the first alarm of that block.                                                                                                 |
+| `TKM_BOARD_GOLDFISH_RTC_BASE_ADDRESS` | Address of the goldfish RTC of QEMU, whose alarm is the physical timer. Optional. Needs a PLIC.                                                    |
+| `TKM_BOARD_GOLDFISH_RTC_INTNO`        | Interrupt number of the RTC.                                                                                                                       |
+| `TKM_BOARD_RAM_BASE_ADDRESS`          | Address of the first byte of the RAM of the machine.                                                                                               |
+| `TKM_BOARD_RAM_SIZE`                  | Size of that RAM in bytes. See [RAM size](#ram-size).                                                                                              |
+| `TKM_BOARD_MTIME_FREQUENCY`           | Frequency of `mtime` in Hz. The kernel tick is 10 ms, so this must be a multiple of 100.                                                           |
 
 The register layout inside the PLIC is the same on every board and is not
 configurable.
@@ -202,6 +206,7 @@ kernel uses this to leave out the modules that the application does not use:
 | Cyclic handlers (`cyclic.c`)                          | `tk_cre_cyc`, `tk_del_cyc`, `tk_sta_cyc`, `tk_stp_cyc`, `tk_ref_cyc`, `tk_cre_cyc_u`, `tk_ref_cyc_u`, `td_lst_cyc`, `td_ref_cyc` or `td_ref_cyc_u`                                                                                                                |
 | Alarm handlers (`alarm.c`)                            | `tk_cre_alm`, `tk_del_alm`, `tk_sta_alm`, `tk_stp_alm`, `tk_ref_alm`, `tk_sta_alm_u`, `tk_ref_alm_u`, `td_lst_alm`, `td_ref_alm` or `td_ref_alm_u`                                                                                                                |
 | Interrupt management (`intctl.c`)                     | `tk_def_int`, `td_hok_int`, `tk_ret_int`, `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` or `GetCtrlIntLevel`                                                                                                                   |
+| Physical timers (`ptimer.c`)                          | `StartPhysicalTimer`, `StopPhysicalTimer`, `GetPhysicalTimerCount`, `DefinePhysicalTimerHandler` or `GetPhysicalTimerConfig`; also `intctl.c`                                                                                                                     |
 
 The application needs no setting for this: `add_subdirectory()` and
 `target_link_libraries()` are enough. The task, timer and dispatch code is
@@ -305,6 +310,10 @@ The kernel keeps its range checks. Each of these is a compile error:
 - a `CFN_MAX_PRI` below 16
 - a `CFN_MAX_INTNO` above the number of PLIC sources or of Xh3irq IRQs of the
   board
+- a `TKM_PTIMER_COUNT` above the number of
+  [physical timers](../kernel/behavior/physical-timers.md#settings) of the board,
+  a `TKM_PTIMER_LEVEL` that is no level of `EnableInt`, and a `TKM_PTIMER_COUNT`
+  whose interrupts `CFN_MAX_INTNO` does not cover
 
 ### Maker code and product ID
 

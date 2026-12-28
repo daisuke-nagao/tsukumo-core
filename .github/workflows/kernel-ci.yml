@@ -48,8 +48,16 @@ jobs:
           required = {
               "host-tests",
               "host-xh3irq-tests",
+              "host-ptimer-settings-tests",
               "xh3irq-and-plic-compile-error",
               "xh3irq-max-intno-compile-error",
+              "ptimer-count-above-rp2350-compile-error",
+              "ptimer-count-above-qemu-compile-error",
+              "ptimer-count-below-0-compile-error",
+              "ptimer-level-0-compile-error",
+              "ptimer-level-above-plic-compile-error",
+              "ptimer-level-above-xh3irq-compile-error",
+              "ptimer-max-intno-compile-error",
               "sysconf-limits-test",
           }
           missing = required - names
@@ -124,6 +132,8 @@ jobs:
               "qemu-system-time",
               "qemu-system-time-hostclock",
               "qemu-interrupt-completion-trace",
+              "qemu-ptimer",
+              "qemu-ptimer-trace",
               "consumer-configure",
               "consumer-build",
               "qemu-consumer",
@@ -163,6 +173,7 @@ jobs:
               "minimal-app-symbols-control-fixed-memory-pool",
               "minimal-app-symbols-control-variable-memory-pool",
               "minimal-app-symbols-control-interrupt",
+              "minimal-app-symbols-control-ptimer",
               "module-independence-semaphore",
               "module-independence-message-buffer",
               "module-independence-mutex",

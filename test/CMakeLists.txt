@@ -48,8 +48,8 @@ target_compile_options(
 target_compile_features(test-runner PRIVATE c_std_11)
 
 # add_test_suite(<name> SOURCES <files>... [WRAP <symbols>...] [NEEDS
-# <symbols>...] [ICOUNT_ONLY] [NO_RUNNER] [EXPECT_FAIL OUTPUT_REGEX <regex>
-# [FAIL_REGEX <regex>]])
+# <symbols>...] [ICOUNT_ONLY] [RTC_ON_GUEST_CLOCK] [NO_RUNNER] [EXPECT_FAIL
+# OUTPUT_REGEX <regex> [FAIL_REGEX <regex>]])
 #
 # WRAP links the ELF with --wrap for each symbol, for a suite that replaces a
 # kernel function with a test-only wrapper (__wrap_<symbol>).
@@ -73,6 +73,10 @@ target_compile_features(test-runner PRIVATE c_std_11)
 # follows the host, and with a larger shift a spinning idle task would run too
 # few instructions for idle-halt to tell it from a halted one.
 #
+# RTC_ON_GUEST_CLOCK runs the RTC of QEMU on the clock of mtime instead of the
+# clock of the PC. Such a suite sets RTC alarms in the future and is
+# ICOUNT_ONLY: on the host clock the RTC can be milliseconds late.
+#
 # Builds the suite ELF and registers its ctests in one place, so a suite can
 # never be built without being run. A plain suite is one ctest, which fails on
 # ":FAIL:" in the output. A plain suite may also give OUTPUT_REGEX: the output
@@ -87,8 +91,9 @@ target_compile_features(test-runner PRIVATE c_std_11)
 #   the summary. It is one regex because PASS_REGULAR_EXPRESSION entries are
 #   alternatives, not a conjunction; chain the expected lines with ".*".
 function(add_test_suite name)
-  cmake_parse_arguments(SUITE "EXPECT_FAIL;ICOUNT_ONLY;NO_RUNNER"
-                        "OUTPUT_REGEX;FAIL_REGEX" "SOURCES;WRAP;NEEDS" ${ARGN})
+  cmake_parse_arguments(
+    SUITE "EXPECT_FAIL;ICOUNT_ONLY;RTC_ON_GUEST_CLOCK;NO_RUNNER"
+    "OUTPUT_REGEX;FAIL_REGEX" "SOURCES;WRAP;NEEDS" ${ARGN})
   # An empty or misspelled OUTPUT_REGEX would register a -output test that
   # passes on any output, which is worse than no test.
   if(SUITE_UNPARSED_ARGUMENTS OR SUITE_KEYWORDS_MISSING_VALUES)
@@ -125,7 +130,11 @@ function(add_test_suite name)
     )
     return()
   endif()
-  set(qemu_command ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS} $<TARGET_FILE:${elf}>)
+  if(SUITE_RTC_ON_GUEST_CLOCK)
+    set(rtc_args -rtc clock=vm)
+  endif()
+  set(qemu_command ${QEMU_EXECUTABLE} ${rtc_args} ${QEMU_RUN_ARGS}
+                   $<TARGET_FILE:${elf}>)
   if(SUITE_EXPECT_FAIL)
     add_test(NAME qemu-${name}-expectfail COMMAND ${qemu_command})
     set_tests_properties(qemu-${name}-expectfail
@@ -219,9 +228,9 @@ else()
 endif()
 list(APPEND QEMU_RUN_ARGS -kernel)
 
-# add_completion_trace(<test name> <suite>) runs the suite's ELF on QEMU under
-# test/check_interrupt_completion.py, which checks the PLIC completions of each
-# case against the set the script keeps for the suite.
+# add_completion_trace(<test name> <suite> [<QEMU options>...]) runs the suite's
+# ELF on QEMU under test/check_interrupt_completion.py, which checks the PLIC
+# completions of each case against the set the script keeps for the suite.
 if(QEMU_EXECUTABLE)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
@@ -234,7 +243,7 @@ function(add_completion_trace test_name suite)
     COMMAND
       ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/check_interrupt_completion.py
-      --expect=${suite} ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
+      --expect=${suite} ${QEMU_EXECUTABLE} ${ARGN} ${QEMU_RUN_ARGS}
       $<TARGET_FILE:${PROJECT_NAME}-test-${suite}.elf>)
   set_tests_properties(${test_name} PROPERTIES ${QEMU_TEST_PROPERTIES})
 endfunction()
@@ -488,6 +497,13 @@ add_test_suite(wait-disable SOURCES suites/wait_disable.c)
 add_test_suite(cyclic SOURCES suites/cyclic.c)
 add_test_suite(alarm SOURCES suites/alarm.c)
 add_test_suite(usec SOURCES suites/usec.c)
+# The larger the shift, the more guest time an instruction takes: with 8 a debug
+# build misses the time limits of the suite.
+if(QEMU_ICOUNT_SHIFT MATCHES "^[0-6]$")
+  add_test_suite(ptimer ICOUNT_ONLY RTC_ON_GUEST_CLOCK SOURCES suites/ptimer.c
+                 panic_fail.c)
+  add_completion_trace(qemu-ptimer-trace ptimer -rtc clock=vm)
+endif()
 add_test_suite(micro-wait SOURCES suites/micro_wait.c)
 add_test_suite(cache SOURCES suites/cache.c)
 add_test_suite(power SOURCES suites/power.c)
@@ -782,6 +798,23 @@ if(QEMU_EXECUTABLE)
     tk_stp_alm
     tkmc_almcbs)
 
+  # kernel/ptimer.c
+  set(ptimer_symbols
+      StartPhysicalTimer
+      StopPhysicalTimer
+      GetPhysicalTimerCount
+      DefinePhysicalTimerHandler
+      GetPhysicalTimerConfig
+      count_at
+      end_period
+      is_ptmrno
+      read_time
+      remainder_of
+      request_at
+      quiet
+      s_timers)
+  list(APPEND unused_module_symbols ${ptimer_symbols})
+
   # kernel/task_event.c
   list(APPEND unused_module_symbols tk_sig_tev tk_wai_tev)
 
@@ -1038,6 +1071,7 @@ if(QEMU_EXECUTABLE)
       "mutex|tk_cre_mtx;tkmc_mtxcbs"
       "cyclic|tk_cre_cyc;tkmc_cyccbs"
       "alarm|tk_cre_alm;tkmc_almcbs"
+      "ptimer|StartPhysicalTimer;StopPhysicalTimer;GetPhysicalTimerCount;DefinePhysicalTimerHandler;GetPhysicalTimerConfig;s_timers"
       "task-event|tk_sig_tev;tk_wai_tev"
       "task-exception|tk_def_tex;tk_ras_tex;tkmc_tex_run"
       "subsystem|tk_def_ssy;tk_evt_ssy;tk_ref_ssy;tkmc_ssycbs"
@@ -1181,7 +1215,7 @@ function(add_no_plic_build name)
                              FIXTURES_SETUP ${name}-built)
 endfunction()
 if(QEMU_EXECUTABLE)
-  # The UF2 file of xh3irq.elf needs uv, and there is none without it.
+  # The UF2 files of the suites need uv, and there are none without it.
   find_program(UV uv)
   if(UV)
     set(uv_option -DUV=${UV})
@@ -1195,7 +1229,16 @@ if(QEMU_EXECUTABLE)
   set(plic_only_symbols tkmc_ret_int_from_sp CheckInt ClearInt EndOfInt
                         SetCtrlIntLevel GetCtrlIntLevel)
   set(pico2w-kernel_unavailable ${plic_only_symbols})
-  set(no-plic_unavailable ${plic_only_symbols} tk_def_int EnableInt DisableInt)
+  set(no-plic_unavailable
+      ${plic_only_symbols}
+      tk_def_int
+      EnableInt
+      DisableInt
+      StartPhysicalTimer
+      StopPhysicalTimer
+      GetPhysicalTimerCount
+      DefinePhysicalTimerHandler
+      GetPhysicalTimerConfig)
   foreach(build IN ITEMS pico2w-kernel no-plic)
     add_test(
       NAME ${build}-unavailable
@@ -1313,17 +1356,19 @@ if(UV)
                                                   ${name}-built)
   endfunction()
 
-  # The suite that runs on the board (test/pico2w-kernel/xh3irq.c).
+  # The suites that run on the board (test/pico2w-kernel/xh3irq.c and
+  # test/suites/ptimer.c).
   if(QEMU_EXECUTABLE)
-    set(xh3irq_image ${CMAKE_CURRENT_BINARY_DIR}/pico2w-kernel/xh3irq)
-    add_test(
-      NAME pico2w-xh3irq-image
-      COMMAND
-        ${UV} run --offline --no-project
-        ${pico2w_example_dir}/tools/check_image.py ${xh3irq_image}.elf
-        ${xh3irq_image}.uf2)
-    set_tests_properties(pico2w-xh3irq-image PROPERTIES FIXTURES_REQUIRED
-                                                        pico2w-kernel-built)
+    foreach(suite IN ITEMS xh3irq ptimer)
+      set(image ${CMAKE_CURRENT_BINARY_DIR}/pico2w-kernel/${suite})
+      add_test(
+        NAME pico2w-${suite}-image
+        COMMAND
+          ${UV} run --offline --no-project
+          ${pico2w_example_dir}/tools/check_image.py ${image}.elf ${image}.uf2)
+      set_tests_properties(pico2w-${suite}-image PROPERTIES FIXTURES_REQUIRED
+                                                            pico2w-kernel-built)
+    endforeach()
   endif()
 
   add_pico2w_image(pico2w-tasks)

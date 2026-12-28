@@ -104,6 +104,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/variable_memory_pool.c
     kernel/cyclic.c
     kernel/alarm.c
+    kernel/ptimer.c
     kernel/subsystem.c
     kernel/micro_wait.c
     kernel/cache.c

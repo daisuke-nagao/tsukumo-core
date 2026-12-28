@@ -24,6 +24,12 @@
  * this value; priority 0 is what a source has until then. */
 #define TKM_BOARD_XH3IRQ_MAX_PRIORITY 15
 
+/* TIMER1, whose four alarms are the physical timers, and the IRQ of its first
+ * alarm. The application must release TIMER1 from reset and give it a tick of
+ * 1 MHz (TICKS) before it uses a physical timer. */
+#define TKM_BOARD_RP2350_TIMER_BASE_ADDRESS 0x400b8000
+#define TKM_BOARD_RP2350_TIMER_FIRST_INTNO 4
+
 /* The RISC-V platform timer in the SIO block. It counts only after the
  * application has started the tick generator (TICKS) that drives it. */
 #define TKM_BOARD_MTIME_ADDRESS 0xd00001b0

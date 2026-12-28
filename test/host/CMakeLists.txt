@@ -43,6 +43,7 @@ set(kernel_host_sources
     ${PROJECT_SOURCE_DIR}/kernel/variable_memory_pool.c
     ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
     ${PROJECT_SOURCE_DIR}/kernel/alarm.c
+    ${PROJECT_SOURCE_DIR}/kernel/ptimer.c
     ${PROJECT_SOURCE_DIR}/kernel/subsystem.c
     ${PROJECT_SOURCE_DIR}/kernel/micro_wait.c
     ${PROJECT_SOURCE_DIR}/kernel/cache.c
@@ -87,6 +88,7 @@ add_executable(
   main.c
   fakes.c
   fakes_plic.c
+  fakes_goldfish_rtc.c
   test_alarm.c
   test_cyclic.c
   memset_under_test.c
@@ -106,6 +108,7 @@ add_executable(
   test_micro_wait.c
   test_cache.c
   test_power.c
+  test_ptimer.c
   test_sysconf.c
   test_fastlock.c
   test_kmalloc.c
@@ -160,9 +163,9 @@ set_source_files_properties(
 add_test(NAME host-tests COMMAND host-tests)
 
 # The interrupt management on Xh3irq, with the board header of the Raspberry Pi
-# Pico 2 W. The rest of the kernel does not depend on the interrupt controller,
-# so host-tests alone tests it. cfn_max_intno.c checks a constant and runs
-# nothing.
+# Pico 2 W, and the physical timers on its TIMER1. The rest of the kernel does
+# not depend on the board, so host-tests alone tests it. cfn_max_intno.c,
+# ptimer_count_0.c and ptimer_small_intno.c check constants and run nothing.
 set(xh3irq_board_dir ${PROJECT_SOURCE_DIR}/boards/pico2w)
 add_host_kernel(kernel-host-xh3irq ${xh3irq_board_dir})
 add_executable(
@@ -170,9 +173,13 @@ add_executable(
   main_xh3irq.c
   fakes.c
   fakes_xh3irq.c
+  fakes_rp2350_timer.c
   ../xh3irq_model.c
   test_xh3irq.c
+  test_ptimer.c
   cfn_max_intno.c
+  ptimer_count_0.c
+  ptimer_small_intno.c
   memset_under_test.c)
 target_include_directories(host-xh3irq-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(host-xh3irq-tests PRIVATE kernel-host-xh3irq
@@ -182,26 +189,71 @@ target_compile_options(host-xh3irq-tests PRIVATE -Wno-macro-redefined
 add_test(NAME host-xh3irq-tests COMMAND host-xh3irq-tests)
 set_tests_properties(host-xh3irq-tests PROPERTIES TIMEOUT 60)
 
+# The physical timers with settings of the application.
+add_host_kernel(kernel-host-ptimer-settings ${xh3irq_board_dir})
+target_compile_definitions(kernel-host-ptimer-settings
+                           PUBLIC TKM_PTIMER_COUNT=2 TKM_PTIMER_LEVEL=15)
+add_executable(
+  host-ptimer-settings-tests
+  test_ptimer_settings.c fakes.c fakes_xh3irq.c fakes_rp2350_timer.c
+  ../xh3irq_model.c memset_under_test.c)
+target_include_directories(host-ptimer-settings-tests
+                           PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(host-ptimer-settings-tests
+                      PRIVATE kernel-host-ptimer-settings unity::framework)
+target_compile_options(host-ptimer-settings-tests
+                       PRIVATE -Wno-macro-redefined -Wno-pointer-to-int-cast)
+add_test(NAME host-ptimer-settings-tests COMMAND host-ptimer-settings-tests)
+set_tests_properties(host-ptimer-settings-tests PROPERTIES TIMEOUT 60)
+
 # Configurations that must not compile. The message is what passes the test,
 # because a compiler that fails for another reason fails too.
-function(add_compile_error_test name source message)
+function(add_compile_error_test name board_dir source message)
   add_test(
     NAME ${name}
     COMMAND
       ${CMAKE_C_COMPILER} -std=c11 -fsyntax-only -w
       -I${CMAKE_CURRENT_SOURCE_DIR}/shadow -I${PROJECT_SOURCE_DIR}/include
-      -I${xh3irq_board_dir} -I${CMAKE_BINARY_DIR}/include
+      -I${board_dir} -I${CMAKE_BINARY_DIR}/include
       -I${PROJECT_SOURCE_DIR}/kernel ${ARGN} ${source})
   set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION
                                           "error: .*${message}")
 endfunction()
 add_compile_error_test(
-  xh3irq-and-plic-compile-error ${CMAKE_CURRENT_SOURCE_DIR}/cfn_max_intno.c
+  xh3irq-and-plic-compile-error
+  ${xh3irq_board_dir}
+  ${CMAKE_CURRENT_SOURCE_DIR}/cfn_max_intno.c
   "a board has a PLIC or Xh3irq, not both"
   -DTKM_BOARD_PLIC_BASE_ADDRESS=0xC000000)
 add_compile_error_test(
-  xh3irq-max-intno-compile-error ${PROJECT_SOURCE_DIR}/kernel/intctl.c
+  xh3irq-max-intno-compile-error ${xh3irq_board_dir}
+  ${PROJECT_SOURCE_DIR}/kernel/intctl.c
   "CFN_MAX_INTNO must not exceed the IRQs of the board" -DCFN_MAX_INTNO=53)
+# One more physical timer than each board has, and one less than none.
+set(ptimer_source ${PROJECT_SOURCE_DIR}/kernel/ptimer.c)
+set(count_message "TKM_PTIMER_COUNT must be from 0")
+add_compile_error_test(
+  ptimer-count-above-rp2350-compile-error ${xh3irq_board_dir} ${ptimer_source}
+  "${count_message}" -DTKM_PTIMER_COUNT=5)
+add_compile_error_test(
+  ptimer-count-above-qemu-compile-error ${TSUKUMO_BOARD_DIR} ${ptimer_source}
+  "${count_message}" -DTKM_PTIMER_COUNT=2)
+add_compile_error_test(
+  ptimer-count-below-0-compile-error ${TSUKUMO_BOARD_DIR} ${ptimer_source}
+  "${count_message}" -DTKM_PTIMER_COUNT=-1)
+# The levels on both sides of what each interrupt controller has.
+set(level_message "TKM_PTIMER_LEVEL must be a level of EnableInt")
+add_compile_error_test(ptimer-level-0-compile-error ${TSUKUMO_BOARD_DIR}
+                       ${ptimer_source} "${level_message}" -DTKM_PTIMER_LEVEL=0)
+add_compile_error_test(
+  ptimer-level-above-plic-compile-error ${TSUKUMO_BOARD_DIR} ${ptimer_source}
+  "${level_message}" -DTKM_PTIMER_LEVEL=8)
+add_compile_error_test(
+  ptimer-level-above-xh3irq-compile-error ${xh3irq_board_dir} ${ptimer_source}
+  "${level_message}" -DTKM_PTIMER_LEVEL=16)
+add_compile_error_test(
+  ptimer-max-intno-compile-error ${TSUKUMO_BOARD_DIR} ${ptimer_source}
+  "CFN_MAX_INTNO must cover" -DTKM_PTIMER_COUNT=1 -DCFN_MAX_INTNO=11)
 
 # kernel/sysconf.c again, built with a different limit for every object: the
 # default limits repeat, so host-tests cannot tell a name that reports the limit
@@ -256,7 +308,7 @@ if(WIN32)
   # they are escaped.
   string(REPLACE ";" "\;" host_path "$ENV{PATH}")
   set_tests_properties(
-    host-tests host-xh3irq-tests sysconf-limits-test
+    host-tests host-xh3irq-tests host-ptimer-settings-tests sysconf-limits-test
     PROPERTIES ENVIRONMENT
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()

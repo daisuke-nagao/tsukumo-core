@@ -29,6 +29,10 @@ UINT host_log_count;
 UD host_mtime;
 UD host_mtime_advance_after_low_read;
 UD host_mtime_step;
+UD host_ptimer_time;
+UD host_ptimer_step;
+UINT host_ptimer_accesses_per_step;
+static UINT s_ptimer_accesses; // Since the last step.
 UINT host_off_pow_calls;
 BOOL host_off_pow_saw_interrupts_enabled;
 BOOL host_off_pow_saw_timer_interrupt_enabled;
@@ -74,6 +78,13 @@ static void record(INT port, UINT width, UD value, BOOL is_write) {
       (host_access_t){port, width, value, is_write, s_interrupts_enabled};
 }
 
+void host_ptimer_accessed(void) {
+  if (++s_ptimer_accesses >= host_ptimer_accesses_per_step) {
+    s_ptimer_accesses = 0;
+    host_ptimer_advance(host_ptimer_step);
+  }
+}
+
 void host_out(INT port, UINT width, UD data) {
   record(port, width, data, TRUE);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(4, width, "device registers are word wide");
@@ -94,7 +105,8 @@ void host_out(INT port, UINT width, UD data) {
     s_mtimecmp_high = data;
     break;
   default:
-    if (!host_controller_out(port, (UW)data)) {
+    if (!host_controller_out(port, (UW)data) &&
+        !host_ptimer_out(port, (UW)data)) {
       TEST_FAIL_MESSAGE("the kernel wrote to an address the fake machine does "
                         "not have");
     }
@@ -123,7 +135,7 @@ UD host_in(INT port, UINT width) {
     value = (UW)(host_mtime >> 32);
     break;
   default:
-    if (!host_controller_in(port, &word)) {
+    if (!host_controller_in(port, &word) && !host_ptimer_in(port, &word)) {
       TEST_FAIL_MESSAGE("the kernel read from an address the fake machine does "
                         "not have");
     }
@@ -671,6 +683,9 @@ void host_reset(void) {
   s_interrupts_enabled = 1;
   s_msip = s_mtimecmp_low = s_mtimecmp_high = 0;
   host_controller_reset();
+  host_ptimer_reset();
+  host_ptimer_accesses_per_step = 1;
+  s_ptimer_accesses = 0;
   host_mtime = 0;
   host_mtime_advance_after_low_read = 0;
   host_mtime_step = 0;

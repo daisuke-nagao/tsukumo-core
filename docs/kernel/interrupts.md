@@ -642,6 +642,13 @@ handler.
   moment put the interrupt flag back as they found it. So they are safe in a
   handler that has interrupts on.
 
+## Interrupts that the kernel uses
+
+[Physical timers](behavior/physical-timers.md) take interrupt numbers of the
+board: 11 on `qemu-virt` and 4 to 7 on `pico2w`. `StartPhysicalTimer` defines the
+interrupt handler of its timer. An application that starts a physical timer must
+not define a handler for that number or change its enable state or level.
+
 ## Interrupt calls that are not provided
 
 The kernel provides `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` and
@@ -673,6 +680,7 @@ has:
 | `CheckInt`, `ClearInt`, `EndOfInt`            | Yes                | No                | No            |
 | `SetCtrlIntLevel`, `GetCtrlIntLevel`          | Yes                | No                | No            |
 | `td_hok_int`                                  | Yes                | Yes               | `E_NOSPT`     |
+| The five physical timer calls                 | Yes                | Yes               | No            |
 
 On every board without a PLIC:
 
@@ -701,8 +709,9 @@ On a board without an interrupt controller:
   [Suspend](behavior/cache-and-power.md#suspend)).
 
 An application for the Pico 2 W that calls neither `tk_def_int`, `EnableInt`,
-`DisableInt` nor `td_hok_int` does not link the interrupt management. The
-external interrupt then stays disabled, and the last point applies to it too.
+`DisableInt`, `td_hok_int` nor a physical timer call does not link the interrupt
+management. The external interrupt then stays disabled, and the last point
+applies to it too.
 
 ### Interrupts on Xh3irq
 
@@ -723,7 +732,8 @@ The interrupt number is the IRQ number of the RP2350:
 | 52 and above     | Do not exist. `tk_def_int` returns `E_PAR`. `EnableInt` and `DisableInt` do nothing.                       |
 
 - `CFN_MAX_INTNO` is 52 by default on this board. An application can lower it,
-  and a value above 52 is a compile error.
+  and a value above 52 is a compile error. Below 8 it leaves no
+  [physical timers](behavior/physical-timers.md#settings) by default.
 - The `level` of `EnableInt` is the Xh3irq priority, 1 to 15. 1 is the lowest.
   Any other level changes nothing. Of the pending sources, the one of the
   highest priority is served first, and of equal priorities the lowest number.

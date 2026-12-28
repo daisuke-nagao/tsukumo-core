@@ -72,6 +72,8 @@ that go with them.
 the clocks, the `_u` calls, `WaitUsec()` and `WaitNsec()`.
 [Cyclic and alarm handlers](behavior/timed-handlers.md) covers when the kernel
 calls a handler and what the handler may do.
+[Physical timers](behavior/physical-timers.md) covers the five calls for the
+spare hardware timers of the board.
 
 ### System state and dispatch
 
