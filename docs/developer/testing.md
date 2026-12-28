@@ -397,10 +397,15 @@ the same on every run, and a suite takes a fraction of a second.
 
 A fixed schedule can hide a race that only the host clock shows. So every suite
 that is meant to pass also runs once on the host clock, as
-`qemu-<suite>-hostclock`, except `qemu-xh3irq` (see
-[Tests of boards without a PLIC](#tests-of-boards-without-a-plic)) and
-`qemu-ptimer` (see [The ptimer suite](notes/run-qemu.md#the-ptimer-suite)). The
-command is:
+`qemu-<suite>-hostclock`, except:
+
+- the suites that `test/CMakeLists.txt` marks `ICOUNT_ONLY`: the
+  instruction-count suites listed below, and `ptimer` (see
+  [The ptimer suite](notes/run-qemu.md#the-ptimer-suite));
+- `xh3irq` (see
+  [Tests of boards without a PLIC](#tests-of-boards-without-a-plic)).
+
+The command is:
 
 ```sh
 qemu-system-riscv32 -machine virt -bios none -nographic -kernel <suite ELF>
@@ -434,6 +439,9 @@ The instruction-count suites are `idle-halt`, `mailbox-cost`, `mbf-cost`,
   one.
 - When CMake skips one of these suites, it warns at configure time:
   `<suite>: not run, it needs QEMU_ICOUNT_SHIFT to be a number of 8 or less`.
+
+`ptimer` does not count instructions, but it needs the guest clock too. CMake
+registers it only for a number from 0 to 6, and does not warn when it skips it.
 
 ## Run the tests at every optimization level
 
