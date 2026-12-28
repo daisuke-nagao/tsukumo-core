@@ -1396,8 +1396,9 @@ The choices of these calls are listed under
 
 #### `SetCacheMode` checks
 
-- The target has no cache, so only `CM_OFF` can be set, and the call returns the
-  size of the area.
+- The RAM of the boards has no cache, so only `CM_OFF` can be set, and the call
+  returns the size of the area. Neither this call nor `ControlCache` reaches the
+  [XIP cache of the Pico 2 W](behavior/cache-and-power.md#the-xip-cache-of-the-pico-2-w).
 - `CM_WB` and `CM_WT` return `E_NOSPT`, as the specification asks for a mode
   that cannot be set. `TK_SUPPORT_WBCACHE` and `TK_SUPPORT_WTCACHE` stay FALSE.
 - A size below 1 and an area past the end of the 32-bit address space are
