@@ -44,8 +44,10 @@ Set these in `tsukumo_config.h` (see
   calls one does not link.
 - The default is 0 instead if your `CFN_MAX_INTNO` does not cover the interrupt
   numbers of all timers of the board.
-- A value out of range is a compile error, and so is a `TKM_PTIMER_COUNT` of your
-  own whose interrupt numbers `CFN_MAX_INTNO` does not cover.
+- A `TKM_PTIMER_COUNT` out of range is a compile error, and so is one of your own
+  whose interrupt numbers `CFN_MAX_INTNO` does not cover.
+- A `TKM_PTIMER_LEVEL` out of range is a compile error if `TKM_PTIMER_COUNT` is
+  above 0. With 0 the level is not used and not checked.
 
 An application that calls none of the five functions does not link the module,
 and can use the hardware itself.

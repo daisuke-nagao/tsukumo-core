@@ -310,10 +310,11 @@ The kernel keeps its range checks. Each of these is a compile error:
 - a `CFN_MAX_PRI` below 16
 - a `CFN_MAX_INTNO` above the number of PLIC sources or of Xh3irq IRQs of the
   board
-- a `TKM_PTIMER_COUNT` above the number of
-  [physical timers](../kernel/behavior/physical-timers.md#settings) of the board,
-  a `TKM_PTIMER_LEVEL` that is no level of `EnableInt`, and a `TKM_PTIMER_COUNT`
-  whose interrupts `CFN_MAX_INTNO` does not cover
+- a `TKM_PTIMER_COUNT` below 0 or above the number of
+  [physical timers](../kernel/behavior/physical-timers.md#settings) of the board
+- with a `TKM_PTIMER_COUNT` above 0, a `TKM_PTIMER_LEVEL` that is no level of
+  `EnableInt`, or a `CFN_MAX_INTNO` that does not cover the interrupts of the
+  timers
 
 ### Maker code and product ID
 
