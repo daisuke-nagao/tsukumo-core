@@ -291,8 +291,12 @@ links.
   task APIs only, and `test/check_linked_symbols.cmake` checks it.
 - The optional kernel modules are event flags, mailboxes, semaphores, message
   buffers, mutexes, fixed-size and variable-size memory pools, task events, task
-  exceptions, subsystems, cyclic handlers, alarm handlers and interrupt
-  management.
+  exceptions, subsystems, cyclic handlers, alarm handlers, physical timers,
+  interrupt management, `WaitUsec` and `WaitNsec`, cache control, `tk_set_pow`,
+  system configuration, fast locks, `Kmalloc` and its related calls, device
+  management, device I/O, register access and the debugger support calls outside
+  `task.c` and `timer.c`. `unused_module_symbols` in `test/CMakeLists.txt` has the
+  names.
 - The `minimal-app` suite also fails if its task reads `mie` and finds the
   external interrupt enabled.
 
@@ -302,8 +306,10 @@ writes them:
 - `minimal-app-symbols-control` reads the `event-flag` suite (event flags, and
   mailboxes through the runner).
 - One control each reads the `semaphore`, `message-buffer`, `mutex`,
-  `fixed-memory-pool`, `variable-memory-pool`, `cyclic`, `alarm`, `task-event`,
-  `task-exception`, `subsystem` and `interrupt` suites.
+  `fixed-memory-pool`, `variable-memory-pool`, `cyclic`, `alarm`, `ptimer`,
+  `task-event`, `task-exception`, `subsystem`, `micro-wait`, `cache`, `power`,
+  `sysconf`, `fastlock`, `kmalloc`, `device`, `deviceio`, `regops` and `interrupt`
+  suites.
 
 `module-independence-<suite>`:
 
