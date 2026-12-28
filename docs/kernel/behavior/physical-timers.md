@@ -55,6 +55,11 @@ and can use the hardware itself.
 - On `pico2w`, release `TIMER1` from reset and give it a tick of 1 MHz before the
   first call that uses a timer. The kernel does neither.
   `test/pico2w-kernel/ptimer_rp2350.c` shows how.
+- Decide which task uses which timer. The kernel does not record who uses a timer,
+  as the specification says, and refuses no call because another task uses it: any
+  task can replace its handler, start it again or stop it. Give each timer number
+  to one task, or protect the whole use with a mutex or a semaphore, from the
+  definition of the handler to the stop.
 - Leave the interrupts of the timers to the kernel. `StartPhysicalTimer` defines
   the interrupt handler with `tk_def_int` and enables the interrupt with
   `EnableInt`, and replaces a handler that the application defined for that
