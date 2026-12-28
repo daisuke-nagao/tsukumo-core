@@ -110,12 +110,18 @@ if(NO_PLIC_ON_QEMU)
   return()
 endif()
 
-# xh3irq.uf2 is the file to copy to the board.
+# xh3irq.uf2 and ptimer.uf2 are the files to copy to the board.
 include(
   ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/tools/pico2w_image.cmake)
-add_suite(xh3irq xh3irq.c xh3irq_rp2350.c suite_board.c
-          ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/board.c)
-target_include_directories(
-  xh3irq.elf PRIVATE ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks)
-target_compile_definitions(xh3irq.elf PRIVATE TEST_BOARD_HOOKS)
-add_pico2w_image(xh3irq)
+add_suite(xh3irq xh3irq.c xh3irq_rp2350.c)
+add_suite(ptimer ../suites/ptimer.c ptimer_rp2350.c)
+foreach(suite xh3irq ptimer)
+  target_sources(
+    ${suite}.elf
+    PRIVATE suite_board.c
+            ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/board.c)
+  target_include_directories(
+    ${suite}.elf PRIVATE ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks)
+  target_compile_definitions(${suite}.elf PRIVATE TEST_BOARD_HOOKS)
+  add_pico2w_image(${suite})
+endforeach()

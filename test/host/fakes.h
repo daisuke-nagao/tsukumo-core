@@ -347,6 +347,35 @@ extern UD host_last_write(INT port);
 // The number of accesses to port in the access log, of writes or of reads.
 extern UINT host_access_count(INT port, BOOL is_write);
 
+// The hardware of the physical timers. Each test program has the model of one:
+// the goldfish RTC (fakes_goldfish_rtc.c) or TIMER1 of the RP2350
+// (fakes_rp2350_timer.c). The model holds the interrupt line of a timer up
+// while its request is, and the controller sees that line.
+
+// The counter of the timers. Tests set it only while no timer runs.
+extern UD host_ptimer_time;
+// Counts that go by after every access to a register of the timers, to stand in
+// for the time that the kernel takes. Zero after host_reset().
+extern UD host_ptimer_step;
+// After how many accesses they go by. One after host_reset().
+extern UINT host_ptimer_accesses_per_step;
+// What a model calls at the end of each access.
+extern void host_ptimer_accessed(void);
+// Lets time pass. The interrupts it raises are left to
+// host_external_interrupt().
+extern void host_ptimer_advance(UD counts);
+extern BOOL host_ptimer_out(INT port, UW data);
+extern BOOL host_ptimer_in(INT port, UW *value);
+extern void host_ptimer_reset(void);
+#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
+// Whether the RTC asks for an interrupt.
+extern BOOL host_rtc_line(void);
+#else
+// Whether an alarm fires when it is set to the count of that moment. The
+// datasheet does not say. FALSE after host_reset().
+extern BOOL host_timer1_fires_on_equal_write;
+#endif
+
 // The interrupt controller of the board. Each test program has the model of
 // one: fakes_plic.c or fakes_xh3irq.c, which defines the functions from here to
 // host_controller_reset() for fakes.c.

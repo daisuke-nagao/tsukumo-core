@@ -18,7 +18,7 @@
 #include <tsukumo_config.h>
 #endif
 
-/* The default of CFN_MAX_INTNO is the board's. */
+/* The defaults of CFN_MAX_INTNO and TKM_PTIMER_COUNT are the board's. */
 #include <tsukumo_board.h>
 
 #if defined(TKM_BOARD_PLIC_BASE_ADDRESS) &&                                    \
@@ -122,6 +122,40 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
  * an area that this kernel does not manage. */
 #ifndef TKM_KMALLOC_SIZE
 #define TKM_KMALLOC_SIZE 8192
+#endif
+
+/* The number of physical timers (TK_MAX_PTIMER), from 0 to what the board has:
+ * 4 on a board with a TIMER block of the RP2350, 1 on a board with the RTC of
+ * QEMU virt, and 0 on any other and without an interrupt controller. The
+ * default is the highest number, or 0 if a CFN_MAX_INTNO of the application
+ * does not cover their interrupts: an application that uses no physical timer
+ * may have a small one. */
+#if defined(TKM_BOARD_RP2350_TIMER_BASE_ADDRESS) &&                            \
+    defined(TKM_BOARD_XH3IRQ_SOURCE_COUNT)
+#define TKM_PTIMER_COUNT_MAX 4
+#define TKM_PTIMER_FIRST_INTNO TKM_BOARD_RP2350_TIMER_FIRST_INTNO
+#elif defined(TKM_BOARD_GOLDFISH_RTC_BASE_ADDRESS) &&                          \
+    defined(TKM_BOARD_PLIC_BASE_ADDRESS)
+#define TKM_PTIMER_COUNT_MAX 1
+#define TKM_PTIMER_FIRST_INTNO TKM_BOARD_GOLDFISH_RTC_INTNO
+#else
+#define TKM_PTIMER_COUNT_MAX 0
+#define TKM_PTIMER_FIRST_INTNO 0
+#endif
+#ifndef TKM_PTIMER_COUNT
+#if TKM_PTIMER_FIRST_INTNO + TKM_PTIMER_COUNT_MAX <= CFN_MAX_INTNO
+#define TKM_PTIMER_COUNT TKM_PTIMER_COUNT_MAX
+#else
+#define TKM_PTIMER_COUNT 0
+#endif
+#endif
+#if TKM_PTIMER_COUNT < 0 || TKM_PTIMER_COUNT > TKM_PTIMER_COUNT_MAX
+#error "TKM_PTIMER_COUNT must be from 0 to the physical timers of the board"
+#endif
+
+/* The level of EnableInt() for the interrupts of all physical timers. */
+#ifndef TKM_PTIMER_LEVEL
+#define TKM_PTIMER_LEVEL 1
 #endif
 
 /* The maker code and the product ID that tk_ref_ver() reports in T_RVER, 16

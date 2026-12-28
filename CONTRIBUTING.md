@@ -142,8 +142,9 @@ committed. When you change `GIT_TAG` of Unity in `test/unity.cmake`, read the
 license of that release and add it to `REVIEWED_UNITY_LICENSES` in
 `test/spdx_document.py`; until then `write`, `check` and the CI job fail. The
 SPDX document and the tests of the Pico 2 W images (`pico2w-tasks-*`,
-`pico2w-xh3irq-image`) and of their tools need uv: CMake registers those tests
-only where it finds `uv`, and the CI image has none, so CI does not run them.
+`pico2w-xh3irq-image`, `pico2w-ptimer-image`) and of their tools need uv: CMake
+registers those tests only where it finds `uv`, and the CI image has none, so CI
+does not run them.
 The check in `git commit` runs in the environment that pre-commit builds.
 
 ## Commit messages

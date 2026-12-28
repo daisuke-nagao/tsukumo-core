@@ -125,6 +125,21 @@ EXPECTED_SETS = {
         "get_level_returns_what_was_set_in_a_task": [],
         "a_handler_sees_its_priority_and_leaves_the_level_it_found": [10],
     },
+    # One completion for each period that ends while the timer runs. The stop
+    # that drops a request leaves it in the PLIC, so one is served for nothing.
+    "ptimer": {
+        "a_one_shot_timer_calls_its_handler_once_after_its_period": [11],
+        "a_cyclic_timer_keeps_its_phase_over_many_periods": [11] * 25,
+        "a_timer_with_a_very_short_period_is_not_lost": [11] * 40,
+        "a_stopped_timer_keeps_its_count_and_calls_no_handler": [],
+        "a_stop_drops_the_request_that_waits_for_interrupts": [11],
+        "a_handler_held_back_for_periods_is_called_once_and_in_phase": [11, 11],
+        "a_handler_longer_than_the_period_is_called_again_in_phase": [11, 11, 11],
+        "a_handler_wakes_a_task_at_once": [11],
+        "the_count_follows_the_time": [],
+        "every_call_is_refused_in_a_handler": [11],
+        "the_kernel_time_and_waits_go_on_beside_a_timer": [11] * 200,
+    },
     "panic-isr-stack-asm": {
         "public_asm_return_with_broken_guard_stops": [10],
     },

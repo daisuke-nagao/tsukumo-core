@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 220 APIs that tsukumo-core implements with the official
+This review compares the 225 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 It says what the kernel conforms to today, where it still differs and how to
@@ -20,7 +20,7 @@ The review covers this configuration:
 - A board with a PLIC. For the others, see
   [the difference below](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic).
 - The service profile in `include/sys/profile.h`.
-- The 220 entries checked in [API support status](api-support-status.md) (all
+- The 225 entries checked in [API support status](api-support-status.md) (all
   provided APIs), cross-checked against their public declarations and their
   definitions. Findings about the shared declarations and the service profile
   apply to all of them.
@@ -49,7 +49,7 @@ labels:
 
 ## Current state
 
-All 220 entries in scope were reviewed. For ISR, PLIC and other terms, see
+All 225 entries in scope were reviewed. For ISR, PLIC and other terms, see
 [Terms used in this review](#terms-used-in-this-review).
 
 ### Remaining differences
@@ -1344,6 +1344,8 @@ the
 [I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html)
 and the
 [memory cache chapter](https://tron-forum.github.io/mtk3_spec_jp/memory_cache_control_functions.html).
+For the five physical timer calls it is the
+[physical timer chapter](https://tron-forum.github.io/mtk3_spec_jp/physical_timer_functions.html).
 
 | Entry                                | Assessment               | Source and tests                                                                                                   | Checked evidence                                                                                                                                                                                                                          |
 | ------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1361,6 +1363,11 @@ and the
 | `SetCacheMode`                       | Checked / Defined choice | `kernel/cache.c`, `include/sys/cache.h`, `test/host/test_cache.c`, `cache`                                         | See [`SetCacheMode` checks](#setcachemode-checks).                                                                                                                                                                                        |
 | `ControlCache`                       | Checked / Defined choice | `kernel/cache.c`, `include/sys/cache.h`, `test/host/test_cache.c`, `cache`                                         | Does nothing and returns the size of the area, as the specification says for a system without a cache. The same area checks as `SetCacheMode`, `E_PAR` for a mode of 0 and `E_NOSPT` for a bit other than `CC_FLUSH` and `CC_INVALIDATE`. |
 | `WaitUsec`, `WaitNsec`               | Checked / Defined choice | `kernel/micro_wait.c`, `test/host/test_micro_wait.c`, `micro-wait`                                                 | See [`WaitUsec` and `WaitNsec` checks](#waitusec-and-waitnsec-checks).                                                                                                                                                                    |
+| `StartPhysicalTimer`                 | Checked / Defined choice | `kernel/ptimer.c`, `test/host/test_ptimer.c`, `ptimer`                                                             | The time of each call, one-shot and cyclic periods, a phase that late calls do not move, one call after missed periods, very short periods, a new start of a running timer, and the refusals.                                             |
+| `StopPhysicalTimer`                  | Checked / Defined choice | `kernel/ptimer.c`, `test/host/test_ptimer.c`, `ptimer`                                                             | The kept count, no call for a period that ended before the stop, a stop of a stopped timer, and the refusals.                                                                                                                             |
+| `GetPhysicalTimerCount`              | Checked / Defined choice | `kernel/ptimer.c`, `test/host/test_ptimer.c`, `ptimer`                                                             | The count against `mtime` while the timer runs, stopped, after the period and before the first start, and the refusals.                                                                                                                   |
+| `DefinePhysicalTimerHandler`         | Checked / Defined choice | `kernel/ptimer.c`, `test/host/test_ptimer.c`, `ptimer`                                                             | `exinf`, the task-independent portion, a new handler and its removal while the timer runs, both attributes, and the refusals.                                                                                                             |
+| `GetPhysicalTimerConfig`             | Checked / Defined choice | `kernel/ptimer.c`, `test/host/test_ptimer.c`, `ptimer`                                                             | The values of each board, the clock against `mtime`, and the refusals.                                                                                                                                                                    |
 | `in_b`                               | Checked                  | `include/sys/ioport.h`, generated RV32 assembly                                                                    | Volatile byte load.                                                                                                                                                                                                                       |
 | `in_h`                               | Checked                  | `include/sys/ioport.h`, generated RV32 assembly                                                                    | Volatile halfword load.                                                                                                                                                                                                                   |
 | `in_w`                               | Checked                  | `include/sys/ioport.h`, generated RV32 assembly                                                                    | Volatile word load.                                                                                                                                                                                                                       |
@@ -1587,31 +1594,33 @@ The specification defines these APIs in its
 
 ## Physical timer profile
 
-These physical timer functions are not provided: `StartPhysicalTimer`,
-`StopPhysicalTimer`, `GetPhysicalTimerCount`, `DefinePhysicalTimerHandler` and
-`GetPhysicalTimerConfig`. `TK_SUPPORT_PTIMER` is FALSE and `TK_MAX_PTIMER` is 0.
+`TK_SUPPORT_PTIMER` is TRUE on a board that has a hardware timer to spare and an
+interrupt controller that the kernel supports. `TK_MAX_PTIMER` is then the number
+of timers: 1 on `qemu-virt` and 4 on `pico2w`, unless the
+[settings](behavior/physical-timers.md#settings) of the application lower it. On
+any other board, and with a number of 0, they are FALSE and 0, and the five
+functions are declared but not defined.
 
-The specification builds them on the hardware timers that the system timer
-leaves unused, and says that their number depends on the implementation. The
-target has none. The QEMU virt machine has the machine timer of the CLINT, which
-the system tick uses, and a real-time clock that does not count from 0 to a
-limit and raise an interrupt.
+The specification builds the functions on the hardware timers that the system
+timer leaves unused, and says that their number depends on the implementation.
+The reference implementation also enables them only for a CPU that has a timer to
+spare.
 
-The reference implementation also enables the functions only for a CPU that has
-a timer to spare, and leaves the profile FALSE with no timer for the others.
+The hardware of both boards counts without end and compares the time with an
+alarm, so the kernel calculates the count that the specification describes, from
+0 to the limit. [Physical timers](behavior/physical-timers.md) gives the rules.
 
 ### Why the kernel does not emulate a physical timer
 
 A physical timer could be emulated on the one comparator of the machine timer,
 by setting it to the earlier of the next tick and the next physical timer
-deadline. The kernel does not do this, for two reasons:
+deadline. The kernel does not do this for a board without a spare timer, for two
+reasons:
 
 - The handlers would run in the timer interrupt with the tick. The specification
   provides the functions for timer intervals finer than the tick without more
   kernel interrupts, and an emulation could not give that.
 - The emulation would change the timer interrupt that every timed wait uses.
-
-A board that has a spare hardware timer can provide the functions.
 
 ## Common public declarations
 
@@ -1784,7 +1793,7 @@ gives each choice with its basis in the specification.
 | [System memory allocation](spec-conformance-choices.md#system-memory-allocation)                   | `Kmalloc`, `Kcalloc`, `Krealloc` and `Kfree`                                                       |
 | [Object names](spec-conformance-choices.md#object-names)                                           | `SetOBJNAME`                                                                                       |
 | [Devices](spec-conformance-choices.md#devices)                                                     | Registration, information, and input and output                                                    |
-| [Interrupts and I/O](spec-conformance-choices.md#interrupts-and-io)                                | Interrupt calls, levels, the memory cache, micro waits and 64-bit accesses                         |
+| [Interrupts and I/O](spec-conformance-choices.md#interrupts-and-io)                                | Interrupt calls, levels, the memory cache, micro waits, physical timers and 64-bit accesses        |
 | [Debugger support](spec-conformance-choices.md#debugger-support)                                   | The `td_` calls                                                                                    |
 | [General rules](spec-conformance-choices.md#general-rules)                                         | Parameter packets and unsupported features                                                         |
 
@@ -1804,7 +1813,8 @@ These cases remain outside the evidence:
 ### Real devices and more than one hart
 
 The evidence collected here does not cover bus behavior on a real device or
-operation with more than one hart.
+operation with more than one hart. The physical timers have not run on the
+Raspberry Pi Pico 2 W: the evidence for its `TIMER1` is a model on the PC.
 
 ### A zero delay in the reference implementation
 
@@ -1851,14 +1861,16 @@ The inventory names these suites:
 - Objects: `semaphore`, `semaphore-wait-release`, `event-flag`, `mailbox`,
   `message-buffer`, `mbf-cost`, `mutex`, `mutex-cost`, `fixed-memory-pool`,
   `variable-memory-pool`, `fastlock`, `kmalloc`
-- Time: `system-time`, `cyclic`, `alarm`, `usec`, `timer-switch`, `micro-wait`
+- Time: `system-time`, `cyclic`, `alarm`, `usec`, `timer-switch`, `micro-wait`,
+  `ptimer`
 - System: `interrupt`, `interrupt-state`, `int-level`, `system-state`,
   `subsystem`, `sysconf`, `power`, `cache`
 - Devices: `device`, `deviceio`
 
 With the default instruction-count clock, each suite also has a
 `qemu-<name>-hostclock` test, which the same expression matches. The exceptions
-are `mbf-cost` and `mutex-cost`, which count instructions.
+are `mbf-cost` and `mutex-cost`, which count instructions, and `ptimer`, whose
+hardware is exact only on the guest clock.
 
 ### Compile the consumer snippets
 

@@ -1251,6 +1251,26 @@ Basis
 Basis: the specification gives only an approximate accuracy
 ([I/O access chapter](https://tron-forum.github.io/mtk3_spec_jp/io_port_management_functions.html)).
 
+### Physical timers
+
+- `StartPhysicalTimer` on a timer that runs starts it again from 0.
+- `StopPhysicalTimer` on a stopped timer returns `E_OK`.
+- When a call of a cyclic timer's handler is late by one period or more, the
+  handler is called once and the missed periods are skipped.
+- A handler can be defined, replaced and removed while the timer runs.
+- `TA_ASM` handlers are called as a function that takes `exinf`, like `TA_HLNG`
+  ones.
+- The five calls return `E_CTX` in the task-independent portion.
+  `StartPhysicalTimer` returns it with interrupts disabled too.
+
+[Physical timers](behavior/physical-timers.md) gives the details.
+
+Basis: the specification leaves the number of the timers, their clocks and their
+highest counts to the implementation. It describes neither a start of a running
+timer nor a late handler call, and marks the task-independent portion as
+unavailable but lists no error code for it
+([Physical timer chapter](https://tron-forum.github.io/mtk3_spec_jp/physical_timer_functions.html)).
+
 ### `in_d` and `out_d`
 
 A 64-bit access is split into two 32-bit volatile accesses, lower half first.

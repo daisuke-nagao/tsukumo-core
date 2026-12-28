@@ -622,6 +622,30 @@ extern ER tk_stp_alm(ID almid);
 extern ER tk_ref_alm(ID almid, T_RALM *pk_ralm);
 extern ER tk_ref_alm_u(ID almid, T_RALM_U *pk_ralm_u);
 
+#define TA_ALM_PTMR 0 /* The physical timer stops after one period */
+#define TA_CYC_PTMR 1 /* The physical timer starts again after each period */
+
+typedef struct T_DPTMR {
+  void *exinf; /* Extended information */
+  ATR ptmratr; /* Physical timer handler attribute */
+  FP ptmrhdr;  /* Physical timer handler address */
+} T_DPTMR;
+
+typedef struct T_RPTMR {
+  UW ptmrclk;  /* Clock frequency (Hz) */
+  UW maxcount; /* Highest count, and so the highest limit */
+  BOOL defhdr; /* TRUE if a handler can be defined */
+} T_RPTMR;
+
+/* The physical timers 1 to TK_MAX_PTIMER. Without one (TK_SUPPORT_PTIMER is
+ * FALSE) the functions are declared but not defined, so an application that
+ * uses one does not link. */
+extern ER StartPhysicalTimer(UINT ptmrno, UW limit, UINT mode);
+extern ER StopPhysicalTimer(UINT ptmrno);
+extern ER GetPhysicalTimerCount(UINT ptmrno, UW *p_count);
+extern ER DefinePhysicalTimerHandler(UINT ptmrno, CONST T_DPTMR *pk_dptmr);
+extern ER GetPhysicalTimerConfig(UINT ptmrno, T_RPTMR *pk_rptmr);
+
 typedef struct T_DINT {
   ATR intatr; /* Interrupt handler attribute */
   FP inthdr;  /* Interrupt handler address */

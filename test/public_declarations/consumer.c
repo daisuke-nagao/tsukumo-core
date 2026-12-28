@@ -708,6 +708,44 @@ _Static_assert(_Generic(&SetCtrlIntLevel, void (*)(INT): 1, default: 0),
                "SetCtrlIntLevel must return void and take an INT");
 _Static_assert(_Generic(&GetCtrlIntLevel, INT (*)(void): 1, default: 0),
                "GetCtrlIntLevel must return an INT and take nothing");
+_Static_assert(TA_ALM_PTMR == 0 && TA_CYC_PTMR == 1,
+               "the modes of a physical timer changed");
+_Static_assert(_Generic(&StartPhysicalTimer,
+                   ER (*)(UINT, UW, UINT): 1,
+                   default: 0),
+               "StartPhysicalTimer() signature changed");
+_Static_assert(_Generic(&StopPhysicalTimer, ER (*)(UINT): 1, default: 0),
+               "StopPhysicalTimer() signature changed");
+_Static_assert(_Generic(&GetPhysicalTimerCount,
+                   ER (*)(UINT, UW *): 1,
+                   default: 0),
+               "GetPhysicalTimerCount() signature changed");
+_Static_assert(_Generic(&DefinePhysicalTimerHandler,
+                   ER (*)(UINT, CONST T_DPTMR *): 1,
+                   default: 0),
+               "DefinePhysicalTimerHandler() signature changed");
+_Static_assert(_Generic(&GetPhysicalTimerConfig,
+                   ER (*)(UINT, T_RPTMR *): 1,
+                   default: 0),
+               "GetPhysicalTimerConfig() signature changed");
+_Static_assert(_Generic(((T_DPTMR *)0)->exinf, void *: 1, default: 0) &&
+                   _Generic(((T_DPTMR *)0)->ptmratr, ATR: 1, default: 0) &&
+                   _Generic(((T_DPTMR *)0)->ptmrhdr, FP: 1, default: 0),
+               "T_DPTMR changed");
+_Static_assert(_Generic(((T_RPTMR *)0)->ptmrclk, UW: 1, default: 0) &&
+                   _Generic(((T_RPTMR *)0)->maxcount, UW: 1, default: 0) &&
+                   _Generic(((T_RPTMR *)0)->defhdr, BOOL: 1, default: 0),
+               "T_RPTMR changed");
+#if defined(TKM_BOARD_PLIC_BASE_ADDRESS)
+_Static_assert(TK_SUPPORT_PTIMER == TRUE && TK_MAX_PTIMER == 1,
+               "the RTC of QEMU virt is a physical timer");
+#elif defined(TKM_BOARD_RP2350_TIMER_BASE_ADDRESS)
+_Static_assert(TK_SUPPORT_PTIMER == TRUE && TK_MAX_PTIMER == 4,
+               "the alarms of TIMER1 are physical timers");
+#else
+_Static_assert(TK_SUPPORT_PTIMER == FALSE && TK_MAX_PTIMER == 0,
+               "a physical timer needs an interrupt controller");
+#endif
 #if defined(TKM_BOARD_PLIC_BASE_ADDRESS)
 _Static_assert(TK_SUPPORT_CTRLINTLEVEL == TRUE,
                "controller mask level profile changed");

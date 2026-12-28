@@ -40,6 +40,10 @@
 /* Highest PLIC priority. The priorities are 1 to this value. */
 #define TKM_BOARD_PLIC_MAX_PRIORITY 7
 
+/* The goldfish RTC, whose alarm is the physical timer, and its PLIC source. */
+#define TKM_BOARD_GOLDFISH_RTC_BASE_ADDRESS 0x101000
+#define TKM_BOARD_GOLDFISH_RTC_INTNO 11
+
 /* The one block of RAM of the machine, as the machine has it (QEMU gives 128
  * MiB to virt by default), not as the linker script uses it. SetCacheMode()
  * with CM_CONT reads it as the extent of contiguous memory. The block must end

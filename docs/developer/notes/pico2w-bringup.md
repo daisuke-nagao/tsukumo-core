@@ -274,6 +274,22 @@ The suite ran once on the board, built as this section says
 Only this build ran. The other presets, the other peripheral IRQs and the time
 from a request to its handler were not checked.
 
+## Physical timer suite
+
+`test/suites/ptimer.c` checks the
+[physical timers](../../kernel/behavior/physical-timers.md) on the four alarms of
+TIMER1 (IRQs 4 to 7). It has not run on the board yet. On QEMU the same source
+runs on the RTC as `qemu-ptimer`, which shows nothing about TIMER1. The PC unit
+tests run the kernel on a model of TIMER1 that follows the datasheet.
+
+The suite needs no wiring besides UART0. It is built like the suite above, and
+the file is `build/minsizerel/test/pico2w-kernel/ptimer.uf2`. A run that passes
+prints a `RUN` line and a `PASS` line for each of the 12 cases and ends with
+`12 Tests 0 Failures 0 Ignored`. A run without that line has failed.
+
+`test/pico2w-kernel/ptimer_rp2350.c` releases TIMER1 from reset and starts its
+tick of 1 MHz. An application that uses physical timers must do the same.
+
 ## Troubleshooting
 
 | What you see                                    | Possible cause                                                                                                                              |
