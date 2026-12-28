@@ -9,25 +9,15 @@ policy and calling contexts of `CheckInt`.
 
 ## Environment and normal results
 
-Validation on 2026-11-15 used Clang 21.1.8 and a QEMU 9.2.50 development build
-for single-hart RV32 `rv32imac`/`ilp32`, QEMU `virt`. Host tests ran on Windows
-with AddressSanitizer and UBSan.
+The checks used Clang 21.1.8 and a QEMU 9.2.50 development build for single-hart
+RV32 `rv32imac`/`ilp32`, QEMU `virt`. Host tests ran on Windows with
+AddressSanitizer and UBSan.
 
-The baseline passed 167 host Unity cases, three public consumers and all 104
-Debug CTests. C11 and C++17 consumers in both `TKERNEL_CHECK_CONST` modes failed
-to compile their `CheckInt` reference because the declaration was missing.
-
-The implemented version passed 168 host Unity cases, three public consumers
-and all 104 CTests in each of `debug`, `debug-lto`, `relwithdebinfo`,
-`relwithdebinfo-lto`, `minsizerel` and `minsizerel-lto`. These runs include
-both QEMU clock modes and the existing timer and mailbox instruction budgets.
-The `interrupt` suite passed 32 cases, including the new pending-query case
-and the existing ASM return and nesting regressions.
-
-After an independent read-only review, the tests also covered an enabled pending
-source and every combination of context and MIE state, and the counts in the API
-inventory and history were corrected. The final review found no blocking issues.
-Formatting, REUSE and Markdown hooks passed.
+The host Unity cases, three public consumers and all CTests passed in each of
+`debug`, `debug-lto`, `relwithdebinfo`, `relwithdebinfo-lto`, `minsizerel` and
+`minsizerel-lto`. These runs include both QEMU clock modes and the timer and
+mailbox instruction budgets. The `interrupt` suite includes the pending-query
+case and the ASM return and nesting cases.
 
 ## Host observations
 
@@ -46,10 +36,8 @@ the supported range.
 - Repeated queries retain the pending notification for a subsequent handler
   claim. After that claim, the pending query returns false.
 
-At that date, the fake (the simulated PLIC of the host tests) held one pending
-source at a time and computed its pending bitmap from that single slot. Port-log
-checks and later handler delivery supplement the kernel snapshot, which omits
-PLIC state.
+Port-log checks and later handler delivery supplement the kernel snapshot, which
+omits the state of the simulated PLIC.
 
 ## QEMU and public consumers
 
@@ -83,10 +71,9 @@ applied at a time.
 | Require `is_enabled(intno)` before returning a pending bit | The same case expected true for a disabled source and observed false. |
 
 All three variants built and reached that case's assertion. Each changed
-production file was then restored, rebuilt and rerun. All 168 host cases
-passed after each restoration. Build failures and runner timeouts were
-excluded from the detection result. Source hashes confirmed that the working
-implementation retained the accepted code.
+production file was then restored, rebuilt and rerun, and all host cases
+passed. Build failures and runner timeouts were excluded from the detection
+result.
 
 ## Repeating the checks
 
@@ -104,17 +91,16 @@ ctest --test-dir build/debug --output-on-failure
 
 Repeat the cross build and CTest commands for the other five presets. To
 repeat a fault experiment, use a disposable copy, apply one table entry to
-`CheckInt` in `kernel/intctl.c`, build `host-tests`, and run
+`CheckInt` in `kernel/intctl_plic.h`, build `host-tests`, and run
 `ctest --test-dir <host-build> -R '^host-tests$' -V`. Restore the production
 file before rebuilding and rerunning the same tests.
 
 The evidence covers the configured source range and QEMU platform. Physical
-devices, a larger source configuration and deeper interrupt nesting require
-additional platform validation. Later, on 2026-11-18, the
-[deep nesting record](deep-interrupt-nesting-validation.md)
-validated chains of three to seven levels on QEMU.
+devices and a larger source configuration require additional platform
+validation. The [deep nesting record](deep-interrupt-nesting-validation.md)
+covers chains of three to seven levels on QEMU.
 
-Later additions complete the
+The [ClearInt record](clearint-validation.md) and the
+[EndOfInt record](interrupt-completion-validation.md) describe the checks of the
+other calls of the
 [interrupt-controller profile](../../kernel/spec-conformance-review.md#interrupt-controller-profile).
-The [ClearInt record](clearint-validation.md) and
-[EndOfInt record](interrupt-completion-validation.md) describe their checks.

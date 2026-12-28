@@ -5,7 +5,7 @@
  */
 
 // How long the timer interrupt handler runs, and whether it stays inside its
-// budget. The handler scans the timer queue twice for every wait it ends
+// budget. The handler scans the timer queue once for every wait it ends
 // (kernel/timer.c), so the work grows with the square of the waits that end in
 // one call, and it runs with interrupts disabled. The budget is a tenth of a
 // kernel tick, counted in instructions (see

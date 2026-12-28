@@ -2255,7 +2255,10 @@ hlng_handler_returning_with_interrupts_on_lets_timer_and_dispatch_run_after_exit
 //
 // The window is made wide and certain without help from the kernel: the task
 // turns off the software, timer and external bits of mie, waits until the UART
-// interrupt is pending in mip, and only then ends. The exit must switch tasks
+// interrupt is pending in mip, and only then ends. With the bits on, the window
+// opens on a hart that follows the specified priority order, but QEMU without
+// AIA (the RISC-V Advanced Interrupt Architecture) may not take a pending
+// external interrupt ahead of a software one. The exit must switch tasks
 // without taking an interrupt; the case it switches to turns the bits back on,
 // and the handler runs then. Code that returns from the exit instead turns on
 // only MEIE, so the external trap is the one trap that can come, whatever order

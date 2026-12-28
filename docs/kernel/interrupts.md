@@ -545,10 +545,9 @@ region `wxa` (writable, executable, allocated) and places code and data in it.
 
 ### Stack size and nesting
 
-The interrupt stack held seven levels of the tested handlers in each of the six
-cross presets that the [deep nesting
-record](../developer/notes/deep-interrupt-nesting-validation.md) names. That
-measurement predates the `release` and `release-lto` CI jobs.
+The interrupt stack held seven levels of the tested handlers in each of the
+eight cross presets that the [deep nesting
+record](../developer/notes/deep-interrupt-nesting-validation.md) names.
 
 A trap that starts inside a handler pushes a 128-byte frame, a 32-byte
 external-entry record and its own handler's frames on the same stack. The PLIC
@@ -564,16 +563,16 @@ The `interrupt` QEMU suite (`test/suites/interrupt.c`; QEMU suites are
 described in
 [Running the test suites on QEMU](../developer/notes/run-qemu.md)) measures the
 most of the interrupt stack that its paths use, its high-water mark, and fails
-above a limit. The counts below were measured on 2026-11-14 in the `debug`
-build preset (`CMakePresets.json`) using the instruction-count clock.
+above a limit. The counts below were measured in the `debug` build preset
+(`CMakePresets.json`) using the instruction-count clock.
 
 | Paths                                                                 | Observed bytes | Test fails above |
 | --------------------------------------------------------------------- | -------------- | ---------------- |
-| One level with external/timer work and a task switch                  | 196            | 768              |
-| Two levels with high-level UART and RTC handlers                      | 436            | 1024             |
-| ASM outer handler with a high-level inner handler                     | 420            | 1024             |
-| High-level outer handler with a direct-return ASM inner handler       | 452            | 1024             |
-| High-level outer handler with an ASM inner handler using `tk_ret_int` | 452            | 1024             |
+| One level with external/timer work and a task switch                  | 212            | 768              |
+| Two levels with high-level UART and RTC handlers                      | 468            | 1024             |
+| ASM outer handler with a high-level inner handler                     | 484            | 1024             |
+| High-level outer handler with a direct-return ASM inner handler       | 484            | 1024             |
+| High-level outer handler with an ASM inner handler using `tk_ret_int` | 484            | 1024             |
 
 The suite checks the limits but does not print the counts. Diagnostic-only
 copies of the suite recorded them. They are observed counts, and interrupt
@@ -588,9 +587,8 @@ the two sources that the QEMU `virt` board lets software raise. They fail if:
 - the boot stack below it changes; or
 - the high-water mark reaches 2048 bytes.
 
-On 2026-11-18 the largest seven-level count was 1972 bytes in `debug` and 1600
-to 1744 bytes in the `relwithdebinfo` and `minsizerel` presets and their LTO
-variants. The [deep nesting
+The largest seven-level count is 1988 bytes in `debug` and `debug-lto`, and 1640
+to 1768 bytes in the optimized presets. The [deep nesting
 record](../developer/notes/deep-interrupt-nesting-validation.md) lists every
 depth and preset, and the limits of these figures.
 

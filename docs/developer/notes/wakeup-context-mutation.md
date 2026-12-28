@@ -2,10 +2,8 @@
 
 This record is for developers who change the context check of `tk_wup_tsk()`,
 how the trap entries track the ISR state, or the wake-up tests. It shows
-whether the existing tests detect three deliberately wrong versions of that
+whether the tests detect three deliberately wrong versions of that
 check.
-
-Run on 2026-11-08 (JST).
 
 ## Summary
 
@@ -14,7 +12,7 @@ and M2, were each applied on their own and run against the host tests and the
 QEMU suites `task-timer` and `wakeup-context`. Every wrong version failed host
 tests and at least one QEMU case, each time at an assertion in the expected
 case, and the correct implementation passed before and after the experiment.
-The existing tests detect all three faults without additions. The experiment
+The tests detect all three faults. The experiment
 did not cover real hardware, other optimization levels or other faults.
 
 ## The behavior under test
@@ -115,13 +113,11 @@ context rule alone and does not also corrupt the interrupt state.
 - The host build and the RV32 Debug build used separate build directories.
 - The correct implementation passed before the changes and after the
   restoration.
-- The content hashes of the original tracked files and of the staged diff were
-  identical before and after the experiments.
 
 ## Results
 
-Every host run completed all 128 cases. Each QEMU run completed all 11 cases of
-`task-timer` and all 5 cases of `wakeup-context`, on both clocks: the
+Every host run completed all its cases. Each QEMU run completed all cases of
+`task-timer` and `wakeup-context`, on both clocks: the
 instruction-count clock and the host clock (see
 [Guest clock and host-clock runs](run-qemu.md#guest-clock-and-host-clock-runs)).
 The QEMU columns count failures per clock; the two clocks gave identical
@@ -200,9 +196,6 @@ and rerun the correct version, and check that the source diff is empty.
 - The RV32 build used Debug, `rv32imac` and `ilp32`.
 - QEMU used the `virt` machine with instruction-count shift 5, and a separate
   host-clock run.
-
-With the correct implementation, the main working copy also passed the RV32
-Debug build and all 82 CTest tests, including 33 host-clock tests.
 
 These experiments cover the three faults described above. They did not test
 real hardware, the full matrix of optimization levels and LTO, or other

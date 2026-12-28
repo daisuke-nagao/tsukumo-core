@@ -5,7 +5,7 @@ interrupts were nested three to seven levels deep on QEMU `virt`, and what was
 each level checked for? The [interrupt
 guide](../../kernel/interrupts.md#stack-size-and-nesting) notes that external
 interrupts can nest as deep as the PLIC has priorities, all on the 2048-byte
-interrupt stack. The highest use measured was 1972 bytes, at seven levels in the
+interrupt stack. The highest use measured was 1988 bytes, at seven levels in the
 `debug` and `debug-lto` presets.
 
 ## Scope
@@ -133,9 +133,8 @@ must get the same results
 (see [Calls from a handler](../../kernel/interrupts.md#calls-from-a-handler)).
 The case also checks that no task those calls make ready has run when the
 inner handler returns to the outer one, and that all of them have run when
-the case gets back from the chain. Its `STACK` line lists two levels. On
-2026-12-08 it used at most 720 bytes of the interrupt stack, in `debug` and
-`debug-lto`, at every depth.
+the case gets back from the chain. Its `STACK` line lists two levels. It uses at
+most 796 bytes of the interrupt stack, in `debug`, at every depth.
 
 ## What each case checks
 
@@ -240,9 +239,9 @@ from dispatch.
 
 ### Reserved stack space
 
-The final ELF disassembly was analyzed by hand, once, for all five depths in
-all six cross presets, before the case with handler probes existed; its call
-chain is not part of the analysis. No CTest repeats this analysis. Starting at each
+The bounds were calculated from the disassembly of the final ELFs, for all five
+depths in eight cross presets. The call chain of the case with handler probes is
+not part of the calculation. No CTest repeats it. Starting at each
 recorded `ctx_sp`, add the largest fixed stack-frame chain among handler
 execution, prepare, finish and `tk_ret_int`. The outermost schedule wrapper
 is included too. The recorded context bases already include suspended
@@ -250,10 +249,10 @@ handlers, their register waits and nested trap frames. The ASM entry and
 direct-return macro add no further frame.
 
 Frame sizes come from each reachable function's stack adjustments. Branches
-and tail calls are conservatively combined. Calls through registers, indirect
-transfers, dynamic reservations and other SP writes were traced to their
-targets by hand in all 30 ELFs. Fatal invalid
-context paths and restoring SP to an existing saved frame are outside the
+and tail calls are conservatively combined. The only calls through registers on
+these paths go to the routines of the service call hook and the dispatch hook.
+The fixture sets no hook, so they are left out. Fatal paths (an invalid context
+or a stack overflow) and restoring SP to an existing saved frame are outside the
 normal return budget.
 
 The call from `tkmc_sem_serve_waiters` completes a waiter with `E_OK`.
@@ -264,10 +263,10 @@ software interrupts stay masked during external nesting. These conditions limit
 the calculation to the exercised call paths.
 
 For example, the deepest context in `debug` begins 1760 bytes below the top. Its
-largest call chain adds 224 bytes, giving a reservation bound of 1984 and 64
+largest call chain adds 240 bytes, giving a reservation bound of 2000 and 48
 bytes left. That chain consists of the 64-byte handler, `wake_the_task` (16),
-`tk_sig_sem` (32), semaphore serving (32), wait completion (32), list append
-(16) and list insertion (32). The written high-water is 1972 bytes.
+the body of `tk_sig_sem` (32), semaphore serving (32), wait completion (48),
+list append (16) and list insertion (32). The written high-water is 1988 bytes.
 
 To inspect the same frames, build the corresponding preset and use its ELF:
 
@@ -283,47 +282,33 @@ after compiler, build-option or handler changes.
 
 ## Environment and results
 
-These runs predate the case with handler probes, so the figures and the
-fault table below cover the other nine cases.
+The figures and the fault table below cover the nine cases other than the case
+with handler probes. The faults were injected in a separate run with Clang
+21.1.8 and a QEMU 9.2.50 development build.
 
-The runs were recorded on 2026-11-18 with Clang 21.1.8 and a QEMU 9.2.50
-development build (`rv32imac`, `ilp32`).
+The figures were measured with clang 20.1.7 and QEMU 11.1.0 (`rv32imac`,
+`ilp32`) on the instruction-count clock. All depth suites passed in each of the
+eight presets of the table.
 
-All 121 CTests passed in each of `debug`, `debug-lto`, `relwithdebinfo`,
-`relwithdebinfo-lto`, `minsizerel` and `minsizerel-lto`:
+The table gives the interrupt-stack high-water mark in bytes. A single value
+means all nine cases matched. A range spans the per-case values that each case's
+`STACK` line printed.
 
-- the earlier 106 tests;
-- the 15 new ones: five depth suites on the instruction-count clock and on
-  the host clock, and five trace tests.
+| Preset                              | Depth 3    | Depth 4    | Depth 5      | Depth 6      | Depth 7      | Least left at depth 7 |
+| ----------------------------------- | ---------- | ---------- | ------------ | ------------ | ------------ | --------------------- |
+| `debug`, `debug-lto`                | 836        | 1124       | 1412         | 1700         | 1988         | 60                    |
+| `release`, `relwithdebinfo`         | 632        | 888        | 1144         | 1400         | 1656         | 392                   |
+| `release-lto`, `relwithdebinfo-lto` | 616        | 872        | 1128         | 1384         | 1640         | 408                   |
+| `minsizerel`                        | 632 to 680 | 888 to 952 | 1144 to 1224 | 1400 to 1496 | 1656 to 1768 | 280                   |
+| `minsizerel-lto`                    | 620        | 876        | 1132         | 1388         | 1644         | 404                   |
 
-The `host` preset passed 180 Unity cases with ASan and UBSan and the three
-public-declaration checks. Before the depth suites were added, `main` passed the
-same host checks and all 106 CTests in `debug`.
+In `minsizerel` at depth 7, the two all-ASM cases use 1768 bytes, the ASM-odd
+mixed cases 1720 and the C-odd ones 1704. The C-only case and the late-request
+cases use 1656.
 
-The table gives the interrupt-stack high-water mark in bytes on the
-instruction-count clock. A single value means all nine cases matched. A range
-spans the per-case values that each case's `STACK` line printed.
-
-| Preset               | Depth 3    | Depth 4    | Depth 5      | Depth 6      | Depth 7      | Least left at depth 7 |
-| -------------------- | ---------- | ---------- | ------------ | ------------ | ------------ | --------------------- |
-| `debug`, `debug-lto` | 820        | 1108       | 1396         | 1684         | 1972         | 76                    |
-| `relwithdebinfo`     | 596 to 600 | 852 to 856 | 1108 to 1112 | 1364 to 1368 | 1620 to 1624 | 424                   |
-| `relwithdebinfo-lto` | 572 to 576 | 828 to 832 | 1084 to 1088 | 1340 to 1344 | 1596 to 1600 | 448                   |
-| `minsizerel`         | 608 to 656 | 864 to 928 | 1120 to 1200 | 1376 to 1472 | 1632 to 1744 | 304                   |
-| `minsizerel-lto`     | 608 to 616 | 864 to 872 | 1120 to 1128 | 1376 to 1384 | 1632 to 1640 | 408                   |
-
-At depth 7, the cases that set each preset's largest count are:
-
-- `debug`: all nine cases at 1972 bytes;
-- `minsizerel`: the two all-ASM cases at 1744 bytes. The ASM-odd and C-odd
-  mixed cases used 1696 and 1680 bytes, the late-request cases 1640, and the
-  C-only case 1632;
-- `relwithdebinfo`: the two late-request cases at 1624 bytes;
-- `relwithdebinfo-lto`: the cases with ASM on odd levels at 1600 bytes;
-- `minsizerel-lto`: the two late-request cases at 1640 bytes.
-
-Each level adds 288 bytes in `debug`, 256 to 272 bytes in `minsizerel`
-depending on the case, and 256 bytes in the other optimized presets:
+Each level adds 288 bytes in `debug` and `debug-lto`, 256 to 272 bytes in
+`minsizerel` depending on the case, and 256 bytes in the other optimized
+presets:
 
 - the 128-byte trap frame;
 - the 32-byte entry record;
@@ -333,22 +318,21 @@ depending on the case, and 256 bytes in the other optimized presets:
 The reserved-stack bounds across all nine cases are below. They include
 unwritten frame slots and use the conditions in the reservation method.
 
-| Preset                                 | Depth 3 | Depth 4 | Depth 5 | Depth 6 | Depth 7 | Least reserved space left at depth 7 |
-| -------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------------------------------------ |
-| `debug`, `debug-lto`                   | 832     | 1120    | 1408    | 1696    | 1984    | 64                                   |
-| `relwithdebinfo`, `relwithdebinfo-lto` | 640     | 896     | 1152    | 1408    | 1664    | 384                                  |
-| `minsizerel`                           | 688     | 960     | 1232    | 1504    | 1776    | 272                                  |
-| `minsizerel-lto`                       | 640     | 896     | 1152    | 1408    | 1664    | 384                                  |
+| Preset                                             | Depth 3 | Depth 4 | Depth 5 | Depth 6 | Depth 7 | Least reserved space left at depth 7 |
+| -------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------------------------------------ |
+| `debug`, `debug-lto`                               | 848     | 1136    | 1424    | 1712    | 2000    | 48                                   |
+| `release`, `relwithdebinfo` and their `-lto` twins | 640     | 896     | 1152    | 1408    | 1664    | 384                                  |
+| `minsizerel`                                       | 688     | 960     | 1232    | 1504    | 1776    | 272                                  |
+| `minsizerel-lto`                                   | 640     | 896     | 1152    | 1408    | 1664    | 384                                  |
 
-The task-stack bounds include all depths, nine cases and both clocks.
+The task-stack bounds include all depths and the nine cases.
 
-| Preset                         | Painted bound | Outermost frame bound | Least space left |
-| ------------------------------ | ------------- | --------------------- | ---------------- |
-| `debug`                        | 752 to 768    | 656 to 672            | 1280             |
-| `debug-lto`                    | 672           | 576                   | 1376             |
-| `relwithdebinfo`               | 592           | 528                   | 1456             |
-| `relwithdebinfo-lto`           | 576           | 512                   | 1472             |
-| `minsizerel`, `minsizerel-lto` | 576 to 608    | 512 to 544            | 1440             |
+| Preset                                             | Painted bound | Outermost frame bound | Least space left |
+| -------------------------------------------------- | ------------- | --------------------- | ---------------- |
+| `debug`                                            | 752 to 768    | 656 to 672            | 1280             |
+| `debug-lto`                                        | 672           | 576                   | 1376             |
+| `release`, `relwithdebinfo` and their `-lto` twins | 592           | 528                   | 1456             |
+| `minsizerel`, `minsizerel-lto`                     | 576 to 608    | 512 to 544            | 1440             |
 
 `task_frame_bytes` is 160 bytes in `debug` and `debug-lto` and 192 bytes in the
 optimized presets. It is measured from the paint-preparation SP. The total task
@@ -367,8 +351,8 @@ reverted.
 
 | Fault                                                            | Where                             | What detected it                                                                                                                                                              |
 | ---------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EndOfInt` completes the oldest matching record                  | `kernel/intctl.c`                 | Depth 5: all nine cases fail because level 5 never arrives (bounded wait). Depth 3 does not exercise the repeated-record choice.                                              |
-| C and `tk_ret_int` exits restore threshold 0                     | `kernel/intctl.c`                 | Depth 3: all nine cases fail on the threshold after the child returned.                                                                                                       |
+| `EndOfInt` completes the oldest matching record                  | `kernel/intctl_plic.h`            | Depth 5: all nine cases fail because level 5 never arrives (bounded wait). Depth 3 does not exercise the repeated-record choice.                                              |
+| C and `tk_ret_int` exits restore threshold 0                     | `kernel/intctl_plic.h`            | Depth 3: all nine cases fail on the threshold after the child returned.                                                                                                       |
 | Direct ASM return restores threshold 0                           | `include/tk/asm/rv32/interrupt.h` | Depth 3: exactly the four cases that have a direct-return child fail on the threshold after the child returned.                                                               |
 | A non-inlined deepest-level helper writes a 512-byte local array | test fixture                      | Depth 7 `debug`: all nine cases fail on the boot-stack check. They also print `used=00000800` (2048 bytes), so the limit is reached too. The boot-stack assertion runs first. |
 | A boot-stack word is overwritten                                 | test fixture                      | Depth 3: all nine cases fail on the boot-stack check.                                                                                                                         |

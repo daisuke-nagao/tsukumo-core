@@ -10,28 +10,22 @@ guide](../../kernel/interrupts.md#clearing-a-pending-request).
 
 ## Environment
 
-The checks were recorded on 2026-11-17. They used Windows x64, Clang 21.1.8,
-Unity 2.6.1 and a QEMU 9.2.50 development build. The target was single-hart RV32
-`rv32imac`/`ilp32` on QEMU `virt`, using machine-mode PLIC context 0. Host tests
-used ASan and UBSan.
-
-The baseline passed 174 host Unity cases, three public consumers and all
-106 Debug CTests. C11 and C++17 consumers in both `TKERNEL_CHECK_CONST`
-modes reproduced the missing `ClearInt` declaration. The added declaration
-and definition then compiled and linked into an RV32 ELF in all four modes.
+The checks used Windows x64, Clang 21.1.8, Unity 2.6.1 and a QEMU 9.2.50
+development build. The target was single-hart RV32 `rv32imac`/`ilp32` on QEMU
+`virt`, using machine-mode PLIC context 0. Host tests used ASan and UBSan.
 
 ## Results
 
-The implementation passed 180 host Unity cases, three public consumers and
-all 106 CTests in each of `debug`, `debug-lto`, `relwithdebinfo`,
-`relwithdebinfo-lto`, `minsizerel` and `minsizerel-lto`. The interrupt suite
-and exact completion trace each cover 50 cases. Both QEMU clocks, existing
-timer/mailbox instruction budgets and public RV32 links passed.
+The host Unity cases, three public consumers and all CTests passed in each of
+`debug`, `debug-lto`, `relwithdebinfo`, `relwithdebinfo-lto`, `minsizerel` and
+`minsizerel-lto`. The `interrupt` suite and the exact completion trace cover the
+same cases. Both QEMU clocks, the timer/mailbox instruction budgets and the
+public RV32 links passed. C11 and C++17 consumers compiled and linked into an
+RV32 ELF in both `TKERNEL_CHECK_CONST` modes.
 
-Independent adversarial review found two gaps in the new verification. The host
-matrix now samples ignored completions before a later claim resets the fake
-counter. The new nested ClearInt path now measures its painted stack usage
-against the suite's existing bounds. Both corrections passed re-review.
+The host matrix samples ignored completions before a later claim resets the fake
+counter. The nested ClearInt path measures its painted stack usage against the
+suite's bounds.
 
 ## Controller contract
 
@@ -84,15 +78,15 @@ Its parser self-test rejects unscoped writes and missing or failed results.
 
 ## Why ClearInt lowers and rewrites the threshold
 
-The first simultaneous UART/RTC run preserved the RTC pending bit but its
-handler did not execute after source enables were restored. A diagnostic
-same-value threshold write triggered delivery. A further UART test at priority
-one with threshold seven reproduced a claim returning zero while the target
-remained pending, under both clocks. The final implementation temporarily
-uses threshold zero after target isolation, then restores the saved threshold
-after every enable word and before EI. That final write also refreshes
-notification state. The fixtures call ClearInt directly, check below-threshold
-clearing and observe the retained source's later handler execution.
+Restoring the source enables alone is not enough for the tested QEMU build. The
+pending bit of the other source stays set, but its handler does not run until
+the threshold is written, even with the same value. A claim also returns zero
+while the target is pending if the target's priority is not above the threshold,
+under both clocks. So the implementation uses threshold zero after it isolates
+the target, then restores the saved threshold after every enable word and before
+EI. That final write also refreshes the notification state. The fixtures call
+ClearInt directly, check below-threshold clearing and observe the retained
+source's later handler execution.
 
 ## Isolated faults
 
@@ -114,8 +108,7 @@ Every restored variant rebuilt and passed its full host registration.
 The disabled-completion fault confirms the corrected sampling catches an
 EOI the controller ignores, even though the MMIO log contains a write.
 
-Build errors and runner timeouts were excluded from detection. The final
-production and test sources matched the accepted snapshot.
+Build errors and runner timeouts were excluded from detection.
 
 ## Repeating the checks
 
@@ -135,13 +128,12 @@ Repeat the cross-build commands for `debug-lto`, `relwithdebinfo`,
 `relwithdebinfo-lto`, `minsizerel` and `minsizerel-lto`. Registered tests cover
 both QEMU clocks, the interrupt MMIO trace and existing timer/mailbox budgets.
 To repeat a fault, copy the source into a disposable directory, alter only
-ClearInt in `kernel/intctl.c`, configure a separate host tree and run
+ClearInt in `kernel/intctl_plic.h`, configure a separate host tree and run
 `host-tests` through CTest. Restore the function, rebuild and rerun the same
 registration.
 
-Physical devices, three-level nesting and multi-hart or additional PLIC
-contexts require separate validation. Later, on 2026-11-18, the
-[deep nesting record](deep-interrupt-nesting-validation.md) validated chains
-of three to seven levels. The device cause remains under driver control, so
-the tests do not establish a permanent absence of pending requests while a
-device continues to assert its line.
+Physical devices and multi-hart or additional PLIC contexts require separate
+validation. The [deep nesting record](deep-interrupt-nesting-validation.md)
+covers chains of three to seven levels. The device cause remains under driver
+control, so the tests do not establish a permanent absence of pending requests
+while a device continues to assert its line.

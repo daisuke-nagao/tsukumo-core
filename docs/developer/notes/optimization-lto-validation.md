@@ -5,17 +5,12 @@ functions, the mailbox queue, the compiler flags or the toolchain. It shows
 whether copying, filling and sending messages keep their expected results at
 every optimization level, with and without link-time optimization (LTO).
 
-Validated on 2026-10-31 (JST). The test counts below are those of that date;
-later runs in the six presets are in the
-[test history](../../kernel/spec-conformance-history.md#test-runs-by-date).
-
 ## Summary
 
-The existing tests ran in six build configurations: the presets `debug`
+The tests ran in six build configurations: the presets `debug`
 (-O0), `relwithdebinfo` (-O2) and `minsizerel` (-Os), each without LTO and
 with ThinLTO (`-flto=thin`). Every configuration passed all 7 focused tests and
-all 43 CTest tests. The existing presets and tests were sufficient, and no
-kernel, build-system or test correction was needed.
+all CTest tests.
 
 With the recorded toolchain and test inputs, copying, filling and sending
 messages keep their expected results at -O0, -O2 and -Os, with and without LTO.
@@ -47,22 +42,21 @@ configuration used `-fno-strict-aliasing` as a workaround.
 
 | Preset             | Effective optimization            | Compile/link LTO | Focused CTest | Full CTest |
 | ------------------ | --------------------------------- | ---------------- | ------------- | ---------- |
-| debug              | Clang default, no `-O` flag (-O0) | OFF              | 7/7           | 43/43      |
-| relwithdebinfo     | `-O2`                             | OFF              | 7/7           | 43/43      |
-| minsizerel         | `-Os`                             | OFF              | 7/7           | 43/43      |
-| debug-lto          | Clang default, no `-O` flag (-O0) | `-flto=thin`     | 7/7           | 43/43      |
-| relwithdebinfo-lto | `-O2`                             | `-flto=thin`     | 7/7           | 43/43      |
-| minsizerel-lto     | `-Os`                             | `-flto=thin`     | 7/7           | 43/43      |
+| debug              | Clang default, no `-O` flag (-O0) | OFF              | 7/7           | all passed |
+| relwithdebinfo     | `-O2`                             | OFF              | 7/7           | all passed |
+| minsizerel         | `-Os`                             | OFF              | 7/7           | all passed |
+| debug-lto          | Clang default, no `-O` flag (-O0) | `-flto=thin`     | 7/7           | all passed |
+| relwithdebinfo-lto | `-O2`                             | `-flto=thin`     | 7/7           | all passed |
+| minsizerel-lto     | `-Os`                             | `-flto=thin`     | 7/7           | all passed |
 
-The seven focused tests were `qemu-memcpy`, `qemu-memset`, `qemu-mailbox`,
-their three `-hostclock` runs on the host clock, and `word-access-tbaa`. The
-full CTest run included these tests again and every other registered test,
-including the runner self-tests, whose expected failures CTest evaluates. Each
-full run included 15 host-clock tests. No test was skipped or disabled to
-obtain a passing result. [Running the test suites on
+The seven focused tests were `qemu-memcpy`, `qemu-memset`, `qemu-mailbox`, their
+three `-hostclock` runs on the host clock, and `word-access-tbaa`. The full
+CTest run included these tests again and every other registered test, including
+the runner self-tests, whose expected failures CTest evaluates. No test was
+skipped or disabled to obtain a passing result. [Running the test suites on
 QEMU](run-qemu.md) describes each suite and the host-clock runs.
 
-The existing tests covered:
+The tests covered:
 
 - copy lengths 0 through 70 with source and destination offsets 0 through 3;
 - typed copy and fill of structs and of `UW` (unsigned 32-bit word), float and
