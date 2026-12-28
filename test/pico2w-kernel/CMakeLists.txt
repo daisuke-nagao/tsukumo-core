@@ -29,23 +29,22 @@ else()
 endif()
 add_subdirectory(${TSUKUMO_CORE_SOURCE_DIR} tsukumo-core)
 
-# The suite for external interrupts through Xh3irq, on the test runner of the
-# QEMU suites, with the sources of the machine that it runs on.
-function(add_xh3irq_suite)
+# add_suite(<name> <files>...) makes <name>.elf, a suite on the test runner of
+# the QEMU suites, with the sources of the machine that it runs on.
+function(add_suite name)
   include(${CMAKE_CURRENT_SOURCE_DIR}/../unity.cmake)
-  add_executable(xh3irq.elf xh3irq.c ../runner.c ../panic_fail.c ${ARGN})
-  target_link_libraries(xh3irq.elf PRIVATE tsukumo-core::kernel
-                                           unity::framework)
-  target_include_directories(
-    xh3irq.elf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..
-                       ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
-  target_compile_options(
-    xh3irq.elf PRIVATE $<$<COMPILE_LANGUAGE:C>:-ffreestanding -nostdinc>)
-  target_compile_features(xh3irq.elf PRIVATE c_std_11)
+  set(elf ${name}.elf)
+  add_executable(${elf} ../runner.c ../panic_fail.c startup_fail.c ${ARGN})
+  target_link_libraries(${elf} PRIVATE tsukumo-core::kernel unity::framework)
+  target_include_directories(${elf} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..
+                                            ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
+  target_compile_options(${elf} PRIVATE $<$<COMPILE_LANGUAGE:C>:-ffreestanding
+                                        -nostdinc>)
+  target_compile_features(${elf} PRIVATE c_std_11)
 endfunction()
 
 if(XH3IRQ_ON_QEMU)
-  add_xh3irq_suite(xh3irq_qemu.c xh3irq_trap.S ../xh3irq_model.c)
+  add_suite(xh3irq xh3irq.c xh3irq_qemu.c xh3irq_trap.S ../xh3irq_model.c)
   target_compile_definitions(xh3irq.elf PRIVATE XH3IRQ_ON_QEMU)
   target_link_options(xh3irq.elf PRIVATE LINKER:-T,${linker_script}
                       LINKER:--wrap=tkmc_init_tcb)
@@ -114,8 +113,8 @@ endif()
 # xh3irq.uf2 is the file to copy to the board.
 include(
   ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/tools/pico2w_image.cmake)
-add_xh3irq_suite(xh3irq_rp2350.c
-                 ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/board.c)
+add_suite(xh3irq xh3irq.c xh3irq_rp2350.c suite_board.c
+          ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/board.c)
 target_include_directories(
   xh3irq.elf PRIVATE ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks)
 target_compile_definitions(xh3irq.elf PRIVATE TEST_BOARD_HOOKS)

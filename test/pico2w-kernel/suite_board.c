@@ -1,0 +1,41 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// The console and the end of a run of the suites on the Raspberry Pi Pico 2 W.
+
+#include <tk/tkernel.h>
+
+#include "board.h"
+#include "finish.h"
+#include "putstring.h"
+#include "suite_board.h"
+
+// A fatal error can be reported before usermain() has set the board up.
+static BOOL s_board_is_ready;
+
+void prepare_suite_board(void) {
+  if (!s_board_is_ready) {
+    board_init();
+    s_board_is_ready = TRUE;
+  }
+}
+
+void test_board_putc(INT c) {
+  prepare_suite_board();
+  if (c == '\n') {
+    board_putc('\r');
+  }
+  board_putc((char)c);
+}
+
+// The summary line that Unity has printed is the result.
+__attribute__((__noreturn__)) void test_board_exit(UW failures) {
+  (void)failures;
+  __asm__ volatile("csrci mstatus, 8");
+  for (;;) {
+    __asm__ volatile("wfi");
+  }
+}

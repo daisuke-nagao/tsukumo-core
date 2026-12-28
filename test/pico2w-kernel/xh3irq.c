@@ -23,8 +23,6 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
-#include "panic.h"
-#include "putstring.h"
 #include "runner.h"
 #include "xh3irq_board.h"
 
@@ -464,23 +462,6 @@ static const test_case_t cases[] = {
     CASE(a_trap_without_a_source_returns_and_changes_nothing),
 #endif
 };
-
-__attribute__((__noreturn__)) void tkmc_startup_panic(tkmc_startup_stage stage,
-                                                      ER error) {
-  putstring(":FAIL: startup failed stage=");
-  puthex((UW)stage);
-  putstring(" error=");
-  puthex((UW)error);
-  putstring("\n");
-  test_exit(1);
-}
-
-__attribute__((__noreturn__)) void tkmc_context_panic(tkmc_context_api api) {
-  putstring(":FAIL: call from an invalid context api=");
-  puthex((UW)api);
-  putstring("\n");
-  test_exit(1);
-}
 
 // Not TEST_SUITE_MAIN(): on the board mtime stands still until
 // xh3irq_board_init(), and the runner measures its limits on it.

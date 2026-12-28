@@ -4,14 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The machine of the suite xh3irq on the Raspberry Pi Pico 2 W: UART0 and alarm
-// 0 of TIMER0, which is IRQ 0.
+// The alarm of the suite xh3irq on the Raspberry Pi Pico 2 W: alarm 0 of
+// TIMER0, which is IRQ 0.
 
 #include <tk/tkernel.h>
 
-#include "board.h"
-#include "finish.h"
-#include "putstring.h"
+#include "suite_board.h"
 #include "xh3irq_board.h"
 
 #define REG(address) (*(volatile UW *)(address))
@@ -64,34 +62,7 @@ void clear_alarm(void) {
 
 BOOL alarm_is_pending(void) { return (TIMER0_INTS & ALARM0_BIT) != 0; }
 
-// A fatal error can be reported before usermain() has set the board up.
-static BOOL s_board_is_ready;
-
-static void prepare_board(void) {
-  if (!s_board_is_ready) {
-    board_init();
-    s_board_is_ready = TRUE;
-  }
-}
-
-void test_board_putc(INT c) {
-  prepare_board();
-  if (c == '\n') {
-    board_putc('\r');
-  }
-  board_putc((char)c);
-}
-
-// The summary line that Unity has printed is the result.
-__attribute__((__noreturn__)) void test_board_exit(UW failures) {
-  (void)failures;
-  __asm__ volatile("csrci mstatus, 8");
-  for (;;) {
-    __asm__ volatile("wfi");
-  }
-}
-
 void xh3irq_board_init(void) {
-  prepare_board();
+  prepare_suite_board();
   timer0_init();
 }
