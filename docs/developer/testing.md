@@ -25,7 +25,7 @@ Before you start, check the following:
 - `ctest` does not rebuild anything, so build first.
 - A build directory made before the linker script moved to `boards/qemu-virt`
   caches the old linker flags and the old toolchain path, and the build fails.
-  Configure it again from scratch with `cmake --fresh --preset <preset>`.
+  Delete that directory, `build/<preset>`, and configure it again.
 
 From the root of the repository:
 
