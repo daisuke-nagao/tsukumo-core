@@ -212,12 +212,12 @@ silicon revision was not recorded.
 
 `test/pico2w-kernel/xh3irq.c` checks external interrupts through Xh3irq, the
 interrupt controller of Hazard3 (see
-[Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). **It
-has not run on hardware yet.** On QEMU `virt` it runs with a model of Xh3irq as
-the test `qemu-xh3irq` (see
+[Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). It has
+passed on the board (see [Result on the board](#result-on-the-board)). On QEMU
+`virt` it runs with a model of Xh3irq as the test `qemu-xh3irq` (see
 [Tests of boards without a PLIC](../testing.md#tests-of-boards-without-a-plic)).
-That shows how the kernel enters and leaves a handler, but not that the hardware
-behaves like the model, and it does not use TIMER0.
+That run shows how the kernel enters and leaves a handler, but not that the
+hardware behaves like the model, and it does not use TIMER0.
 
 The suite uses alarm 0 of TIMER0 (IRQ 0) and the spare IRQ 51, and needs no
 wiring besides UART0. Each RISC-V preset builds it in the test
@@ -257,6 +257,23 @@ cleared. The first case therefore never ends there. A Flash build of the
 two-task program with the interrupt management linked in, which sets `MEIE`, did
 run on Bramble: 999 reports with `bad=0`.
 
+### Result on the board
+
+The suite ran once on the board, on 2026-12-28, built as this section says from
+commit `f13865cb` (MinSizeRel, Clang 20.1.7). All 12 cases passed:
+`12 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
+
+- in each of 1000 rounds IRQ 0 called its handler exactly once and woke the task
+  that clears the cause;
+- a source without a handler, or whose handler was removed, is switched off and
+  does not stop the tasks or IRQ 51;
+- a handler that calls `EI()` is not interrupted by a source of a higher level,
+  which is served afterwards, and a source of the lowest level is still served
+  after that.
+
+Only this build ran. The other presets, the other peripheral IRQs and the time
+from a request to its handler were not checked.
+
 ## Troubleshooting
 
 | What you see                                    | Possible cause                                                                                                                              |
@@ -287,10 +304,9 @@ The program does not need SWD, and the repository has no tested OpenOCD setup.
 
 ## Not done yet
 
-External interrupts have not been verified on hardware (see
-[External interrupt suite](#external-interrupt-suite)). The program does not use
-external interrupts, core 1, the PLL, the wireless chip or the on-board LED. The
-processor runs at the 12 MHz of the crystal. CI does not build the UF2 files.
+The two-task program does not use external interrupts, core 1, the PLL, the
+wireless chip or the on-board LED. The processor runs at the 12 MHz of the
+crystal. CI does not build the UF2 files.
 
 ## What the kernel port relies on
 
@@ -299,9 +315,11 @@ tick generator in `examples/pico2w-tasks/board.c` and the facts about
 Hazard3 below come from pico-sdk (commit 079c6f3), the Hazard3 source (commit
 8af9929) and the RP2350 datasheet. No automatic test checks them, because QEMU
 has no RP2350: the runs under [Hardware results](#hardware-results) do, except
-for the last fact below. That one is about Xh3irq and comes from the datasheet
-alone. No run on hardware has confirmed it, and `qemu-xh3irq` cannot: its model
-assumes the same windows and leaves out the change of the priority. The tests do
+for the last fact below. That one is about Xh3irq and comes from the datasheet.
+`qemu-xh3irq` cannot confirm it: its model assumes the same windows and leaves
+out the change of the priority. The [run on the board](#result-on-the-board)
+agrees with the windows for IRQs 0, 50 and 51, and with a priority that is back
+after `mret`. It does not show that the hart raises the priority. The tests do
 check that the vector table is on a 64-byte boundary.
 
 - Hazard3 makes the address of a trap entry by ORing the vector offset into the
