@@ -77,8 +77,8 @@ Do not use semihosting for test output or for ending a test run now.
   not exist. That needs a board, which is the same blocker as for the
   hardware measurements.
 
-The follow-up ticket for building semihosting into the test output and exit
-paths should wait until a board and a debugger are available.
+Building semihosting into the test output and exit paths should wait until a
+board and a debugger are available.
 
 ## Reproduce
 

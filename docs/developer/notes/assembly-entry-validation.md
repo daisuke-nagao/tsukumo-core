@@ -8,34 +8,25 @@ guide](../../kernel/assembly-entry.md) describes the contract.
 
 ## Environment and normal checks
 
-Validation was performed on 2026-11-14 with Clang 21.1.8 and a QEMU 9.2.50
-development build, targeting single-hart QEMU `virt`, RV32 `rv32imac`/`ilp32`.
-Host kernel tests used AddressSanitizer and UBSan on Windows.
+The checks ran with Clang 21.1.8 and a QEMU 9.2.50 development build, targeting
+single-hart QEMU `virt`, RV32 `rv32imac`/`ilp32`. Host kernel tests used
+AddressSanitizer and UBSan on Windows.
 
-The host run passed 167 Unity cases and three public declaration consumers.
-Each of `debug`, `debug-lto`, `relwithdebinfo`, `relwithdebinfo-lto`,
-`minsizerel` and `minsizerel-lto` passed all 104 CTests. Those runs include
-instruction-count and host-clock QEMU tests and the existing timer and mailbox
-instruction budgets. At that date, the `interrupt` suite included assembly
-tasks, both raw interrupt exits and both orders of mixed ASM/high-level
-nesting. Current sources place the three task cases in `asm-task`; raw
-interrupt and mixed-nesting cases remain in `interrupt`. The `task-context`
-variants cover invalid interrupt-return contexts, including an assembly task
-that disables interrupts before its normal task return.
+The host run passed its Unity cases and three public declaration consumers. All
+CTests passed in each of `debug`, `debug-lto`, `relwithdebinfo`,
+`relwithdebinfo-lto`, `minsizerel` and `minsizerel-lto`. Those runs include
+instruction-count and host-clock QEMU tests and the timer and mailbox
+instruction budgets. The three assembly task cases are in the `asm-task` suite.
+Both raw interrupt exits and both orders of mixed ASM/high-level nesting are in
+`interrupt`. The `task-context` variants cover invalid interrupt-return
+contexts, including an assembly task that disables interrupts before its normal
+task return.
 
 A standalone preprocessed assembler consumer included only the public include
 path and expanded `TKMC_RET_INT_ASM`. A C++17 consumer, including
 `<stdnoreturn.h>` first, compiled and linked against a C definition of
 `tk_ret_int` with `TKERNEL_CHECK_CONST` off and on. The target interrupt ELF
-also defines the actual public `tk_ret_int` symbol. The baseline target ELF
-had no such symbol.
-
-Independent read-only reviews covered the core and the test fixtures. They
-led to fixture cleanup, nested `tk_ret_int` coverage, saved-frame content
-checks and an isolated absent-current guard test. A host fixture that retained
-ISR depth 2 while finishing its outer context caused a fatal abort. Restoring
-depth 1 corrected it. Host diagnostics now identify an unexpected fatal API
-and the active test.
+also defines the actual public `tk_ret_int` symbol.
 
 ## Isolated fault experiments
 
@@ -74,7 +65,7 @@ from the detection result. Device-event waits were bounded, and the
 completion experiment checked the observed entry count after both trigger
 attempts.
 
-Task cleanup uses the reserved start code `0x41534d`, and an older fixture uses
+Task cleanup uses the reserved start code `0x41534d`, and another fixture uses
 `-1`. The argument experiment kept these two start codes and replaced all other
 start codes with zero. The ordinary entry arguments remained subject to the
 fault.

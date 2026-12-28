@@ -546,7 +546,7 @@ time_outs_of_many_waiters_in_one_handler_call_stay_within_budget(void) {
 }
 
 // The same with every task but idle on the timer queue: the handler scans the
-// timer queue twice for each wait it ends, so each entry on it costs the call
+// timer queue once for each wait it ends, so each entry on it costs the call
 // more. Without optimization the compiler emits several times the
 // instructions, and the call is over the budget (see mutex-di-budget.md); the
 // count is still reported.

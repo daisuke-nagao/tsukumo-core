@@ -2,10 +2,10 @@
 
 Do the mutex calls keep interrupts disabled for at most 31250 instructions?
 Every measured call that a task makes stays within that budget. The timer
-handler exceeds it in `debug` when many mutex waits time out while every other
-task but idle is on the timer queue. Read this note before you change the
-priority walk in [mutex.c](../../../kernel/mutex.c) or the ready and wait queue
-moves in [tkmc_change_priority()](../../../kernel/task.c).
+handler exceeds it in the unoptimized presets when many mutex waits time out
+while every other task but idle is on the timer queue. Read this note before you
+change the priority walk in [mutex.c](../../../kernel/mutex.c) or the ready and
+wait queue moves in [tkmc_change_priority()](../../../kernel/task.c).
 
 ## Summary
 
@@ -21,15 +21,15 @@ moves in [tkmc_change_priority()](../../../kernel/task.c).
   [mailbox-di-budget.md](mailbox-di-budget.md) and the message buffer calls in
   [mbf-di-budget.md](mbf-di-budget.md).
 - The worst call a task makes, `tk_del_mtx()` with 29 waiters in `debug`, took
-  6102 instructions (20% of the budget).
+  7457 instructions (24% of the budget).
 - The timer handler runs the same walk for each mutex waiter whose time limit
   passes. The measured tick ends the limits of 14 waiters, each at a level of
   its own, for the mutex of the top hop of a 4-hop chain. It costs the handler
-  26333 instructions in `debug` (84% of the budget), its own work included.
+  27635 instructions in `debug` (88% of the budget), its own work included.
 - When every task but idle waits with a time limit, the handler scans a longer
   timer queue for each wait it ends. The same 14 time-outs then cost the handler
-  34868 instructions in `debug` (112%), over the budget by 3618 instructions,
-  and 9850 (32%) in `minsizerel`. The suite holds this case to the budget in
+  34655 instructions in `debug` (111%), over the budget by 3405 instructions,
+  and 10083 (32%) in `minsizerel`. The suite holds this case to the budget in
   optimized builds only, so no test guards the budget for it in `debug`.
 - These are QEMU instruction counts. Hardware latency requires
   target-specific measurement.
@@ -40,7 +40,7 @@ The chain walk:
 
 - A `TA_INHERIT` holder that itself waits for a `TA_INHERIT` mutex passes its
   new priority on to the holder of that mutex, and so on.
-- One hop costs about 340 instructions in `debug` and about 70 to 80 in the
+- One hop costs about 374 instructions in `debug` and 74 to 82 in the
   optimized presets.
 - Each hop needs a mutex of its own (the holder of one waits for another), so a
   chain has at most `CFN_MAX_MTXID` hops: 4 by default.
@@ -55,12 +55,12 @@ The move in a wait queue:
   which walks the queue.
 - The longest queue has `CFN_MAX_TSKID - 3` waiters (the idle task, the runner
   and the case are not waiting).
-- In `debug`, moving a waiter behind 28 others costs 450 instructions more than
+- In `debug`, moving a waiter behind 28 others costs 448 instructions more than
   moving one when no other task waits.
 
 The delete:
 
-- `tk_del_mtx()` ends every wait: about 200 instructions for each of the 29
+- `tk_del_mtx()` ends every wait: about 241 instructions for each of the 29
   waiters in `debug`.
 
 ## What is measured
@@ -101,11 +101,10 @@ when the first waiter of the queue was the one to leave and the next one has
 another priority. So the number of full walks in one call is at most the number
 of levels the waiters can have below the highest one.
 
-The handler also scans the
-timer queue once for each wait it ends, and twice more at the end of the call: a
-last search for a due wait and the pass that ages the waits that are left. So
-every task that sleeps with a time limit adds to each time-out (see
-[timer-delay-budget.md](timer-delay-budget.md)).
+The handler also scans the timer queue once for each wait it ends, and twice
+more at the end of the call: a last search for a due wait and the pass that ages
+the waits that are left. So every task that sleeps with a time limit adds to
+each time-out (see [timer-delay-budget.md](timer-delay-budget.md)).
 
 Three cases measure the time-out of one waiter and then the worst combination
 that the suite can build.
@@ -116,7 +115,7 @@ at a level of its own, with the same time limit. `TIMEOUT_WAITERS` is the
 smaller of two counts: the levels 2 to `CFN_MAX_PRI - 1`, and the tasks that are
 left. It is 14 with the default configuration. Level 1 belongs to the runner (a
 program without the runner has one more level, which adds one more walk, about
-1840 instructions in `debug`).
+1910 instructions in `debug`).
 
 The waiter of the highest priority is first in the timer queue and the first to
 end, so each time-out passes the next level on to every holder.
@@ -145,26 +144,43 @@ before it did not run.
 
 ## Results
 
-| Preset       | Lift, 1 hop | Lift, 4 hops | Per hop | Lower, 1 hop | Lower, 4 hops |
-| ------------ | ----------- | ------------ | ------- | ------------ | ------------- |
-| `debug`      | 829         | 1864         | 345     | 708          | 1743          |
-| `debug-lto`  | 812         | 1835         | 341     | 693          | 1716          |
-| `release`    | 214         | 427          | 71      | 180          | 393           |
-| `minsizerel` | 233         | 470          | 79      | 202          | 439           |
+The counts were measured with clang 20.1.7 and QEMU 11.1.0 (`virt`,
+`-icount shift=5`). They are the same in every run of a build. They change with
+the compiler, the build options and the kernel source, so measure them again
+after such a change.
 
-| Preset       | Behind, 1 waiter | Behind, 29 waiters | Unlock, 29 waiters over 1 | Delete, 1 waiter | Delete, 29 waiters |
-| ------------ | ---------------- | ------------------ | ------------------------- | ---------------- | ------------------ |
-| `debug`      | 735              | 1183               | 9                         | 642              | 6102               |
-| `debug-lto`  | 721              | 1169               | 9                         | 630              | 6034               |
-| `release`    | 198              | 310                | 4                         | 169              | 1765               |
-| `minsizerel` | 213              | 325                | 4                         | 188              | 1784               |
+| Preset               | Lift, 1 hop | Lift, 4 hops | Per hop | Lower, 1 hop | Lower, 4 hops |
+| -------------------- | ----------- | ------------ | ------- | ------------ | ------------- |
+| `debug`              | 936         | 2058         | 374     | 804          | 1926          |
+| `debug-lto`          | 921         | 2031         | 370     | 787          | 1897          |
+| `release`            | 244         | 466          | 74      | 231          | 453           |
+| `release-lto`        | 243         | 465          | 74      | 232          | 454           |
+| `relwithdebinfo`     | 246         | 468          | 74      | 231          | 453           |
+| `relwithdebinfo-lto` | 245         | 467          | 74      | 232          | 454           |
+| `minsizerel`         | 263         | 509          | 82      | 249          | 495           |
+| `minsizerel-lto`     | 261         | 507          | 82      | 247          | 493           |
 
-| Preset       | Timer handler, 1 time-out | 14 time-outs | 14 time-outs, every task timed |
-| ------------ | ------------------------- | ------------ | ------------------------------ |
-| `debug`      | 2361                      | 26333        | 34868                          |
-| `debug-lto`  | 2322                      | 25995        | 34527                          |
-| `release`    | 578                       | 6649         | 9728                           |
-| `minsizerel` | 642                       | 7012         | 9850                           |
+| Preset               | Behind, 1 waiter | Behind, 29 waiters | Unlock, 29 waiters over 1 | Delete, 1 waiter | Delete, 29 waiters |
+| -------------------- | ---------------- | ------------------ | ------------------------- | ---------------- | ------------------ |
+| `debug`              | 818              | 1266               | 9                         | 709              | 7457               |
+| `debug-lto`          | 806              | 1254               | 9                         | 694              | 7246               |
+| `release`            | 227              | 339                | 4                         | 219              | 2571               |
+| `release-lto`        | 225              | 337                | 4                         | 216              | 2568               |
+| `relwithdebinfo`     | 229              | 341                | 4                         | 219              | 2571               |
+| `relwithdebinfo-lto` | 227              | 339                | 4                         | 216              | 2568               |
+| `minsizerel`         | 242              | 354                | 4                         | 241              | 2621               |
+| `minsizerel-lto`     | 240              | 352                | 4                         | 234              | 2614               |
+
+| Preset               | Timer handler, 1 time-out | 14 time-outs | 14 time-outs, every task timed |
+| -------------------- | ------------------------- | ------------ | ------------------------------ |
+| `debug`              | 2792                      | 27635        | 34655                          |
+| `debug-lto`          | 2738                      | 26918        | 33172                          |
+| `release`            | 665                       | 6957         | 9921                           |
+| `release-lto`        | 660                       | 6952         | 9915                           |
+| `relwithdebinfo`     | 666                       | 6958         | 9922                           |
+| `relwithdebinfo-lto` | 661                       | 6953         | 9916                           |
+| `minsizerel`         | 756                       | 7360         | 10083                          |
+| `minsizerel-lto`     | 750                       | 7354         | 10076                          |
 
 ## How to reproduce the counts
 
@@ -182,8 +198,3 @@ A task that waits in a queue ahead of a moved holder (its priority is equal or
 higher) adds one comparison to each move, about 16 instructions in `debug` (from
 the move behind 28 waiters in the [results](#results)). The cases queue no task
 like that; the cost is not measured.
-
-## Measurement record
-
-Measured on 2026-12-14 (JST) with QEMU 11.1.0, `-icount shift=5`, the default
-of the presets. The counts are the same in every run of a build.

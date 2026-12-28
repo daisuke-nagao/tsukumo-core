@@ -29,7 +29,6 @@ kernel and run its tests on QEMU.
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | [Specification review](kernel/spec-conformance-review.md)          | How does each implemented call compare with the μT-Kernel 3.0 specification, and which differences and evidence gaps remain? |
 | [Implementation choices](kernel/spec-conformance-choices.md)       | Which behavior does the kernel choose where the specification allows a choice, and what is the basis?                        |
-| [Specification review history](kernel/spec-conformance-history.md) | Which differences were found and fixed, and when were the checks run?                                                        |
 
 ## Build, test and change the kernel
 

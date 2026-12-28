@@ -15,8 +15,8 @@ how long a message buffer call keeps interrupts disabled.
   instructions per byte in `debug` and about 11 in the optimized presets.
 - A receive that frees room in the ring also sends the messages of the waiting
   senders into it, as many as fit, so its time also grows with the number of
-  senders it sends: about 520 instructions per sender of 5 bytes in `debug`,
-  and 130 to 180 in the optimized presets.
+  senders it sends: about 566 instructions per sender of 5 bytes in `debug`,
+  and 171 to 215 in the optimized presets.
 - When the first waiting sender leaves without its message sent, the messages
   behind it go into the ring in the same way.
   - If it leaves by `tk_rel_wai()`, from a task or a handler, that call sends
@@ -39,17 +39,16 @@ how long a message buffer call keeps interrupts disabled.
   - A receive that sends no waiting message into the ring after it, as in a ring
     of size 0 or one too small for the next waiting message.
   - The receive that sends waiting messages in the case below.
-- A send or receive of 256 bytes
-  through the ring took at most 6312 instructions (20% of the budget) in
-  `debug` and at most 2956 (9.5%) in `minsizerel`.
+- A send or receive of 256 bytes through the ring took at most 6426 instructions
+  (21% of the budget) in `debug` and at most 3002 (9.6%) in `minsizerel`.
 - For a receive that sends waiting messages, the kernel promises the budget in
   the case below: a receive of 256 bytes that then sends the messages of 29
-  waiting senders, 5 bytes each. It took 21433 instructions (69%) in `debug`
-  and 8202 (26%) in `minsizerel`.
+  waiting senders, 5 bytes each. It took 22967 instructions (73%) in `debug`
+  and 9269 (30%) in `minsizerel`.
 - A send to a task that waits to receive, and a receive from a task that waits
   to send, copy the message straight between the tasks, which costs less than
-  a copy through the ring: 4629 and 4675 instructions for 256 bytes in
-  `debug`, 1409 and 1438 in `minsizerel`. A ring of size 0 costs the same.
+  a copy through the ring: 4802 and 4837 instructions for 256 bytes in
+  `debug`, 1513 and 1524 in `minsizerel`. A ring of size 0 costs the same.
 - Where the message lies in the ring makes almost no difference: a split of
   the 4-byte size or of the body at the end of the ring adds at most 4
   instructions.
@@ -123,35 +122,36 @@ the case even where the budget would still hold.
 
 ## Results
 
-The tables keep the counts from before the change of 2026-12-08. The summary
-above has the counts after it (see the [measurement
-record](#measurement-record)).
+The counts were measured with clang 20.1.7 and QEMU 11.1.0 (`virt`,
+`-icount shift=5`). They are the same in every run of a build. They change with
+the compiler, the build options and the kernel source, so measure them again
+after such a change.
 
 Through the ring, 256 bytes:
 
 | Preset               | Send, in one piece | Send, size split | Send, body split | Receive, in one piece | Receive, size split | Receive, body split | Per byte |
 | -------------------- | ------------------ | ---------------- | ---------------- | --------------------- | ------------------- | ------------------- | -------- |
-| `debug`              | 6308               | 6312             | 6312             | 6273                  | 6277                | 6277                | 23       |
-| `debug-lto`          | 6296               | 6299             | 6299             | 6260                  | 6263                | 6263                | 23       |
-| `release`            | 2919               | 2919             | 2919             | 2936                  | 2936                | 2936                | 11       |
-| `release-lto`        | 2919               | 2919             | 2919             | 2927                  | 2927                | 2927                | 11       |
-| `relwithdebinfo`     | 2919               | 2919             | 2919             | 2936                  | 2936                | 2936                | 11       |
-| `relwithdebinfo-lto` | 2919               | 2919             | 2919             | 2927                  | 2927                | 2927                | 11       |
-| `minsizerel`         | 2945               | 2945             | 2945             | 2953                  | 2953                | 2953                | 11       |
-| `minsizerel-lto`     | 2944               | 2944             | 2944             | 2953                  | 2953                | 2953                | 11       |
+| `debug`              | 6422               | 6426             | 6426             | 6381                  | 6385                | 6385                | 23       |
+| `debug-lto`          | 6403               | 6406             | 6406             | 6360                  | 6363                | 6363                | 23       |
+| `release`            | 2980               | 2980             | 2980             | 2977                  | 2977                | 2977                | 11       |
+| `release-lto`        | 2969               | 2969             | 2969             | 2973                  | 2973                | 2973                | 11       |
+| `relwithdebinfo`     | 2980               | 2980             | 2980             | 2977                  | 2977                | 2977                | 11       |
+| `relwithdebinfo-lto` | 2969               | 2969             | 2969             | 2973                  | 2973                | 2973                | 11       |
+| `minsizerel`         | 3002               | 3002             | 3002             | 2996                  | 2996                | 2996                | 11       |
+| `minsizerel-lto`     | 2994               | 2994             | 2994             | 2994                  | 2994                | 2994                | 11       |
 
 Straight between tasks, and a receive that sends waiting messages:
 
 | Preset               | Send to a waiting receiver | Receive from a waiting sender | Receive, 1 sender | Receive, 29 senders | Per sender |
 | -------------------- | -------------------------- | ----------------------------- | ----------------- | ------------------- | ---------- |
-| `debug`              | 4625                       | 4671                          | 6953              | 21429               | 517        |
-| `debug-lto`          | 4613                       | 4658                          | 6937              | 21301               | 513        |
-| `release`            | 1400                       | 1426                          | 3110              | 7450                | 155        |
-| `release-lto`        | 1395                       | 1412                          | 3082              | 6722                | 130        |
-| `relwithdebinfo`     | 1400                       | 1426                          | 3110              | 7450                | 155        |
-| `relwithdebinfo-lto` | 1395                       | 1412                          | 3082              | 6722                | 130        |
-| `minsizerel`         | 1407                       | 1432                          | 3157              | 8197                | 180        |
-| `minsizerel-lto`     | 1404                       | 1430                          | 3155              | 8195                | 180        |
+| `debug`              | 4802                       | 4837                          | 7119              | 22967               | 566        |
+| `debug-lto`          | 4778                       | 4811                          | 7090              | 22686               | 557        |
+| `release`            | 1505                       | 1517                          | 3199              | 8491                | 189        |
+| `release-lto`        | 1466                       | 1485                          | 3167              | 7955                | 171        |
+| `relwithdebinfo`     | 1505                       | 1517                          | 3199              | 8491                | 189        |
+| `relwithdebinfo-lto` | 1467                       | 1485                          | 3167              | 7955                | 171        |
+| `minsizerel`         | 1513                       | 1524                          | 3249              | 9269                | 215        |
+| `minsizerel-lto`     | 1478                       | 1495                          | 3220              | 8736                | 197        |
 
 The copies straight between tasks took the same count in a ring of size 0 as
 in the other ring, in every preset. In every preset the second sender cost the
@@ -170,26 +170,9 @@ Each `mbf-cost:` line of the output is one count.
 ## Limits of the measurement
 
 At 23 instructions per byte, `debug` would reach the budget with a single
-message near 1350 bytes; at about 520 instructions per sender it would reach it
-near 48 senders in the case above, more than the kernel has tasks. A larger
+message near 1340 bytes; at about 566 instructions per sender it would reach it
+near 43 senders in the case above, more than the kernel has tasks. A larger
 `bufsz` lets a receive send more bytes of waiting messages into the ring, at
 the cost per byte above, up to the room the receive leaves in it. A larger
 `maxmsz` lets the message a receive takes itself, from the ring or straight
 from a waiting sender, be longer.
-
-## Measurement record
-
-Measured on 2026-12-07 (JST) with QEMU 11.1.0, `-icount shift=5`, the default
-of the presets; the sends of `minsizerel-lto` again on 2026-12-08. The counts
-are the same in every run of a build.
-
-Since 2026-12-08 a send or receive that makes a task ready checks that a task
-is running before it picks the next task (`tkmc_dispatch_if_needed()`). The
-tables keep the counts from before:
-
-- The four calls of the second table are 4 instructions higher in `debug` and
-  `debug-lto` and 1 to 6 higher in the other presets than it shows, and the
-  cost per sender did not change.
-- Through the ring, where no task is made ready, the sends did not change, and
-  the receives are 3 higher in the presets other than `debug` and `debug-lto`,
-  an effect of how the compiler laid out the code.

@@ -8,35 +8,28 @@ budget and measures the worst cases that this note leaves out.
 ## Summary
 
 - With 29 waits, plus one wait of the test runner, ending in one call, the
-  handler took 21439 instructions in the `debug` preset and 6651 in
+  handler took 19494 instructions in the `debug` preset and 7625 in
   `minsizerel`. (`debug` and `minsizerel` are CMake presets in
   `CMakePresets.json` with the Debug and MinSizeRel build types.)
-- That is 69% and 21% of the budget of 31250 instructions, which
+- That is 62% and 24% of the budget of 31250 instructions, which
   [timer-delay-budget.md](timer-delay-budget.md) sets: a tenth of a 10 ms tick
   when QEMU runs with `-icount shift=5`, under which each instruction counts as
   32 ns of guest time. The handler is inside the budget in every case here.
-- The cost per ended wait rises with the number of waits, which fits the two
-  queue scans per wait described below.
+- From 8 to 29 waits, the cost per ended wait rises, which fits the queue scan
+  per wait described below.
 - The worst cases, at the kernel's limit of 31 waits and with a late
   interrupt, are in [timer-delay-budget.md](timer-delay-budget.md).
-- The counts below predate UTC tick accounting (2026-11-11), which adds 10
-  instructions in `debug` and 7 in `minsizerel` to each measured timer-handler
-  invocation. See the [measurement record](#measurement-record).
 
 ## Why the cost grows with the number of waits
 
 `tkmc_timer_handler()` in [timer.c](../../../kernel/timer.c) runs in the timer
-interrupt, with interrupts disabled. When this cost was measured, the handler
-scanned the timer queue twice for every wait it ended: once to find the earliest
-deadline, and once to take the elapsed ticks off every entry. It now takes the
-ticks off in one pass at the end (see [Aging the
+interrupt, with interrupts disabled. It scans the timer queue for every wait it
+ends, to find the earliest deadline, and takes the elapsed ticks off the waits
+that are left in one pass at the end (see [Aging the
 queue](timer-delay-budget.md#aging-the-queue)). If n waits end in the same tick,
-the work grows with the square of n. The kernel has at most 32 tasks
-(`CFN_MAX_TSKID`). A comment in the handler says to revisit the scans when the
-instruction budget that the `qemu-timer-cost` suites check is exceeded.
-
-This note measured the cost so that a decision about the scans rests on a
-number. It set no budget and changed no kernel code.
+the work of the scans grows with the square of n. The kernel has at most 32
+tasks (`CFN_MAX_TSKID`). A comment in the handler says to revisit the scans when
+the instruction budget that the `qemu-timer-cost` suites check is exceeded.
 
 ## What is measured
 
@@ -58,7 +51,7 @@ explains.
 - The wrapper counts, in each call, how many of the n sleeps the call ended.
   The suite reports the call that ended the most. The test runner
   (`test/runner.c`, which runs each test case in its own task) polls with its
-  own timed sleep, and that sleep ended in the same call in every run here.
+  own timed sleep, and that sleep ends in the same call in every run here.
   Each count below therefore covers the n waits plus one other. The report line
   says how many others there were.
 - A case fails if the sleeps do not have the same number of ticks left, which
@@ -71,31 +64,31 @@ explains.
 
 ## Results
 
-Instructions in the timer handler, under QEMU `-icount shift=5`:
+Instructions in the timer handler, under QEMU `-icount shift=5`, with clang
+20.1.7 and QEMU 11.1.0:
 
 | Waits ended in one call | `debug` | `minsizerel` |
 | ----------------------- | ------- | ------------ |
-| 1 (+1 other)            | 873     | 197          |
-| 8 (+1 other)            | 3589    | 1002         |
-| 29 (+1 other)           | 21439   | 6651         |
+| 1 (+1 other)            | 1350    | 429          |
+| 8 (+1 other)            | 3975    | 1493         |
+| 29 (+1 other)           | 19494   | 7625         |
 
 Instructions per ended wait, counting the other one (2, 9 and 30 waits):
 
 | Waits ended in one call | `debug` | `minsizerel` |
 | ----------------------- | ------- | ------------ |
-| 2                       | 437     | 99           |
-| 9                       | 399     | 111          |
-| 30                      | 715     | 222          |
+| 2                       | 675     | 215          |
+| 9                       | 442     | 166          |
+| 30                      | 650     | 254          |
 
-From 9 to 30 waits, the cost per wait rises by about 1.8 times in `debug` and
-2.0 times in `minsizerel`. A cost that was only linear would not rise. This
-fits the two scans per wait in this measurement. The
-[current handler](timer-delay-budget.md#aging-the-queue) ages surviving waits
-once. Three points do not prove a square law, because a
-quadratic curve passes through any three points.
+With 2 waits, the fixed part of the call, which every call takes whatever ends
+in it, makes up much of the cost per wait. From 9 to 30 waits, the cost per wait
+rises to about 1.5 times in both presets. A cost that was only linear would
+not rise. This fits the scan of the queue for each wait. Three points do not
+prove a square law, because a quadratic curve passes through any three points.
 
 A tick is 10 ms and holds 312500 instructions at shift 5. The handler with 29
-waits and the runner's one takes about 6.9% of a tick in `debug` and 2.1% in
+waits and the runner's one takes about 6.2% of a tick in `debug` and 2.4% in
 `minsizerel`.
 
 ## How to reproduce the counts
@@ -146,21 +139,3 @@ instructions only under `-icount`.
   the waits did not start in one tick.
 - The check that the sleeps began in one tick compares the ticks they have
   left. It assumes the timer queue stores a count of ticks for each entry.
-
-## Measurement record
-
-The counts were rechecked on 2026-11-09 (JST) with QEMU `-icount shift=5` in
-`debug` and `minsizerel`, after `EI()` was changed to restore the interrupt
-state that `DI()` saved (see
-[What EI restores](../../kernel/interrupts.md#what-ei-restores)). The counts
-of all nine cases of `qemu-timer-cost` matched those measured before that
-change. The counts do not depend on host timing, and before the change two
-runs of each preset gave the same counts.
-
-On 2026-11-11 the timer handler gained one 64-bit addition when it accounts
-for elapsed ticks for the UTC clock. Fresh measurements of the three rows
-above gave 883, 3599 and 21449 instructions in `debug` and 204, 1009 and 6658
-in `minsizerel`. That is 10 and 7 more instructions per measured handler
-invocation, respectively, for each of these wait counts. The
-[delay-budget record](timer-delay-budget.md#measurement-record) includes the
-new 31-wait measurements for all six presets.
