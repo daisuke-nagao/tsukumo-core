@@ -708,12 +708,13 @@ external interrupt then stays disabled, and the last point applies to it too.
 
 ### Interrupts on Xh3irq
 
-**The entry to a handler and the return from it have not been verified on
-hardware.** The PC unit tests and a suite on QEMU check the kernel against a
-model of the controller that follows section 3.8.6.1 of the RP2350 datasheet. On
-QEMU the kernel really enters and leaves the handlers. The suite also builds for
-the board (see [Running the kernel on the Raspberry Pi Pico 2
-W](../developer/notes/pico2w-bringup.md#external-interrupt-suite)).
+The PC unit tests and a suite on QEMU check the kernel against a model of the
+controller that follows section 3.8.6.1 of the RP2350 datasheet. On QEMU the
+kernel really enters and leaves the handlers. The suite has also passed on the
+board, in a MinSizeRel build, with IRQ 0 and the spare IRQ 51 as the sources
+(see [Running the kernel on the Raspberry Pi Pico 2
+W](../developer/notes/pico2w-bringup.md#result-on-the-board)). No automatic test
+runs it there.
 
 The interrupt number is the IRQ number of the RP2350:
 
