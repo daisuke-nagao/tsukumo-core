@@ -18,7 +18,8 @@ The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
 - A board with a PLIC. For the others, see
-  [the difference below](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic).
+  [the difference below](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic)
+  and the [interrupt controller profile](#interrupt-controller-profile).
 - The service profile in `include/sys/profile.h`.
 - The 225 entries checked in [API support status](api-support-status.md) (all
   provided APIs), cross-checked against their public declarations and their
@@ -60,6 +61,7 @@ All 225 entries in scope were reviewed. For ISR, PLIC and other terms, see
 | Task exception calls       | [Where a handler starts](#start-of-a-task-exception-handler)                                         |
 | Subsystem calls            | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls)        |
 | `tk_def_int`, `tk_ret_int` | [Missing or limited on a board without a PLIC](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic) |
+| `ClearInt`, `EndOfInt`     | [Limited on the Pico 2 W by its interrupt controller](#interrupt-controller-profile)                 |
 
 ### Interrupt support
 
@@ -67,7 +69,7 @@ The [interrupt profile](#interrupt-controller-profile) provides all five calls
 associated with `TK_SUPPORT_INTCTRL`. Besides `EnableInt` and `DisableInt`,
 these are:
 
-- `CheckInt` for PLIC pending snapshots.
+- `CheckInt` for snapshots of the pending requests.
 - `EndOfInt` for explicit completion coordinated with automatic exits.
 - `ClearInt` to discard one selected pending request.
 
@@ -1353,9 +1355,9 @@ For the five physical timer calls it is the
 | `tk_ret_int`                         | Checked / Defined choice | `kernel/intctl_plic.h`, `kernel/asm/rv32/start.S`, `kernel/asm/rv32/ret_int.S`, `interrupt`                        | Matching ASM entry/depth/stack and disabled MIE required, fatal invalid context, exactly-once completion and outermost delayed dispatch. The [assembly contract](assembly-entry.md) also defines the direct-return alternative.           |
 | `EnableInt`                          | Checked / Defined choice | `kernel/intctl.c`, `test/host/test_intctl.c`, `interrupt`                                                          | Setting the priority, enabling the source, and delivery of an interrupt that was already pending. A consumer written to the service profile compiles and sets the level.                                                                  |
 | `DisableInt`                         | Checked / Defined choice | `kernel/intctl.c`, `test/host/test_intctl.c`, `interrupt`                                                          | Masking a source, a handler disabling its own source, and completion of the source. `TK_SUPPORT_INTCTRL` announces it.                                                                                                                    |
-| `CheckInt`                           | Checked / Defined choice | `kernel/intctl_plic.h`, `test/host/test_pending_int.c`, `interrupt`                                                | Pending snapshots with disabled sources, repeated reads, and a claim observed from C and assembly handlers.                                                                                                                               |
-| `ClearInt`                           | Checked / Defined choice | `kernel/intctl_plic.h`, `test/host/test_pending_int.c`, `interrupt`                                                | One target-only claim and completion, full enable-word isolation, priority-zero handling, state restoration and active-claim preservation.                                                                                                |
-| `EndOfInt`                           | Checked / Defined choice | `kernel/intctl_plic.h`, `test/host/test_asm_interrupt.c`, `interrupt`                                              | Newest matching active context, synchronous EOI (end of interrupt, the PLIC completion write) once, repeated/inactive calls, source and CPU state preservation, and coordination with C and ASM exits.                                    |
+| `CheckInt`                           | Checked / Defined choice | `kernel/intctl_plic.h`, `test/host/test_pending_int.c`, `interrupt`; [Pico 2 W](#interrupt-controller-profile)     | Pending snapshots with disabled sources, repeated reads, and a claim observed from C and assembly handlers.                                                                                                                               |
+| `ClearInt`                           | Checked / Defined choice | `kernel/intctl_plic.h`, `test/host/test_pending_int.c`, `interrupt`; [Pico 2 W](#interrupt-controller-profile)     | One target-only claim and completion, full enable-word isolation, priority-zero handling, state restoration and active-claim preservation.                                                                                                |
+| `EndOfInt`                           | Checked / Defined choice | `kernel/intctl_plic.h`, `test/host/test_asm_interrupt.c`, `interrupt`; [Pico 2 W](#interrupt-controller-profile)   | Newest matching active context, synchronous EOI (end of interrupt, the PLIC completion write) once, repeated/inactive calls, source and CPU state preservation, and coordination with C and ASM exits.                                    |
 | `SetCtrlIntLevel`, `GetCtrlIntLevel` | Checked / Defined choice | `kernel/intctl_plic.h`, `include/tk/tkernel.h`, `test/host/test_intctl.c`, `int-level`                             | The level is the lowest PLIC priority that gets through, and the PLIC threshold is one below it. The two calls work in every context, change no interrupt flag of the CPU and return no error.                                            |
 | `DI`                                 | Checked                  | `include/sys/interrupt.h`, `wait-context`, `interrupt-state` (`di_fills_variable_named_status`), an RV32 probe     | Saves and clears MIE in one instruction and assigns the caller's variable.                                                                                                                                                                |
 | `EI`                                 | Checked                  | `include/sys/interrupt.h`, `interrupt-state` (`test/suites/interrupt_state.c`), `test/host/test_interrupt_state.c` | Restores the saved MIE state whatever MIE is when `EI` runs.                                                                                                                                                                              |
@@ -1573,6 +1575,8 @@ For each kind:
 
 ## Interrupt controller profile
 
+On a board with a PLIC:
+
 | Profile item              | State | Calls or reason                                                                                        |
 | ------------------------- | ----- | ------------------------------------------------------------------------------------------------------ |
 | `TK_SUPPORT_INTCTRL`      | TRUE  | Has declarations and definitions for `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` and `EndOfInt`. |
@@ -1592,6 +1596,21 @@ The [interrupt guide](interrupts.md) defines these contracts and the
 [ClearInt record](../developer/notes/clearint-validation.md) gives the checks.
 The specification defines these APIs in its
 [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html).
+
+On the Raspberry Pi Pico 2 W (interrupt controller Xh3irq) `TK_SUPPORT_INTCTRL`
+is TRUE too, and `TK_SUPPORT_CTRLINTLEVEL` is FALSE. Two of the calls do less
+there than the specification says, because the controller has no such operation:
+
+- `ClearInt` "clears the interrupt if it is raised". On Xh3irq it clears only a
+  request that software made. The request of a device is a level that the
+  controller passes on, so it lasts until the device takes it back.
+- `EndOfInt` "issues EOI". Xh3irq has no EOI, so the call does nothing. The kernel
+  provides it because a handler has nothing left to do there: a driver that calls
+  it at the end of its handler, as the specification describes, works unchanged.
+
+`test/host/test_xh3irq.c` and `qemu-xh3irq` check the three calls on a model of
+the controller. They have not been verified on hardware. See
+[Interrupts on Xh3irq](interrupts.md#interrupts-on-xh3irq).
 
 ## Physical timer profile
 
@@ -1894,19 +1913,10 @@ void driver_enable(void) {
 }
 ```
 
-On the Pico 2 W both macros are false, so the first snippet stops with its own
-message there. `EnableInt` works on that board and takes a level (see
-[Boards without a PLIC](interrupts.md#boards-without-a-plic)), so a driver for the
-board calls it with two arguments and does not ask the profile:
+On a board without an interrupt controller both macros are false, so the first
+snippet stops with its own message there.
 
-```c
-#include <tk/tkernel.h>
-void pico2w_driver_enable(void) {
-  EnableInt(0, 1); // IRQ 0: alarm 0 of TIMER0
-}
-```
-
-The last one checks that the profile enables a time representation, as the
+The other one checks that the profile enables a time representation, as the
 [service-profile
 definitions](https://tron-forum.github.io/mtk3_spec_jp/service_profile_definitions.html)
 require:

@@ -222,6 +222,146 @@ static void a_task_serves_1000_requests_that_its_handler_defers(void) {
   }
 }
 
+static volatile BOOL s_pending_at_entry;
+static volatile BOOL s_pending_without_cause;
+
+static void checking_handler(UINT intno) {
+  s_pending_at_entry = CheckInt(intno);
+  clearing_handler(intno);
+  spin_us(SETTLE_US);
+  s_pending_without_cause = CheckInt(intno);
+}
+
+static void check_int_shows_the_alarm_until_its_cause_is_gone(void) {
+  begin();
+  s_pending_at_entry = FALSE;
+  s_pending_without_cause = TRUE;
+  spin_us(SETTLE_US);
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(ALARM_IRQ), "before the alarm");
+  set_alarm(ALARM_US);
+  spin_us(ALARM_MISSED_US);
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(ALARM_IRQ), "while disabled");
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(SPARE_IRQ), "another source");
+
+  define(ALARM_IRQ, checking_handler);
+  EnableInt(ALARM_IRQ, LOWEST_LEVEL);
+  expect_calls(1);
+  TEST_ASSERT_TRUE_MESSAGE(s_pending_at_entry, "in the handler");
+  TEST_ASSERT_FALSE_MESSAGE(s_pending_without_cause, "after clear_alarm()");
+}
+
+// Reading MEINEXT takes a request of MEIFA back before the handler starts.
+static void check_int_shows_a_forced_request_until_its_handler_starts(void) {
+  begin();
+  s_pending_at_entry = TRUE;
+  force_spare();
+  spin_us(SETTLE_US);
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(SPARE_IRQ), "while disabled");
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(NEIGHBOUR_IRQ), "the neighbour");
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(ALARM_IRQ), "IRQ 0");
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(BEYOND), "number 52");
+
+  define(SPARE_IRQ, checking_handler);
+  EnableInt(SPARE_IRQ, LOWEST_LEVEL);
+  expect_calls(1);
+  TEST_ASSERT_FALSE_MESSAGE(s_pending_at_entry, "in the handler");
+}
+
+static volatile BOOL s_alarm_kept;
+static volatile BOOL s_spare_kept;
+
+// IRQ 51 asks again in each handler. That of IRQ 0 clears its own source, so
+// IRQ 51 is served next. That of IRQ 51 takes the new request back.
+static void clear_int_handler(UINT intno) {
+  force_spare();
+  ClearInt(intno);
+  spin_us(SETTLE_US);
+  if (intno == ALARM_IRQ) {
+    s_alarm_kept = CheckInt(ALARM_IRQ);
+  } else {
+    s_spare_kept = CheckInt(SPARE_IRQ);
+  }
+  clearing_handler(intno);
+}
+
+// IRQ 0 and IRQ 51 ask at the same time. ClearInt() takes back the request that
+// software made and not that of the alarm, whose cause is still there.
+static void clear_int_takes_back_a_forced_request_only(void) {
+  begin();
+  s_alarm_kept = FALSE;
+  s_spare_kept = TRUE;
+  define(ALARM_IRQ, clear_int_handler);
+  define(SPARE_IRQ, clear_int_handler);
+  set_alarm(ALARM_US);
+  force_spare();
+  spin_us(ALARM_MISSED_US);
+  ClearInt(ALARM_IRQ);
+  ClearInt(NEIGHBOUR_IRQ);
+  ClearInt(BEYOND);
+  spin_us(SETTLE_US);
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(ALARM_IRQ), "the alarm was cleared");
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(SPARE_IRQ), "the wrong source");
+  ClearInt(SPARE_IRQ);
+  spin_us(SETTLE_US);
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(SPARE_IRQ), "IRQ 51 was not cleared");
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(ALARM_IRQ), "cleared with IRQ 51");
+
+  EnableInt(SPARE_IRQ, LOWEST_LEVEL);
+  expect_calls(0);
+  EnableInt(ALARM_IRQ, LOWEST_LEVEL);
+  expect_calls(2);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "IRQ 51 is second");
+  TEST_ASSERT_TRUE_MESSAGE(s_alarm_kept, "the alarm in its handler");
+  TEST_ASSERT_FALSE_MESSAGE(s_spare_kept, "IRQ 51 in its handler");
+  set_alarm(ALARM_US);
+  expect_calls(4);
+}
+
+// A driver written for a PLIC ends its handler with EndOfInt(). Here the alarm
+// comes back as after a handler that does not, and the request that IRQ 51 made
+// in the meantime is served once.
+static const struct {
+  UINT calls;
+  UINT intno;
+} s_ends[] = {
+    {0, ALARM_IRQ}, {1, ALARM_IRQ}, {2, ALARM_IRQ}, {1, SPARE_IRQ}, {1, BEYOND},
+};
+static volatile UINT s_end;
+static volatile UINT s_alarm_calls;
+
+static void ending_handler(UINT intno) {
+  ++s_alarm_calls;
+  note_call(intno);
+  force_spare();
+  for (UINT i = 0; i < s_ends[s_end].calls; ++i) {
+    EndOfInt(s_ends[s_end].intno);
+  }
+  spin_us(SETTLE_US);
+  s_pending_at_entry = CheckInt(ALARM_IRQ);
+  clear_alarm();
+}
+
+static void end_of_int_makes_no_difference_to_a_handler(void) {
+  for (s_end = 0; s_end < sizeof(s_ends) / sizeof(s_ends[0]); ++s_end) {
+    begin();
+    s_alarm_calls = 0;
+    define(ALARM_IRQ, ending_handler);
+    define(SPARE_IRQ, note_call);
+    EnableInt(ALARM_IRQ, HIGHEST_LEVEL);
+    EnableInt(SPARE_IRQ, LOWEST_LEVEL);
+    for (UINT round = 1; round <= 2; ++round) {
+      s_pending_at_entry = FALSE;
+      set_alarm(ALARM_US);
+      expect_calls(2 * round);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(round, s_alarm_calls, "alarms");
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "IRQ 51 is second");
+      TEST_ASSERT_TRUE_MESSAGE(s_pending_at_entry, "EndOfInt() cleared it");
+      TEST_ASSERT_TRUE_MESSAGE(is_enabled(ALARM_IRQ), "IRQ 0");
+      TEST_ASSERT_TRUE_MESSAGE(is_enabled(SPARE_IRQ), "IRQ 51");
+    }
+  }
+}
+
 enum { WOKEN_PRIORITY = 3 };
 _Static_assert(WOKEN_PRIORITY < TEST_CASE_PRIORITY,
                "the woken task must outrank the interrupted one");
@@ -450,6 +590,10 @@ static const test_case_t cases[] = {
     CASE(irq_51_runs_its_handler_once_with_number_51),
     CASE(a_disabled_source_waits_and_fires_again_after_enable_int),
     CASE(a_task_serves_1000_requests_that_its_handler_defers),
+    CASE(check_int_shows_the_alarm_until_its_cause_is_gone),
+    CASE(check_int_shows_a_forced_request_until_its_handler_starts),
+    CASE(clear_int_takes_back_a_forced_request_only),
+    CASE(end_of_int_makes_no_difference_to_a_handler),
     CASE(the_woken_task_runs_before_the_interrupted_one),
     CASE(an_interrupt_ends_the_idle_wait_at_once),
     CASE(a_source_without_a_handler_is_switched_off),

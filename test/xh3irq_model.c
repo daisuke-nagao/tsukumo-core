@@ -8,11 +8,15 @@
 
 xh3irq_model xh3irq;
 
+static BOOL is_pending(UINT irq) {
+  return xh3irq.line[irq] || xh3irq.forced[irq];
+}
+
 // The source of the highest priority, the lowest number first, or XH3IRQ_COUNT.
 static UINT next_irq(UINT least_priority) {
   UINT next = XH3IRQ_COUNT;
   for (UINT irq = 0; irq < XH3IRQ_COUNT; ++irq) {
-    if ((xh3irq.line[irq] || xh3irq.forced[irq]) && xh3irq.enabled[irq] &&
+    if (is_pending(irq) && xh3irq.enabled[irq] &&
         xh3irq.priority[irq] >= least_priority &&
         (next == XH3IRQ_COUNT ||
          xh3irq.priority[irq] > xh3irq.priority[next])) {
@@ -58,6 +62,9 @@ static UW access_array(UINT csr, csr_op_t op, UW operand) {
       window |= (UW)xh3irq.enabled[irq] << shift;
       xh3irq.enabled[irq] = changed(xh3irq.enabled[irq], op, bits) & mask;
       break;
+    case XH3IRQ_MEIPA:
+      window |= (UW)is_pending(irq) << shift; // Read-only.
+      break;
     case XH3IRQ_MEIFA:
       window |= (UW)xh3irq.forced[irq] << shift;
       xh3irq.forced[irq] = changed(xh3irq.forced[irq], op, bits) & mask;
@@ -86,6 +93,7 @@ static UW read_next(void) {
 BOOL xh3irq_access(UINT csr, csr_op_t op, UW operand, UW *old) {
   switch (csr) {
   case XH3IRQ_MEIEA:
+  case XH3IRQ_MEIPA:
   case XH3IRQ_MEIFA:
   case XH3IRQ_MEIPRA:
     *old = access_array(csr, op, operand);

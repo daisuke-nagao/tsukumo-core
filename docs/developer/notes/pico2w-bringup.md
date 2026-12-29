@@ -235,7 +235,8 @@ silicon revision was not recorded.
 `test/pico2w-kernel/xh3irq.c` checks external interrupts through Xh3irq, the
 interrupt controller of Hazard3 (see
 [Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). It has
-passed on the board (see [Result on the board](#result-on-the-board)). On QEMU
+passed on the board without its four cases for `CheckInt`, `ClearInt` and
+`EndOfInt` (see [Result on the board](#result-on-the-board)). On QEMU
 `virt` it runs with a model of Xh3irq as the test `qemu-xh3irq` (see
 [Tests of boards without a PLIC](../testing.md#tests-of-boards-without-a-plic)).
 That run shows how the kernel enters and leaves a handler, but not that the
@@ -257,18 +258,18 @@ These tests need QEMU, and `uv` for the UF2 file. The file is
 [as above](#write-the-program-to-the-board).
 
 A run that passes prints these lines, with a `RUN` line and a `PASS` line for
-each of the 12 cases:
+each of the 16 cases:
 
 ```text
 RUN irq_0_runs_its_handler_once_with_number_0
 xh3irq:<line>:irq_0_runs_its_handler_once_with_number_0:PASS
 ...
 -----------------------
-12 Tests 0 Failures 0 Ignored
+16 Tests 0 Failures 0 Ignored
 OK
 ```
 
-A run without the line `12 Tests 0 Failures 0 Ignored` has failed. An interrupt
+A run without the line `16 Tests 0 Failures 0 Ignored` has failed. An interrupt
 that comes again and again stops every task, and the output then ends in the
 middle. After a fatal error the last line contains `:FAIL:` and the cause.
 
@@ -277,12 +278,15 @@ Xh3irq differs from the datasheet: `MEINEXT` returns the IRQ number without the
 shift, bits of `MEIEA` cannot be cleared, and the request of TIMER0 stays up
 after its cause is cleared. The first case therefore never ends there. A Flash
 build of the two-task program with the interrupt management linked in, which
-sets `MEIE`, did run on Bramble: 999 reports with `bad=0`.
+sets `MEIE`, did run on Bramble: 999 reports with `bad=0`. So did one that also
+calls `EnableInt`, `CheckInt`, `ClearInt`, `EndOfInt` and `DisableInt` after each
+wake, without an external interrupt: 83 reports with `bad=0`.
 
 ### Result on the board
 
 The suite ran once on the board, built as this section says
-(MinSizeRel, Clang 20.1.7). All 12 cases passed:
+(MinSizeRel, Clang 20.1.7). It had 12 cases: those for `CheckInt`, `ClearInt` and
+`EndOfInt` were not there yet and have not run on the board. All 12 passed:
 `12 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
 
 - in each of 1000 rounds IRQ 0 called its handler exactly once and woke the task
@@ -467,13 +471,13 @@ For the SRAM image, MinSizeRel, Clang 20.1.7, from the link map
 
 | Part                                                  | Address range           | Bytes   |
 | ----------------------------------------------------- | ----------------------- | ------- |
-| Code, constants and initialized data                  | 0x20000000 - 0x20025050 | 151,632 |
-| Zero-initialized data, mostly the stacks of the tests | 0x20025050 - 0x20048040 | 143,344 |
-| Boot stack                                            | 0x20048040 - 0x20048440 | 1,024   |
-| Interrupt stack and its guard                         | 0x20048440 - 0x20048c50 | 2,064   |
+| Code, constants and initialized data                  | 0x20000000 - 0x20025940 | 153,920 |
+| Zero-initialized data, mostly the stacks of the tests | 0x20025940 - 0x20048940 | 143,360 |
+| Boot stack                                            | 0x20048940 - 0x20048d40 | 1,024   |
+| Interrupt stack and its guard                         | 0x20048d40 - 0x20049550 | 2,064   |
 
 All of it is in the 520 KiB of SRAM, which end at 0x20082000. The image uses
-298,064 bytes, 56 % of them. The UF2 file has 303,616 bytes, twice the bytes
+300,368 bytes, 56 % of them. The UF2 file has 308,224 bytes, twice the bytes
 of the first part.
 
 ### Results
@@ -504,7 +508,9 @@ suite `idle-halt` also passes there without the write to `mcountinhibit`.
 Hardware: the SRAM image ran once on the board, built as this section says
 (MinSizeRel, Clang 20.1.7). All 24 suites with 231 cases passed. The run took 27.6
 seconds by `mtime`, 0.01 % less than by the clock of the PC. It was the first time
-that `xh3irq` and `ptimer` ran after other suites. Only this build ran.
+that `xh3irq` and `ptimer` ran after other suites. Only this build ran. The image
+now has 235 cases: the four of `xh3irq` for `CheckInt`, `ClearInt` and `EndOfInt`
+have not run on the board.
 
 The tools that made and ran the image had these versions: Clang and LLD 20.1.7,
 CMake 3.31.6, Ninja 1.12.1, uv 0.12.5, `pyserial` 3.5.

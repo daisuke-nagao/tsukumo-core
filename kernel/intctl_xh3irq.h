@@ -28,6 +28,7 @@ _Static_assert(CFN_MAX_INTNO <= TKM_BOARD_XH3IRQ_SOURCE_COUNT,
 enum {
   CSR_MIE = 0x304,
   CSR_MEIEA = 0xbe0,      // Enable, an array of a bit for each IRQ.
+  CSR_MEIPA = 0xbe1,      // Pending, a read-only array of a bit for each IRQ.
   CSR_MEIFA = 0xbe2,      // Force, an array of a bit for each IRQ.
   CSR_MEIPRA = 0xbe3,     // Priority, an array of 4 bits for each IRQ.
   CSR_MEINEXT = 0xbe4,    // The IRQ to serve, shifted left by 2.
@@ -50,12 +51,24 @@ enum {
     asm volatile("csrr %0, %1" : "=r"(csr_value_) : "i"(csr) : "memory");      \
     csr_value_;                                                                \
   })
+// The window of an array CSR. It has to come from the instruction that reads,
+// so csrr reaches window 0 only. The number sets no bit of the array.
+#define csr_read_window(csr, window)                                           \
+  __extension__({                                                              \
+    UW csr_value_;                                                             \
+    asm volatile("csrrs %0, %1, %2"                                            \
+                 : "=r"(csr_value_)                                            \
+                 : "i"(csr), "r"((UW)(window))                                 \
+                 : "memory");                                                  \
+    csr_value_;                                                                \
+  })
 #else
 // The PC unit tests define these (test/host/fakes_xh3irq.c).
 extern void csr_write(UINT csr, UW value);
 extern void csr_set(UINT csr, UW bits);
 extern void csr_clear(UINT csr, UW bits);
 extern UW csr_read(UINT csr);
+extern UW csr_read_window(UINT csr, UW window);
 #endif
 
 // An access to an array CSR reaches the window of 16 bits that the low 5 bits
@@ -134,5 +147,24 @@ static void init_controller(void) {
   }
   csr_write(CSR_MEICONTEXT, MEICONTEXT_AT_RESET);
 }
+
+BOOL CheckInt(UINT intno) {
+  return is_intno(intno) &&
+         (csr_read_window(CSR_MEIPA, intno / IRQS_PER_BIT_WINDOW) >>
+              (16 + intno % IRQS_PER_BIT_WINDOW) &
+          1) != 0;
+}
+
+// Takes back a request that software made (MEIFA). MEIPA cannot be written: the
+// request of a device is a level, which only the device takes back.
+void ClearInt(UINT intno) {
+  if (is_intno(intno)) {
+    csr_clear(CSR_MEIFA, BIT_OPERAND(intno));
+  }
+}
+
+// Xh3irq has no EOI: a request ends when the device takes it back, or for one
+// of MEIFA when take_interrupt() reads it.
+void EndOfInt(UINT intno) { (void)intno; }
 
 #endif /* UUID_01A2BAF3_C71B_7F81_9385_82CFF9D1C939 */
