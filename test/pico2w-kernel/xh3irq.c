@@ -267,6 +267,35 @@ static void check_int_shows_a_forced_request_until_its_handler_starts(void) {
   TEST_ASSERT_FALSE_MESSAGE(s_pending_at_entry, "in the handler");
 }
 
+// IRQ 0 and IRQ 51 ask at the same time. ClearInt() takes back the request that
+// software made and not that of the alarm, whose cause is still there.
+static void clear_int_takes_back_a_forced_request_only(void) {
+  begin();
+  define(ALARM_IRQ, clearing_handler);
+  define(SPARE_IRQ, note_call);
+  set_alarm(ALARM_US);
+  force_spare();
+  spin_us(ALARM_MISSED_US);
+  ClearInt(ALARM_IRQ);
+  ClearInt(BEYOND);
+  spin_us(SETTLE_US);
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(ALARM_IRQ), "the alarm was cleared");
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(SPARE_IRQ), "the wrong source");
+  ClearInt(SPARE_IRQ);
+  spin_us(SETTLE_US);
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(SPARE_IRQ), "IRQ 51 was not cleared");
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(ALARM_IRQ), "cleared with IRQ 51");
+
+  EnableInt(SPARE_IRQ, LOWEST_LEVEL);
+  expect_calls(0);
+  EnableInt(ALARM_IRQ, LOWEST_LEVEL);
+  expect_calls(1);
+  TEST_ASSERT_EQUAL_UINT(ALARM_IRQ, s_intno);
+  force_spare();
+  expect_calls(2);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "a later request");
+}
+
 enum { WOKEN_PRIORITY = 3 };
 _Static_assert(WOKEN_PRIORITY < TEST_CASE_PRIORITY,
                "the woken task must outrank the interrupted one");
@@ -497,6 +526,7 @@ static const test_case_t cases[] = {
     CASE(a_task_serves_1000_requests_that_its_handler_defers),
     CASE(check_int_shows_the_alarm_until_its_cause_is_gone),
     CASE(check_int_shows_a_forced_request_until_its_handler_starts),
+    CASE(clear_int_takes_back_a_forced_request_only),
     CASE(the_woken_task_runs_before_the_interrupted_one),
     CASE(an_interrupt_ends_the_idle_wait_at_once),
     CASE(a_source_without_a_handler_is_switched_off),

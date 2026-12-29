@@ -155,4 +155,12 @@ BOOL CheckInt(UINT intno) {
           1) != 0;
 }
 
+// Takes back a request that software made (MEIFA). MEIPA cannot be written: the
+// request of a device is a level, which only the device takes back.
+void ClearInt(UINT intno) {
+  if (is_intno(intno)) {
+    csr_clear(CSR_MEIFA, BIT_OPERAND(intno));
+  }
+}
+
 #endif /* UUID_01A2BAF3_C71B_7F81_9385_82CFF9D1C939 */
