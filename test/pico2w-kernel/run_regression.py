@@ -68,7 +68,7 @@ COMMAND_LIMIT_S = 25
 CLOCK_TOLERANCE = 0.01
 
 BEGIN = re.compile(r"BEGIN suites=(\d+)")
-TASKS_START = re.compile(r"tsukumo pico2w tasks")
+TASKS_START = re.compile(r".*tsukumo pico2w tasks")
 
 LINES = {
     "BEGIN": BEGIN,
@@ -455,7 +455,8 @@ def self_test():
 
         # --record counts its time from the first line of the program.
         record = ("COM1", "--record", "10")
-        lines = ["x", "tsukumo pico2w tasks", *(f"seq={i}" for i in range(1, 21))]
+        # The board can send a NUL right before that line, when its UART starts.
+        lines = ["x", "\0tsukumo pico2w tasks", *(f"seq={i}" for i in range(1, 21))]
         late = chunks_of(lines, start=118, step=1)
         expect(0, "recorded 11 lines", *record, chunks=late)
         assert "seq=10" in log.read_text() and "seq=11" not in log.read_text()

@@ -187,24 +187,31 @@ uv run --no-project --with pyserial==3.5 test/pico2w-kernel/run_regression.py CO
 `uv` downloads `pyserial` at the first use. The command ends with status 1 if the
 first line does not come within 120 seconds. It does not judge the log.
 
-The program met these conditions in three runs on a Pico 2 WH with a Debug
-Probe at 115200 baud, with the power off in between, built as this page says
-(MinSizeRel, Clang 20.1.7), except that `t` was not compared with the clock of
-the PC in run 1: its log has no receive times. The first line appeared at once in
-all three runs.
+The program met these conditions in four runs at 115200 baud, built as this page
+says (MinSizeRel, Clang 20.1.7), with two exceptions. In run 1 `t` was not
+compared with the clock of the PC, because its log has no receive times. In run 4
+the time from the copy to the first line was not noted. Runs 1 to 3 were on a
+Pico 2 WH with a Debug Probe, with the power off in between, and their first line
+appeared at once.
 
 | Run | Lines | `bad` | `work`               | `t` against the clock of the PC, over 60 seconds |
 | --- | ----- | ----- | -------------------- | ------------------------------------------------ |
 | 1   | 61    | 0     | 1,989,144..1,992,775 | not recorded                                     |
 | 2   | 67    | 0     | 1,989,144..1,992,775 | within 18 ms                                     |
 | 3   | 71    | 0     | 1,989,144..1,992,775 | within 15 ms                                     |
+| 4   | 107   | 0     | 1,491,624..1,494,584 | within 3 ms                                      |
 
 The times are those at which the terminal received the lines, so they include
 the delays of the PC.
 
-The program that ran did not yet check initialized data or the time of the first wake. The logs show
-that time all the same: each has `t=1000` in its first line, and the 19 wakes
-after the first came 50 ms apart, so the first came at 50 ms.
+In run 4 the loop of the work task took about 8 cycles instead of 6. Its
+instructions are the same as in the other runs, but the code and its counter are
+at other addresses. Whether that is the cause was not examined.
+
+The program of runs 1 to 3 did not yet check initialized data or the time of the
+first wake. Their logs show that time all the same: each has `t=1000` in its first
+line, and the 19 wakes after the first came 50 ms apart, so the first came at 50
+ms. The program of run 4 checks both.
 
 ### Without the wait for mip
 
@@ -340,8 +347,8 @@ has broken on the board: the QEMU tests run on another CPU and another clock.
 After each suite the image jumps to `_start`, so that the next one gets a new
 kernel. The script `run_regression.py` reads the log and judges it.
 
-**The image has not run on the board yet.** It has run on QEMU and on Bramble,
-without the two suites that need the RP2350.
+The image has passed on the board (see [Results](#results)). On QEMU and on
+Bramble it has passed without the two suites that need the RP2350.
 
 ### Build the image
 
@@ -359,9 +366,7 @@ is `build/minsizerel/test/pico2w-kernel/regression.uf2`.
 
 2. Within 120 seconds, write `regression.uf2` to the board
    [as above](#write-the-program-to-the-board).
-3. Wait for the last line of the script. The suites should take about 30
-   seconds: 23 for the 22 suites on the emulators, about 4 for the waits of
-   `xh3irq` and `ptimer`, and about 3 for the text on UART0.
+3. Wait for the last line of the script. The suites take about 28 seconds.
 
 The script saves the log with the time of each line in
 `regression-<date>-<time>.log` in the current directory, or in the file that
@@ -496,11 +501,13 @@ QEMU. The last one passes on QEMU.
 Bramble does not show whether the instruction counter needs to be started: the
 suite `idle-halt` also passes there without the write to `mcountinhibit`.
 
-Hardware: not run yet.
+Hardware: the SRAM image ran once on the board, built as this section says
+(MinSizeRel, Clang 20.1.7). All 24 suites with 231 cases passed. The run took 27.6
+seconds by `mtime`, 0.01 % less than by the clock of the PC. It was the first time
+that `xh3irq` and `ptimer` ran after other suites. Only this build ran.
 
 The tools that made and ran the image had these versions: Clang and LLD 20.1.7,
-CMake 3.31.6, Ninja 1.12.1, uv 0.12.5. The serial port and `pyserial` 3.5 have not
-been tried.
+CMake 3.31.6, Ninja 1.12.1, uv 0.12.5, `pyserial` 3.5.
 
 ## Troubleshooting
 
