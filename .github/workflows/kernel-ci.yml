@@ -30,6 +30,13 @@ jobs:
           llvm-ar --version
           cmake --version
           ninja --version
+      # Without uv, CMake leaves out the tests of the Pico 2 W images and tools.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          require-checksums: true
+          enable-cache: false
       - name: Build host tests
         run: |
           cmake --preset host
@@ -59,6 +66,8 @@ jobs:
               "ptimer-level-above-xh3irq-compile-error",
               "ptimer-max-intno-compile-error",
               "sysconf-limits-test",
+              "pico2w-uf2-self-test",
+              "pico2w-check_image-self-test",
           }
           missing = required - names
           if missing:
@@ -101,6 +110,13 @@ jobs:
           ninja --version
           python3 --version
           qemu-system-riscv32 --version
+      # Without uv, CMake leaves out the tests of the Pico 2 W images and tools.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          require-checksums: true
+          enable-cache: false
       - name: Configure and build
         env:
           PRESET: ${{ matrix.preset }}
@@ -149,6 +165,14 @@ jobs:
               "qemu-xh3irq",
               "qemu-pico2w-tasks",
               "qemu-pico2w-tasks-disturbed",
+              "pico2w-tasks-configure",
+              "pico2w-tasks-build",
+              "pico2w-tasks-image",
+              "pico2w-tasks-flash-configure",
+              "pico2w-tasks-flash-build",
+              "pico2w-tasks-flash-image",
+              "pico2w-xh3irq-image",
+              "pico2w-ptimer-image",
               "qemu-minimal-app",
               "qemu-minimal-app-hostclock",
               "minimal-app-symbols",

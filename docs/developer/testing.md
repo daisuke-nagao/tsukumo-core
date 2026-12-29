@@ -232,6 +232,9 @@ runs the second on the RTC of QEMU. See
 the two Python tools. The `host` preset runs them, and only
 where CMake finds `uv`.
 
+CI installs `uv`, and fails if any of the tests above that need it is not
+registered.
+
 #### Example application tests
 
 The [graphics demo](../../examples/taskballs/README.md) and the
