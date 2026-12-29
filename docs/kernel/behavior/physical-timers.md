@@ -23,10 +23,9 @@ handler is called at the resolution of that hardware, not at the 10 ms tick of
 - A board gets physical timers through the macros of its
   [tsukumo_board.h](../../developer/library-structure.md#tsukumo_boardh).
 
-The calls have not run on the hardware of the Pico 2 W yet, only on a model of
-`TIMER1` on the PC. See
-[Physical timer suite](../../developer/notes/pico2w-bringup.md#physical-timer-suite)
-for the run on the board.
+On the Pico 2 W the calls passed one run on the board. See
+[Result of the physical timers](../../developer/notes/pico2w-bringup.md#result-of-the-physical-timers)
+for what the run showed and what it did not check.
 
 ## Settings
 

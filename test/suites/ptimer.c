@@ -31,7 +31,7 @@ enum {
 _Static_assert(TK_SUPPORT_PTIMER == TRUE, "the board has physical timers");
 
 // What the handlers note, by the index of the timer.
-enum { NOTED_CALLS = 32 };
+enum { NOTED_CALLS = 1000 };
 static volatile UINT s_calls[TK_MAX_PTIMER];
 static volatile UW s_called_at[TK_MAX_PTIMER][NOTED_CALLS];
 static volatile BOOL s_interrupts_were_on;
@@ -126,6 +126,22 @@ static void a_cyclic_timer_keeps_its_phase_over_many_periods(void) {
     for (UINT i = 0; i < ROUNDS; ++i) {
       check_time(from, s_called_at[ptmrno - 1][i], (i + 1) * PERIOD_US);
     }
+  }
+}
+
+// Long enough to show a lateness that adds up by a microsecond a period, or a
+// call that is lost or added only now and then.
+static void a_cyclic_timer_calls_once_in_phase_in_each_of_1000_periods(void) {
+  enum { ROUNDS = NOTED_CALLS };
+  begin();
+  const UW from = start(1, PERIOD_US, TA_CYC_PTMR);
+  for (UINT calls = 1; calls <= ROUNDS; ++calls) {
+    spin_until_calls(0, calls);
+  }
+  TEST_ASSERT_EQUAL(E_OK, StopPhysicalTimer(1));
+  TEST_ASSERT_EQUAL_UINT(ROUNDS, s_calls[0]);
+  for (UINT i = 0; i < ROUNDS; ++i) {
+    check_time(from, s_called_at[0][i], (i + 1) * PERIOD_US);
   }
 }
 
@@ -344,6 +360,7 @@ static void timers_that_run_together_keep_their_phases(void) {
 static const test_case_t s_cases[] = {
     CASE(a_one_shot_timer_calls_its_handler_once_after_its_period),
     CASE(a_cyclic_timer_keeps_its_phase_over_many_periods),
+    CASE(a_cyclic_timer_calls_once_in_phase_in_each_of_1000_periods),
     CASE(a_timer_with_a_very_short_period_is_not_lost),
     CASE(a_stopped_timer_keeps_its_count_and_calls_no_handler),
     CASE(a_stop_drops_the_request_that_waits_for_interrupts),

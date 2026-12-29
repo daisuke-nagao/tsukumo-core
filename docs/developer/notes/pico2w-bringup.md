@@ -280,17 +280,44 @@ from a request to its handler were not checked.
 
 `test/suites/ptimer.c` checks the
 [physical timers](../../kernel/behavior/physical-timers.md) on the four alarms of
-TIMER1 (IRQs 4 to 7). It has not run on the board yet. On QEMU the same source
-runs on the RTC as `qemu-ptimer`, which shows nothing about TIMER1. The PC unit
-tests run the kernel on a model of TIMER1 that follows the datasheet.
+TIMER1 (IRQs 4 to 7). It has passed on the board (see
+[Result of the physical timers](#result-of-the-physical-timers)). On QEMU the
+same source runs on the RTC as `qemu-ptimer`, which shows nothing about TIMER1.
+The PC unit tests run the kernel on a model of TIMER1 that follows the datasheet.
 
 The suite needs no wiring besides UART0. It is built like the suite above, and
 the file is `build/minsizerel/test/pico2w-kernel/ptimer.uf2`. A run that passes
-prints a `RUN` line and a `PASS` line for each of the 12 cases and ends with
-`12 Tests 0 Failures 0 Ignored`. A run without that line has failed.
+prints a `RUN` line and a `PASS` line for each of the 13 cases and ends with
+`13 Tests 0 Failures 0 Ignored`. A run without that line has failed.
 
 `test/pico2w-kernel/ptimer_rp2350.c` releases TIMER1 from reset and starts its
 tick of 1 MHz. An application that uses physical timers must do the same.
+
+### Result of the physical timers
+
+The suite ran once on the board, built as this section says (MinSizeRel,
+Clang 20.1.7). All 13 cases passed: `13 Tests 0 Failures 0 Ignored`. Among other
+things the run showed that:
+
+- each of the four timers calls its handler once in one-shot mode, and keeps its
+  phase over 25 periods of 2 ms in cyclic mode;
+- in 1000 periods of 2 ms timer 1 lost no call and added none, and no call was
+  more than 0.5 ms late against `mtime`, so no lateness added up;
+- the four timers keep their phases when they run together with different periods;
+- after a stop the handler is not called, also when the period ended while
+  interrupts were disabled;
+- a handler that was held back for more than one period is called once, and then
+  in the original phase;
+- with a timer of 1 ms running, the clock of the kernel goes on by the same time
+  during a wait of 100 ms, and the wait takes the same time within 0.5 ms.
+
+Only this build ran. These points were not checked:
+
+- the other presets and the Flash build;
+- the frequency of TIMER1: it and `mtime` are made from the same crystal, so
+  comparing them cannot show an error of the crystal;
+- the longest period, about 71 minutes;
+- the time from the end of a period to the handler, beyond the limit of 0.5 ms.
 
 ## Troubleshooting
 
