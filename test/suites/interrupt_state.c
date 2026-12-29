@@ -182,7 +182,9 @@ static void ei_back_to_off_takes_no_pending_interrupt(void) {
 
   EI(saved);
   const UINT mie_after = read_mstatus() & MSTATUS_MIE;
-  const UW request = in_w(MSIP);
+  // A board may keep something else in the other bits: on the RP2350, bit 8
+  // reads as the request too.
+  const UW request = in_w(MSIP) & 1U;
   UINT sources_after;
   asm volatile("csrr %0, mie" : "=r"(sources_after)::"memory");
 
