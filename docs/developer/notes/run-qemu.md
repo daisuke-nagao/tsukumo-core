@@ -952,6 +952,9 @@ The exact schedule is checked by the PC unit tests.
   milliseconds.
 - `tk_get_utc_u()` and `tk_get_otm_u()` move with a delay and return an offset
   of less than one tick in nanoseconds.
+- The time and the offset of `tk_get_otm_u()` together never go back at a tick:
+  over 20 ticks the case reads them with interrupts off until after the edge, and
+  once more with interrupts on.
 - A time set with `tk_set_utc_u()` and `tk_set_tim_u()` is read back in
   microseconds and in milliseconds.
 - An alarm started with `tk_sta_alm_u()` is called by the real timer trap no
@@ -999,6 +1002,9 @@ A link-time wrap of `schedule()` records the `mcause` of the trap it runs in.
   trap. This is checked over four sleeps, because the runner can wake in the
   same trap and run first.
 - A task woken by `tk_wup_tsk()` is switched to in the software interrupt.
+- In each of 1000 rounds `tk_sig_sem()` wakes a waiting task of higher priority,
+  which runs before the call returns. A round takes exactly two software
+  interrupts, so a lost or a repeated request fails the case.
 - A task that a timer trap preempts keeps the registers `t0` to `t6`, `a2` to
   `a7` and `s1` to `s11` that it held.
 - A system call trace hook is a pair of functions, `enter` and `leave`. The

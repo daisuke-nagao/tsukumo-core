@@ -313,18 +313,19 @@ if(WIN32)
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()
 
-# The Python tools of the Pico 2 W program (examples/pico2w-tasks) check
-# themselves with the PC build: the UF2 converter, and the checker that the
-# RISC-V build runs on the UF2 file it makes.
+# The Python tools for the Pico 2 W check themselves with the PC build: the UF2
+# converter, the checker that the RISC-V build runs on the UF2 file it makes,
+# and the script that judges the log of the regression image.
 find_program(UV uv)
 if(UV)
-  foreach(tool uf2 check_image)
-    add_test(
-      NAME pico2w-${tool}-self-test
-      COMMAND
-        ${UV} run --offline --no-project
-        ${PROJECT_SOURCE_DIR}/examples/pico2w-tasks/tools/${tool}.py
-        --self-test)
+  foreach(
+    tool
+    examples/pico2w-tasks/tools/uf2 examples/pico2w-tasks/tools/check_image
+    test/pico2w-kernel/run_regression)
+    get_filename_component(tool_name ${tool} NAME)
+    add_test(NAME pico2w-${tool_name}-self-test
+             COMMAND ${UV} run --offline --no-project
+                     ${PROJECT_SOURCE_DIR}/${tool}.py --self-test)
   endforeach()
 else()
   message(WARNING "uv not found: the Pico 2 W tools are not tested.")

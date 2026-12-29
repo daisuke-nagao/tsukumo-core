@@ -171,24 +171,25 @@ static void nested_di_ei_restores_each_saved_state(void) {
 // left pending through it shows such a moment: the trap would be taken there,
 // and the trap entry clears the request (mtrap_handler in start.S).
 static void ei_back_to_off_takes_no_pending_interrupt(void) {
-  const UW entry_msip = in_w(MSIP);
   UINT sources;
   asm volatile("csrrw %0, mie, zero" : "=r"(sources)::"memory");
   const UINT entry_mie = read_mstatus() & MSTATUS_MIE;
   set_mie(0);
   UINT saved;
   DI(saved);
-  out_w(MSIP, 1);
+  out_w(MSIP, TKM_BOARD_MSIP_SET);
   asm volatile("csrw mie, %0" ::"r"(MIE_MSIE) : "memory");
 
   EI(saved);
   const UINT mie_after = read_mstatus() & MSTATUS_MIE;
-  const UW request = in_w(MSIP);
+  // A board may keep something else in the other bits: on the RP2350, bit 8
+  // reads as the request too.
+  const UW request = in_w(MSIP) & 1U;
   UINT sources_after;
   asm volatile("csrr %0, mie" : "=r"(sources_after)::"memory");
 
   set_mie(0);
-  out_w(MSIP, entry_msip);
+  out_w(MSIP, TKM_BOARD_MSIP_CLEAR);
   asm volatile("csrw mie, %0" ::"r"(sources) : "memory");
   set_mie(entry_mie);
 

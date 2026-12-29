@@ -45,11 +45,13 @@ _Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
                "the child must preempt the case, to sleep before it goes on");
 
 static volatile UW s_last_mcause;
+static volatile UINT s_schedule_calls;
 
 void *__wrap_schedule(void *sp) {
   UW cause;
   __asm__ volatile("csrr %0, mcause" : "=r"(cause));
   s_last_mcause = cause;
+  s_schedule_calls = s_schedule_calls + 1;
   return __real_schedule(sp);
 }
 
@@ -118,6 +120,59 @@ static void tk_wup_tsk_dispatch_still_switches_in_software_interrupt(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(child));
   test_join_expect(1);
   TEST_ASSERT_EQUAL_HEX32(MCAUSE_SOFTWARE, s_cause_after_wakeup);
+}
+
+enum { NOTIFICATIONS = 1000, MIE_MTIE = 1u << 7 };
+
+static volatile UINT s_notified;
+static volatile ER s_wait_end;
+
+static void notified_child(void *arg) {
+  const ID semid = *(const ID *)arg;
+  ER ercd;
+  while ((ercd = tk_wai_sem(semid, 1, TMO_FEVR)) == E_OK) {
+    s_notified = s_notified + 1;
+  }
+  s_wait_end = ercd;
+  test_checkpoint();
+}
+
+// A signal to a waiting task of higher priority takes two software interrupts:
+// one to that task, and one back when it waits again. A request that is lost
+// leaves the task behind the case, and one that is served twice makes a third
+// trap. The timer interrupt is off meanwhile, as it would add traps of its own;
+// with it the runner cannot stop the case, which has no wait. Nothing is
+// asserted before it is on again.
+static void each_signal_makes_exactly_two_switches(void) {
+  ID semid = tk_cre_sem(
+      &(T_CSEM){.sematr = TA_TFIFO, .isemcnt = 0, .maxsem = NOTIFICATIONS});
+  TEST_ASSERT_GREATER_THAN(0, semid);
+  s_notified = 0;
+  s_wait_end = E_OK;
+  test_spawn(notified_child, CHILD_PRIORITY, &semid);
+
+  UINT refused = 0, behind = 0, not_two = 0;
+  UW saved_mie;
+  __asm__ volatile("csrrc %0, mie, %1"
+                   : "=r"(saved_mie)
+                   : "r"(MIE_MTIE)
+                   : "memory");
+  for (UINT i = 1; i <= NOTIFICATIONS; ++i) {
+    const UINT calls = s_schedule_calls;
+    refused += tk_sig_sem(semid, 1) != E_OK;
+    behind += s_notified != i;
+    not_two += s_schedule_calls - calls != 2;
+  }
+  __asm__ volatile("csrs mie, %0" ::"r"(saved_mie & MIE_MTIE) : "memory");
+
+  TEST_ASSERT_EQUAL(E_OK, tk_del_sem(semid));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_DLT, s_wait_end);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, refused, "a signal was refused");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, behind,
+                                 "the woken task did not run before the case");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, not_two,
+                                 "a signal did not make two switches");
 }
 
 // Every register that the trap frame holds, except ra, s0, a0 and a1, holds a
@@ -443,6 +498,7 @@ static const test_case_t s_cases[] = {
     CASE(svc_hook_replaced_with_the_same_enter_during_a_call_gets_no_cookie),
     CASE(timer_wake_switches_inside_timer_trap),
     CASE(tk_wup_tsk_dispatch_still_switches_in_software_interrupt),
+    CASE(each_signal_makes_exactly_two_switches),
     CASE(timer_preempted_task_resumes_intact),
 };
 

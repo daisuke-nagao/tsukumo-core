@@ -68,6 +68,7 @@ jobs:
               "sysconf-limits-test",
               "pico2w-uf2-self-test",
               "pico2w-check_image-self-test",
+              "pico2w-run_regression-self-test",
           }
           missing = required - names
           if missing:
@@ -165,6 +166,7 @@ jobs:
               "qemu-xh3irq",
               "qemu-pico2w-tasks",
               "qemu-pico2w-tasks-disturbed",
+              "qemu-pico2w-regression",
               "pico2w-tasks-configure",
               "pico2w-tasks-build",
               "pico2w-tasks-image",
@@ -173,6 +175,7 @@ jobs:
               "pico2w-tasks-flash-image",
               "pico2w-xh3irq-image",
               "pico2w-ptimer-image",
+              "pico2w-regression-image",
               "qemu-minimal-app",
               "qemu-minimal-app-hostclock",
               "minimal-app-symbols",

@@ -114,6 +114,7 @@ these tests:
 | `interrupt-completion-trace-self-test`                                                                                                                                                                                    | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
 | `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                                                                                                   | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
 | `pico2w-kernel-configure`, `pico2w-kernel-build`, `pico2w-kernel-unavailable`, `no-plic-configure`, `no-plic-build`, `no-plic-unavailable`, `qemu-no-plic`, `xh3irq-model-configure`, `xh3irq-model-build`, `qemu-xh3irq` | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
+| `qemu-pico2w-regression`, `pico2w-regression-image`, `pico2w-run_regression-self-test`                                                                                                                                    | The kernel suites in one image for the Raspberry Pi Pico 2 W. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                                                |
 | `qemu-pico2w-tasks`, `qemu-pico2w-tasks-disturbed`                                                                                                                                                                        | The tasks and the log of the program for the Raspberry Pi Pico 2 W, on QEMU. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                 |
 | `pico2w-tasks-configure`, `pico2w-tasks-build`, `pico2w-tasks-image`, `pico2w-xh3irq-image`, `pico2w-ptimer-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`                                                | The programs for the Raspberry Pi Pico 2 W and the two Python tools that handle their images. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                |
 | `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*`                                                                                   | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
@@ -165,8 +166,8 @@ are built with the options of the preset.
   forms. The two forms with the umbrella header check that the service profile
   says that the interrupt controller calls are missing. `no-plic-build` does the
   same for the board of `qemu-no-plic`.
-  `pico2w-kernel-build` also links the suite `xh3irq` (see
-  [Pico 2 W tests](#pico-2-w-tests)).
+  `pico2w-kernel-build` also links the suites for the board, and `no-plic-build`
+  the regression image (see [Pico 2 W tests](#pico-2-w-tests)).
 - `pico2w-kernel-unavailable` and `no-plic-unavailable` check that an
   application that refers to every interrupt management call fails to link for
   exactly the calls that the board does not have
@@ -228,9 +229,21 @@ runs the second on the RTC of QEMU. See
 [External interrupt suite](notes/pico2w-bringup.md#external-interrupt-suite) and
 [Physical timer suite](notes/pico2w-bringup.md#physical-timer-suite).
 
-`pico2w-uf2-self-test` and `pico2w-check_image-self-test` are the self-tests of
-the two Python tools. The `host` preset runs them, and only
-where CMake finds `uv`.
+`test/pico2w-kernel/regression.c` runs these two and 22 of the QEMU suites one
+after another in one image, with a new start of the kernel for each.
+`pico2w-regression-image` checks its UF2 file. `qemu-pico2w-regression` runs the
+22 suites on the board of `qemu-no-plic`, and `run_regression.py` judges the log,
+as it does for a run on the hardware. It has no `-hostclock` test, because each of
+its suites except `idle-halt` has one of its own. CMake registers it only with `uv` and if
+`QEMU_ICOUNT_SHIFT` is a number of 8 or less, which the suite `idle-halt` needs. A
+new suite for the image has to go into three lists: that of `CMakeLists.txt`, which
+compiles it, that of `regression.c`, which runs it, and that of
+`run_regression.py`, which rejects a log with other suites. See
+[Regression image](notes/pico2w-bringup.md#regression-image).
+
+`pico2w-uf2-self-test`, `pico2w-check_image-self-test` and
+`pico2w-run_regression-self-test` are the self-tests of the three Python tools.
+The `host` preset runs them, and only where CMake finds `uv`.
 
 CI installs `uv`, and fails if any of the tests above that need it is not
 registered.

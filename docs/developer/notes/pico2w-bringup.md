@@ -86,6 +86,8 @@ read the Flash UF2, selected the RP2350 RISC-V core and parsed the entry
 point from IMAGE_DEF. Three runs and a final repeat produced identical UART0
 logs with 999 consecutive reports and `bad=0` in each run.
 
+The [regression image](#run-it-on-an-emulator) also passes on Bramble.
+
 Skipping the startup copy gave `bad=1` on the first report. Disabling UART0
 in its control register left the log empty. Both runs returned exit code
 zero, so check the [UART output](#expected-output) even on a clean exit.
@@ -167,7 +169,7 @@ Hazard3 hardwires `mtval` to 0, so for an exception of the CPU it says nothing:
 
 ## Hardware results
 
-A run passes if, in each of three starts with the power off in between:
+A run passes if:
 
 - the first line appears within five seconds of the copy;
 - for at least 60 seconds each line follows the one before as the table above
@@ -175,10 +177,21 @@ A run passes if, in each of three starts with the power off in between:
 - the difference between `t` and the clock of the PC over 60 seconds is within
   one second.
 
-The program met these conditions on a Pico 2 WH with a Debug
-Probe at 115200 baud, built as this page says (MinSizeRel, Clang 20.1.7), except
-that `t` was not compared with the clock of the PC in run 1: its log has no
-receive times. The first line appeared at once in all three runs.
+One run is enough after a change. To save its log with the time of each line for
+70 seconds, start this command before you copy the file:
+
+```sh
+uv run --no-project --with pyserial==3.5 test/pico2w-kernel/run_regression.py COM5 --record 70
+```
+
+`uv` downloads `pyserial` at the first use. The command ends with status 1 if the
+first line does not come within 120 seconds. It does not judge the log.
+
+The program met these conditions in three runs on a Pico 2 WH with a Debug
+Probe at 115200 baud, with the power off in between, built as this page says
+(MinSizeRel, Clang 20.1.7), except that `t` was not compared with the clock of
+the PC in run 1: its log has no receive times. The first line appeared at once in
+all three runs.
 
 | Run | Lines | `bad` | `work`               | `t` against the clock of the PC, over 60 seconds |
 | --- | ----- | ----- | -------------------- | ------------------------------------------------ |
@@ -318,6 +331,176 @@ Only this build ran. These points were not checked:
   comparing them cannot show an error of the crystal;
 - the longest period, about 71 minutes;
 - the time from the end of a period to the handler, beyond the limit of 0.5 ms.
+
+## Regression image
+
+`regression.uf2` runs 24 kernel suites one after another
+(`test/pico2w-kernel/regression.c`). Use it to find what a change of the kernel
+has broken on the board: the QEMU tests run on another CPU and another clock.
+After each suite the image jumps to `_start`, so that the next one gets a new
+kernel. The script `run_regression.py` reads the log and judges it.
+
+**The image has not run on the board yet.** It has run on QEMU and on Bramble,
+without the two suites that need the RP2350.
+
+### Build the image
+
+Build it like the [external interrupt suite](#external-interrupt-suite). The file
+is `build/minsizerel/test/pico2w-kernel/regression.uf2`.
+
+### Run it on the board
+
+1. Start the script with the serial port of the probe. It needs the package
+   `pyserial`, which `uv` downloads at the first use:
+
+   ```sh
+   uv run --no-project --with pyserial==3.5 test/pico2w-kernel/run_regression.py COM5
+   ```
+
+2. Within 120 seconds, write `regression.uf2` to the board
+   [as above](#write-the-program-to-the-board).
+3. Wait for the last line of the script. The suites should take about 30
+   seconds: 23 for the 22 suites on the emulators, about 4 for the waits of
+   `xh3irq` and `ptimer`, and about 3 for the text on UART0.
+
+The script saves the log with the time of each line in
+`regression-<date>-<time>.log` in the current directory, or in the file that
+`--log` names. It ends with status 0 if the run has passed.
+
+The log of a run that passes has this form:
+
+```text
+BEGIN suites=24
+SUITE system-time ms=4
+RUN system_time_calls_read_small_values_before_any_set
+system-time:<line>:system_time_calls_read_small_values_before_any_set:PASS
+...
+-----------------------
+9 Tests 0 Failures 0 Ignored
+OK
+SUITE task-timer ms=1789
+...
+END suites=24 failures=0 ms=<time>
+```
+
+`ms` is the value of `mtime`, which goes on from suite to suite. The script then
+prints `REGRESSION PASSED` with the number of suites and cases.
+
+### If the run fails
+
+The script prints an `error:` line for each reason, and `REGRESSION FAILED`:
+
+| Reason                            | What to look at                                                                                                                                           |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `...:FAIL: ...`                   | The case and its message. The other suites have run all the same.                                                                                         |
+| `no END line; the last case was`  | The system stopped in this case or right after it, or no `BEGIN` came within 120 seconds. If the case is `None`, see [Troubleshooting](#troubleshooting). |
+| `is unknown: ':FAIL: ...'`        | A trap or another fatal error ended the suite. Read the cause as in [Expected output](#expected-output).                                                  |
+| `is unknown` with other text      | A character was lost or changed on the serial line, or something printed that should not.                                                                 |
+| `BEGIN after ...`                 | The board started again during the run.                                                                                                                   |
+| `the suites are not the expected` | The list in the image differs from the list in the script. After a change to one, change the other.                                                       |
+| `the run took ... on the board`   | `mtime` and the clock of the PC differ by more than 1 % between the first `SUITE` line and `END`.                                                         |
+
+To look into `xh3irq` or `ptimer` alone, use its own UF2 file.
+
+### Suites in the image
+
+The image holds the suites that a difference in the CPU or in the clock can
+break:
+
+- time: `system-time`, `task-timer`, `timer-switch`, `cyclic`, `alarm`, `usec`,
+  `micro-wait`, `idle-halt`;
+- waits and task switches: `semaphore`, `semaphore-wait-release`, `mutex`,
+  `event-flag`, `fastlock`, `task-priority`, `task-event`, `task-suspend`,
+  `task-exception`, `wait-context`;
+- instructions and memory access: `regops`, `interrupt-state`, `memcpy`, `cache`;
+- devices of the RP2350, only in the image for the board: `xh3irq`, `ptimer`.
+  They come last, because the state that they leave in TIMER0 and TIMER1 must not
+  meet another suite.
+
+These suites are left out:
+
+- those that use the PLIC, the UART or another device of QEMU `virt`;
+- those that count instructions against a budget measured on QEMU;
+- those whose result does not depend on the CPU or the clock;
+- those with a `usermain()` of their own, and those that wrap a kernel function
+  that another suite wraps too, except `xh3irq` and `ptimer`, whose `usermain()`
+  only prepares the board.
+
+### Run it on an emulator
+
+`run_regression.py --run <command>` judges the output of a command by the same
+rules, with 22 suites. It does not compare the clocks, and it stops the command
+after 25 seconds (`--limit <seconds>` changes this). The test
+`qemu-pico2w-regression` runs the image on QEMU this way (see
+[Pico 2 W tests](../testing.md#pico-2-w-tests)).
+
+Bramble loads only the Flash image, whose `regression.uf2` leaves out `xh3irq`
+and `ptimer`. Build it in a directory of its own:
+
+```sh
+cmake -S test/pico2w-kernel -B build/pico2w-regression-flash -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/toolchain.cmake" -DCMAKE_BUILD_TYPE=MinSizeRel -DPICO2W_BOOT=flash
+cmake --build build/pico2w-regression-flash
+```
+
+CMake downloads Unity for this build, unless
+`-DFETCHCONTENT_SOURCE_DIR_UNITY=<directory>` names a copy, such as
+`build/minsizerel/_deps/unity-src`. Then run it where Bramble is installed:
+
+```sh
+uv run --no-project test/pico2w-kernel/run_regression.py --run bramble regression.uf2 -clock 12
+```
+
+`-clock 12` gives the CPU the 12 MHz that the board has. Without it the CPU has 1
+MHz, and the image passes too. Do not add `-stdin`: Bramble
+0.49.10 then prints nothing from UART0. Bramble ends by itself, with status 0,
+when it has run 10^9 instructions. The image has printed `END` before that.
+
+### Size and memory
+
+For the SRAM image, MinSizeRel, Clang 20.1.7, from the link map
+`build/minsizerel/test/pico2w-kernel/regression.map`:
+
+| Part                                                  | Address range           | Bytes   |
+| ----------------------------------------------------- | ----------------------- | ------- |
+| Code, constants and initialized data                  | 0x20000000 - 0x20025050 | 151,632 |
+| Zero-initialized data, mostly the stacks of the tests | 0x20025050 - 0x20048040 | 143,344 |
+| Boot stack                                            | 0x20048040 - 0x20048440 | 1,024   |
+| Interrupt stack and its guard                         | 0x20048440 - 0x20048c50 | 2,064   |
+
+All of it is in the 520 KiB of SRAM, which end at 0x20082000. The image uses
+298,064 bytes, 56 % of them. The UF2 file has 303,616 bytes, twice the bytes
+of the first part.
+
+### Results
+
+CI, for each RISC-V preset:
+
+| Test                      | What it shows                                                          |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `qemu-pico2w-regression`  | The 22 suites pass on QEMU `virt` without its PLIC.                    |
+| `pico2w-regression-image` | The boot ROM can start the UF2 file with the 24 suites. It is not run. |
+
+Emulators, on one PC, with MinSizeRel and Clang 20.1.7:
+
+| Emulator                                      | Suites | Cases | Failures | Time of `mtime` |
+| --------------------------------------------- | ------ | ----- | -------- | --------------- |
+| QEMU 11.1.0, `-icount shift=5`                | 22     | 206   | 0        | 23 s            |
+| Bramble 0.49.10, `-clock 12`, Flash image     | 22     | 206   | 0        | 23 s            |
+| Bramble 0.49.10 without `-clock`, Flash image | 22     | 206   | 0        | 30 s            |
+
+On Bramble the count of `board_init()` calls was 1 for all the suites. Three
+wrong images failed there: one without the suite `mutex`, one with a case that
+always fails, and one whose `micro-wait` suite assumed the 10 MHz of the timer of
+QEMU. The last one passes on QEMU.
+
+Bramble does not show whether the instruction counter needs to be started: the
+suite `idle-halt` also passes there without the write to `mcountinhibit`.
+
+Hardware: not run yet.
+
+The tools that made and ran the image had these versions: Clang and LLD 20.1.7,
+CMake 3.31.6, Ninja 1.12.1, uv 0.12.5. The serial port and `pyserial` 3.5 have not
+been tried.
 
 ## Troubleshooting
 

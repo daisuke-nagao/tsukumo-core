@@ -24,6 +24,7 @@ enum {
   COUNTS_PER_US = TEST_MTIME_PER_MS / 1000,
   WAIT_US = 200,
   WAIT_NS = 200000,
+  WAIT_NS_COUNTS = WAIT_NS / 1000 * COUNTS_PER_US,
   // A wait of 200 us counted in ms lasts 200 ms. The bound is far enough from
   // both that a stall of the host clock does not reach it.
   TOO_LONG_US = 50000,
@@ -44,10 +45,9 @@ static void waits_last_no_less_than_the_time_asked(void) {
   check_took_counts((UD)WAIT_US * COUNTS_PER_US, start,
                     "WaitUsec() returned before its time");
 
-  // A count of the timer is 100 ns.
   start = test_mtime();
   WaitNsec(WAIT_NS);
-  check_took_counts(WAIT_NS / 100, start,
+  check_took_counts(WAIT_NS_COUNTS, start,
                     "WaitNsec() returned before its time");
 
   start = test_mtime();
@@ -109,7 +109,7 @@ static void waits_work_in_a_handler_of_the_task_independent_portion(void) {
   TEST_ASSERT_TRUE_MESSAGE(s_in_isr, "the handler ran outside an ISR");
   TEST_ASSERT_TRUE_MESSAGE(s_usec_counts >= (UD)WAIT_US * COUNTS_PER_US,
                            "WaitUsec() returned early in the handler");
-  TEST_ASSERT_TRUE_MESSAGE(s_nsec_counts >= WAIT_NS / 100,
+  TEST_ASSERT_TRUE_MESSAGE(s_nsec_counts >= WAIT_NS_COUNTS,
                            "WaitNsec() returned early in the handler");
   TEST_ASSERT_TRUE_MESSAGE(s_usec_counts < (UD)TOO_LONG_US * COUNTS_PER_US &&
                                s_nsec_counts < (UD)TOO_LONG_US * COUNTS_PER_US,

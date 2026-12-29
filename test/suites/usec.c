@@ -102,6 +102,52 @@ static void clocks_read_in_us_with_the_ns_since_the_tick_edge(void) {
   }
 }
 
+typedef struct {
+  SYSTIM_U time;
+  UW ofs;
+  UINT edges;   // Reads that found the time in a later tick.
+  UINT back;    // Reads before the one that came before them.
+  UINT refused; // Reads that returned an error.
+} readings_t;
+
+static void read_again(readings_t *readings) {
+  SYSTIM_U time = 0;
+  UW ofs = 0;
+  readings->refused += tk_get_otm_u(&time, &ofs) != E_OK;
+  readings->back += time * 1000 + ofs < readings->time * 1000 + readings->ofs;
+  readings->edges += time != readings->time;
+  readings->time = time;
+  readings->ofs = ofs;
+}
+
+// The time and the offset together never go back at a tick, neither while the
+// timer interrupt of the tick is held back nor when it comes. Interrupts are
+// off from before each edge to after it, so that there are reads on both sides
+// of the edge before the kernel has counted it. Reads with interrupts on would
+// seldom fall there.
+static void the_time_with_its_offset_never_goes_back_at_a_tick(void) {
+  enum { EDGES = 20, LIMIT_MS = 2000 };
+  readings_t readings = {0};
+  read_again(&readings);
+  readings.edges = 0;
+  const UW start = test_mtime();
+  for (UINT edge = 1; edge <= EDGES; ++edge) {
+    UINT intsts;
+    DI(intsts);
+    while (readings.edges < edge &&
+           (UW)(test_mtime() - start) < LIMIT_MS * TEST_MTIME_PER_MS) {
+      read_again(&readings);
+    }
+    read_again(&readings);
+    EI(intsts);
+    read_again(&readings);
+  }
+  TEST_ASSERT_EQUAL_UINT(0, readings.refused);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, readings.back, "the time went back");
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT_MESSAGE(
+      EDGES, readings.edges, "the reads did not cross the tick edges");
+}
+
 static void a_time_set_in_us_is_read_back_in_us_and_in_ms(void) {
   static const SYSTIM_U set = (SYSTIM_U)1000000000 * 1000 + 123;
   TEST_ASSERT_EQUAL(E_OK, tk_set_utc_u(set));
@@ -215,6 +261,7 @@ static void cyclic_handler_created_with_times_in_us_is_called_each_cycle(void) {
 static const test_case_t s_cases[] = {
     CASE(wait_calls_time_out_no_sooner_than_their_limit_in_us),
     CASE(clocks_read_in_us_with_the_ns_since_the_tick_edge),
+    CASE(the_time_with_its_offset_never_goes_back_at_a_tick),
     CASE(a_time_set_in_us_is_read_back_in_us_and_in_ms),
     CASE(alarm_handler_started_with_a_time_in_us_is_called_after_it),
     CASE(cyclic_handler_created_with_times_in_us_is_called_each_cycle),
