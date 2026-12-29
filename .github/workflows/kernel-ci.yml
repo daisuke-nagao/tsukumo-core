@@ -30,6 +30,13 @@ jobs:
           llvm-ar --version
           cmake --version
           ninja --version
+      # Without uv, CMake leaves out the tests of the Pico 2 W images and tools.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          require-checksums: true
+          enable-cache: false
       - name: Build host tests
         run: |
           cmake --preset host
@@ -101,6 +108,13 @@ jobs:
           ninja --version
           python3 --version
           qemu-system-riscv32 --version
+      # Without uv, CMake leaves out the tests of the Pico 2 W images and tools.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          require-checksums: true
+          enable-cache: false
       - name: Configure and build
         env:
           PRESET: ${{ matrix.preset }}
