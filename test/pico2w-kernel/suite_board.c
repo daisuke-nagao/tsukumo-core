@@ -13,8 +13,11 @@
 #include "putstring.h"
 #include "suite_board.h"
 
-// A fatal error can be reported before usermain() has set the board up.
-static BOOL s_board_is_ready;
+// A fatal error can be reported before usermain() has set the board up. In
+// .data, which _start does not clear: regression.c starts the kernel again for
+// each suite, and a second board_init() would halt mtime for a moment and reset
+// the pin of the UART.
+static BOOL s_board_is_ready __attribute__((__section__(".data"))) = FALSE;
 
 void prepare_suite_board(void) {
   if (!s_board_is_ready) {

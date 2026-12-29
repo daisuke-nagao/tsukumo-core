@@ -171,12 +171,25 @@ if(NO_PLIC_ON_QEMU)
   return()
 endif()
 
-# xh3irq.uf2 and ptimer.uf2 are the files to copy to the board.
+# regression.uf2 is the file to copy to the board. It holds the suites xh3irq
+# and ptimer too, which also have a file each, to look into one of them. The
+# Flash image is for an emulator that loads no SRAM image and whose Xh3irq is
+# not that of the RP2350 (docs/developer/notes/pico2w-bringup.md), so
+# regression.elf leaves the two out there.
 include(
   ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/tools/pico2w_image.cmake)
 add_suite(xh3irq xh3irq.c xh3irq_rp2350.c)
 add_suite(ptimer ../suites/ptimer.c ptimer_rp2350.c)
-foreach(suite xh3irq ptimer)
+if(PICO2W_BOOT STREQUAL "flash")
+  add_regression()
+else()
+  add_regression(xh3irq_rp2350.c ptimer_rp2350.c)
+  add_regression_suite(xh3irq.c)
+  add_regression_suite(../suites/ptimer.c)
+  target_compile_definitions(regression.elf
+                             PRIVATE REGRESSION_WITH_RP2350_SUITES)
+endif()
+foreach(suite xh3irq ptimer regression)
   target_sources(
     ${suite}.elf
     PRIVATE suite_board.c

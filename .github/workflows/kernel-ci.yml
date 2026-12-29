@@ -175,6 +175,7 @@ jobs:
               "pico2w-tasks-flash-image",
               "pico2w-xh3irq-image",
               "pico2w-ptimer-image",
+              "pico2w-regression-image",
               "qemu-minimal-app",
               "qemu-minimal-app-hostclock",
               "minimal-app-symbols",
