@@ -1222,7 +1222,8 @@ if(QEMU_EXECUTABLE)
   endif()
   add_no_plic_build(pico2w-kernel ${uv_option}
                     -DFETCHCONTENT_SOURCE_DIR_UNITY=${unity_SOURCE_DIR})
-  add_no_plic_build(no-plic -DNO_PLIC_ON_QEMU=ON)
+  add_no_plic_build(no-plic -DNO_PLIC_ON_QEMU=ON
+                    -DFETCHCONTENT_SOURCE_DIR_UNITY=${unity_SOURCE_DIR})
   add_no_plic_build(xh3irq-model -DXH3IRQ_ON_QEMU=ON
                     -DFETCHCONTENT_SOURCE_DIR_UNITY=${unity_SOURCE_DIR})
   # tk_ret_int() is there on every board, but the function it goes to is not.
@@ -1314,6 +1315,26 @@ if(QEMU_EXECUTABLE)
                                                     "${tasks_log}")
   set_tests_properties(qemu-pico2w-tasks-disturbed
                        PROPERTIES PASS_REGULAR_EXPRESSION "${disturbed_log}")
+  # The kernel suites for the Pico 2 W in one image, without those that need the
+  # RP2350, judged by the script that judges a run on the hardware. Its suite
+  # idle-halt reads minstret, so it has the condition of ICOUNT_ONLY.
+  if(UV
+     AND QEMU_ICOUNT_SHIFT MATCHES "^[0-9]+$"
+     AND QEMU_ICOUNT_SHIFT LESS_EQUAL 8)
+    add_test(
+      NAME qemu-pico2w-regression
+      COMMAND
+        ${UV} run --offline --no-project
+        ${CMAKE_CURRENT_SOURCE_DIR}/pico2w-kernel/run_regression.py --run
+        ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
+        ${CMAKE_CURRENT_BINARY_DIR}/no-plic/regression.elf)
+    set_tests_properties(
+      qemu-pico2w-regression PROPERTIES ${QEMU_TEST_PROPERTIES}
+                                        FIXTURES_REQUIRED no-plic-built)
+  else()
+    message(WARNING "qemu-pico2w-regression: not run, it needs uv and "
+                    "QEMU_ICOUNT_SHIFT to be a number of 8 or less")
+  endif()
 endif()
 
 # The program for the Raspberry Pi Pico 2 W (examples/pico2w-tasks), built like

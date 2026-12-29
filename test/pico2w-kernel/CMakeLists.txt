@@ -29,18 +29,76 @@ else()
 endif()
 add_subdirectory(${TSUKUMO_CORE_SOURCE_DIR} tsukumo-core)
 
+# Gives a target that holds a suite what the sources of a suite need.
+function(set_suite_options target)
+  target_link_libraries(${target} PRIVATE tsukumo-core::kernel unity::framework)
+  target_include_directories(
+    ${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..
+                      ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
+  target_compile_options(
+    ${target} PRIVATE $<$<COMPILE_LANGUAGE:C>:-ffreestanding -nostdinc>)
+  target_compile_features(${target} PRIVATE c_std_11)
+endfunction()
+
 # add_suite(<name> <files>...) makes <name>.elf, a suite on the test runner of
 # the QEMU suites, with the sources of the machine that it runs on.
 function(add_suite name)
   include(${CMAKE_CURRENT_SOURCE_DIR}/../unity.cmake)
-  set(elf ${name}.elf)
-  add_executable(${elf} ../runner.c ../panic_fail.c startup_fail.c ${ARGN})
-  target_link_libraries(${elf} PRIVATE tsukumo-core::kernel unity::framework)
-  target_include_directories(${elf} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..
-                                            ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
-  target_compile_options(${elf} PRIVATE $<$<COMPILE_LANGUAGE:C>:-ffreestanding
-                                        -nostdinc>)
-  target_compile_features(${elf} PRIVATE c_std_11)
+  add_executable(${name}.elf ../runner.c ../panic_fail.c startup_fail.c ${ARGN})
+  set_suite_options(${name}.elf)
+endfunction()
+
+# add_regression_suite(<file>) adds a suite to regression.elf, with its
+# usermain() renamed. The suite has a library of its own, because the new name
+# must reach no other program that has the same source file.
+function(add_regression_suite source)
+  get_filename_component(suite ${source} NAME_WE)
+  add_library(regression-${suite} OBJECT ${source})
+  set_suite_options(regression-${suite})
+  target_compile_definitions(regression-${suite}
+                             PRIVATE TEST_BOARD_HOOKS usermain=suite_${suite})
+  target_link_libraries(regression.elf PRIVATE regression-${suite})
+endfunction()
+
+# add_regression(<files>...) makes regression.elf, which runs the suites below
+# one after another (regression.c), with the sources of the machine that it runs
+# on. They are the suites that a difference in the CPU or in the clock can
+# break. The functions that system_time and timer_switch wrap are wrapped for
+# all the suites, and pass the call on for the others.
+function(add_regression)
+  set(suites
+      system_time
+      task_timer
+      timer_switch
+      idle_halt
+      semaphore
+      semaphore_wait_release
+      task_priority
+      task_event
+      task_suspend
+      task_exception
+      cyclic
+      alarm
+      usec
+      micro_wait
+      fastlock
+      mutex
+      event_flag
+      regops
+      interrupt_state
+      memcpy
+      cache wait_context)
+  list(TRANSFORM suites PREPEND ../suites/)
+  list(TRANSFORM suites APPEND .c)
+  add_suite(regression regression.c ../spin_with_registers.S ${ARGN})
+  target_compile_definitions(regression.elf PRIVATE TEST_BOARD_HOOKS)
+  target_link_options(
+    regression.elf PRIVATE LINKER:--wrap=schedule
+    LINKER:--wrap=tkmc_timer_handler
+    LINKER:-Map=${CMAKE_CURRENT_BINARY_DIR}/regression.map)
+  foreach(suite IN LISTS suites)
+    add_regression_suite(${suite})
+  endforeach()
 endfunction()
 
 if(XH3IRQ_ON_QEMU)
@@ -107,6 +165,9 @@ if(NO_PLIC_ON_QEMU)
     target_link_options(${target} PRIVATE LINKER:-T,${linker_script})
   endforeach()
   target_compile_definitions(tasks-disturbed.elf PRIVATE TASKS_BOARD_DISTURBS)
+
+  add_regression(suite_board_qemu.c)
+  target_link_options(regression.elf PRIVATE LINKER:-T,${linker_script})
   return()
 endif()
 

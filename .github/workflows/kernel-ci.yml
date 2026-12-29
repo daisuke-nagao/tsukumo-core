@@ -166,6 +166,7 @@ jobs:
               "qemu-xh3irq",
               "qemu-pico2w-tasks",
               "qemu-pico2w-tasks-disturbed",
+              "qemu-pico2w-regression",
               "pico2w-tasks-configure",
               "pico2w-tasks-build",
               "pico2w-tasks-image",
