@@ -273,7 +273,11 @@ static void clearing_itself_handler(UINT intno) {
   const UW context = host_xh3irq_context();
   host_xh3irq_set_forced(FIRST, TRUE);
   host_xh3irq_set_forced(LAST, TRUE);
+  UINT intsts;
+  DI(intsts);
   ClearInt(intno);
+  TEST_ASSERT_FALSE_MESSAGE(host_interrupts_enabled(), "MIE in a handler");
+  EI(intsts);
   TEST_ASSERT_EQUAL_HEX32(context, host_xh3irq_context());
   TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
   noting_handler(intno);
@@ -337,9 +341,13 @@ static void ending_handler(UINT intno) {
   noting_handler(intno);
   const UW context = host_xh3irq_context();
   const tkmc_interrupt_context *const active = tkmc_active_interrupt_context;
+  UINT intsts;
+  DI(intsts);
   for (UINT i = 0; i < s_ends[s_end].calls; ++i) {
     EndOfInt(s_ends[s_end].intno);
   }
+  TEST_ASSERT_FALSE_MESSAGE(host_interrupts_enabled(), "MIE in a handler");
+  EI(intsts);
   TEST_ASSERT_EQUAL_PTR(active, tkmc_active_interrupt_context);
   TEST_ASSERT_EQUAL_HEX32(context, host_xh3irq_context());
   TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");

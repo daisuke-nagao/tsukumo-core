@@ -267,16 +267,36 @@ static void check_int_shows_a_forced_request_until_its_handler_starts(void) {
   TEST_ASSERT_FALSE_MESSAGE(s_pending_at_entry, "in the handler");
 }
 
+static volatile BOOL s_alarm_kept;
+static volatile BOOL s_spare_kept;
+
+// IRQ 51 asks again in each handler. That of IRQ 0 clears its own source, so
+// IRQ 51 is served next. That of IRQ 51 takes the new request back.
+static void clear_int_handler(UINT intno) {
+  force_spare();
+  ClearInt(intno);
+  spin_us(SETTLE_US);
+  if (intno == ALARM_IRQ) {
+    s_alarm_kept = CheckInt(ALARM_IRQ);
+  } else {
+    s_spare_kept = CheckInt(SPARE_IRQ);
+  }
+  clearing_handler(intno);
+}
+
 // IRQ 0 and IRQ 51 ask at the same time. ClearInt() takes back the request that
 // software made and not that of the alarm, whose cause is still there.
 static void clear_int_takes_back_a_forced_request_only(void) {
   begin();
-  define(ALARM_IRQ, clearing_handler);
-  define(SPARE_IRQ, note_call);
+  s_alarm_kept = FALSE;
+  s_spare_kept = TRUE;
+  define(ALARM_IRQ, clear_int_handler);
+  define(SPARE_IRQ, clear_int_handler);
   set_alarm(ALARM_US);
   force_spare();
   spin_us(ALARM_MISSED_US);
   ClearInt(ALARM_IRQ);
+  ClearInt(NEIGHBOUR_IRQ);
   ClearInt(BEYOND);
   spin_us(SETTLE_US);
   TEST_ASSERT_TRUE_MESSAGE(CheckInt(ALARM_IRQ), "the alarm was cleared");
@@ -289,11 +309,12 @@ static void clear_int_takes_back_a_forced_request_only(void) {
   EnableInt(SPARE_IRQ, LOWEST_LEVEL);
   expect_calls(0);
   EnableInt(ALARM_IRQ, LOWEST_LEVEL);
-  expect_calls(1);
-  TEST_ASSERT_EQUAL_UINT(ALARM_IRQ, s_intno);
-  force_spare();
   expect_calls(2);
-  TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "a later request");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "IRQ 51 is second");
+  TEST_ASSERT_TRUE_MESSAGE(s_alarm_kept, "the alarm in its handler");
+  TEST_ASSERT_FALSE_MESSAGE(s_spare_kept, "IRQ 51 in its handler");
+  set_alarm(ALARM_US);
+  expect_calls(4);
 }
 
 // A driver written for a PLIC ends its handler with EndOfInt(). Here the alarm
