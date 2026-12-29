@@ -29,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#boards-without-a-plic))
 - Add the five physical timer calls, such as `StartPhysicalTimer`, with one timer on QEMU `virt` and four on the
   Raspberry Pi Pico 2 W (see [docs/kernel/behavior/physical-timers.md](docs/kernel/behavior/physical-timers.md))
-- Add an image that runs 24 kernel test suites on the Raspberry Pi Pico 2 W, not yet run on the board, and a script
-  that judges its log (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md#regression-image))
+- Add an image that runs 24 kernel test suites on the Raspberry Pi Pico 2 W, and a script that judges its log
+  (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md#regression-image))
 
 ### Changed
 
