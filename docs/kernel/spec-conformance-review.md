@@ -1814,8 +1814,9 @@ These cases remain outside the evidence:
 ### Real devices and more than one hart
 
 The evidence collected here does not cover bus behavior on a real device or
-operation with more than one hart. The physical timers have not run on the
-Raspberry Pi Pico 2 W: the evidence for its `TIMER1` is a model on the PC.
+operation with more than one hart. For the physical timers on `TIMER1` of the
+Raspberry Pi Pico 2 W there is one run of one build on the board, which
+[did not check everything](../developer/notes/pico2w-bringup.md#result-of-the-physical-timers).
 
 ### A zero delay in the reference implementation
 
