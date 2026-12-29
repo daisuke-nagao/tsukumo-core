@@ -31,7 +31,8 @@ The specification cited here is the official Japanese
   exits (see [assembly entry conventions](assembly-entry.md)).
 - `CheckInt()` reports the pending bit of a source in the PLIC, the
   [interrupt controller](#external-interrupts), without claiming the source.
-- `ClearInt()` discards one pending controller request for a selected source.
+- `ClearInt()` discards one pending controller request for a selected source. On
+  the Raspberry Pi Pico 2 W it cannot discard the request of a device.
 - `SetCtrlIntLevel(level)` and `GetCtrlIntLevel()` set and read the PLIC
   threshold as a mask level (see [The mask level](#the-mask-level)).
 - `SetCpuIntLevel()`, `GetCpuIntLevel()` and `SetIntMode()` are unavailable.

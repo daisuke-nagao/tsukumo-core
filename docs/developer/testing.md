@@ -163,15 +163,16 @@ are built with the options of the preset.
   an application that uses tasks and `td_hok_int`. It also links the two
   translation units of the
   [public-declaration checks](#public-declaration-checks) in their three include
-  forms. The two forms with the umbrella header check that the service profile
-  says that the interrupt controller calls are missing. `no-plic-build` does the
-  same for the board of `qemu-no-plic`.
+  forms. The two forms with the umbrella header check what the service profile
+  says about the interrupt controller: the five calls of `TK_SUPPORT_INTCTRL` are
+  there and the calls for its mask level are missing. `no-plic-build` does the
+  same for the board of `qemu-no-plic`, where all of them are missing.
   `pico2w-kernel-build` also links the suites for the board, and `no-plic-build`
   the regression image (see [Pico 2 W tests](#pico-2-w-tests)).
 - `pico2w-kernel-unavailable` and `no-plic-unavailable` check that an
   application that refers to every interrupt management call fails to link for
   exactly the calls that the board does not have
-  (`test/check_undefined_symbols.cmake`): six on the Pico 2 W, and all nine
+  (`test/check_undefined_symbols.cmake`): three on the Pico 2 W, and all nine
   without an interrupt controller.
 - `qemu-no-plic` runs the first application on QEMU `virt` with the PLIC left
   out of `tsukumo_board.h`, so without an interrupt controller. It checks a task

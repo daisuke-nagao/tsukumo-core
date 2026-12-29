@@ -471,13 +471,13 @@ For the SRAM image, MinSizeRel, Clang 20.1.7, from the link map
 
 | Part                                                  | Address range           | Bytes   |
 | ----------------------------------------------------- | ----------------------- | ------- |
-| Code, constants and initialized data                  | 0x20000000 - 0x200258a0 | 153,760 |
-| Zero-initialized data, mostly the stacks of the tests | 0x200258a0 - 0x200488a0 | 143,360 |
-| Boot stack                                            | 0x200488a0 - 0x20048ca0 | 1,024   |
-| Interrupt stack and its guard                         | 0x20048ca0 - 0x200494b0 | 2,064   |
+| Code, constants and initialized data                  | 0x20000000 - 0x20025940 | 153,920 |
+| Zero-initialized data, mostly the stacks of the tests | 0x20025940 - 0x20048940 | 143,360 |
+| Boot stack                                            | 0x20048940 - 0x20048d40 | 1,024   |
+| Interrupt stack and its guard                         | 0x20048d40 - 0x20049550 | 2,064   |
 
 All of it is in the 520 KiB of SRAM, which end at 0x20082000. The image uses
-300,208 bytes, 56 % of them. The UF2 file has 307,712 bytes, twice the bytes
+300,368 bytes, 56 % of them. The UF2 file has 308,224 bytes, twice the bytes
 of the first part.
 
 ### Results
