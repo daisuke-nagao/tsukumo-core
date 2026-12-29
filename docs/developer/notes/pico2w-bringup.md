@@ -286,8 +286,8 @@ tests run the kernel on a model of TIMER1 that follows the datasheet.
 
 The suite needs no wiring besides UART0. It is built like the suite above, and
 the file is `build/minsizerel/test/pico2w-kernel/ptimer.uf2`. A run that passes
-prints a `RUN` line and a `PASS` line for each of the 12 cases and ends with
-`12 Tests 0 Failures 0 Ignored`. A run without that line has failed.
+prints a `RUN` line and a `PASS` line for each of the 13 cases and ends with
+`13 Tests 0 Failures 0 Ignored`. A run without that line has failed.
 
 `test/pico2w-kernel/ptimer_rp2350.c` releases TIMER1 from reset and starts its
 tick of 1 MHz. An application that uses physical timers must do the same.

@@ -130,6 +130,7 @@ EXPECTED_SETS = {
     "ptimer": {
         "a_one_shot_timer_calls_its_handler_once_after_its_period": [11],
         "a_cyclic_timer_keeps_its_phase_over_many_periods": [11] * 25,
+        "a_cyclic_timer_calls_once_in_phase_in_each_of_1000_periods": [11] * 1000,
         "a_timer_with_a_very_short_period_is_not_lost": [11] * 40,
         "a_stopped_timer_keeps_its_count_and_calls_no_handler": [],
         "a_stop_drops_the_request_that_waits_for_interrupts": [11],

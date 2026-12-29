@@ -968,6 +968,8 @@ against `mtime`, which they do not use:
 
 - A one-shot timer calls its handler once, at the end of its period, in an ISR
   with interrupts off. A cyclic timer keeps its phase over 25 periods.
+- In 1000 periods of 2 ms a cyclic timer calls its handler once per period, and
+  no call is more than 0.5 ms late.
 - Periods of 1 to 40 microseconds all end with a call.
 - A stopped timer keeps its count and calls nothing, also when the period ended
   while interrupts were disabled.
