@@ -143,8 +143,8 @@ license of that release and add it to `REVIEWED_UNITY_LICENSES` in
 `test/spdx_document.py`; until then `write`, `check` and the CI job fail. The
 SPDX document and the tests of the Pico 2 W images (`pico2w-tasks-*`,
 `pico2w-xh3irq-image`, `pico2w-ptimer-image`) and of their tools need uv: CMake
-registers those tests only where it finds `uv`, and the CI image has none, so CI
-does not run them.
+registers those tests only where it finds `uv`. CI installs uv and fails if any of
+those tests is not registered.
 The check in `git commit` runs in the environment that pre-commit builds.
 
 ## Commit messages

@@ -55,6 +55,12 @@ mirror, which is expected to avoid delays like the 16-minute APT download in the
 [APT cache experiment](kernel-ci-apt-cache.md#a-slow-download). Three runs
 measure typical startup only and leave rare container pull delays unmeasured.
 
+The image has no `uv`. Both jobs install it with the action `astral-sh/setup-uv`,
+pinned to a commit, at a fixed version of uv. The action downloads uv from
+Astral's mirror, or from GitHub if the mirror fails. `require-checksums` makes the
+step fail for a version whose checksum the action does not know, so an update to a
+newer uv can need a newer commit of the action too. Change both jobs together.
+
 Keep the image version referenced by `kernel-ci.yml` publicly accessible.
 Deleting that version or restricting its visibility would make all host and
 RV32 jobs fail when pulling the image. To update the toolchain, change the

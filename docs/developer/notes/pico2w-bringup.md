@@ -76,8 +76,8 @@ and check the log and the count of `bad` wakes.
 checks the family ID, the target range for the selected boot mode, the initial
 stack pointer in SRAM, the IMAGE_DEF block at the start and the entry point. It also compares
 the file with the loadable segments of the ELF. It cannot tell whether the board
-starts the program. CI runs only the two `qemu-` tests, because its image has no
-`uv`.
+starts the program. CI installs `uv` and runs all these tests for each RISC-V
+preset.
 
 ### What the emulator checks
 
@@ -367,7 +367,7 @@ The program does not need SWD, and the repository has no tested OpenOCD setup.
 
 The two-task program does not use external interrupts, core 1, the PLL, the
 wireless chip or the on-board LED. The processor runs at the 12 MHz of the
-crystal. CI does not build the UF2 files.
+crystal. CI builds and checks the UF2 files but does not publish them.
 
 ## What the kernel port relies on
 
