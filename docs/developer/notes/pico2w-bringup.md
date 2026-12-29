@@ -35,7 +35,9 @@ cmake --build build/pico2w-tasks
 The path of the toolchain file must be absolute. CMake reads it only when it
 first configures a build directory. If the first run did not find it, CMake keeps
 the compiler that it chose then, such as MSVC, and later runs fail. To start
-again, delete the directory `build/pico2w-tasks` and run both commands.
+again, delete the directory `build/pico2w-tasks` and run both commands. With CMake
+3.24 or later, you can add `--fresh` to the first command instead of deleting the
+directory.
 
 The build directory then holds `pico2w-tasks.elf`, `pico2w-tasks.bin` and
 `pico2w-tasks.uf2`. The build runs
