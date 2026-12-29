@@ -184,8 +184,8 @@ One run is enough after a change. To save its log with the time of each line for
 uv run --no-project --with pyserial==3.5 test/pico2w-kernel/run_regression.py COM5 --record 70
 ```
 
-The command ends with status 1 if the first line does not come within 120
-seconds. It does not judge the log.
+`uv` downloads `pyserial` at the first use. The command ends with status 1 if the
+first line does not come within 120 seconds. It does not judge the log.
 
 The program met these conditions in three runs on a Pico 2 WH with a Debug
 Probe at 115200 baud, with the power off in between, built as this page says
@@ -359,9 +359,9 @@ is `build/minsizerel/test/pico2w-kernel/regression.uf2`.
 
 2. Within 120 seconds, write `regression.uf2` to the board
    [as above](#write-the-program-to-the-board).
-3. Wait for the last line of the script. The suites should take about 30 seconds,
-   judged by their time on the emulators and the time that UART0 needs for the
-   text.
+3. Wait for the last line of the script. The suites should take about 30
+   seconds: 23 for the 22 suites on the emulators, about 4 for the waits of
+   `xh3irq` and `ptimer`, and about 3 for the text on UART0.
 
 The script saves the log with the time of each line in
 `regression-<date>-<time>.log` in the current directory, or in the file that
@@ -451,9 +451,9 @@ uv run --no-project test/pico2w-kernel/run_regression.py --run bramble regressio
 ```
 
 `-clock 12` gives the CPU the 12 MHz that the board has. Without it the CPU has 1
-MHz, and the image passes too. Do not add `-stdin`: the version that was tried
-then prints nothing from UART0. Bramble ends by itself, with status 0, when it has
-run 10^9 instructions. The image has printed `END` before that.
+MHz, and the image passes too. Do not add `-stdin`: Bramble
+0.49.10 then prints nothing from UART0. Bramble ends by itself, with status 0,
+when it has run 10^9 instructions. The image has printed `END` before that.
 
 ### Size and memory
 
@@ -468,8 +468,8 @@ For the SRAM image, MinSizeRel, Clang 20.1.7, from the link map
 | Interrupt stack and its guard                         | 0x20048440 - 0x20048c50 | 2,064   |
 
 All of it is in the 520 KiB of SRAM, which end at 0x20082000. The image uses
-298,064 bytes, 56 % of them. The UF2 file has 303,616 bytes, twice the size of the
-image.
+298,064 bytes, 56 % of them. The UF2 file has 303,616 bytes, twice the bytes
+of the first part.
 
 ### Results
 
@@ -482,11 +482,11 @@ CI, for each RISC-V preset:
 
 Emulators, on one PC, with MinSizeRel and Clang 20.1.7:
 
-| Emulator                              | Suites | Cases | Failures | Time of `mtime` |
-| ------------------------------------- | ------ | ----- | -------- | --------------- |
-| QEMU 11.1.0, `-icount shift=5`        | 22     | 206   | 0        | 23 s            |
-| Bramble, `-clock 12`, Flash image     | 22     | 206   | 0        | 23 s            |
-| Bramble without `-clock`, Flash image | 22     | 206   | 0        | 30 s            |
+| Emulator                                      | Suites | Cases | Failures | Time of `mtime` |
+| --------------------------------------------- | ------ | ----- | -------- | --------------- |
+| QEMU 11.1.0, `-icount shift=5`                | 22     | 206   | 0        | 23 s            |
+| Bramble 0.49.10, `-clock 12`, Flash image     | 22     | 206   | 0        | 23 s            |
+| Bramble 0.49.10 without `-clock`, Flash image | 22     | 206   | 0        | 30 s            |
 
 On Bramble the count of `board_init()` calls was 1 for all the suites. Three
 wrong images failed there: one without the suite `mutex`, one with a case that
