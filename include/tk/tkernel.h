@@ -652,10 +652,11 @@ typedef struct T_DINT {
 } T_DINT;
 
 /* The interrupt management calls need an interrupt controller, which the
- * macros of tsukumo_board.h select. With a PLIC all of them are there, with
- * Xh3irq only tk_def_int() for TA_HLNG handlers, EnableInt() and DisableInt(),
- * and without a controller none. The others are declared but not defined, so an
- * application that uses one does not link.
+ * macros of tsukumo_board.h select. With a PLIC all of them are there. With
+ * Xh3irq tk_def_int() takes only TA_HLNG handlers, and tk_ret_int(),
+ * SetCtrlIntLevel() and GetCtrlIntLevel() are missing. Without a controller all
+ * are missing. A missing one is declared but not defined, so an application
+ * that uses it does not link.
  */
 extern ER tk_def_int(UINT intno, CONST T_DINT *pk_dint);
 extern __attribute__((__noreturn__)) void tk_ret_int(void);

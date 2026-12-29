@@ -759,10 +759,17 @@ _Static_assert(TK_HAS_ENAINTLEVEL == TRUE,
 #else
 _Static_assert(TK_SUPPORT_CTRLINTLEVEL == FALSE,
                "the board has no interrupt controller mask level");
+#ifdef TKM_BOARD_XH3IRQ_SOURCE_COUNT
+_Static_assert(TK_SUPPORT_INTCTRL == TRUE,
+               "the five calls of the profile exist with Xh3irq");
+_Static_assert(TK_HAS_ENAINTLEVEL == TRUE,
+               "EnableInt() takes the Xh3irq priority of the source");
+#else
 _Static_assert(TK_SUPPORT_INTCTRL == FALSE,
-               "the board lacks calls that the profile covers");
+               "the board has no interrupt controller");
 _Static_assert(TK_HAS_ENAINTLEVEL == FALSE,
                "the level profile needs the controller profile");
+#endif
 #if defined(INTLEVEL_EI) || defined(INTLEVEL_DI) ||                            \
     defined(TKMC_PLIC_BASE_ADDRESS)
 #error "a board without a PLIC defines the mask levels or a PLIC address"
