@@ -231,9 +231,12 @@ def command_chunks(command, limit, errors):
     try:
         while data := chunks.get(timeout=max(0, deadline - time.monotonic())):
             yield time.monotonic(), data
-        if (status := process.wait()) != 0:
+            if time.monotonic() > deadline:  # get() does not wait if there is data.
+                raise queue.Empty
+        status = process.wait(timeout=max(0, deadline - time.monotonic()))
+        if status != 0:
             errors.append(f"the command ended with status {status}")
-    except queue.Empty:
+    except (queue.Empty, subprocess.TimeoutExpired):
         errors.append(f"the command was stopped after {limit:g} s")
     finally:
         process.kill()
@@ -432,10 +435,20 @@ def self_test():
         text_file.write_text("\n".join(sample(EMULATOR_SUITES)[:-1]))
         command[2] = print_text + "; sys.stdout.flush(); import time; time.sleep(60)"
         stopped = (
-            "the command was stopped after 2 s\n"
+            "the command was stopped after 5 s\n"
             "error: no END line; the last case was second_case of wait-context\n"
         )
-        expect(1, stopped, "--limit", "2", "--run", *command)
+        expect(1, stopped, "--limit", "5", "--run", *command)
+        # The limit also stops a command that does not pause, and one that lives
+        # on after it has closed its output.
+        endless = (
+            "import time; end = time.monotonic() + 5\n"
+            "while time.monotonic() < end: print('x', flush=True)"
+        )
+        silent = "import os, time; os.close(1); time.sleep(60)"
+        for program in (endless, silent):
+            command[2] = program
+            expect(1, "was stopped after 1 s", "--limit", "1", "--run", *command)
         text_file.write_text("\n".join(good))
         command[2] = print_text
         expect(1, "BEGIN has 24 suites, not 22", "--run", *command)
