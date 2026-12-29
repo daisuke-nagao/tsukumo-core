@@ -72,6 +72,16 @@ UW csr_read(UINT csr) {
   return value;
 }
 
+UW csr_read_window(UINT csr, UW window) {
+  TEST_ASSERT_LESS_THAN_UINT_MESSAGE(32, window, "more than a window number");
+  ++s_accesses;
+  ++s_accesses_since_meie;
+  UW value = 0;
+  TEST_ASSERT_TRUE_MESSAGE(xh3irq_access(csr, CSR_SET, window, &value),
+                           "a read of a CSR that the kernel does not use");
+  return value;
+}
+
 void tkmc_enable_external_interrupt(void) { csr_set(CSR_MIE, MIE_MEIE); }
 
 void host_controller_reset(void) {

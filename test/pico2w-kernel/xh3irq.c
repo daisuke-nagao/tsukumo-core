@@ -222,6 +222,51 @@ static void a_task_serves_1000_requests_that_its_handler_defers(void) {
   }
 }
 
+static volatile BOOL s_pending_at_entry;
+static volatile BOOL s_pending_without_cause;
+
+static void checking_handler(UINT intno) {
+  s_pending_at_entry = CheckInt(intno);
+  clearing_handler(intno);
+  spin_us(SETTLE_US);
+  s_pending_without_cause = CheckInt(intno);
+}
+
+static void check_int_shows_the_alarm_until_its_cause_is_gone(void) {
+  begin();
+  s_pending_at_entry = FALSE;
+  s_pending_without_cause = TRUE;
+  spin_us(SETTLE_US);
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(ALARM_IRQ), "before the alarm");
+  set_alarm(ALARM_US);
+  spin_us(ALARM_MISSED_US);
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(ALARM_IRQ), "while disabled");
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(SPARE_IRQ), "another source");
+
+  define(ALARM_IRQ, checking_handler);
+  EnableInt(ALARM_IRQ, LOWEST_LEVEL);
+  expect_calls(1);
+  TEST_ASSERT_TRUE_MESSAGE(s_pending_at_entry, "in the handler");
+  TEST_ASSERT_FALSE_MESSAGE(s_pending_without_cause, "after clear_alarm()");
+}
+
+// Reading MEINEXT takes a request of MEIFA back before the handler starts.
+static void check_int_shows_a_forced_request_until_its_handler_starts(void) {
+  begin();
+  s_pending_at_entry = TRUE;
+  force_spare();
+  spin_us(SETTLE_US);
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(SPARE_IRQ), "while disabled");
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(NEIGHBOUR_IRQ), "the neighbour");
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(ALARM_IRQ), "IRQ 0");
+  TEST_ASSERT_FALSE_MESSAGE(CheckInt(BEYOND), "number 52");
+
+  define(SPARE_IRQ, checking_handler);
+  EnableInt(SPARE_IRQ, LOWEST_LEVEL);
+  expect_calls(1);
+  TEST_ASSERT_FALSE_MESSAGE(s_pending_at_entry, "in the handler");
+}
+
 enum { WOKEN_PRIORITY = 3 };
 _Static_assert(WOKEN_PRIORITY < TEST_CASE_PRIORITY,
                "the woken task must outrank the interrupted one");
@@ -450,6 +495,8 @@ static const test_case_t cases[] = {
     CASE(irq_51_runs_its_handler_once_with_number_51),
     CASE(a_disabled_source_waits_and_fires_again_after_enable_int),
     CASE(a_task_serves_1000_requests_that_its_handler_defers),
+    CASE(check_int_shows_the_alarm_until_its_cause_is_gone),
+    CASE(check_int_shows_a_forced_request_until_its_handler_starts),
     CASE(the_woken_task_runs_before_the_interrupted_one),
     CASE(an_interrupt_ends_the_idle_wait_at_once),
     CASE(a_source_without_a_handler_is_switched_off),

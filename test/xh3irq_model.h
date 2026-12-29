@@ -25,6 +25,7 @@ extern "C" {
 
 enum {
   XH3IRQ_MEIEA = 0xbe0,
+  XH3IRQ_MEIPA = 0xbe1,
   XH3IRQ_MEIFA = 0xbe2,
   XH3IRQ_MEIPRA = 0xbe3,
   XH3IRQ_MEINEXT = 0xbe4,
@@ -48,7 +49,8 @@ extern BOOL xh3irq_raises(void);
 
 /// Carries out a CSR instruction and stores the value read in *old. FALSE, with
 /// nothing done, for a CSR that is not one of the above and for a write to
-/// MEINEXT, which the kernel only reads.
+/// MEINEXT, which the kernel only reads. MEIPA takes the number of a window,
+/// and the other bits written to it do nothing.
 extern BOOL xh3irq_access(UINT csr, csr_op_t op, UW operand, UW *old);
 
 #ifdef __cplusplus
