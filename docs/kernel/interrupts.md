@@ -680,17 +680,16 @@ has:
 | `tk_def_int` with `TA_ASM`                    | Yes                | `E_RSATR`         | No            |
 | `EnableInt`, `DisableInt`                     | Yes                | Yes               | No            |
 | `tk_ret_int`, `TKMC_RET_INT_ASM`              | Yes                | No                | No            |
-| `CheckInt`, `ClearInt`, `EndOfInt`            | Yes                | No                | No            |
+| `CheckInt`, `ClearInt`, `EndOfInt`            | Yes                | Yes               | No            |
 | `SetCtrlIntLevel`, `GetCtrlIntLevel`          | Yes                | No                | No            |
 | `td_hok_int`                                  | Yes                | Yes               | `E_NOSPT`     |
 | The five physical timer calls                 | Yes                | Yes               | No            |
 
 On every board without a PLIC:
 
-- `TK_SUPPORT_INTCTRL`, `TK_HAS_ENAINTLEVEL` and `TK_SUPPORT_CTRLINTLEVEL` are
-  false, and `INTLEVEL_EI` and `INTLEVEL_DI` are not defined. On the Pico 2 W
-  they are false although `EnableInt` and `DisableInt` work: see
-  [below](#when-a-profile-macro-may-become-true).
+- `TK_SUPPORT_CTRLINTLEVEL` is false, and `INTLEVEL_EI` and `INTLEVEL_DI` are not
+  defined. `TK_SUPPORT_INTCTRL` and `TK_HAS_ENAINTLEVEL` are true on the Pico 2 W
+  and false on a board without an interrupt controller.
 - A call with "No" in the table is declared but not defined, so an application
   that uses it does not link. For `tk_ret_int` the linker names
   `tkmc_ret_int_from_sp` as the undefined symbol. The assembly macro
@@ -711,10 +710,9 @@ On a board without an interrupt controller:
   which makes that call. A board that suspends needs its own `off_pow()` (see
   [Suspend](behavior/cache-and-power.md#suspend)).
 
-An application for the Pico 2 W that calls neither `tk_def_int`, `EnableInt`,
-`DisableInt`, `td_hok_int` nor a physical timer call does not link the interrupt
-management. The external interrupt then stays disabled, and the last point
-applies to it too.
+An application for the Pico 2 W that makes none of the calls with "Yes" in its
+column does not link the interrupt management. The external interrupt then stays
+disabled, and the last point applies to it too.
 
 ### Interrupts on Xh3irq
 
@@ -723,8 +721,9 @@ controller that follows section 3.8.6.1 of the RP2350 datasheet. On QEMU the
 kernel really enters and leaves the handlers. The suite has also passed on the
 board, in a MinSizeRel build, with IRQ 0 and the spare IRQ 51 as the sources
 (see [Running the kernel on the Raspberry Pi Pico 2
-W](../developer/notes/pico2w-bringup.md#result-on-the-board)). No automatic test
-runs it there.
+W](../developer/notes/pico2w-bringup.md#result-on-the-board)). That run was
+without the cases for `CheckInt`, `ClearInt` and `EndOfInt`: these three calls
+have not been verified on hardware. No automatic test runs the suite there.
 
 The interrupt number is the IRQ number of the RP2350:
 
@@ -732,7 +731,7 @@ The interrupt number is the IRQ number of the RP2350:
 | ---------------- | ---------------------------------------------------------------------------------------------------------- |
 | 0 to 45          | The IRQs of the peripherals. Number 0 exists: it is `TIMER0_IRQ_0`.                                        |
 | 46 to 51         | The spare IRQs. No peripheral raises them, only a write to the force array (`MEIFA`). The calls take them. |
-| 52 and above     | Do not exist. `tk_def_int` returns `E_PAR`. `EnableInt` and `DisableInt` do nothing.                       |
+| 52 and above     | Do not exist. `tk_def_int` returns `E_PAR`. `CheckInt` returns `FALSE`. The other calls do nothing.        |
 
 - `CFN_MAX_INTNO` is 52 by default on this board. An application can lower it,
   and a value above 52 is a compile error. Below 8 it leaves no
@@ -754,6 +753,26 @@ Xh3irq has no claim and no completion:
 - The kernel switches off a source that has no handler, as on a PLIC. After the
   handler is defined, the source needs `EnableInt` again.
 - When a trap finds that the request has gone, no handler runs.
+
+The calls on a request differ from those on a PLIC. They work in tasks and in
+handlers, and with interrupts disabled:
+
+| Call              | On Xh3irq                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `CheckInt(intno)` | Returns whether the source asks for an interrupt now (`MEIPA`), also while it is disabled.              |
+| `ClearInt(intno)` | Takes back a request that software made with the force array (`MEIFA`). A device's request stays.       |
+| `EndOfInt(intno)` | Does nothing, whatever the number. It lets a handler written for a PLIC link and run.                   |
+
+- In a handler `CheckInt` is `TRUE` for a device until its cause is cleared. On a
+  PLIC it can be `FALSE` there, because the kernel has claimed the source. For a
+  request made with `MEIFA` it is `FALSE`: the kernel took that request back when
+  it read which source to serve.
+- To drop the request of a device that came while its source was disabled, clear
+  the cause in the device. Xh3irq keeps no copy of the request, so `ClearInt` has
+  nothing to clear there.
+- `EndOfInt` has nothing to tell the controller. A handler that relies on it to
+  let the next request in before it returns has to return first, because nothing
+  interrupts a handler (see below).
 
 A handler may turn interrupts on with `EI()`, but nothing interrupts it: the
 kernel keeps the external interrupt off (`mie.MEIE`) until the handler returns,

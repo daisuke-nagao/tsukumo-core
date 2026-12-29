@@ -67,7 +67,7 @@ The [interrupt profile](#interrupt-controller-profile) provides all five calls
 associated with `TK_SUPPORT_INTCTRL`. Besides `EnableInt` and `DisableInt`,
 these are:
 
-- `CheckInt` for PLIC pending snapshots.
+- `CheckInt` for snapshots of the pending requests.
 - `EndOfInt` for explicit completion coordinated with automatic exits.
 - `ClearInt` to discard one selected pending request.
 
@@ -1573,6 +1573,8 @@ For each kind:
 
 ## Interrupt controller profile
 
+On a board with a PLIC:
+
 | Profile item              | State | Calls or reason                                                                                        |
 | ------------------------- | ----- | ------------------------------------------------------------------------------------------------------ |
 | `TK_SUPPORT_INTCTRL`      | TRUE  | Has declarations and definitions for `EnableInt`, `DisableInt`, `CheckInt`, `ClearInt` and `EndOfInt`. |
@@ -1592,6 +1594,21 @@ The [interrupt guide](interrupts.md) defines these contracts and the
 [ClearInt record](../developer/notes/clearint-validation.md) gives the checks.
 The specification defines these APIs in its
 [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html).
+
+On the Raspberry Pi Pico 2 W (interrupt controller Xh3irq) `TK_SUPPORT_INTCTRL`
+is TRUE too, and `TK_SUPPORT_CTRLINTLEVEL` is FALSE. Two of the calls do less
+there than the specification says, because the controller has no such operation:
+
+- `ClearInt` "clears the interrupt if it is raised". On Xh3irq it clears only a
+  request that software made. The request of a device is a level that the
+  controller passes on, so it lasts until the device takes it back.
+- `EndOfInt` "issues EOI". Xh3irq has no EOI, so the call does nothing. The kernel
+  provides it because a handler has nothing left to do there: a driver that calls
+  it at the end of its handler, as the specification describes, works unchanged.
+
+`test/host/test_xh3irq.c` and `qemu-xh3irq` check the three calls on a model of
+the controller. They have not been verified on hardware. See
+[Interrupts on Xh3irq](interrupts.md#interrupts-on-xh3irq).
 
 ## Physical timer profile
 
@@ -1894,19 +1911,10 @@ void driver_enable(void) {
 }
 ```
 
-On the Pico 2 W both macros are false, so the first snippet stops with its own
-message there. `EnableInt` works on that board and takes a level (see
-[Boards without a PLIC](interrupts.md#boards-without-a-plic)), so a driver for the
-board calls it with two arguments and does not ask the profile:
+On a board without an interrupt controller both macros are false, so the first
+snippet stops with its own message there.
 
-```c
-#include <tk/tkernel.h>
-void pico2w_driver_enable(void) {
-  EnableInt(0, 1); // IRQ 0: alarm 0 of TIMER0
-}
-```
-
-The last one checks that the profile enables a time representation, as the
+The other one checks that the profile enables a time representation, as the
 [service-profile
 definitions](https://tron-forum.github.io/mtk3_spec_jp/service_profile_definitions.html)
 require:
