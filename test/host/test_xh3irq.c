@@ -314,6 +314,68 @@ static void test_the_source_of_the_higher_level_is_served_first(void) {
   TEST_ASSERT_EQUAL_UINT(FIRST, s_order[1]);
 }
 
+// EndOfInt() has nothing to tell Xh3irq. Whatever a handler calls it with, the
+// kernel goes on as after a handler that does not call it: the request that
+// comes again during the handler is served once more, and so is that of the
+// other source.
+static const struct {
+  UINT calls;
+  UINT intno;
+  const char *what;
+} s_ends[] = {
+    {0, FIRST, "not called"}, {1, FIRST, "its own number"},
+    {2, FIRST, "twice"},      {1, LAST, "another number"},
+    {1, BEYOND, "number 52"}, {1, HOST_NO_INTERRUPT, "no interrupt"},
+};
+static UINT s_end;
+
+static void ending_handler(UINT intno) {
+  if (s_order_count == 0) {
+    host_xh3irq_set_forced(FIRST, TRUE);
+    host_xh3irq_set_forced(LAST, TRUE);
+  }
+  noting_handler(intno);
+  const UW context = host_xh3irq_context();
+  const tkmc_interrupt_context *const active = tkmc_active_interrupt_context;
+  for (UINT i = 0; i < s_ends[s_end].calls; ++i) {
+    EndOfInt(s_ends[s_end].intno);
+  }
+  TEST_ASSERT_EQUAL_PTR(active, tkmc_active_interrupt_context);
+  TEST_ASSERT_EQUAL_HEX32(context, host_xh3irq_context());
+  TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
+}
+
+static void test_end_of_int_changes_nothing_for_any_number(void) {
+  static const UINT expected[] = {FIRST, FIRST, LAST};
+  for (s_end = 0; s_end < HOST_COUNT(s_ends); ++s_end) {
+    const char *what = s_ends[s_end].what;
+    host_reset();
+    s_order_count = 0;
+    define(FIRST, ending_handler);
+    define(LAST, ending_handler);
+    EnableInt(FIRST, HIGHEST_LEVEL);
+    EnableInt(LAST, LOWEST_LEVEL);
+    host_xh3irq_set_forced(FIRST, TRUE);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(3, take_interrupts(), what);
+    check_order(expected, HOST_COUNT(expected), what);
+    TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_meie(), what);
+    TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_is_enabled(FIRST), what);
+    TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_is_enabled(LAST), what);
+    TEST_ASSERT_NULL_MESSAGE(tkmc_active_interrupt_context, what);
+    TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), what);
+  }
+}
+
+static void test_end_of_int_leaves_a_request_that_waits(void) {
+  define(FIRST, host_counting_handler);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  EndOfInt(FIRST);
+  TEST_ASSERT_TRUE(CheckInt(FIRST));
+  EnableInt(FIRST, LOWEST_LEVEL);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
+}
+
 static void test_tk_def_int_refuses_what_xh3irq_cannot_serve(void) {
   static const struct {
     UINT intno;
@@ -514,6 +576,8 @@ void run_xh3irq_tests(void) {
   RUN_TEST(test_clear_int_in_a_handler_keeps_the_other_requests);
   RUN_TEST(test_clear_int_ignores_a_bad_number);
   RUN_TEST(test_the_source_of_the_higher_level_is_served_first);
+  RUN_TEST(test_end_of_int_changes_nothing_for_any_number);
+  RUN_TEST(test_end_of_int_leaves_a_request_that_waits);
   RUN_TEST(test_tk_def_int_refuses_what_xh3irq_cannot_serve);
   RUN_TEST(test_a_source_without_a_handler_is_switched_off);
   RUN_TEST(

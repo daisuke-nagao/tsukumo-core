@@ -163,4 +163,8 @@ void ClearInt(UINT intno) {
   }
 }
 
+// Xh3irq has no EOI: a request ends when the device takes it back, or for one
+// of MEIFA when take_interrupt() reads it.
+void EndOfInt(UINT intno) { (void)intno; }
+
 #endif /* UUID_01A2BAF3_C71B_7F81_9385_82CFF9D1C939 */

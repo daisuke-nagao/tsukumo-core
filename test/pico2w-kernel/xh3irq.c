@@ -296,6 +296,51 @@ static void clear_int_takes_back_a_forced_request_only(void) {
   TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "a later request");
 }
 
+// A driver written for a PLIC ends its handler with EndOfInt(). Here the alarm
+// comes back as after a handler that does not, and the request that IRQ 51 made
+// in the meantime is served once.
+static const struct {
+  UINT calls;
+  UINT intno;
+} s_ends[] = {
+    {0, ALARM_IRQ}, {1, ALARM_IRQ}, {2, ALARM_IRQ}, {1, SPARE_IRQ}, {1, BEYOND},
+};
+static volatile UINT s_end;
+static volatile UINT s_alarm_calls;
+
+static void ending_handler(UINT intno) {
+  ++s_alarm_calls;
+  note_call(intno);
+  force_spare();
+  for (UINT i = 0; i < s_ends[s_end].calls; ++i) {
+    EndOfInt(s_ends[s_end].intno);
+  }
+  spin_us(SETTLE_US);
+  s_pending_at_entry = CheckInt(ALARM_IRQ);
+  clear_alarm();
+}
+
+static void end_of_int_makes_no_difference_to_a_handler(void) {
+  for (s_end = 0; s_end < sizeof(s_ends) / sizeof(s_ends[0]); ++s_end) {
+    begin();
+    s_alarm_calls = 0;
+    define(ALARM_IRQ, ending_handler);
+    define(SPARE_IRQ, note_call);
+    EnableInt(ALARM_IRQ, HIGHEST_LEVEL);
+    EnableInt(SPARE_IRQ, LOWEST_LEVEL);
+    for (UINT round = 1; round <= 2; ++round) {
+      s_pending_at_entry = FALSE;
+      set_alarm(ALARM_US);
+      expect_calls(2 * round);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(round, s_alarm_calls, "alarms");
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "IRQ 51 is second");
+      TEST_ASSERT_TRUE_MESSAGE(s_pending_at_entry, "EndOfInt() cleared it");
+      TEST_ASSERT_TRUE_MESSAGE(is_enabled(ALARM_IRQ), "IRQ 0");
+      TEST_ASSERT_TRUE_MESSAGE(is_enabled(SPARE_IRQ), "IRQ 51");
+    }
+  }
+}
+
 enum { WOKEN_PRIORITY = 3 };
 _Static_assert(WOKEN_PRIORITY < TEST_CASE_PRIORITY,
                "the woken task must outrank the interrupted one");
@@ -527,6 +572,7 @@ static const test_case_t cases[] = {
     CASE(check_int_shows_the_alarm_until_its_cause_is_gone),
     CASE(check_int_shows_a_forced_request_until_its_handler_starts),
     CASE(clear_int_takes_back_a_forced_request_only),
+    CASE(end_of_int_makes_no_difference_to_a_handler),
     CASE(the_woken_task_runs_before_the_interrupted_one),
     CASE(an_interrupt_ends_the_idle_wait_at_once),
     CASE(a_source_without_a_handler_is_switched_off),
