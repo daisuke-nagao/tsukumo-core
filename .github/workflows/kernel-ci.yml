@@ -68,6 +68,7 @@ jobs:
               "sysconf-limits-test",
               "pico2w-uf2-self-test",
               "pico2w-check_image-self-test",
+              "pico2w-run_regression-self-test",
           }
           missing = required - names
           if missing:
