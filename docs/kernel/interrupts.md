@@ -592,9 +592,12 @@ to 1768 bytes in the optimized presets. The [deep nesting
 record](../developer/notes/deep-interrupt-nesting-validation.md) lists every
 depth and preset, and the limits of these figures.
 
-These suites set no hook. While `td_hok_int()` has a hook set, each level also
-holds one more C frame of the kernel and the frames of the `enter()` and
-`leave()` routines, which count against the same 2048 bytes.
+These suites set no hook. While `td_hok_int()` has a hook set, each level with a
+`TA_HLNG` handler also holds one more C frame of the kernel. That function calls
+`enter()`, the handler and `leave()` one after the other, so the level needs its
+frame and the largest use of the three, not their sum. A `TA_ASM` handler is not
+hooked, so its level needs no more than without the hook. All of this counts
+against the same 2048 bytes.
 
 ## Nested interrupts
 

@@ -1232,6 +1232,8 @@ management chapter
 - It returns `E_PAR` for both cache modes at once and for a `ControlCache` mode
   of 0.
 - The calls touch no state, so they work in the task-independent portion too.
+- For Flash on the Pico 2 W they succeed without an effect on its
+  [XIP cache](behavior/cache-and-power.md#the-xip-cache-of-the-pico-2-w).
 
 Basis
 ([Memory cache chapter](https://tron-forum.github.io/mtk3_spec_jp/memory_cache_control_functions.html)):

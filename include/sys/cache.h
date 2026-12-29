@@ -25,8 +25,9 @@ extern "C" {
 #define CC_FLUSH 0x0001U      /* Write back the cache */
 #define CC_INVALIDATE 0x0002U /* Invalidate the cache */
 
-// The target has no cache: ControlCache() does nothing, and SetCacheMode()
-// accepts CM_OFF only. Both return the size of the area they handled.
+// The kernel controls no cache: ControlCache() does nothing, and SetCacheMode()
+// accepts CM_OFF only. Both return the size of the area they handled. They
+// succeed for Flash on the RP2350 too, but leave its XIP cache as it is.
 extern SZ SetCacheMode(void *addr, SZ len, UINT mode);
 extern SZ ControlCache(void *addr, SZ len, UINT mode);
 

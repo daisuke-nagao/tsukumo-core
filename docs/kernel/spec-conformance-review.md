@@ -1396,8 +1396,9 @@ The choices of these calls are listed under
 
 #### `SetCacheMode` checks
 
-- The target has no cache, so only `CM_OFF` can be set, and the call returns the
-  size of the area.
+- The RAM of the boards has no cache, so only `CM_OFF` can be set, and the call
+  returns the size of the area. Neither this call nor `ControlCache` reaches the
+  [XIP cache of the Pico 2 W](behavior/cache-and-power.md#the-xip-cache-of-the-pico-2-w).
 - `CM_WB` and `CM_WT` return `E_NOSPT`, as the specification asks for a mode
   that cannot be set. `TK_SUPPORT_WBCACHE` and `TK_SUPPORT_WTCACHE` stay FALSE.
 - A size below 1 and an area past the end of the 32-bit address space are
@@ -1874,13 +1875,17 @@ hardware is exact only on the guest clock.
 
 ### Compile the consumer snippets
 
-Two snippets check that a consumer written to the service profile compiles. The
-first is a driver that chooses the form of `EnableInt` by the profile:
+These snippets check that a consumer written to the service profile compiles. The
+first is a driver that chooses the form of `EnableInt` by the profile. It asks for
+`TK_SUPPORT_INTCTRL` first, because `TK_HAS_ENAINTLEVEL` tells the form only where
+that macro is true:
 
 ```c
 #include <tk/tkernel.h>
 void driver_enable(void) {
-#if TK_HAS_ENAINTLEVEL
+#if !TK_SUPPORT_INTCTRL
+#error "this driver needs the interrupt controller calls"
+#elif TK_HAS_ENAINTLEVEL
   EnableInt(10, 1);
 #else
   EnableInt(10);
@@ -1888,7 +1893,19 @@ void driver_enable(void) {
 }
 ```
 
-The second checks that the profile enables a time representation, as the
+On the Pico 2 W both macros are false, so the first snippet stops with its own
+message there. `EnableInt` works on that board and takes a level (see
+[Boards without a PLIC](interrupts.md#boards-without-a-plic)), so a driver for the
+board calls it with two arguments and does not ask the profile:
+
+```c
+#include <tk/tkernel.h>
+void pico2w_driver_enable(void) {
+  EnableInt(0, 1); // IRQ 0: alarm 0 of TIMER0
+}
+```
+
+The last one checks that the profile enables a time representation, as the
 [service-profile
 definitions](https://tron-forum.github.io/mtk3_spec_jp/service_profile_definitions.html)
 require:

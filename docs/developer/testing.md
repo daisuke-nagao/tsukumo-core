@@ -25,7 +25,7 @@ Before you start, check the following:
 - `ctest` does not rebuild anything, so build first.
 - A build directory made before the linker script moved to `boards/qemu-virt`
   caches the old linker flags and the old toolchain path, and the build fails.
-  Configure it again from scratch with `cmake --fresh --preset <preset>`.
+  Delete that directory, `build/<preset>`, and configure it again.
 
 From the root of the repository:
 
@@ -291,8 +291,12 @@ links.
   task APIs only, and `test/check_linked_symbols.cmake` checks it.
 - The optional kernel modules are event flags, mailboxes, semaphores, message
   buffers, mutexes, fixed-size and variable-size memory pools, task events, task
-  exceptions, subsystems, cyclic handlers, alarm handlers and interrupt
-  management.
+  exceptions, subsystems, cyclic handlers, alarm handlers, physical timers,
+  interrupt management, `WaitUsec` and `WaitNsec`, cache control, `tk_set_pow`,
+  system configuration, fast locks, `Kmalloc` and its related calls, device
+  management, device I/O, register access and the debugger support calls outside
+  `task.c` and `timer.c`. `unused_module_symbols` in `test/CMakeLists.txt` has the
+  names.
 - The `minimal-app` suite also fails if its task reads `mie` and finds the
   external interrupt enabled.
 
@@ -302,8 +306,10 @@ writes them:
 - `minimal-app-symbols-control` reads the `event-flag` suite (event flags, and
   mailboxes through the runner).
 - One control each reads the `semaphore`, `message-buffer`, `mutex`,
-  `fixed-memory-pool`, `variable-memory-pool`, `cyclic`, `alarm`, `task-event`,
-  `task-exception`, `subsystem` and `interrupt` suites.
+  `fixed-memory-pool`, `variable-memory-pool`, `cyclic`, `alarm`, `ptimer`,
+  `task-event`, `task-exception`, `subsystem`, `micro-wait`, `cache`, `power`,
+  `sysconf`, `fastlock`, `kmalloc`, `device`, `deviceio`, `regops` and `interrupt`
+  suites.
 
 `module-independence-<suite>`:
 
@@ -397,10 +403,15 @@ the same on every run, and a suite takes a fraction of a second.
 
 A fixed schedule can hide a race that only the host clock shows. So every suite
 that is meant to pass also runs once on the host clock, as
-`qemu-<suite>-hostclock`, except `qemu-xh3irq` (see
-[Tests of boards without a PLIC](#tests-of-boards-without-a-plic)) and
-`qemu-ptimer` (see [The ptimer suite](notes/run-qemu.md#the-ptimer-suite)). The
-command is:
+`qemu-<suite>-hostclock`, except:
+
+- the suites that `test/CMakeLists.txt` marks `ICOUNT_ONLY`: the
+  instruction-count suites listed below, and `ptimer` (see
+  [The ptimer suite](notes/run-qemu.md#the-ptimer-suite));
+- `xh3irq` (see
+  [Tests of boards without a PLIC](#tests-of-boards-without-a-plic)).
+
+The command is:
 
 ```sh
 qemu-system-riscv32 -machine virt -bios none -nographic -kernel <suite ELF>
@@ -434,6 +445,9 @@ The instruction-count suites are `idle-halt`, `mailbox-cost`, `mbf-cost`,
   one.
 - When CMake skips one of these suites, it warns at configure time:
   `<suite>: not run, it needs QEMU_ICOUNT_SHIFT to be a number of 8 or less`.
+
+`ptimer` does not count instructions, but it needs the guest clock too. CMake
+registers it only for a number from 0 to 6, and does not warn when it skips it.
 
 ## Run the tests at every optimization level
 

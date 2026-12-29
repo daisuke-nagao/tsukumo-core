@@ -34,8 +34,10 @@ cmake --build build/pico2w-tasks
 
 The path of the toolchain file must be absolute. CMake reads it only when it
 first configures a build directory. If the first run did not find it, CMake keeps
-the compiler that it chose then, such as MSVC, and later runs fail. Add
-`--fresh` to the first command to start again.
+the compiler that it chose then, such as MSVC, and later runs fail. To start
+again, delete the directory `build/pico2w-tasks` and run both commands. With CMake
+3.24 or later, you can add `--fresh` to the first command instead of deleting the
+directory.
 
 The build directory then holds `pico2w-tasks.elf`, `pico2w-tasks.bin` and
 `pico2w-tasks.uf2`. The build runs
@@ -312,9 +314,25 @@ SWDIO, as the probe's documentation states.
    first.
 2. Start OpenOCD with the probe's CMSIS-DAP interface and OpenOCD's RP2350 RISC-V
    target configuration. Then connect with GDB or the telnet port.
-3. Halt the core and read `pc`, `mcause` and `mepc`. A `pc` below 0x20000000
-   (boot ROM or flash) means the image never started. A `pc` in the loop of
-   `stop` in `main.c` means that a fatal error was reported.
+3. Halt the core and read `pc`, `mcause` and `mepc`.
+4. List the symbols of the ELF that belongs to the UF2 file on the board, in the
+   order of their addresses. `pc` is in the last function that starts at or below
+   it:
+
+   ```sh
+   llvm-nm -n build/pico2w-tasks/pico2w-tasks.elf
+   ```
+
+   For the [Flash build](#flash-build), use the ELF in `build/pico2w-flash`.
+
+What `pc` means depends on the build:
+
+| `pc`                                | SRAM build                                                 | Flash build                         |
+| ----------------------------------- | ---------------------------------------------------------- | ----------------------------------- |
+| Below 0x10000000 (boot ROM)         | The image is not running.                                  | The image is not running.           |
+| From 0x10000000 (Flash)             | The image is not running, but other code in the Flash is.  | Normal, if it matches the ELF.      |
+| From 0x20000000 (SRAM)              | Normal, if it matches the ELF.                             | The image is not running correctly. |
+| In `stop`                           | A fatal error was reported.                                | A fatal error was reported.         |
 
 The program does not need SWD, and the repository has no tested OpenOCD setup.
 

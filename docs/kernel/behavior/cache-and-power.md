@@ -1,14 +1,16 @@
 # Memory cache and power saving
 
-This page tells you what `ControlCache` and `SetCacheMode` return on a target
-without a cache, when the idle task calls `low_pow()`, and what `tk_set_pow`
+This page tells you what `ControlCache` and `SetCacheMode` return and which
+cache they leave alone, when the idle task calls `low_pow()`, and what `tk_set_pow`
 does.
 
 ## Memory cache
 
-The target has no cache, and the specification says a system without one does
-nothing for `ControlCache`. `SetCacheMode` can only set `CM_OFF`, as the cache is
-off already.
+The kernel controls no cache. The RAM of the boards has none, and the
+specification says a system without a cache does nothing for `ControlCache`. For
+RAM, `SetCacheMode` can only set `CM_OFF`, as the cache is off already. Flash on
+the Raspberry Pi Pico 2 W does have a cache, which the calls
+[do not reach](#the-xip-cache-of-the-pico-2-w).
 
 | Profile item                                      | Value |
 | ------------------------------------------------- | ----- |
@@ -40,6 +42,33 @@ a memory map, except for `CM_CONT`.
   allows, not an error.
 - Without `CM_CONT` the call returns `len` wherever the area lies.
 - `ControlCache` has no such rule in the specification and always returns `len`.
+
+### The XIP cache of the Pico 2 W
+
+The RP2350 reads its external Flash through a 16 kB cache, the XIP
+(execute-in-place) cache. Reads from the window at 0x10000000 use it, so it holds
+code and constants of the
+[Flash build](../../developer/notes/pico2w-bringup.md#flash-build). Accesses to
+the SRAM do not pass through it.
+
+Neither call has any effect on this cache, although both succeed for an address
+in Flash:
+
+- `ControlCache` returns `len`, but the cache keeps its contents.
+- `SetCacheMode` with `CM_OFF` returns `len`, but does not turn the cache off.
+  With `CM_CONT` it returns 0, because Flash is outside the RAM of the board.
+
+This matters only to a program that erases or programs the Flash, which the
+kernel does not do. Such a program must invalidate the XIP cache itself
+afterwards, or it can read the old contents. The RP2350 datasheet describes two
+ways:
+
+- the boot ROM function `flash_flush_cache`, for the whole cache (section
+  5.4.8.8);
+- a write to the maintenance window at 0x18000000, for one line of 8 bytes
+  (section 4.4.1.1).
+
+The repository has no code for either, and no test covers them.
 
 ### Modes
 

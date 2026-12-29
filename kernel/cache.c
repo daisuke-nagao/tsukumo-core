@@ -8,9 +8,10 @@
 #include <tsukumo_board.h>
 
 /*
- * The target has no cache, so there is nothing to flush, invalidate or switch
- * on, and nothing to protect: both calls take no lock, touch no state and work
- * in any context.
+ * The RAM of the boards has no cache, so there is nothing to flush, invalidate
+ * or switch on, and nothing to protect: both calls take no lock, touch no state
+ * and work in any context. The XIP cache of the RP2350, which is for its Flash,
+ * is left to the program that writes the Flash.
  */
 
 // Whether the area of len bytes at addr lies inside the 32-bit address space
@@ -65,8 +66,8 @@ SZ SetCacheMode(void *addr, SZ len, UINT mode) {
 }
 
 /**
- * @brief Flush or invalidate the cache of an area. Does nothing, as the target
- *   has no cache.
+ * @brief Flush or invalidate the cache of an area. Does nothing, as the kernel
+ *   controls no cache. The XIP cache of the RP2350 keeps its contents.
  *
  * @param addr The first address of the area.
  * @param len The size of the area in bytes.

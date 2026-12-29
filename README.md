@@ -78,10 +78,18 @@ The board (`tsukumo_board.h` and `linker.ld`, QEMU virt by default), the kernel 
 
 ## Run the tests
 
-The kernel is a library, so the build makes no kernel image to boot. Each test
-suite is an ELF that runs on QEMU.
+The kernel is a library, so the build makes no kernel image to boot. The tests run
+in three places:
 
-After the build above, run the QEMU tests:
+- On QEMU: each test suite is an ELF of its own.
+- On the PC: the PC unit tests run the kernel's logic, and other tests read what
+  the build made, such as the symbols of an ELF or, if CMake finds `uv`, the UF2
+  images for the Raspberry Pi Pico 2 W.
+- On the Pico 2 W: you copy a UF2 image to the board and read its log. No `ctest`
+  command does this. See
+  [the Pico 2 W notes](docs/developer/notes/pico2w-bringup.md).
+
+After the build above, run the QEMU tests and the checks of the build:
 
 ```shell
 ctest --test-dir build/debug --output-on-failure --no-tests=error
