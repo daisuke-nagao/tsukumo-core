@@ -25,8 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md))
 - Add external interrupts on the Raspberry Pi Pico 2 W: `tk_def_int` for C handlers, `EnableInt`, `DisableInt` and
   `td_hok_int` (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#interrupts-on-xh3irq))
-- Add `CheckInt`, `ClearInt` and `EndOfInt` on the Raspberry Pi Pico 2 W, not yet verified on hardware, and set
-  `TK_SUPPORT_INTCTRL` and `TK_HAS_ENAINTLEVEL` there
+- Add `CheckInt`, `ClearInt` and `EndOfInt` on the Raspberry Pi Pico 2 W, and set `TK_SUPPORT_INTCTRL` and
+  `TK_HAS_ENAINTLEVEL` there
   (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#interrupts-on-xh3irq))
 - Support boards without an interrupt controller, on which the interrupt management calls are not available
   (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#boards-without-a-plic))

@@ -722,9 +722,9 @@ controller that follows section 3.8.6.1 of the RP2350 datasheet. On QEMU the
 kernel really enters and leaves the handlers. The suite has also passed on the
 board, in a MinSizeRel build, with IRQ 0 and the spare IRQ 51 as the sources
 (see [Running the kernel on the Raspberry Pi Pico 2
-W](../developer/notes/pico2w-bringup.md#result-on-the-board)). That run was
-without the cases for `CheckInt`, `ClearInt` and `EndOfInt`: these three calls
-have not been verified on hardware. No automatic test runs the suite there.
+W](../developer/notes/pico2w-bringup.md#result-on-the-board)). That a source of a
+higher level is served first is checked only on the model. No automatic test runs
+the suite on the board.
 
 The interrupt number is the IRQ number of the RP2350:
 

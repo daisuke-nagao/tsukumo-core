@@ -235,8 +235,7 @@ silicon revision was not recorded.
 `test/pico2w-kernel/xh3irq.c` checks external interrupts through Xh3irq, the
 interrupt controller of Hazard3 (see
 [Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). It has
-passed on the board without its four cases for `CheckInt`, `ClearInt` and
-`EndOfInt` (see [Result on the board](#result-on-the-board)). On QEMU
+passed on the board (see [Result on the board](#result-on-the-board)). On QEMU
 `virt` it runs with a model of Xh3irq as the test `qemu-xh3irq` (see
 [Tests of boards without a PLIC](../testing.md#tests-of-boards-without-a-plic)).
 That run shows how the kernel enters and leaves a handler, but not that the
@@ -285,9 +284,8 @@ wake, without an external interrupt: 83 reports with `bad=0`.
 ### Result on the board
 
 The suite ran once on the board, built as this section says
-(MinSizeRel, Clang 20.1.7). It had 12 cases: those for `CheckInt`, `ClearInt` and
-`EndOfInt` were not there yet and have not run on the board. All 12 passed:
-`12 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
+(MinSizeRel, Clang 20.1.7). All 16 cases passed:
+`16 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
 
 - in each of 1000 rounds IRQ 0 called its handler exactly once and woke the task
   that clears the cause;
@@ -295,10 +293,20 @@ The suite ran once on the board, built as this section says
   does not stop the tasks or IRQ 51;
 - a handler that calls `EI()` is not interrupted by a source of a higher level,
   which is served afterwards, and a source of the lowest level is still served
-  after that.
+  after that;
+- `CheckInt` shows the request of TIMER0 in its handler until the cause is
+  cleared, and a request of `MEIFA` only until the handler starts, and takes
+  neither away;
+- `ClearInt` takes back a request of `MEIFA` and leaves that of TIMER0 and those
+  of other sources, both in a task and in a handler;
+- `EndOfInt` in the handler of IRQ 0 changes nothing, also when it is called
+  twice, with the number of IRQ 51 or with a bad number: no request is served
+  twice and none is lost.
 
 Only this build ran. The other presets, the other peripheral IRQs and the time
-from a request to its handler were not checked.
+from a request to its handler were not checked. The run showed that `EnableInt`
+sets the priority of a source, but not that a source of a higher level is served
+before one of a lower level when both wait.
 
 ## Physical timer suite
 
@@ -510,7 +518,7 @@ Hardware: the SRAM image ran once on the board, built as this section says
 seconds by `mtime`, 0.01 % less than by the clock of the PC. It was the first time
 that `xh3irq` and `ptimer` ran after other suites. Only this build ran. The image
 now has 235 cases: the four of `xh3irq` for `CheckInt`, `ClearInt` and `EndOfInt`
-have not run on the board.
+have passed on the board only in the image of that suite alone.
 
 The tools that made and ran the image had these versions: Clang and LLD 20.1.7,
 CMake 3.31.6, Ninja 1.12.1, uv 0.12.5, `pyserial` 3.5.
