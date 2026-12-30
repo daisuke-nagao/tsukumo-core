@@ -4,19 +4,21 @@
 
 """Read the log of the regression image (regression.c) and judge it.
 
-    uv run --no-project --with pyserial==<version> run_regression.py <port>
+    uv run --no-project --with pyserial==<version> run_regression.py \
+        --elf <regression.elf> <port>
     uv run --no-project --with pyserial==<version> run_regression.py <port> --record <s>
-    uv run run_regression.py --run <command> [<argument>...]
+    uv run run_regression.py --elf <regression.elf> --run <command> [<argument>...]
     uv run run_regression.py --self-test
 
-The first form waits for the board on a serial port and expects the suites of
-the Pico 2 W. --run judges the output of a command (an emulator), which has the
-suites without the devices of the RP2350. --record judges nothing: it saves the
-log of examples/pico2w-tasks for <s> seconds from its first line. A log from the
-port is saved with the time of the PC at each line.
+The first form waits for the board on a serial port and expects the suites and
+cases of the Pico 2 W. --run judges the output of a command (an emulator), which
+has the suites without the devices of the RP2350. A judged run requires --elf
+to identify the image that should have made the log. --record judges nothing:
+it saves the log of examples/pico2w-tasks for <s> seconds from its first line.
+A log from the port is saved with the time of the PC at each line.
 
-The names of the suites are listed here as well as in the image, because an
-image that has lost a suite counts itself as complete.
+The suite names are listed here as well as in the image. The case names come
+from the suite sources, and the build ID comes from the ELF.
 """
 
 import argparse
@@ -30,6 +32,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -58,6 +61,47 @@ EMULATOR_SUITES = (
     "wait-context",
 )
 BOARD_SUITES = (*EMULATOR_SUITES, "xh3irq", "ptimer")
+BUILD_ID_NOTE = b"\x04\x00\x00\x00\x14\x00\x00\x00\x03\x00\x00\x00GNU\x00"
+SELF_TEST_BUILD_ID = "0123456789ABCDEF0123456789ABCDEF01234567"
+
+HERE = Path(__file__).resolve().parent
+TABLE = re.compile(r"test_case_t \w+\[\] = \{\n(.*?)\n\};", re.S)
+CONDITIONS = {"#ifdef XH3IRQ_ON_QEMU": False, "#if TK_MAX_PTIMER > 1": True}
+
+
+def expected_cases(suite):
+    name = suite.replace("-", "_") + ".c"
+    path = next(p for p in (HERE / name, HERE.parent / "suites" / name) if p.exists())
+    (table,) = TABLE.findall(path.read_text(encoding="utf-8"))
+    cases, included = [], True
+    for part in re.split(r"^(#.*)$", table, flags=re.M):
+        if part.startswith("#"):
+            if part == "#endif":
+                included = True
+            else:
+                try:
+                    included = CONDITIONS[part]
+                except KeyError as error:
+                    raise ValueError(
+                        f"{path}: unsupported case condition {part}"
+                    ) from error
+        elif included:
+            cases += re.findall(r"CASE\(\s*(\w+)\s*\)", part)
+    assert cases, path
+    return cases
+
+
+def elf_build_id(path):
+    data = Path(path).read_bytes()
+    offset = data.find(BUILD_ID_NOTE)
+    if offset < 0:
+        raise ValueError(f"{path}: no GNU build ID note")
+    if data.find(BUILD_ID_NOTE, offset + 1) >= 0:
+        raise ValueError(f"{path}: more than one GNU build ID note")
+    build_id = data[offset + len(BUILD_ID_NOTE) : offset + len(BUILD_ID_NOTE) + 20]
+    if len(build_id) != 20:
+        raise ValueError(f"{path}: truncated GNU build ID note")
+    return build_id.hex().upper()
 
 BAUD = 115200
 START_LIMIT_S = 120  # From the start of the script to the first line.
@@ -67,7 +111,7 @@ AFTER_END_S = 2  # For output that must not come.
 COMMAND_LIMIT_S = 25
 CLOCK_TOLERANCE = 0.01
 
-BEGIN = re.compile(r"BEGIN suites=(\d+)")
+BEGIN = re.compile(r"BEGIN suites=(\d+)(?: build=([0-9a-fA-F]{40}))?")
 TASKS_START = re.compile(r".*tsukumo pico2w tasks")
 
 LINES = {
@@ -96,7 +140,7 @@ NEXT = {
 }
 
 
-def judge(lines, suites, check_clock):
+def judge(lines, suites, check_clock, build_id):
     """The reasons to reject a log, none for a good one.
 
     lines holds pairs of the time when a line came, in s, and its text.
@@ -105,6 +149,8 @@ def judge(lines, suites, check_clock):
     found = []
     last = None
     suite = case = None
+    cases = []
+    expected = None
     results = 0
     ends = {}  # Time on the PC and on the board at the first SUITE and at END.
     for number, (when, text) in enumerate(lines, 1):
@@ -123,13 +169,28 @@ def judge(lines, suites, check_clock):
         if kind == "BEGIN":
             if int(match[1]) != len(suites):
                 errors.append(f"BEGIN has {match[1]} suites, not {len(suites)}")
+            if match[2] is None:
+                errors.append("BEGIN has no build ID; this is an old image")
+            elif match[2].upper() != build_id:
+                errors.append(
+                    f"BEGIN build ID {match[2].upper()} does not match ELF "
+                    f"build ID {build_id}"
+                )
         elif kind == "SUITE":
             suite = match[1]
             found.append(suite)
+            cases = []
+            expected = None
+            if suite in suites:
+                try:
+                    expected = expected_cases(suite)
+                except (OSError, ValueError) as error:
+                    errors.append(str(error))
             results = 0
             ends.setdefault("SUITE", (when, int(match[2]) / 1000))
         elif kind == "RUN":
             case = match[1]
+            cases.append(case)
         elif kind == "result":
             results += 1
             if match[1] != suite:
@@ -145,6 +206,23 @@ def judge(lines, suites, check_clock):
         elif kind == "verdict":
             if text != "OK":
                 errors.append(f"{suite}: the suite ended with {text}")
+            if expected is not None and cases != expected:
+                missing = list((Counter(expected) - Counter(cases)).elements())
+                extra = list((Counter(cases) - Counter(expected)).elements())
+                if missing or extra:
+                    errors.append(
+                        f"{suite}: cases differ; missing: {missing}, extra: {extra}"
+                    )
+                else:
+                    actual, wanted = next(
+                        (actual, wanted)
+                        for actual, wanted in zip(cases, expected)
+                        if actual != wanted
+                    )
+                    errors.append(
+                        f"{suite}: cases are out of order; found {actual}, "
+                        f"expected {wanted}"
+                    )
         elif kind == "END":
             ends["END"] = (when, int(match[3]) / 1000)
             if int(match[1]) != len(suites):
@@ -279,11 +357,20 @@ def main(argv, chunks=None):
     parser.add_argument("port", nargs="?", help="serial port, such as COM5")
     parser.add_argument("--record", type=float, metavar="S")
     parser.add_argument("--log", help="file to save the log in")
+    parser.add_argument("--elf", type=Path, help="ELF file of the image to judge")
     parser.add_argument("--limit", type=float, default=COMMAND_LIMIT_S, metavar="S")
     parser.add_argument("--run", nargs=argparse.REMAINDER, metavar="COMMAND")
     args = parser.parse_args(argv)
     if bool(args.port) == bool(args.run):
         parser.error("give either a port or --run with a command")
+    build_id = None
+    if args.record is None:
+        if args.elf is None:
+            parser.error("--elf is required unless --record is used")
+        try:
+            build_id = elf_build_id(args.elf)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
 
     errors = []
     log = args.log
@@ -308,19 +395,24 @@ def main(argv, chunks=None):
     suites = EMULATOR_SUITES if args.run else BOARD_SUITES
     if args.run:
         print("the time is not compared with the clock of the PC")
-    errors += judge(lines, suites, check_clock=not args.run)
+    errors += judge(lines, suites, check_clock=not args.run, build_id=build_id)
     return report(lines, skipped, errors)
 
 
-def sample(suites, count=None):
+def sample(suites, count=None, case_lists=None, build_id=SELF_TEST_BUILD_ID):
     """The lines of a good log; line i has i * 10 ms on the clock of the board."""
     count = count or len(suites)
-    lines = [f"BEGIN suites={count}"]
+    lines = [f"BEGIN suites={count} build={build_id}"]
     for suite in suites:
+        cases = (
+            case_lists[suite]
+            if case_lists is not None and suite in case_lists
+            else expected_cases(suite)
+        )
         lines.append(f"SUITE {suite} ms={len(lines) * 10}")
-        for case in ("first_case", "second_case"):
+        for case in cases:
             lines += [f"RUN {case}", f"{suite}:278:{case}:PASS"]
-        lines += ["", "-" * 23, "2 Tests 0 Failures 0 Ignored ", "OK"]
+        lines += ["", "-" * 23, f"{len(cases)} Tests 0 Failures 0 Ignored ", "OK"]
     lines.append(f"END suites={count} failures=0 ms={len(lines) * 10}")
     return lines
 
@@ -331,6 +423,12 @@ def self_test():
         for i, line in enumerate(lines):
             yield start + i * step, f"{line}\r\n".encode("latin-1")
         yield start + len(lines) * step + 1000, b""
+
+    xh3irq_cases = expected_cases("xh3irq")
+    ptimer_cases = expected_cases("ptimer")
+    assert "the_kernel_starts_with_every_source_off" not in xh3irq_cases
+    assert "a_trap_without_a_source_returns_and_changes_nothing" not in xh3irq_cases
+    assert "timers_that_run_together_keep_their_phases" in ptimer_cases
 
     good = sample(BOARD_SUITES)
     end = good[-1]
@@ -344,17 +442,55 @@ def self_test():
     cyclic_twice = ["cyclic" if n == "alarm" else n for n in BOARD_SUITES]
     swapped = [*BOARD_SUITES[:-2], "ptimer", "xh3irq"]
     suite = "SUITE system-time ms=10"
-    run = "RUN first_case"
-    passed = "system-time:278:first_case:PASS"
-    counts = "2 Tests 0 Failures 0 Ignored "
+    system_time_cases = expected_cases("system-time")
+    first_case = system_time_cases[0]
+    second_case = system_time_cases[1]
+    run = f"RUN {first_case}"
+    passed = f"system-time:278:{first_case}:PASS"
+    counts = f"{len(system_time_cases)} Tests 0 Failures 0 Ignored "
     empty = "0 Tests 0 Failures 0 Ignored "
     end_ms = (len(good) - 1) * 10
+    missing_case = system_time_cases[:-1]
+    duplicate_case = [first_case, first_case, *system_time_cases[2:]]
+    swapped_cases = [second_case, first_case, *system_time_cases[2:]]
+    unknown_case = [*system_time_cases[:-1], "case_not_in_source"]
+    wrong_build_id = "F" * 40
     rejected = [
+        (
+            sample(BOARD_SUITES, build_id=wrong_build_id),
+            f"BEGIN build ID {wrong_build_id} does not match ELF "
+            f"build ID {SELF_TEST_BUILD_ID}",
+        ),
+        (
+            edited(good[0], "BEGIN suites=24"),
+            "BEGIN has no build ID; this is an old image",
+        ),
+        (
+            sample(BOARD_SUITES, case_lists={"system-time": missing_case}),
+            f"system-time: cases differ; missing: ['{system_time_cases[-1]}']",
+        ),
+        (
+            sample(BOARD_SUITES, case_lists={"system-time": duplicate_case}),
+            f"system-time: cases differ; missing: ['{second_case}'], "
+            f"extra: ['{first_case}']",
+        ),
+        (
+            sample(BOARD_SUITES, case_lists={"system-time": swapped_cases}),
+            f"system-time: cases are out of order; found {second_case}, "
+            f"expected {first_case}",
+        ),
+        (
+            sample(BOARD_SUITES, case_lists={"system-time": unknown_case}),
+            "extra: ['case_not_in_source']",
+        ),
         (sample(without_mutex, len(BOARD_SUITES)), "missing: ['mutex']"),
         (sample(cyclic_twice), "missing: ['alarm']"),
         (sample(swapped), "not the expected ones"),
         ([*good[1:]], "no END line"),
-        ([*good[:-1]], "no END line; the last case was second_case of ptimer"),
+        (
+            [*good[:-1]],
+            f"no END line; the last case was {expected_cases('ptimer')[-1]} of ptimer",
+        ),
         (edited(suite, good[0], suite), "BEGIN after BEGIN"),
         ([*good, end], "END after END"),
         ([*good, "x"], "is unknown: 'x'"),
@@ -365,37 +501,86 @@ def self_test():
         (edited(passed, passed, passed), "result after result"),
         (edited(suite, suite, "", "-", empty, "OK"), "blank after SUITE"),
         (edited("OK"), "SUITE after counts"),
-        (edited(passed, "usec:278:first_case:PASS"), "usec in system-time"),
-        (edited(passed, "system-time:278:x:PASS"), "of x, not first_case"),
-        (edited(passed, "system-time:278:first_case:FAIL: why"), ":FAIL: why"),
-        (edited(passed, "system-time:278:first_case:IGNORE"), ":IGNORE"),
-        (edited(counts, "3 Tests 0 Failures 0 Ignored "), "2 results, but '3 Tests"),
-        (edited(counts, "2 Tests 1 Failures 0 Ignored "), "1 Failures"),
-        (edited(counts, "2 Tests 0 Failures 1 Ignored "), "1 Ignored"),
+        (edited(passed, f"usec:278:{first_case}:PASS"), "usec in system-time"),
+        (edited(passed, "system-time:278:x:PASS"), f"of x, not {first_case}"),
+        (edited(passed, f"system-time:278:{first_case}:FAIL: why"), ":FAIL: why"),
+        (edited(passed, f"system-time:278:{first_case}:IGNORE"), ":IGNORE"),
+        (
+            edited(counts, f"{len(system_time_cases) + 1} Tests 0 Failures 0 Ignored "),
+            f"{len(system_time_cases)} results, but "
+            f"'{len(system_time_cases) + 1} Tests",
+        ),
+        (
+            edited(counts, f"{len(system_time_cases)} Tests 1 Failures 0 Ignored "),
+            "1 Failures",
+        ),
+        (
+            edited(counts, f"{len(system_time_cases)} Tests 0 Failures 1 Ignored "),
+            "1 Ignored",
+        ),
         (edited("OK", "FAIL"), "the suite ended with FAIL"),
         (edited(good[0], "BEGIN suites=22"), "BEGIN has 22 suites"),
         (edited(end, end.replace("=24", "=22")), "END has 22 suites"),
         (edited(end, end.replace("failures=0", "failures=1")), "END has 1 failures"),
-        (edited(end, end.replace(f"={end_ms}", f"={end_ms * 0.98:.0f}")), "2.12 s"),
-        (edited(end, end.replace(f"={end_ms}", f"={end_ms * 1.02:.0f}")), "2.20 s"),
+        (
+            edited(end, end.replace(f"={end_ms}", f"={end_ms * 0.98:.0f}")),
+            "the run took",
+        ),
+        (
+            edited(end, end.replace(f"={end_ms}", f"={end_ms * 1.02:.0f}")),
+            "the run took",
+        ),
     ]
 
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / "saved.log"
+        test_elf = Path(tmp) / "regression.elf"
+        test_elf.write_bytes(BUILD_ID_NOTE + bytes.fromhex(SELF_TEST_BUILD_ID))
 
-        def expect(status, text, *args, chunks=None):
+        def expect(status, text, *args, chunks=None, with_elf=True):
             log.unlink(missing_ok=True)
             out = io.StringIO()
+            argv = ["--log", str(log)]
+            if with_elf:
+                argv += ["--elf", str(test_elf)]
+            argv += list(args)
             with contextlib.redirect_stdout(out):
-                got = main(["--log", str(log), *args], chunks)
+                got = main(argv, chunks)
             last_lines = "\n".join(out.getvalue().splitlines()[-8:])
             assert got == status and text in out.getvalue(), (text, got, last_lines)
 
-        passes = "REGRESSION PASSED: 24 suites, 48 cases"
+        def expect_cli_error(text, *args):
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(out):
+                    main(list(args), chunks_of(good))
+            except SystemExit as error:
+                assert error.code == 2, (text, error.code, out.getvalue())
+            else:
+                assert False, f"expected argparse error containing {text!r}"
+            assert text in out.getvalue(), (text, out.getvalue())
+
+        passes = (
+            f"REGRESSION PASSED: 24 suites, "
+            f"{sum(len(expected_cases(suite)) for suite in BOARD_SUITES)} cases"
+        )
         expect(0, passes, "COM1", chunks=chunks_of(good))
         saved = log.read_text(encoding="utf-8").splitlines()
         assert len(saved) == len(good)
-        assert re.fullmatch(r"\[[-0-9]+ [:0-9]+\.\d{3}\] BEGIN suites=24", saved[0])
+        assert re.fullmatch(
+            r"\[[-0-9]+ [:0-9]+\.\d{3}\] BEGIN suites=24 build=[0-9A-F]{40}",
+            saved[0],
+        )
+        expect_cli_error("--elf is required", "COM1")
+        no_note_elf = Path(tmp) / "no-build-id.elf"
+        no_note_elf.write_bytes(b"ELF")
+        expect_cli_error("no GNU build ID note", "COM1", "--elf", str(no_note_elf))
+        duplicate_note_elf = Path(tmp) / "duplicate-build-id.elf"
+        note = BUILD_ID_NOTE + bytes.fromhex(SELF_TEST_BUILD_ID)
+        duplicate_note_elf.write_bytes(note + note)
+        expect_cli_error(
+            "more than one GNU build ID note", "COM1", "--elf", str(duplicate_note_elf)
+        )
         for lines, text in rejected:
             expect(1, text, "COM1", chunks=chunks_of(lines))
         # Noise, and the end of another run, before the first line.
@@ -416,9 +601,13 @@ def self_test():
         expect(1, "'x (cut off)'", "COM1", chunks=with_a_rest())
         expect(0, passes, "COM1", chunks=chunks_of(good, start=119))
         expect(1, "no END line", "COM1", chunks=chunks_of(good, start=121))
-        # The board is as slow as the PC sees it: 109 s and 131 s for the run.
-        for step, status, text in ((0.5, 0, passes), (0.6, 1, "no END line")):
-            slower = {f"ms={i * 10}": f"ms={i * step * 1000:.0f}" for i in range(999)}
+        # The board is as slow as the PC sees it: 100 s and 130 s for the run.
+        for duration, status, text in ((100, 0, passes), (130, 1, "no END line")):
+            step = duration / (len(good) - 1)
+            slower = {
+                f"ms={i * 10}": f"ms={i * step * 1000:.0f}"
+                for i in range(len(good) + 1)
+            }
             slow = [
                 re.sub(r"ms=\d+", lambda ms: slower[ms[0]], line) for line in good
             ]
@@ -429,14 +618,21 @@ def self_test():
         print_text = "import sys; sys.stdout.write(open(sys.argv[1]).read() + '\\n')"
         text_file.write_text("\n".join(sample(EMULATOR_SUITES)))
         command = [sys.executable, "-c", print_text, str(text_file)]
-        expect(0, "PASSED: 22 suites, 44 cases", "--run", *command)
+        expect(
+            0,
+            f"PASSED: 22 suites, "
+            f"{sum(len(expected_cases(suite)) for suite in EMULATOR_SUITES)} cases",
+            "--run",
+            *command,
+        )
         command[2] += "; sys.exit(3)"
         expect(1, "the command ended with status 3", "--run", *command)
         text_file.write_text("\n".join(sample(EMULATOR_SUITES)[:-1]))
         command[2] = print_text + "; sys.stdout.flush(); import time; time.sleep(60)"
+        last_case = expected_cases("wait-context")[-1]
         stopped = (
             "the command was stopped after 5 s\n"
-            "error: no END line; the last case was second_case of wait-context\n"
+            f"error: no END line; the last case was {last_case} of wait-context\n"
         )
         expect(1, stopped, "--limit", "5", "--run", *command)
         # The limit also stops a command that does not pause, and one that lives
@@ -458,11 +654,11 @@ def self_test():
         # The board can send a NUL right before that line, when its UART starts.
         lines = ["x", "\0tsukumo pico2w tasks", *(f"seq={i}" for i in range(1, 21))]
         late = chunks_of(lines, start=118, step=1)
-        expect(0, "recorded 11 lines", *record, chunks=late)
+        expect(0, "recorded 11 lines", *record, chunks=late, with_elf=False)
         assert "seq=10" in log.read_text() and "seq=11" not in log.read_text()
         too_late = chunks_of(lines, start=120, step=1)
-        expect(1, "recorded 0 lines", *record, chunks=too_late)
-        expect(1, "recorded 0 lines", *record, chunks=chunks_of(["x"]))
+        expect(1, "recorded 0 lines", *record, chunks=too_late, with_elf=False)
+        expect(1, "recorded 0 lines", *record, chunks=chunks_of(["x"]), with_elf=False)
     print("run_regression self-test passed")
     return 0
 

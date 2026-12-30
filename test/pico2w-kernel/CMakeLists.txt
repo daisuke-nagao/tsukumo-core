@@ -93,8 +93,12 @@ function(add_regression)
   add_suite(regression regression.c ../spin_with_registers.S ${ARGN})
   target_compile_definitions(regression.elf PRIVATE TEST_BOARD_HOOKS)
   target_link_options(
-    regression.elf PRIVATE LINKER:--wrap=schedule
+    regression.elf
+    PRIVATE
+    LINKER:--wrap=schedule
     LINKER:--wrap=tkmc_timer_handler
+    LINKER:--build-id=sha1
+    LINKER:-T,${CMAKE_CURRENT_SOURCE_DIR}/build_id.ld
     LINKER:-Map=${CMAKE_CURRENT_BINARY_DIR}/regression.map)
   foreach(suite IN LISTS suites)
     add_regression_suite(${suite})
@@ -168,6 +172,10 @@ if(NO_PLIC_ON_QEMU)
 
   add_regression(suite_board_qemu.c)
   target_link_options(regression.elf PRIVATE LINKER:-T,${linker_script})
+  set_property(
+    TARGET regression.elf
+    APPEND
+    PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/build_id.ld)
   return()
 endif()
 
@@ -199,3 +207,7 @@ foreach(suite xh3irq ptimer regression)
   target_compile_definitions(${suite}.elf PRIVATE TEST_BOARD_HOOKS)
   add_pico2w_image(${suite})
 endforeach()
+set_property(
+  TARGET regression.elf
+  APPEND
+  PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/build_id.ld)

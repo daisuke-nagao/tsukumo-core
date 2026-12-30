@@ -7,8 +7,8 @@
 // Runs many suites in one image. Each suite is compiled as it is, with its
 // usermain() renamed to suite_<file name>(), and ends in test_board_exit(). The
 // next one then starts from _start with a new kernel: task IDs and the system
-// time of the suite before would make cases fail. run_regression.py judges the
-// log and holds the same list of suites.
+// time of the suite before would make cases fail. run_regression.py checks the
+// suite and case sequence and compares the log's build ID with the ELF.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -17,6 +17,8 @@
 #include "putstring.h"
 #include "runner.h"
 #include "suite_board.h"
+
+extern const UB regression_build_id[];
 
 // The suites that use devices of the RP2350 come last, so that the state they
 // leave there meets no other suite.
@@ -92,6 +94,11 @@ void usermain(INT stacd) {
     __asm__ volatile("csrw mcountinhibit, zero");
     UNITY_PRINT_EOL();
     print_field("BEGIN suites=", SUITE_COUNT);
+    UnityPrint(" build=");
+    // The note header and its GNU name occupy the first 16 bytes.
+    for (UINT i = 16; i < 36; ++i) {
+      UnityPrintNumberHex(regression_build_id[i], 2);
+    }
     UNITY_PRINT_EOL();
   }
   UnityPrint("SUITE ");

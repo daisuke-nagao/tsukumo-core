@@ -1327,7 +1327,8 @@ if(QEMU_EXECUTABLE)
       NAME qemu-pico2w-regression
       COMMAND
         ${UV} run --offline --no-project
-        ${CMAKE_CURRENT_SOURCE_DIR}/pico2w-kernel/run_regression.py --run
+        ${CMAKE_CURRENT_SOURCE_DIR}/pico2w-kernel/run_regression.py --elf
+        ${CMAKE_CURRENT_BINARY_DIR}/no-plic/regression.elf --run
         ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
         ${CMAKE_CURRENT_BINARY_DIR}/no-plic/regression.elf)
     set_tests_properties(
