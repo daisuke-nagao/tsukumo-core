@@ -953,8 +953,9 @@ The exact schedule is checked by the PC unit tests.
 - `tk_get_utc_u()` and `tk_get_otm_u()` move with a delay and return an offset
   of less than one tick in nanoseconds.
 - The time and the offset of `tk_get_otm_u()` together never go back at a tick:
-  over 20 ticks the case reads them with interrupts off until after the edge, and
-  once more with interrupts on.
+  over 20 tick edges the case takes each edge from `mtimecmp`, reads them on
+  both sides with interrupts off, then waits for `mtimecmp` to advance before
+  reading again with interrupts on.
 - A time set with `tk_set_utc_u()` and `tk_set_tim_u()` is read back in
   microseconds and in milliseconds.
 - An alarm started with `tk_sta_alm_u()` is called by the real timer trap no

@@ -766,8 +766,10 @@ handlers, and with interrupts disabled:
 
 - In a handler `CheckInt` is `TRUE` for a device until its cause is cleared. On a
   PLIC it can be `FALSE` there, because the kernel has claimed the source. For a
-  request made with `MEIFA` it is `FALSE`: the kernel took that request back when
-  it read which source to serve.
+  request made with `MEIFA` before the handler started it is `FALSE`: the kernel
+  took that request back when it read which source to serve. If a device asks
+  with the same number at the same time, `CheckInt` stays `TRUE` until its cause
+  is cleared.
 - To drop the request of a device that came while its source was disabled, clear
   the cause in the device. Xh3irq keeps no copy of the request, so `ClearInt` has
   nothing to clear there.
