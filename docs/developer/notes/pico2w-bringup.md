@@ -357,10 +357,12 @@ Only this build ran. These points were not checked:
 (`test/pico2w-kernel/regression.c`). Use it to find what a change of the kernel
 has broken on the board: the QEMU tests run on another CPU and another clock.
 After each suite the image jumps to `_start`, so that the next one gets a new
-kernel. The script `run_regression.py` reads the log and judges it.
+kernel. The script `run_regression.py` checks the suites and their cases, and
+compares the image build ID with the supplied ELF.
 
-The image has passed on the board (see [Results](#results)). On QEMU and on
-Bramble it has passed without the two suites that need the RP2350.
+The earlier 231-case SRAM image passed on the board (see [Results](#results)).
+On QEMU and on Bramble the image has passed without the two suites that need the
+RP2350.
 
 ### Build the image
 
@@ -373,7 +375,7 @@ is `build/minsizerel/test/pico2w-kernel/regression.uf2`.
    `pyserial`, which `uv` downloads at the first use:
 
    ```sh
-   uv run --no-project --with pyserial==3.5 test/pico2w-kernel/run_regression.py COM5
+   uv run --no-project --with pyserial==3.5 test/pico2w-kernel/run_regression.py --elf build/minsizerel/test/pico2w-kernel/regression.elf COM5
    ```
 
 2. Within 120 seconds, write `regression.uf2` to the board
@@ -387,7 +389,7 @@ The script saves the log with the time of each line in
 The log of a run that passes has this form:
 
 ```text
-BEGIN suites=24
+BEGIN suites=24 build=0123456789ABCDEF0123456789ABCDEF01234567
 SUITE system-time ms=4
 RUN system_time_calls_read_small_values_before_any_set
 system-time:<line>:system_time_calls_read_small_values_before_any_set:PASS
@@ -414,7 +416,11 @@ The script prints an `error:` line for each reason, and `REGRESSION FAILED`:
 | `is unknown: ':FAIL: ...'`        | A trap or another fatal error ended the suite. Read the cause as in [Expected output](#expected-output).                                                  |
 | `is unknown` with other text      | A character was lost or changed on the serial line, or something printed that should not.                                                                 |
 | `BEGIN after ...`                 | The board started again during the run.                                                                                                                   |
-| `the suites are not the expected` | The list in the image differs from the list in the script. After a change to one, change the other.                                                       |
+| `the suites are not the expected` | The suite list in the image differs from the list in the script.                                                                                          |
+| `cases differ`                    | The named suite has missing or extra cases. Compare its `RUN` lines with the case table in the suite source.                                              |
+| `cases are out of order`          | The error gives the first actual and expected case names for the suite.                                                                                   |
+| `build ID mismatch`               | The log came from a different image than the ELF named with `--elf`.                                                                                      |
+| `no build ID`                     | The image predates build ID output. Write the image that matches the ELF named with `--elf`.                                                              |
 | `the run took ... on the board`   | `mtime` and the clock of the PC differ by more than 1 % between the first `SUITE` line and `END`.                                                         |
 
 To look into `xh3irq` or `ptimer` alone, use its own UF2 file.
@@ -445,9 +451,9 @@ These suites are left out:
 
 ### Run it on an emulator
 
-`run_regression.py --run <command>` judges the output of a command by the same
-rules, with 22 suites. It does not compare the clocks, and it stops the command
-after 25 seconds (`--limit <seconds>` changes this). The test
+`run_regression.py --elf <regression.elf> --run <command>` judges the output of
+a command by the same rules, with 22 suites. It does not compare the clocks, and
+it stops the command after 25 seconds (`--limit <seconds>` changes this). The test
 `qemu-pico2w-regression` runs the image on QEMU this way (see
 [Pico 2 W tests](../testing.md#pico-2-w-tests)).
 
@@ -464,7 +470,7 @@ CMake downloads Unity for this build, unless
 `build/minsizerel/_deps/unity-src`. Then run it where Bramble is installed:
 
 ```sh
-uv run --no-project test/pico2w-kernel/run_regression.py --run bramble regression.uf2 -clock 12
+uv run --no-project test/pico2w-kernel/run_regression.py --elf build/pico2w-regression-flash/regression.elf --run bramble build/pico2w-regression-flash/regression.uf2 -clock 12
 ```
 
 `-clock 12` gives the CPU the 12 MHz that the board has. Without it the CPU has 1
@@ -474,19 +480,18 @@ when it has run 10^9 instructions. The image has printed `END` before that.
 
 ### Size and memory
 
-For the SRAM image, MinSizeRel, Clang 20.1.7, from the link map
+For the SRAM image, MinSizeRel, Clang 21.1.8, from the link map
 `build/minsizerel/test/pico2w-kernel/regression.map`:
 
 | Part                                                  | Address range           | Bytes   |
 | ----------------------------------------------------- | ----------------------- | ------- |
-| Code, constants and initialized data                  | 0x20000000 - 0x20025940 | 153,920 |
-| Zero-initialized data, mostly the stacks of the tests | 0x20025940 - 0x20048940 | 143,360 |
-| Boot stack                                            | 0x20048940 - 0x20048d40 | 1,024   |
-| Interrupt stack and its guard                         | 0x20048d40 - 0x20049550 | 2,064   |
+| Code, constants and initialized data                  | 0x20000000 - 0x200259a0 | 154,016 |
+| Zero-initialized data, mostly the stacks of the tests | 0x200259a0 - 0x200489a0 | 143,360 |
+| Boot stack                                            | 0x200489a0 - 0x20048da0 | 1,024   |
+| Interrupt stack and its guard                         | 0x20048da0 - 0x200495b0 | 2,064   |
 
 All of it is in the 520 KiB of SRAM, which end at 0x20082000. The image uses
-300,368 bytes, 56 % of them. The UF2 file has 308,224 bytes, twice the bytes
-of the first part.
+300,464 bytes, 56 % of them. The UF2 file has 308,224 bytes.
 
 ### Results
 
@@ -495,7 +500,7 @@ CI, for each RISC-V preset:
 | Test                      | What it shows                                                          |
 | ------------------------- | ---------------------------------------------------------------------- |
 | `qemu-pico2w-regression`  | The 22 suites pass on QEMU `virt` without its PLIC.                    |
-| `pico2w-regression-image` | The boot ROM can start the UF2 file with the 24 suites. It is not run. |
+| `pico2w-regression-image` | Checks the UF2 boot ROM format and ELF match; no run or suite check.   |
 
 Emulators, on one PC, with MinSizeRel and Clang 20.1.7:
 
@@ -513,12 +518,13 @@ QEMU. The last one passes on QEMU.
 Bramble does not show whether the instruction counter needs to be started: the
 suite `idle-halt` also passes there without the write to `mcountinhibit`.
 
-Hardware: the SRAM image ran once on the board, built as this section says
-(MinSizeRel, Clang 20.1.7). All 24 suites with 231 cases passed. The run took 27.6
-seconds by `mtime`, 0.01 % less than by the clock of the PC. It was the first time
-that `xh3irq` and `ptimer` ran after other suites. Only this build ran. The image
-now has 235 cases: the four of `xh3irq` for `CheckInt`, `ClearInt` and `EndOfInt`
-have passed on the board only in the image of that suite alone.
+Hardware: an SRAM image built with MinSizeRel and Clang 20.1.7 ran once on the
+board. All 24 suites with 231 cases passed. The run took 27.6 seconds by `mtime`,
+0.01 % less than by the clock of the PC. It was the first time that `xh3irq` and
+`ptimer` ran after other suites. This record predates the four `xh3irq` cases for
+`CheckInt`, `ClearInt` and `EndOfInt`; they passed on the board only in the image
+of that suite alone. The current 235-case image and the build ID check have not
+been verified on the board.
 
 The tools that made and ran the image had these versions: Clang and LLD 20.1.7,
 CMake 3.31.6, Ninja 1.12.1, uv 0.12.5, `pyserial` 3.5.

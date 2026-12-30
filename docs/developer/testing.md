@@ -232,14 +232,17 @@ runs the second on the RTC of QEMU. See
 
 `test/pico2w-kernel/regression.c` runs these two and 22 of the QEMU suites one
 after another in one image, with a new start of the kernel for each.
-`pico2w-regression-image` checks its UF2 file. `qemu-pico2w-regression` runs the
-22 suites on the board of `qemu-no-plic`, and `run_regression.py` judges the log,
-as it does for a run on the hardware. It has no `-hostclock` test, because each of
-its suites except `idle-halt` has one of its own. CMake registers it only with `uv` and if
-`QEMU_ICOUNT_SHIFT` is a number of 8 or less, which the suite `idle-halt` needs. A
-new suite for the image has to go into three lists: that of `CMakeLists.txt`, which
-compiles it, that of `regression.c`, which runs it, and that of
-`run_regression.py`, which rejects a log with other suites. See
+`pico2w-regression-image` checks that its UF2 has the form required by the boot
+ROM and matches its ELF; it does not run the image or check its suites.
+`qemu-pico2w-regression` runs the 22 suites on the board of `qemu-no-plic`, and
+`run_regression.py` checks the suite and case order and compares the log's build
+ID with the ELF. Expected case names come from the suite source. It has no
+`-hostclock` test, because each of its suites except `idle-halt` has one of its
+own. CMake registers it only with `uv` and if `QEMU_ICOUNT_SHIFT` is a number of
+8 or less, which the suite `idle-halt` needs. A new suite for the image has to
+go into three lists: that of `CMakeLists.txt`, which compiles it, that of
+`regression.c`, which runs it, and the suite list of `run_regression.py`, which
+rejects a log with other suites. See
 [Regression image](notes/pico2w-bringup.md#regression-image).
 
 `pico2w-uf2-self-test`, `pico2w-check_image-self-test` and
