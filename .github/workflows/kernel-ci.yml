@@ -450,6 +450,7 @@ jobs:
               "public-declarations-umbrella-on-link",
               "qemu-alarm",
               "qemu-alarm-hostclock",
+              "qemu-api-cost",
               "qemu-asm-task",
               "qemu-asm-task-hostclock",
               "qemu-asm-task-trace",

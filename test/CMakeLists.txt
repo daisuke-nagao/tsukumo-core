@@ -624,6 +624,10 @@ add_test_suite(idle-halt ICOUNT_ONLY SOURCES suites/idle_halt.c)
 # retired-instruction counter.
 add_test_suite(mailbox-cost ICOUNT_ONLY SOURCES suites/mailbox_cost.c)
 
+# How many instructions one call of an API takes, to compare the kernel before
+# and after a change.
+add_test_suite(api-cost ICOUNT_ONLY SOURCES suites/api_cost.c)
+
 # How long a mutex call keeps interrupts disabled, from the guest's
 # retired-instruction counter: the walk of priority inheritance along a chain of
 # holders, a move in a wait queue, an unlock and a delete with many waiters. The

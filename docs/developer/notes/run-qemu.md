@@ -127,6 +127,7 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 
 | Suite            | What it checks                                                                                                         | Notes                                                                 |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `api-cost`       | How many instructions one call of an API takes, to compare the kernel before and after a change.                       | See [The api-cost suite](#the-api-cost-suite).                        |
 | `fpu-cost`       | How many instructions a task switch takes with and without `TA_FPU`. Only with `TKERNEL_SUPPORT_FPU`.                  | See [The fpu-cost suite](#the-fpu-cost-suite).                        |
 | `idle-halt`      | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite).                      |
 | `mailbox-cost`   | How long mailbox calls keep interrupts disabled.                                                                       | See [The mailbox-cost suite](#the-mailbox-cost-suite).                |
@@ -1054,6 +1055,35 @@ A link-time wrap of `schedule()` records the `mcause` of the trap it runs in.
   the kernel's own yield, the call that the idle task makes, and not
   `tk_dly_tsk(0)`, which does not yield. Each yield must resume without a timer
   tick, so an idle task that halts despite this ready child times out.
+
+### The api-cost suite
+
+`qemu-api-cost` counts the instructions of one call of an API, so that a change
+of the kernel can be compared with the kernel before it. The other
+instruction-count suites check a limit in the worst case, and this one gives a
+number for the usual case.
+
+- Each API and condition has one row. A row calls the API 16 times, each time
+  just after a tick, and prints one line:
+
+  ```text
+  api-cost: tk-get-otm: avg 376 max 376 di-max -
+  ```
+
+  `avg` is rounded down. `max` must be within `BUDGET_INSTRUCTIONS` of
+  `test/cost.h`.
+- The counts include the measurement itself, which is the row `nothing`.
+- The counts depend on the compiler and the preset, so compare two runs of the
+  same preset and the same compiler. Most rows give the same numbers in every
+  run. In `debug`, a row that reads an offset can differ by about 30
+  instructions, because the path through the division depends on the time read.
+- To see the lines, run the suite with `-V`:
+
+  ```sh
+  ctest --test-dir build/minsizerel -V -R '^qemu-api-cost$'
+  ```
+
+To add a row, follow the comment at the top of `test/suites/api_cost.c`.
 
 ### The fpu-cost suite
 
