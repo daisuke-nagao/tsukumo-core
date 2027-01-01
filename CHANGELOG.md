@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Change the type `VW` from `long` to `int`, which has 32 bits on RV64 too
 - **Breaking:** Refuse to compile the kernel itself with the F extension: a toolchain for such a CPU must set
   `RISCV_KERNEL_MARCH` (see [docs/developer/library-structure.md](docs/developer/library-structure.md#toolchain))
 - Let an interrupt of a higher level nest in a C handler that calls `EI()` on the Raspberry Pi Pico 2 W, whose
