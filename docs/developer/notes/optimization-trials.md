@@ -364,3 +364,50 @@ The PC tests passed with the change. The QEMU tests of all presets were not run,
 because the change was already rejected.
 
 With 16 requests, the bitmap saved 66 to 83 instructions at the last free entry.
+
+### IDs of the previous device requests
+
+`free_request()` walks the requests of the open device from the first one, to
+find the one before the request that it takes off. The trial kept the ID of the
+previous request in an array of one byte for each request, outside `REQCB`, and
+`free_request()` had no loop.
+
+The main row is `device-end-last-one`. The other `device-` rows are guard rows,
+and the rows are those of the trial above. For the RAM, the condition was a
+`bss` of `deviceio.c.obj` that grows by at most 16 bytes in `minsizerel`.
+
+| Row                          | `debug` avg   | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| ---------------------------- | ------------- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `device-one-read`            | 2411 → 2430   | 741 → 773            | 222 → 225               | 753 → 767        | 222 → 224           |
+| `device-start-last-one`      | 1659 → 1692   | 466 → 500            | 312 → 337               | 475 → 500        | 311 → 336           |
+| `device-end-last-one`        | 1406 → 1265   | 481 → 440            | 198 → 158               | 470 → 421        | 188 → 140           |
+| `device-start-16`            | 23217 → 23712 | 6611 → 7042          | 312 → 337               | 6756 → 7042      | 311 → 336           |
+| `device-end-16-newest-first` | 21255 → 20314 | 7213 → 7038          | 198 → 158               | 7020 → 6717      | 188 → 140           |
+| `device-end-16-oldest-first` | 19827 → 20341 | 6671 → 7081          | 137 → 163               | 6494 → 6776      | 128 → 145           |
+
+| Size in bytes         | `relwithdebinfo` | `minsizerel`    |
+| --------------------- | ---------------- | --------------- |
+| ROM (`text` + `data`) | 92141 → 92537    | 65231 → 65163   |
+| RAM (`data` + `bss`)  | 119336 → 119352  | 119332 → 119348 |
+
+The change was rejected, and `kernel/` is without it. These conditions failed:
+
+- 1: the main row fell by 9 % in `relwithdebinfo`. It fell by 10 % in
+  `minsizerel`.
+- 2: the start of a request took 25 to 34 more instructions at the 16th request.
+  A start and an end both turn pointers to requests into IDs, each with a
+  division by the size of `REQCB`, which is no power of 2. In `relwithdebinfo`,
+  16 starts took 431 more instructions, and 16 ends oldest first 410 more. Of
+  the rows that the table leaves out, `dev-wai-` grew by 20 and 12, and
+  `dev-rea-` by 12 and 2, which this condition allows.
+- 3: the longest section with interrupts disabled grew by 25 instructions when a
+  request starts, and by 12 to 26 when a wait takes the oldest request.
+- 4: the ROM of `relwithdebinfo` grew by more than 128 bytes, and the `bss` of
+  `deviceio.c.obj` in `minsizerel` by 20 bytes, from 1156 to 1176.
+
+The PC tests passed with the change. The QEMU tests of all presets were not run,
+because the change was already rejected.
+
+An end of the oldest request became slower, because its walk had no step to
+save. The two device trials were not measured with another
+`CFN_MAX_REQDEV`, because neither was adopted.
