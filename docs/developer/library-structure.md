@@ -73,7 +73,8 @@ does not compile with the F extension.
 The options `TKERNEL_CHECK_CONST` and `TKERNEL_CHECK_ISR_STACK` are CMake
 options of the library, both on by default. `TKERNEL_SUPPORT_FPU`, off by
 default, needs a toolchain file whose `RISCV_MARCH` has the F extension and not
-the D extension: configuring with another one fails. Set the options before `add_subdirectory()`, or with `-D`.
+the D extension: configuring or compiling with another one fails. Set the options
+before `add_subdirectory()`, or with `-D`.
 
 When tsukumo-core is not the top-level project, its tests are off. Set
 `TSUKUMO_CORE_BUILD_TESTS` to turn them on.
