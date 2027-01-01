@@ -21,7 +21,7 @@ The specification cited here is the official Japanese
   `EndOfInt(intno)` for explicit completion, or let the kernel complete the
   source when the handler exits.
 - Keep the handler short. Every handler shares one interrupt stack, of 2048
-  bytes on `qemu-virt` and 5120 bytes on `pico2w`.
+  bytes on `qemu-virt`, 4096 on `qemu-virt-rv64` and 5120 on `pico2w`.
 - The Raspberry Pi Pico 2 W has a different interrupt controller, and some of
   these calls behave differently there (see [Interrupts on
   Xh3irq](#interrupts-on-xh3irq)).
@@ -247,8 +247,8 @@ or assembly exit completes it automatically.
 - A handler must silence its device. Completion permits a new request from a
   source whose device condition is still asserted.
 - A handler should be short and use little stack. The interrupt stack is 2048
-  bytes on `qemu-virt` and 5120 bytes on `pico2w`, shared by every function the
-  trap calls, and nothing stops an overflow as it happens. The kernel can only
+  bytes on `qemu-virt`, 4096 on `qemu-virt-rv64` and 5120 on `pico2w`, shared by
+  every function the trap calls, and nothing stops an overflow as it happens. The kernel can only
   find one afterwards (see [Overflow check](#overflow-check)).
 - A handler may call `DisableInt` on its own source to mask it until deferred
   work is done. The kernel still completes the source, which the PLIC would
@@ -512,10 +512,10 @@ a handler calls. There are these exceptions:
   [task stacks](behavior/tasks.md#task-stacks)).
 
 The interrupt stack is the `.isr_stack` section of the board's `linker.ld`
-(`boards/qemu-virt/linker.ld`), 2048 bytes on that board, placed after the boot
-stack (`.stack`, the stack the kernel starts on). Stacks grow down, so an overflow
-runs into the boot stack, which nothing uses after boot, and not into the
-kernel's tables. The two stacks are also separate because the fatal exception
+(`boards/qemu-virt/linker.ld`), 2048 bytes on that board and 4096 on
+`qemu-virt-rv64`, placed after the boot stack (`.stack`, the stack the kernel
+starts on). Stacks grow down, so an overflow runs into the boot stack, which
+nothing uses after boot, and not into the kernel's tables. The two stacks are also separate because the fatal exception
 entry takes the boot stack anew. `tkmc_start` runs on the boot stack with
 interrupts still off from reset. They come on only as the first task starts, so
 no trap is taken there.
@@ -596,7 +596,8 @@ described in
 [Running the test suites on QEMU](../developer/notes/run-qemu.md)) measures the
 most of the interrupt stack that its paths use, its high-water mark, and fails
 above a limit. The counts below were measured in the `debug` build preset
-(`CMakePresets.json`) using the instruction-count clock.
+(`CMakePresets.json`) using the instruction-count clock. On RV64 the suite allows
+twice the limits of the table.
 
 | Paths                                                                 | Observed bytes | Test fails above |
 | --------------------------------------------------------------------- | -------------- | ---------------- |
@@ -617,10 +618,12 @@ the two sources that the QEMU `virt` board lets software raise. They fail if:
 
 - a level's stack pointer leaves the interrupt stack;
 - the boot stack below it changes; or
-- the high-water mark reaches 2048 bytes.
+- the high-water mark reaches the size of the interrupt stack.
 
 The largest seven-level count is 1988 bytes in `debug` and `debug-lto`, and 1640
-to 1768 bytes in the optimized presets. The [deep nesting
+to 1768 bytes in the optimized presets. On RV64, where the interrupt stack has
+4096 bytes, it is 3608 bytes in `debug-rv64` and 3160 in `release-lto-rv64`. The
+[deep nesting
 record](../developer/notes/deep-interrupt-nesting-validation.md) lists every
 depth and preset, and the limits of these figures.
 
