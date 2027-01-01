@@ -331,8 +331,7 @@ refuse `TA_DSNAME` with `E_RSATR`. The calls exist so that a debugger links.
 
 ### With object names
 
-With `TKM_USE_DSNAME` set to 1, these objects can have a name. The other types
-of the specification return `E_NOSPT`.
+With `TKM_USE_DSNAME` set to 1, these objects can have a name:
 
 | Object                    | `type`   |
 | ------------------------- | -------- |
@@ -344,6 +343,8 @@ of the specification return `E_NOSPT`.
 | Message buffer            | `TN_MBF` |
 | Fixed-size memory pool    | `TN_MPF` |
 | Variable-size memory pool | `TN_MPL` |
+| Cyclic handler            | `TN_CYC` |
+| Alarm handler             | `TN_ALM` |
 
 An object has a name if it was created with `TA_DSNAME`. The create call copies
 the name from `dsname` of the packet. The kernel accepts any character and any
@@ -375,7 +376,7 @@ Both calls work from a task, from an ISR and with interrupts disabled.
 `test/host/test_dsname.c` runs on a kernel with object names. It covers an
 empty, a short and a full name, each context, and for every type in the table a
 changed name, each error and the order of the checks, and an ID that is used
-again.
+again. A cyclic handler that `tk_cre_cyc()` calls reads its own name.
 
 `test/host/test_dbgspt_name.c` runs without object names and calls both in each
 context:

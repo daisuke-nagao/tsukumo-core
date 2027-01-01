@@ -80,7 +80,8 @@ returns, and the next call is due `cyctim` ms after the next tick edge.
 
 1. `pk_ccyc` is NULL: `E_PAR`.
 2. `cycatr` has a bit other than `TA_HLNG`, `TA_STA` and `TA_PHS`, `TA_DSNAME`
-   included: `E_RSATR`.
+   included without [object
+   names](debugger-support.md#td_ref_dsname-and-td_set_dsname): `E_RSATR`.
 3. `cychdr` is NULL or `cyctim` is 0: `E_PAR`. A phase above the cycle is
    accepted.
 4. The call comes from an ISR: `E_CTX`.
@@ -156,8 +157,9 @@ the calls, or it calls itself until the stack is used up.
 `tk_cre_alm` checks, in this order, and changes nothing when it refuses:
 
 1. `pk_calm` is NULL: `E_PAR`.
-2. `almatr` has a bit other than `TA_HLNG` (`TA_ASM` is 0), `TA_DSNAME`
-   included: `E_RSATR`.
+2. `almatr` has a bit other than `TA_HLNG` (`TA_ASM` is 0), `TA_DSNAME` included
+   without [object names](debugger-support.md#td_ref_dsname-and-td_set_dsname):
+   `E_RSATR`.
 3. `almhdr` is NULL: `E_PAR`.
 4. The call comes from an ISR: `E_CTX`.
 5. All handlers exist: `E_LIMIT`.
