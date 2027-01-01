@@ -26,6 +26,19 @@ directory of the build directory. The testing guide describes the rest:
 in the testing guide explains the two clocks, the `QEMU_ICOUNT_SHIFT` options
 and the instruction-count suites.
 
+### Suites on RV64
+
+The `debug-rv64` and `release-lto-rv64` presets build and run only the suites in
+the list `RV64_SUITES` of `test/CMakeLists.txt`. To run one by hand, give its ELF
+to `qemu-system-riscv64`:
+
+```shell
+qemu-system-riscv64 -machine virt -bios none -nographic -kernel build/debug-rv64/test/tsukumo-core-test-minimal-app.elf
+```
+
+It prints `MINIMAL APP OK` and QEMU ends. See
+[Building for RV64](../testing.md#building-for-rv64) for the build.
+
 ## Terms used in the suite descriptions
 
 | Term                                                                   | Meaning                                                                                                                                                                                                                   |

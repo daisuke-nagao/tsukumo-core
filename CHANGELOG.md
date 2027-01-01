@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add DS object names (`TA_DSNAME`, `td_ref_dsname` and `td_set_dsname`) and `TK_SUPPORT_DSNAME`, which
   `TKM_USE_DSNAME` turns on
   (see [docs/kernel/behavior/debugger-support.md](docs/kernel/behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname))
+- Add a build for RV64 (`rv64imac`) with the board `boards/qemu-virt-rv64` and the presets `debug-rv64` and
+  `release-lto-rv64` (see [docs/developer/testing.md](docs/developer/testing.md#building-for-rv64))
 - Add `TKERNEL_SUPPORT_FPU`, a CMake option with which tasks created with `TA_FPU` use the single-precision FPU
   (see [docs/kernel/behavior/floating-point.md](docs/kernel/behavior/floating-point.md))
 - Add `tk_get_cpr` and `tk_set_cpr`, which read and write the floating-point registers of a `TA_FPU` task
