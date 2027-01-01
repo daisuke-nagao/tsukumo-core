@@ -656,6 +656,17 @@ _Static_assert(sizeof(T_REGS) == 224 && offsetof(T_REGS, ra) == 0 &&
                    offsetof(T_EIT, pc) == 0 && sizeof(T_CREGS) == 8 &&
                    offsetof(T_CREGS, sp) == 0,
                "RV64 task register packet layout changed");
+// The offsets do not show a member that is narrower than a register and has
+// padding behind it.
+#define WIDE(a, b, c, d)                                                       \
+  (sizeof(((T_REGS *)0)->a) == 8 && sizeof(((T_REGS *)0)->b) == 8 &&           \
+   sizeof(((T_REGS *)0)->c) == 8 && sizeof(((T_REGS *)0)->d) == 8)
+_Static_assert(WIDE(ra, t0, t1, t2) && WIDE(s0, s1, a0, a1) &&
+                   WIDE(a2, a3, a4, a5) && WIDE(a6, a7, s2, s3) &&
+                   WIDE(s4, s5, s6, s7) && WIDE(s8, s9, s10, s11) &&
+                   WIDE(t3, t4, t5, t6),
+               "a member of T_REGS is narrower than an RV64 register");
+#undef WIDE
 _Static_assert(
     sizeof(T_RTSK) == 48 && offsetof(T_RTSK, exinf) == 0 &&
         offsetof(T_RTSK, tskpri) == 8 && offsetof(T_RTSK, tskbpri) == 12 &&
