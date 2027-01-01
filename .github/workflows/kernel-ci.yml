@@ -302,6 +302,10 @@ jobs:
           required = {
               "qemu-fpu-smoke",
               "qemu-fpu-smoke-hostclock",
+              "qemu-fpu-switch",
+              "qemu-fpu-switch-hostclock",
+              "qemu-panic-fpu-task",
+              "qemu-panic-fpu-isr",
               "qemu-interrupt",
               "qemu-task-exception",
               "qemu-consumer",
