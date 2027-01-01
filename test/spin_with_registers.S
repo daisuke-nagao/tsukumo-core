@@ -19,7 +19,9 @@
  *                                volatile UB *reg, UB value)
  *
  * The same spin with the roles exchanged: the wait uses s0 to s5, and ra, t0,
- * t1, a0 and a1 hold the patterns.
+ * t1, a0 and a1 hold the patterns. Their patterns follow those of the other spin,
+ * which can still be in t2 to t6 here: a register restored from the slot of
+ * another one must show.
  */
   .global test_spin_with_temporaries, @function
   .balign 4
@@ -37,11 +39,11 @@ test_spin_with_temporaries:
   mv s1, a1
   li s4, TKM_BOARD_MTIME_ADDRESS
 
-  PATTERN ra, 0
-  PATTERN t0, 1
-  PATTERN t1, 2
-  PATTERN a0, 3
-  PATTERN a1, 4
+  PATTERN ra, 23
+  PATTERN t0, 24
+  PATTERN t1, 25
+  PATTERN a0, 26
+  PATTERN a1, 27
 
   sb a3, 0(a2)
 2:
@@ -55,11 +57,11 @@ test_spin_with_temporaries:
 3:
   li s5, 0
 4:
-  CHECK ra, 0, 0, s5, s2, s3
-  CHECK t0, 1, 1, s5, s2, s3
-  CHECK t1, 2, 2, s5, s2, s3
-  CHECK a0, 3, 3, s5, s2, s3
-  CHECK a1, 4, 4, s5, s2, s3
+  CHECK ra, 23, 0, s5, s2, s3
+  CHECK t0, 24, 1, s5, s2, s3
+  CHECK t1, 25, 2, s5, s2, s3
+  CHECK a0, 26, 3, s5, s2, s3
+  CHECK a1, 27, 4, s5, s2, s3
   mv a0, s5
 
   TKMC_REG_L ra, 0*TKMC_REGBYTES(sp)
