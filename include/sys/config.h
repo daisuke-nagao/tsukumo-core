@@ -124,6 +124,14 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
 #define TKM_KMALLOC_SIZE 8192
 #endif
 
+/* 1 gives the kernel objects a DS object name (TA_DSNAME, td_ref_dsname(),
+ * td_set_dsname()), 8 bytes for each object. 0 leaves them out. */
+#ifndef TKM_USE_DSNAME
+#define TKM_USE_DSNAME 0
+#endif
+_Static_assert(TKM_USE_DSNAME == 0 || TKM_USE_DSNAME == 1,
+               "TKM_USE_DSNAME must be 0 or 1.");
+
 /* The number of physical timers (TK_MAX_PTIMER), from 0 to what the board has:
  * 4 on a board with a TIMER block of the RP2350, 1 on a board with the RTC of
  * QEMU virt, and 0 on any other and without an interrupt controller. The

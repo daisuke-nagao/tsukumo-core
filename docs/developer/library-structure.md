@@ -190,7 +190,8 @@ kernel uses this to leave out the modules that the application does not use:
 | Fixed-size memory pools (`fixed_memory_pool.c`)       | `tk_cre_mpf`, `tk_del_mpf`, `tk_get_mpf`, `tk_get_mpf_u`, `tk_rel_mpf`, `tk_ref_mpf`, `td_lst_mpf`, `td_ref_mpf` or `td_mpf_que`                                                                                                                                  |
 | Variable-size memory pools (`variable_memory_pool.c`) | `tk_cre_mpl`, `tk_del_mpl`, `tk_get_mpl`, `tk_get_mpl_u`, `tk_rel_mpl`, `tk_ref_mpl`, `td_lst_mpl`, `td_ref_mpl` or `td_mpl_que`                                                                                                                                  |
 | Task events (`task_event.c`)                          | `tk_sig_tev`, `tk_wai_tev` or `tk_wai_tev_u`                                                                                                                                                                                                                      |
-| System state (`system.c`)                             | `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp`, `tk_ena_dsp`, `td_ref_sys`, `td_ref_dsname` or `td_set_dsname`                                                                                                                              |
+| System state (`system.c`)                             | `tk_get_tid`, `tk_ref_ver`, `tk_ref_sys`, `tk_rot_rdq`, `tk_dis_dsp`, `tk_ena_dsp` or `td_ref_sys`                                                                                                                                                                |
+| DS object names (`dsname.c`)                          | `td_ref_dsname` or `td_set_dsname`                                                                                                                                                                                                                                |
 | System call hook registration (`svc_hook_api.c`)      | `td_hok_svc`                                                                                                                                                                                                                                                      |
 | Task exceptions (`task_exception.c`)                  | `tk_def_tex`, `tk_ena_tex`, `tk_dis_tex`, `tk_ref_tex`, `tk_ras_tex`, `tk_end_tex` or `td_ref_tex`                                                                                                                                                                |
 | Subsystems (`subsystem.c`)                            | `tk_def_ssy`, `tk_ref_ssy`, `tk_evt_ssy`, `td_lst_ssy` or `td_ref_ssy`                                                                                                                                                                                            |
@@ -322,6 +323,13 @@ The kernel keeps its range checks. Each of these is a compile error:
 and product ID that `tk_ref_ver` reports (16 bits each). Their defaults, 0 and
 0, are the identity of the TRON Forum reference code, so a product sets the
 maker code that TRON Forum assigned to it.
+
+### DS object names
+
+`TKM_USE_DSNAME` is 0 by default. Set to 1, it gives the objects a [DS object
+name](../kernel/behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname)
+and adds the `dsname` field of the specification to the packets of their create
+calls. Only 0 and 1 compile.
 
 ### Size of the memory allocation area
 

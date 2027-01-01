@@ -125,11 +125,14 @@ extern "C" {
 // attributes, tk_cre_tsk returns E_PAR for a NULL bufptr, a size of 128 bytes
 // or less, or a wrapping or misaligned end. See docs/kernel/behavior.md.
 typedef struct T_CTSK {
-  void *exinf;  /* Extended Information */
-  ATR tskatr;   /* Task Attribute  */
-  FP task;      /* Task Start Address */
-  PRI itskpri;  /* Initial Task Priority */
-  SZ stksz;     /* Stack Size */
+  void *exinf; /* Extended Information */
+  ATR tskatr;  /* Task Attribute  */
+  FP task;     /* Task Start Address */
+  PRI itskpri; /* Initial Task Priority */
+  SZ stksz;    /* Stack Size */
+#if TKM_USE_DSNAME
+  UB dsname[8]; /* DS Object Name (TA_DSNAME) */
+#endif
   void *bufptr; /* Buffer Pointer */
 } T_CTSK;
 

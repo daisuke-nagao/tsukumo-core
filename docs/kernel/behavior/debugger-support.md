@@ -15,7 +15,8 @@ interrupt state they found and never enable dispatch.
 
 `TK_SUPPORT_DBGSPT` is true: the kernel provides all 48 calls of the
 specification. Two of them, [`td_ref_dsname()` and
-`td_set_dsname()`](#td_ref_dsname-and-td_set_dsname), return `E_NOSPT` (see the
+`td_set_dsname()`](#td_ref_dsname-and-td_set_dsname), return `E_NOSPT` with the
+default configuration (see the
 [conformance review](../spec-conformance-choices.md#td_ref_dsname-and-td_set_dsname)).
 
 The specification ties `td_lst_ssy()` and `td_ref_ssy()` to `TK_SUPPORT_SUBSYSTEM`
@@ -316,13 +317,44 @@ the time plus `*ofs` does not go back at the end of a clock.
 
 ## td_ref_dsname and td_set_dsname
 
-Both calls return `E_NOSPT` for every `type`, `id` and `dsname`, as the reference
-implementation does without object names. They check no argument, write nothing
-and change nothing.
+A DS object name has up to 8 characters and tells a debugger which object it
+sees. `TKM_USE_DSNAME` in the
+[configuration](../../developer/library-structure.md#ds-object-names) turns the
+names on. It is 0 by default. `TK_SUPPORT_DSNAME` is false with both values.
 
-The specification supports these calls only with `TK_SUPPORT_DSNAME`, which is
-false: the kernel has no DS object names, and the create calls refuse `TA_DSNAME`
-with `E_RSATR`. The calls exist so that a debugger links.
+### Without object names
+
+With `TKM_USE_DSNAME` set to 0, both calls return `E_NOSPT` for every `type`,
+`id` and `dsname`, as the reference implementation does without object names.
+They check no argument, write nothing and change nothing. The create calls
+refuse `TA_DSNAME` with `E_RSATR`. The calls exist so that a debugger links.
+
+### With object names
+
+With `TKM_USE_DSNAME` set to 1, these objects can have a name. The other types
+of the specification return `E_NOSPT`.
+
+| Object | `type`   |
+| ------ | -------- |
+| Task   | `TN_TSK` |
+
+An object has a name if it was created with `TA_DSNAME`. The create call copies
+the name from `dsname` of the packet. The kernel accepts any character and any
+name, an empty one and one that another object has too.
+
+- `td_ref_dsname()` writes 9 bytes: the name, filled up to 8 characters with
+  `'\0'`, and a `'\0'`. The area of the caller must have 9 bytes.
+- `td_set_dsname()` and the create call read 8 characters. They stop at a
+  `'\0'`, so a shorter string is enough.
+
+Both calls check in this order, and a refused call writes nothing:
+
+1. `type` is not in the specification, or is `TN_POR`: `E_PAR`.
+2. `id` is out of range: `E_ID`. `TSK_SELF` names the calling task. In an ISR it
+   is out of range.
+3. `dsname` is NULL: `E_PAR`.
+4. The object does not exist: `E_NOEXS`.
+5. The object was created without `TA_DSNAME`: `E_OBJ`.
 
 ### Contexts
 
@@ -330,7 +362,12 @@ Both calls work from a task, from an ISR and with interrupts disabled.
 
 ### Tests
 
-`test/host/test_dbgspt_name.c` calls both in each context:
+`test/host/test_dsname.c` runs on a kernel with object names. It covers an
+empty, a short and a full name, each error and the order of the checks, an ID
+that is used again, and each context.
+
+`test/host/test_dbgspt_name.c` runs without object names and calls both in each
+context:
 
 - for every object type of the specification, the reserved type and numbers that
   are no type,

@@ -31,6 +31,7 @@ set(kernel_host_sources
     ${PROJECT_SOURCE_DIR}/kernel/task_event.c
     ${PROJECT_SOURCE_DIR}/kernel/task_exception.c
     ${PROJECT_SOURCE_DIR}/kernel/system.c
+    ${PROJECT_SOURCE_DIR}/kernel/dsname.c
     ${PROJECT_SOURCE_DIR}/kernel/svc_hook_api.c
     ${PROJECT_SOURCE_DIR}/kernel/svc_trace.c
     ${PROJECT_SOURCE_DIR}/kernel/timer.c
@@ -206,6 +207,19 @@ target_compile_options(host-ptimer-settings-tests
 add_test(NAME host-ptimer-settings-tests COMMAND host-ptimer-settings-tests)
 set_tests_properties(host-ptimer-settings-tests PROPERTIES TIMEOUT 60)
 
+# The kernel with DS object names, which are off by default.
+add_host_kernel(kernel-host-dsname ${TSUKUMO_BOARD_DIR})
+target_compile_definitions(kernel-host-dsname PUBLIC TKM_USE_DSNAME=1)
+add_executable(host-dsname-tests test_dsname.c fakes.c fakes_plic.c
+                                 fakes_goldfish_rtc.c memset_under_test.c)
+target_include_directories(host-dsname-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(host-dsname-tests PRIVATE kernel-host-dsname
+                                                unity::framework)
+target_compile_options(host-dsname-tests PRIVATE -Wno-macro-redefined
+                                                 -Wno-pointer-to-int-cast)
+add_test(NAME host-dsname-tests COMMAND host-dsname-tests)
+set_tests_properties(host-dsname-tests PROPERTIES TIMEOUT 60)
+
 # Configurations that must not compile. The message is what passes the test,
 # because a compiler that fails for another reason fails too.
 function(add_compile_error_test name board_dir source message)
@@ -308,7 +322,8 @@ if(WIN32)
   # they are escaped.
   string(REPLACE ";" "\;" host_path "$ENV{PATH}")
   set_tests_properties(
-    host-tests host-xh3irq-tests host-ptimer-settings-tests sysconf-limits-test
+    host-tests host-xh3irq-tests host-ptimer-settings-tests host-dsname-tests
+    sysconf-limits-test
     PROPERTIES ENVIRONMENT
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()

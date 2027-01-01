@@ -140,6 +140,9 @@ typedef struct TCB {
   WaitInfo winfo;
   tkmc_list_head held_mtx; // The mutexes the task holds (MTXCB.held_link).
   UINT svc_hook_depth; // A blocked hook must not suppress another task's calls.
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in tskatr.
+#endif
 } TCB;
 
 // Whether the task waits for something, a time or an object. TTS_WAS is TTS_WAI

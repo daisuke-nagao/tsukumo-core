@@ -89,6 +89,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/task_event.c
     kernel/task_exception.c
     kernel/system.c
+    kernel/dsname.c
     kernel/svc_hook_api.c
     kernel/svc_trace.c
     kernel/ini_tsk.c

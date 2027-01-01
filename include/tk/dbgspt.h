@@ -313,9 +313,11 @@ extern ER td_hok_svc(CONST TD_HSVC *hsvc);
 extern ER td_hok_dsp(CONST TD_HDSP *hdsp);
 extern ER td_hok_int(CONST TD_HINT *hint);
 
-// The DS object names, which the kernel does not have (TK_SUPPORT_DSNAME is
-// false): both calls return E_NOSPT whatever the arguments are, and write
-// nothing.
+// With TKM_USE_DSNAME set to 1, these calls read and change the DS object name
+// of a task that was created with TA_DSNAME: up to 8 characters. The area of
+// td_ref_dsname() must have 9 bytes, because a '\0' follows the name. An object
+// of another type returns E_NOSPT. With TKM_USE_DSNAME set to 0, the default,
+// both calls return E_NOSPT whatever the arguments are, and write nothing.
 extern ER td_ref_dsname(UINT type, ID id, UB *dsname);
 extern ER td_set_dsname(UINT type, ID id, CONST UB *dsname);
 
