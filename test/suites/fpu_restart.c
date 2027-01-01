@@ -7,6 +7,7 @@
 // A TA_FPU task starts with 0 in every floating-point register and in fcsr,
 // whatever it, or the task that had its TCB and its stack before, left there.
 // The tasks run above the case, so they end or wait when tk_sta_tsk() returns.
+// The case itself has no TA_FPU, so the FPU must then be off again.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -23,8 +24,14 @@ enum {
 
 static _Alignas(16) UW s_stack[512];
 static UW s_seen[TEST_FPU_WORDS];
-static volatile UW s_mstatus;
+static volatile UW s_fs;
 static volatile UINT s_runs;
+
+static UW read_fs(void) {
+  UW mstatus;
+  __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus));
+  return mstatus & MSTATUS_FS;
+}
 
 static void read_and_change(void) {
   test_read_fpu(s_seen);
@@ -49,9 +56,7 @@ static void sleeping_task(INT stacd, void *exinf) {
 static void integer_task(INT stacd, void *exinf) {
   (void)stacd;
   (void)exinf;
-  UW mstatus;
-  __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus));
-  s_mstatus = mstatus;
+  s_fs = read_fs();
   ++s_runs;
   tk_ext_tsk();
 }
@@ -75,6 +80,7 @@ static void check_start(ID id) {
   }
   s_runs = 0;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_sta_tsk(id, 0));
+  TEST_ASSERT_EQUAL_HEX32(0, read_fs());
   TEST_ASSERT_EQUAL_UINT(1, s_runs);
   TEST_ASSERT_EACH_EQUAL_HEX32(0, s_seen, TEST_FPU_WORDS);
 }
@@ -127,10 +133,10 @@ static void reused_slot_starts_from_zero(void) {
 static void reused_slot_without_ta_fpu_cannot_use_fpu(void) {
   const ID id = create_in_slot_of(run_and_delete_fpu_task(), integer_task, 0);
   s_runs = 0;
-  s_mstatus = MSTATUS_FS;
+  s_fs = MSTATUS_FS;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_sta_tsk(id, 0));
   TEST_ASSERT_EQUAL_UINT(1, s_runs);
-  TEST_ASSERT_EQUAL_HEX32(0, s_mstatus & MSTATUS_FS);
+  TEST_ASSERT_EQUAL_HEX32(0, s_fs);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_tsk(id));
 }
 

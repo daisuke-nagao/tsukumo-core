@@ -53,8 +53,9 @@ clock shift 5 and host-clock runs, interrupt-completion traces, the
 errors, checked by `test/check_const_off_build.py`), the
 `debug-isr-stack-check-off` preset (`debug` with `TKERNEL_CHECK_ISR_STACK` off;
 the CTest registration check makes sure the interrupt-stack guard suites are
-absent there and present in every other RISC-V preset), and pre-commit hooks across
-all files. See
+absent there and present in every other RISC-V preset), the `debug-fpu` and
+`release-lto-fpu` presets (with `TKERNEL_SUPPORT_FPU` on), and pre-commit hooks
+across all files. See
 [Building and running the tests](docs/developer/testing.md) for test details and
 local build commands.
 
@@ -108,8 +109,8 @@ When you add an API that accepts `TSK_SELF`, the alias for the calling task:
 `tk_sus_tsk`, `tk_rsm_tsk` and `tk_frsm_tsk` do not accept `TSK_SELF`. They
 refuse 0 from a task with `E_OBJ`, as a request on the calling task, and with
 `E_ID` from an ISR or before the first task, as the reference implementation
-does. `tk_get_reg` and `tk_set_reg` refuse 0 from a task with `E_OBJ` too, but
-return `E_CTX` from an ISR before they look at the ID. `td_get_reg` and
+does. `tk_get_reg`, `tk_set_reg`, `tk_get_cpr` and `tk_set_cpr` refuse 0 from a
+task with `E_OBJ` too, but return `E_CTX` from an ISR before they look at the ID. `td_get_reg` and
 `td_set_reg` give `E_OBJ` from a task and `E_ID` from an ISR.
 
 ## License headers

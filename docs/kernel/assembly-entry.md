@@ -17,12 +17,12 @@ contracts in μT-Kernel 3.0 Ver.3.00.01.
 Pass the address of an assembly routine in `T_CTSK.task` and select
 `TA_ASM | TA_USERBUF`. The task starts with the following state.
 
-| Register | Value                                                                     |
-| -------- | ------------------------------------------------------------------------- |
-| `a0`     | Signed `stacd` passed to `tk_sta_tsk`                                     |
-| `a1`     | `exinf` from task creation                                                |
-| `sp`     | Validated upper end (`bufptr + stksz`) of the user stack; 16-byte aligned |
-| `ra`     | `tk_ext_tsk`                                                              |
+| Register | Value                                                                                                          |
+| -------- | -------------------------------------------------------------------------------------------------------------- |
+| `a0`     | Signed `stacd` passed to `tk_sta_tsk`                                                                          |
+| `a1`     | `exinf` from task creation                                                                                     |
+| `sp`     | Validated upper end (`bufptr + stksz`) of the user stack, 144 bytes lower for a `TA_FPU` task; 16-byte aligned |
+| `ra`     | `tk_ext_tsk`                                                                                                   |
 
 See [Task stacks](behavior/tasks.md#task-stacks) for the buffer constraints and
 stack-sizing requirements.
@@ -186,8 +186,10 @@ saved frame and handler call frames.
 The kernel finds an overflow only afterwards, by the guard below the interrupt
 stack (see [Interrupt stack](interrupts.md#interrupt-stack)). With
 `TKERNEL_CHECK_ISR_STACK` enabled, `TKMC_RET_INT_ASM` checks the guard on the
-outermost return. Assembly handlers built outside the CMake kernel target
-must use the same `TKERNEL_CHECK_ISR_STACK` setting as the kernel.
+outermost return. With `TKERNEL_SUPPORT_FPU` it turns the FPU on again for a
+`TA_FPU` task. Assembly handlers built outside the CMake kernel target must use
+the same setting of both as the kernel: without the second one, a `TA_FPU` task
+that they interrupt stops the system at its next floating-point instruction.
 
 Software can raise the UART and RTC (real-time clock) interrupts on QEMU `virt`.
 The tests alternate the two to nest up to the seven PLIC priorities. All-ASM

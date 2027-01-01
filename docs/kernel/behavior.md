@@ -33,7 +33,12 @@ runs when one of its exceptions is raised.
 ### Task registers
 
 [Task registers](behavior/task-registers.md) covers `tk_get_reg()` and
-`tk_set_reg()`.
+`tk_set_reg()`, and `tk_get_cpr()` and `tk_set_cpr()` for the FPU.
+
+### Floating point
+
+[Floating point](behavior/floating-point.md) covers tasks that use the FPU: how
+to build for it, `TA_FPU`, and where the FPU is off.
 
 ### Event flags, semaphores and mailboxes
 

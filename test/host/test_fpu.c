@@ -24,6 +24,8 @@
 static FpuContext s_cpu;
 void tkmc_fpu_save(FpuContext *context) { *context = s_cpu; }
 void tkmc_fpu_restore(const FpuContext *context) { s_cpu = *context; }
+UW tkmc_fpu_disable(void) { return 0; }
+void tkmc_fpu_enable(UW fs) { (void)fs; }
 
 void setUp(void) { host_reset(); }
 void tearDown(void) {}

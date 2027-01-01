@@ -95,7 +95,7 @@
   .endm
 
 /*
- * Turns the FPU off. Every entry of a trap from a task does, so that a
+ * Turns the FPU off. Every trap that interrupts a task does, so that a
  * floating-point instruction in a handler stops the system instead of changing
  * a register of the task. Changes t0.
  */

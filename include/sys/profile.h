@@ -81,6 +81,9 @@
 
 /* FPU(COP) Support Functions */
 #ifdef TKERNEL_SUPPORT_FPU
+#if defined(__riscv_flen) && __riscv_flen > 32
+#error "TKERNEL_SUPPORT_FPU needs the F extension without the D extension"
+#endif
 #define TK_SUPPORT_FPU TRUE  /* Support of FPU */
 #define TK_SUPPORT_COP0 TRUE /* Support of co-processor number 0 */
 #else

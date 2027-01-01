@@ -65,9 +65,9 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 | `power`                  | `tk_set_pow()` and the idle task on the target.                                                                                                                                                                            | [Details](#the-power-suite)                                     |
 | `regops`                 | `tk_get_reg()`, `tk_set_reg()`, `td_get_reg()` and `td_set_reg()` on tasks that really run.                                                                                                                                | [Details](#the-regops-suite)                                    |
 | `fpu-smoke`              | The floating-point instructions of an application run. Only with `TKERNEL_SUPPORT_FPU`.                                                                                                                                    |                                                                 |
-| `fpu-switch`             | Two `TA_FPU` tasks keep their own registers, rounding mode and flags over forced switches and waits. Only with `TKERNEL_SUPPORT_FPU`.                                                                                      |                                                                 |
+| `fpu-switch`             | Two `TA_FPU` tasks keep their own registers, rounding mode and flags over forced switches and waits, and a handler that a task calls has no FPU. Only with `TKERNEL_SUPPORT_FPU`.                                          |                                                                 |
 | `fpu-exception`          | A task exception handler that uses the FPU gives the task its floating-point registers back. Only with `TKERNEL_SUPPORT_FPU`.                                                                                              |                                                                 |
-| `fpu-interrupt`          | External interrupts keep the floating-point registers of a task through each exit of a handler, nested ones too. Only with `TKERNEL_SUPPORT_FPU`.                                                                          |                                                                 |
+| `fpu-interrupt`          | External interrupts keep the floating-point registers of a task through each exit of a handler, nested ones too. A `-trace` test checks the PLIC completions. Only with `TKERNEL_SUPPORT_FPU`.                             |                                                                 |
 | `fpu-restart`            | A `TA_FPU` task starts with 0 in its floating-point registers, whatever was left there. Only with `TKERNEL_SUPPORT_FPU`.                                                                                                   |                                                                 |
 | `int-level`              | `SetCtrlIntLevel()` and `GetCtrlIntLevel()` on the PLIC.                                                                                                                                                                   | [Details](#the-int-level-suite)                                 |
 | `event-flag`             | Event flags: `tk_cre_flg()`, `tk_wai_flg()`, `tk_set_flg()`.                                                                                                                                                               |                                                                 |
@@ -110,6 +110,7 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 
 | Suite            | What it checks                                                                                                         | Notes                                                                 |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `fpu-cost`       | How many instructions a task switch takes with and without `TA_FPU`. Only with `TKERNEL_SUPPORT_FPU`.                  | See [The fpu-cost suite](#the-fpu-cost-suite).                        |
 | `idle-halt`      | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite).                      |
 | `mailbox-cost`   | How long mailbox calls keep interrupts disabled.                                                                       | See [The mailbox-cost suite](#the-mailbox-cost-suite).                |
 | `mutex-cost`     | How long the mutex calls whose work grows keep interrupts disabled.                                                    | See [The mutex-cost suite](#the-mutex-cost-suite).                    |
@@ -1033,6 +1034,20 @@ A link-time wrap of `schedule()` records the `mcause` of the trap it runs in.
   the kernel's own yield, the call that the idle task makes, and not
   `tk_dly_tsk(0)`, which does not yield. Each yield must resume without a timer
   tick, so an idle task that halts despite this ready child times out.
+
+### The fpu-cost suite
+
+`qemu-fpu-cost` reads `minstret` before `tk_wup_tsk()` and again when the woken
+task, which has a higher priority, goes on. That section has one task switch.
+
+- It measures the four pairs of a task with and one without `TA_FPU`. The largest
+  of 10 samples of each pair must be within `BUDGET_INSTRUCTIONS` of
+  `test/cost.h`.
+- A switch between two tasks without `TA_FPU` must take at least 33 instructions
+  fewer than one from a `TA_FPU` task, which stores 33 registers, and than one to
+  a `TA_FPU` task, which loads 33.
+
+See [fpu-switch-cost.md](fpu-switch-cost.md) for the measurements.
 
 ### The mailbox-cost suite
 

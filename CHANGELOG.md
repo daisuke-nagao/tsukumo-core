@@ -36,11 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#boards-without-a-plic))
 - Add the five physical timer calls, such as `StartPhysicalTimer`, with one timer on QEMU `virt` and four on the
   Raspberry Pi Pico 2 W (see [docs/kernel/behavior/physical-timers.md](docs/kernel/behavior/physical-timers.md))
+- Add DS object names (`TA_DSNAME`, `td_ref_dsname` and `td_set_dsname`) and `TK_SUPPORT_DSNAME`, which
+  `TKM_USE_DSNAME` turns on
+  (see [docs/kernel/behavior/debugger-support.md](docs/kernel/behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname))
+- Add `TKERNEL_SUPPORT_FPU`, a CMake option with which tasks created with `TA_FPU` use the single-precision FPU
+  (see [docs/kernel/behavior/floating-point.md](docs/kernel/behavior/floating-point.md))
+- Add `tk_get_cpr` and `tk_set_cpr`, which read and write the floating-point registers of a `TA_FPU` task
+  (see [docs/kernel/behavior/task-registers.md](docs/kernel/behavior/task-registers.md#floating-point-registers))
 - Add an image that runs 24 kernel test suites on the Raspberry Pi Pico 2 W, and a script that judges its log
   (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md#regression-image))
 
 ### Changed
 
+- **Breaking:** Refuse to compile the kernel itself with the F extension: a toolchain for such a CPU must set
+  `RISCV_KERNEL_MARCH` (see [docs/developer/library-structure.md](docs/developer/library-structure.md#toolchain))
 - Let an interrupt of a higher level nest in a C handler that calls `EI()` on the Raspberry Pi Pico 2 W, whose
   interrupt stack is now 5120 bytes (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#interrupts-on-xh3irq))
 - **Breaking:** Replace the board macro `TKM_BOARD_CLINT_BASE_ADDRESS` with the addresses of `mtime`, `mtimecmp` and
@@ -58,9 +67,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add alarm and cyclic handlers, UTC clock setting and reading, uptime queries, microsecond timeouts,
   and microsecond and nanosecond busy waits.
 - Add device registration, enumeration, and I/O, including 64-bit device offsets and microsecond request timeouts.
-- Add DS object names (`TA_DSNAME`, `td_ref_dsname` and `td_set_dsname`) and `TK_SUPPORT_DSNAME`, which
-  `TKM_USE_DSNAME` turns on
-  (see [docs/kernel/behavior/debugger-support.md](docs/kernel/behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname))
 - Add debugger support for task registers, object and queue inspection, clock reads, and task, interrupt, and
   system-call hooks.
 - Add system memory allocation, fast locks, system configuration queries, cache and power controls, and

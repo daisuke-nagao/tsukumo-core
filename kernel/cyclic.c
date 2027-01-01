@@ -9,6 +9,7 @@
 
 #include "context.h"
 #include "dsname.h"
+#include "fpu.h"
 #include "object_id.h"
 #include "timer.h"
 
@@ -34,13 +35,16 @@ static void call_handler(const CYCCB *cyccb) {
 
 /*
  * Run the handler in the task-independent portion from a task, as the timer
- * trap would: the calls it makes see an ISR, and the switches they ask for wait
- * until interrupts are enabled again. Interrupts must be disabled.
+ * trap would: the calls it makes see an ISR, the FPU is off, and the switches
+ * they ask for wait until interrupts are enabled again. Interrupts must be
+ * disabled.
  */
 static void call_handler_as_isr(const CYCCB *cyccb) {
+  const UW fs = tkmc_fpu_disable();
   tkmc_isr_depth += 1;
   call_handler(cyccb);
   tkmc_isr_depth -= 1;
+  tkmc_fpu_enable(fs);
 }
 
 static const ATR VALID_CYCATR = TA_HLNG | TA_STA | TA_PHS | TKMC_DSNAME_ATR;

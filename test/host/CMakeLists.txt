@@ -258,6 +258,15 @@ add_compile_error_test(
   xh3irq-max-intno-compile-error ${xh3irq_board_dir}
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c
   "CFN_MAX_INTNO must not exceed the IRQs of the board" -DCFN_MAX_INTNO=53)
+# The kernel saves 32 bits of a floating-point register. The compiler sets
+# __riscv_flen to 64 for every spelling of a set with the D extension.
+add_compile_error_test(
+  fpu-d-extension-compile-error
+  ${TSUKUMO_BOARD_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/test_fpu.c
+  "TKERNEL_SUPPORT_FPU needs the F extension without the D extension"
+  -DTKERNEL_SUPPORT_FPU
+  -D__riscv_flen=64)
 # One more physical timer than each board has, and one less than none.
 set(ptimer_source ${PROJECT_SOURCE_DIR}/kernel/ptimer.c)
 set(count_message "TKM_PTIMER_COUNT must be from 0")
