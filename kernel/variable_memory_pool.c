@@ -251,15 +251,22 @@ static UW area_size_for(SZ blksz) {
 }
 
 // The smallest free area of at least `size` bytes, and the one at the lowest
-// address among equals. It takes the whole walk: the smaller of two areas that
-// fit may lie behind the larger.
+// address among equals. The smaller of two areas that fit may lie behind the
+// larger, so the walk ends early only at an area of exactly `size` bytes. The
+// end of the pool is taken before the loop: with next_area(), the break keeps
+// the compiler from moving that computation out of the loop, and every area
+// costs a few instructions more.
 static tkmc_area *find_free_area(const MPLCB *mplcb, UW size) {
+  const UB *const end = (const UB *)mplcb->bufptr + mplcb->mplsz;
   tkmc_area *best = NULL;
-  for (tkmc_area *area = first_area(mplcb); area != NULL;
-       area = next_area(mplcb, area)) {
+  for (tkmc_area *area = first_area(mplcb); (const UB *)area < end;
+       area = (tkmc_area *)((UB *)area + area->size)) {
     if (area->used == 0 && area->size >= size &&
         (best == NULL || area->size < best->size)) {
       best = area;
+      if (area->size == size) {
+        break; // No smaller area fits.
+      }
     }
   }
   return best;
