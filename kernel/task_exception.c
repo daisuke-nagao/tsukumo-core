@@ -364,8 +364,8 @@ INT tk_end_tex(BOOL enatex) {
  * frame the task stopped at, and stays as it is. Below it go a record of what
  * the handler may overwrite (TexSavedWait, and the floating-point registers of
  * a TA_FPU task), and the frame that the trap exit pops to enter
- * tkmc_tex_run(). The task needs that much stack besides the frame of
- * tkmc_tex_run() and what its handler uses.
+ * tkmc_tex_run(). The record stays until the handler returns. The frame is off
+ * the stack once tkmc_tex_run() runs, which uses the same bytes again.
  *
  * Everything else is as the task left it: the handler is a call that the task
  * makes between two of its instructions, and when it returns the task goes on

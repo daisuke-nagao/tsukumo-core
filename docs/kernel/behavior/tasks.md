@@ -104,14 +104,13 @@ to bottom:
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Record that the kernel keeps for the handler | 48                                                                                                          |
 | Floating-point registers, in a `TA_FPU` task | 144                                                                                                         |
-| Frame that enters the handler                | 128                                                                                                         |
 | Frame of the entry routine `tkmc_tex_run`    | 32 in `debug`, `debug-lto`, `debug-const-off` and `debug-isr-stack-check-off`; 16 in the other RV32 presets |
 | Deepest use of the handler                   | Depends on the handler                                                                                      |
 | Frame of an interrupt inside the handler     | 128                                                                                                         |
 
 A handler that has started and not returned stays on the stack, and the kernel
 sets no limit on how many do. Each of these adds the frame of an interrupt (128
-bytes) and the first five rows again:
+bytes) and the first four rows again:
 
 - The handler of code 0 over another handler.
 - The handler that `tk_end_tex(TRUE)` starts with codes pending.
