@@ -39,7 +39,7 @@ kernel and run its tests on QEMU.
 | [Changelog](../CHANGELOG.md)                                       | What changed in each release, and what has changed since the last one?                                                       |
 | [Building and running the tests](developer/testing.md)             | How do I run the QEMU and PC tests, at every optimization level, and how is each result judged?                              |
 | [Running on QEMU](developer/notes/run-qemu.md)                     | What does each QEMU test suite check?                                                                                        |
-| [RISC-V calling convention](developer/notes/calling-convention.md) | Which registers must a function save, and how large is each C type on RV32?                                                  |
+| [RISC-V calling convention](developer/notes/calling-convention.md) | Which registers must a function save, and how large is each C type?                                                          |
 | [Kernel on the Pico 2 W](developer/notes/pico2w-bringup.md)        | How do I build the UF2 file, wire the serial line and run the kernel with two tasks on a Raspberry Pi Pico 2 W?              |
 
 ## Measurement and test records

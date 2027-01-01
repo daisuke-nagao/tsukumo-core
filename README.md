@@ -1,7 +1,7 @@
 # tsukumo-core
 
-tsukumo-core is a real-time operating system (RTOS) kernel for 32-bit RISC-V,
-based on the
+tsukumo-core is a real-time operating system (RTOS) kernel for 32-bit and 64-bit
+RISC-V, based on the
 [μT-Kernel 3.0 specification](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 (also written uT-Kernel 3.0). It runs on the QEMU `virt` machine and builds
 with Clang on Windows and Linux.
@@ -15,10 +15,14 @@ device I/O and debugger support. Check the
 and the [conformance review](docs/kernel/spec-conformance-review.md) for
 implementation choices and known differences from the specification.
 
-- Target: RV32 (`rv32imac`, `ilp32` ABI), a single hart (hardware thread)
+- Targets: RV32 (`rv32imac`, `ilp32` ABI) and RV64 (`rv64imac`, `lp64` ABI). The
+  kernel runs on a single hart (hardware thread).
+- Sizes on RV64: `INT` and `SZ` have 32 bits there too, so one stack or one memory
+  pool is smaller than 2 GiB.
 - FPU: off by default. With the CMake option `TKERNEL_SUPPORT_FPU`, tasks can use
   the single-precision FPU of an `rv32imafc` CPU (see
-  [Floating point](docs/kernel/behavior/floating-point.md))
+  [Floating point](docs/kernel/behavior/floating-point.md)). On RV64 the kernel has
+  no FPU support.
 - Emulator: QEMU `virt` machine
 - Build hosts: Windows and Linux, with Clang as the compiler. Linux builds are
   verified by Kernel CI on Ubuntu 26.04.
@@ -30,8 +34,9 @@ implementation choices and known differences from the specification.
   Ubuntu 26.04, the Kernel CI image installs `clang-21`, `lld-21`, and `llvm-21`.
 - CMake 3.22 or later
 - Ninja (the presets use the Ninja generator)
-- QEMU (`qemu-system-riscv32`), to run the kernel and the tests. The Kernel CI
-  image installs it with the `qemu-system-riscv` package.
+- QEMU (`qemu-system-riscv32`, and `qemu-system-riscv64` for RV64), to run the
+  kernel and the tests. The Kernel CI image installs both with the
+  `qemu-system-riscv` package.
 
 The first configure of each build directory downloads the Unity test framework,
 so it needs network access.
@@ -48,7 +53,8 @@ explains how to configure without it.
    ```
 
 2. Configure the build with a preset. The preset selects the RISC-V toolchain.
-   A plain `cmake ..` has no toolchain and builds only the PC unit tests.
+   A plain `cmake ..` has no toolchain and builds only the PC unit tests. For
+   RV64, use the preset `debug-rv64` here and in step 3.
 
    ```shell
    cmake --preset debug

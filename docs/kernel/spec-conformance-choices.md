@@ -1526,8 +1526,8 @@ See
 
 ### Parameter packets
 
-Packets omit the fields that disabled service-profile features would use. RV32
-layout checks passed for the fields kept.
+Packets omit the fields that disabled service-profile features would use. The
+build checks the layout of the fields kept, for RV32 and for RV64.
 
 The fixed-size link header of a mailbox message follows the rule for
 implementation-defined message headers.

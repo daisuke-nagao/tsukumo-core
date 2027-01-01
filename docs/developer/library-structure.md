@@ -46,6 +46,9 @@ The toolchain is the application's choice.
 [cmake/toolchain.cmake](../../cmake/toolchain.cmake) is the one that this
 repository uses for its own build and tests, and an example of what the kernel
 needs: Clang and LLD for `riscv32-unknown-none-elf` with `rv32imac` and `ilp32`.
+[cmake/toolchain-rv64.cmake](../../cmake/toolchain-rv64.cmake) is the one for
+RV64, with `rv64imac` and `lp64`. Give it with a board for RV64 (see
+[The board](#the-board)).
 
 For an application that uses single-precision floating point on a CPU with the F
 extension, [cmake/toolchain-fpu.cmake](../../cmake/toolchain-fpu.cmake) sets
@@ -366,12 +369,12 @@ memory allocation library; it is not a `CFN_` setting.
 These items were left out on purpose. Each has a trigger: the first need that
 the current structure cannot meet.
 
-| Item                                   | Start it when                                                                                                                                                                    |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A `board.cmake` in the board directory | A board needs sources, compile options or definitions that `tsukumo_board.h` and `linker.ld` cannot give. Today the architecture options are in the toolchain file.              |
-| A board initialization hook            | A board must set up a clock, a UART or memory before the scheduler starts. `tkmc_start()` has no hook, so such code runs in `usermain()` after the kernel is up.                 |
-| `install()` and `find_package()`       | A project wants a prebuilt library. See [A prebuilt library](#a-prebuilt-library).                                                                                               |
-| Targets other than RV32                | A second architecture is needed. The kernel's names are bound to RV32: `kernel/asm/rv32`, `include/tk/asm/rv32` and the machine timer, software interrupt and PLIC of the board. |
+| Item                                   | Start it when                                                                                                                                                                                                                                                                                 |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A `board.cmake` in the board directory | A board needs sources, compile options or definitions that `tsukumo_board.h` and `linker.ld` cannot give. Today the architecture options are in the toolchain file.                                                                                                                           |
+| A board initialization hook            | A board must set up a clock, a UART or memory before the scheduler starts. `tkmc_start()` has no hook, so such code runs in `usermain()` after the kernel is up.                                                                                                                              |
+| `install()` and `find_package()`       | A project wants a prebuilt library. See [A prebuilt library](#a-prebuilt-library).                                                                                                                                                                                                            |
+| Targets other than RISC-V              | Another architecture is needed. RV64 is built from the sources in `kernel/asm/rv32` and `include/tk/asm/rv32` too: they, and `tkm_ureg` in C, follow the width of a register. The kernel also needs the machine timer, the software interrupt and the interrupt controller of a RISC-V board. |
 
 ### A prebuilt library
 
