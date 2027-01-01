@@ -321,7 +321,7 @@ A run that passes prints, for each of 5 cases, a `RUN` line, 15 lines like the
 one below and a `PASS` line, and ends with `5 Tests 0 Failures 0 Ignored`:
 
 ```text
-STACK kind=c depth=15 used=2508 size=8192
+STACK kind=c depth=15 used=2508 size=5120
 ```
 
 A run without that last line has failed. The `used` values are to be compared
@@ -507,13 +507,13 @@ For the SRAM image, MinSizeRel, Clang 20.1.7, from the link map
 
 | Part                                                  | Address range           | Bytes   |
 | ----------------------------------------------------- | ----------------------- | ------- |
-| Code, constants and initialized data                  | 0x20000000 - 0x20025fa0 | 155,552 |
-| Zero-initialized data, mostly the stacks of the tests | 0x20025fa0 - 0x20048fb0 | 143,376 |
-| Boot stack                                            | 0x20048fb0 - 0x200493b0 | 1,024   |
-| Interrupt stack and its guard                         | 0x200493b0 - 0x2004b3c0 | 8,208   |
+| Code, constants and initialized data                  | 0x20000000 - 0x20026c30 | 158,768 |
+| Zero-initialized data, mostly the stacks of the tests | 0x20026c30 - 0x20049e00 | 143,824 |
+| Boot stack                                            | 0x20049e00 - 0x2004a200 | 1,024   |
+| Interrupt stack and its guard                         | 0x2004a200 - 0x2004b610 | 5,136   |
 
 All of it is in the 520 KiB of SRAM, which end at 0x20082000. The image uses
-308,160 bytes, 58 % of them. The UF2 file has 311,296 bytes.
+308,752 bytes, 58 % of them. The UF2 file has 317,952 bytes.
 
 ### Results
 

@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Let an interrupt of a higher level nest in a C handler that calls `EI()` on the Raspberry Pi Pico 2 W, whose
-  interrupt stack is now 8192 bytes (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#interrupts-on-xh3irq))
+  interrupt stack is now 5120 bytes (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#interrupts-on-xh3irq))
 - **Breaking:** Replace the board macro `TKM_BOARD_CLINT_BASE_ADDRESS` with the addresses of `mtime`, `mtimecmp` and
   `msip` and the values that set and clear `msip`
   (see [docs/developer/library-structure.md](docs/developer/library-structure.md#tsukumo_boardh))
