@@ -10,6 +10,8 @@
 // its own. The model of the controller follows the datasheet; no test here
 // shows that the hardware does.
 
+#include <limits.h>
+
 #include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -23,8 +25,9 @@
 // raises, and the number after the last one.
 enum { FIRST = 0, FIRST_SPARE = 46, LAST = 51, BEYOND = 52 };
 enum { LOWEST_LEVEL = 1, HIGHEST_LEVEL = 15 };
-// What MEICONTEXT holds after a reset: no pre-emption level and NOIRQ set.
-enum { CONTEXT_AT_RESET = 0x8000 };
+// What MEICONTEXT holds after the start of the kernel: NOIRQ set as after a
+// reset, and the level that lets every source in.
+enum { CONTEXT_AFTER_START = 0x18000 };
 
 static void define(UINT intno, void (*handler)(UINT)) {
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(intno, &(T_DINT){.intatr = TA_HLNG,
@@ -63,7 +66,7 @@ static void test_init_intctl_resets_every_array_and_then_sets_meie(void) {
     TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_is_forced(irq), "still forced");
     TEST_ASSERT_EQUAL_UINT_MESSAGE(0, host_xh3irq_priority(irq), "priority");
   }
-  TEST_ASSERT_EQUAL_HEX32(CONTEXT_AT_RESET, host_xh3irq_context());
+  TEST_ASSERT_EQUAL_HEX32(CONTEXT_AFTER_START, host_xh3irq_context());
   TEST_ASSERT_TRUE(host_xh3irq_meie());
   TEST_ASSERT_EQUAL_UINT_MESSAGE(0, host_xh3irq_accesses_since_meie(),
                                  "the controller was touched after MEIE");
@@ -540,7 +543,7 @@ static void check_chain(const UINT *irqs, const INT *levels, UINT length) {
   host_xh3irq_set_forced(irqs[0], TRUE);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(1, take_interrupts(), "traps of a task");
   TEST_ASSERT_EQUAL_UINT_MESSAGE(length, s_deepest, "depth");
-  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, preempt(), "after the handlers");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(INTLEVEL_EI, preempt(), "after the handlers");
   TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_meie(), "MEIE after the handlers");
 }
 
@@ -606,11 +609,146 @@ static void test_a_source_that_comes_after_the_entry_sets_the_priority(void) {
   tkmc_finish_external_interrupt(&context);
   tkmc_isr_depth = 0;
   host_controller_leave();
-  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, preempt(), "after the handler");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(INTLEVEL_EI, preempt(), "after the handler");
 
   TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
   TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
   TEST_ASSERT_EQUAL_UINT(FIRST, host_handler_intno);
+}
+
+// The mask level of the controller is the lowest priority that gets through, on
+// the scale of the level of EnableInt(). PREEMPT of MEICONTEXT has that
+// meaning.
+static void test_ctrl_int_level_is_ei_after_boot(void) {
+  host_xh3irq_set_context(0x00108000);
+  tkmc_init_intctl();
+  TEST_ASSERT_EQUAL_INT(INTLEVEL_EI, GetCtrlIntLevel());
+  TEST_ASSERT_EQUAL_HEX32(CONTEXT_AFTER_START, host_xh3irq_context());
+}
+
+static void test_set_ctrl_int_level_is_the_preemption_priority(void) {
+  const UW other_fields = 0xa500932e;
+  for (INT level = INTLEVEL_EI; level <= INTLEVEL_DI; ++level) {
+    host_xh3irq_set_context(other_fields);
+    SetCtrlIntLevel(level);
+    TEST_ASSERT_EQUAL_HEX32(other_fields | (UW)level << 16,
+                            host_xh3irq_context());
+    TEST_ASSERT_EQUAL_INT(level, GetCtrlIntLevel());
+  }
+}
+
+static void test_a_level_out_of_range_is_cut_to_ei_or_di(void) {
+  static const INT below[] = {0, -1, INT_MIN};
+  static const INT above[] = {INTLEVEL_DI + 1, 100, INT_MAX};
+  for (UINT i = 0; i < HOST_COUNT(below); ++i) {
+    SetCtrlIntLevel(INTLEVEL_DI);
+    SetCtrlIntLevel(below[i]);
+    TEST_ASSERT_EQUAL_INT(INTLEVEL_EI, GetCtrlIntLevel());
+  }
+  for (UINT i = 0; i < HOST_COUNT(above); ++i) {
+    SetCtrlIntLevel(INTLEVEL_EI);
+    SetCtrlIntLevel(above[i]);
+    TEST_ASSERT_EQUAL_INT(INTLEVEL_DI, GetCtrlIntLevel());
+  }
+}
+
+static void
+test_a_source_gets_through_when_its_priority_is_at_least_the_level(void) {
+  for (INT level = INTLEVEL_EI; level <= INTLEVEL_DI; ++level) {
+    for (INT priority = LOWEST_LEVEL; priority <= HIGHEST_LEVEL; ++priority) {
+      host_reset();
+      define(FIRST, host_counting_handler);
+      EnableInt(FIRST, priority);
+      SetCtrlIntLevel(level);
+      host_xh3irq_set_forced(FIRST, TRUE);
+      take_interrupts();
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(priority >= level ? 1 : 0,
+                                     host_handler_calls,
+                                     "a source passed or not, wrongly");
+      TEST_ASSERT_EQUAL_INT_MESSAGE(level, GetCtrlIntLevel(), "afterwards");
+    }
+  }
+}
+
+// The level has nothing to do with the interrupt flag of the CPU, which DI()
+// and EI() own.
+static void test_ctrl_int_level_calls_leave_the_interrupt_flag_alone(void) {
+  UINT intsts;
+  DI(intsts);
+  SetCtrlIntLevel(INTLEVEL_DI);
+  TEST_ASSERT_EQUAL_INT(INTLEVEL_DI, GetCtrlIntLevel());
+  TEST_ASSERT_FALSE(host_interrupts_enabled());
+  EI(intsts);
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+  SetCtrlIntLevel(INTLEVEL_EI);
+  TEST_ASSERT_TRUE(host_interrupts_enabled());
+}
+
+static INT s_level_seen;
+
+static void masking_handler(UINT intno) {
+  (void)intno;
+  SetCtrlIntLevel(INTLEVEL_DI);
+  s_level_seen = GetCtrlIntLevel();
+}
+
+static void test_a_level_set_in_a_handler_lasts_until_it_returns(void) {
+  enum { LEVEL = 2 };
+  s_level_seen = 0;
+  define(FIRST, masking_handler);
+  EnableInt(FIRST, LEVEL);
+  SetCtrlIntLevel(LEVEL);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_INT(INTLEVEL_DI, s_level_seen);
+  TEST_ASSERT_EQUAL_INT(LEVEL, GetCtrlIntLevel());
+}
+
+// Xh3irq has no claim: the source of a handler asks until its cause is gone. A
+// level at or below its priority would run the handler inside itself.
+static void lowering_handler(UINT intno) {
+  ++host_handler_calls;
+  EI(0);
+  SetCtrlIntLevel(INTLEVEL_EI);
+  s_level_seen = GetCtrlIntLevel();
+  host_external_interrupt();
+  host_xh3irq_set_line(intno, FALSE);
+}
+
+static void test_a_handler_cannot_lower_the_level_below_its_own_priority(void) {
+  enum { LEVEL = 3 };
+  define(FIRST, lowering_handler);
+  EnableInt(FIRST, LEVEL);
+  host_xh3irq_set_line(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
+  TEST_ASSERT_EQUAL_INT(LEVEL + 1, s_level_seen);
+  TEST_ASSERT_EQUAL_INT(INTLEVEL_EI, GetCtrlIntLevel());
+}
+
+static INT s_outer_level_seen;
+
+static void outer_lowering_handler(UINT intno) {
+  (void)intno;
+  EI(0);
+  host_xh3irq_set_line(LAST, TRUE);
+  host_external_interrupt();
+  SetCtrlIntLevel(INTLEVEL_EI);
+  s_outer_level_seen = GetCtrlIntLevel();
+}
+
+static void
+test_a_nested_handler_cannot_lower_the_level_below_its_priority(void) {
+  enum { OUTER = 2, INNER = 5 };
+  define(FIRST, outer_lowering_handler);
+  define(LAST, lowering_handler);
+  EnableInt(FIRST, OUTER);
+  EnableInt(LAST, INNER);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
+  TEST_ASSERT_EQUAL_INT(INNER + 1, s_level_seen);
+  TEST_ASSERT_EQUAL_INT(OUTER + 1, s_outer_level_seen);
 }
 
 static UINT s_steps[4];
@@ -722,7 +860,7 @@ static void test_the_model_refuses_other_writes_to_meinext(void) {
     UW old;
     TEST_ASSERT_FALSE(
         xh3irq_access(XH3IRQ_MEINEXT, writes[i].op, writes[i].operand, &old));
-    TEST_ASSERT_EQUAL_HEX32(CONTEXT_AT_RESET, host_xh3irq_context());
+    TEST_ASSERT_EQUAL_HEX32(CONTEXT_AFTER_START, host_xh3irq_context());
   }
 }
 
@@ -764,7 +902,7 @@ static void test_the_priority_is_back_after_a_handler(void) {
   host_xh3irq_set_forced(FIRST, TRUE);
   TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
   TEST_ASSERT_EQUAL_UINT(LEVEL + 1, s_preempt_in_handler);
-  TEST_ASSERT_EQUAL_UINT(0, preempt());
+  TEST_ASSERT_EQUAL_UINT(INTLEVEL_EI, preempt());
 }
 
 void run_xh3irq_tests(void) {
@@ -806,5 +944,13 @@ void run_xh3irq_tests(void) {
   RUN_TEST(test_the_same_and_a_lower_level_wait_for_the_handler);
   RUN_TEST(test_15_levels_nest_and_every_level_comes_back);
   RUN_TEST(test_a_source_that_comes_after_the_entry_sets_the_priority);
+  RUN_TEST(test_ctrl_int_level_is_ei_after_boot);
+  RUN_TEST(test_set_ctrl_int_level_is_the_preemption_priority);
+  RUN_TEST(test_a_level_out_of_range_is_cut_to_ei_or_di);
+  RUN_TEST(test_a_source_gets_through_when_its_priority_is_at_least_the_level);
+  RUN_TEST(test_ctrl_int_level_calls_leave_the_interrupt_flag_alone);
+  RUN_TEST(test_a_level_set_in_a_handler_lasts_until_it_returns);
+  RUN_TEST(test_a_handler_cannot_lower_the_level_below_its_own_priority);
+  RUN_TEST(test_a_nested_handler_cannot_lower_the_level_below_its_priority);
   RUN_TEST(test_the_interrupt_hook_runs_around_the_handler_of_irq_0);
 }

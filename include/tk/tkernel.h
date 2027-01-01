@@ -653,10 +653,9 @@ typedef struct T_DINT {
 
 /* The interrupt management calls need an interrupt controller, which the
  * macros of tsukumo_board.h select. With a PLIC all of them are there. With
- * Xh3irq tk_def_int() takes only TA_HLNG handlers, and tk_ret_int(),
- * SetCtrlIntLevel() and GetCtrlIntLevel() are missing. Without a controller all
- * are missing. A missing one is declared but not defined, so an application
- * that uses it does not link.
+ * Xh3irq tk_def_int() takes only TA_HLNG handlers, and tk_ret_int() is missing.
+ * Without a controller all are missing. A missing one is declared but not
+ * defined, so an application that uses it does not link.
  */
 extern ER tk_def_int(UINT intno, CONST T_DINT *pk_dint);
 extern __attribute__((__noreturn__)) void tk_ret_int(void);
@@ -667,12 +666,15 @@ extern void EndOfInt(UINT intno);
 extern void ClearInt(UINT intno);
 
 /* The interrupt mask level of the interrupt controller. A source is let
- * through when its PLIC priority is at least the level, so INTLEVEL_EI lets
+ * through when its priority is at least the level, so INTLEVEL_EI lets
  * every source through and INTLEVEL_DI lets none through. A level of a higher
  * number lets fewer sources through. */
 #ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 #define INTLEVEL_EI 1
 #define INTLEVEL_DI (TKM_BOARD_PLIC_MAX_PRIORITY + 1)
+#elif defined(TKM_BOARD_XH3IRQ_SOURCE_COUNT)
+#define INTLEVEL_EI 1
+#define INTLEVEL_DI (TKM_BOARD_XH3IRQ_MAX_PRIORITY + 1)
 #endif
 extern void SetCtrlIntLevel(INT level);
 extern INT GetCtrlIntLevel(void);

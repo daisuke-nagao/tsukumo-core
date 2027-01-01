@@ -52,24 +52,21 @@
 
 /* Interrupt Management Functions */
 /* EnableInt() (whose level is the priority in the interrupt controller),
- * DisableInt(), CheckInt(), ClearInt() and EndOfInt() are provided with a PLIC
- * and with Xh3irq, SetCtrlIntLevel() and GetCtrlIntLevel() only with a PLIC,
- * and none of them without an interrupt controller (docs/kernel/interrupts.md).
- * The CPU has no interrupt mask level, so SetCpuIntLevel() and GetCpuIntLevel()
- * are not provided.
+ * DisableInt(), CheckInt(), ClearInt(), EndOfInt(), SetCtrlIntLevel() and
+ * GetCtrlIntLevel() are provided with a PLIC and with Xh3irq, and none of them
+ * without an interrupt controller (docs/kernel/interrupts.md). The CPU has no
+ * interrupt mask level, so SetCpuIntLevel() and GetCpuIntLevel() are not
+ * provided.
  */
 #if defined(TKM_BOARD_PLIC_BASE_ADDRESS) ||                                    \
     defined(TKM_BOARD_XH3IRQ_SOURCE_COUNT)
 #define TK_SUPPORT_INTCTRL TRUE /* Interrupt controller management */
 #define TK_HAS_ENAINTLEVEL TRUE /* Can specify interrupt priority level */
-#else
-#define TK_SUPPORT_INTCTRL FALSE
-#define TK_HAS_ENAINTLEVEL FALSE
-#endif
-#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 #define TK_SUPPORT_CTRLINTLEVEL                                                \
   TRUE /* Support of interrupt controller mask level */
 #else
+#define TK_SUPPORT_INTCTRL FALSE
+#define TK_HAS_ENAINTLEVEL FALSE
 #define TK_SUPPORT_CTRLINTLEVEL FALSE
 #endif
 #define TK_SUPPORT_CPUINTLEVEL FALSE /* Support of CPU interrupt mask level */

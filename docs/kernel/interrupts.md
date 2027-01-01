@@ -34,8 +34,8 @@ The specification cited here is the official Japanese
   [interrupt controller](#external-interrupts), without claiming the source.
 - `ClearInt()` discards one pending controller request for a selected source. On
   the Raspberry Pi Pico 2 W it cannot discard the request of a device.
-- `SetCtrlIntLevel(level)` and `GetCtrlIntLevel()` set and read the PLIC
-  threshold as a mask level (see [The mask level](#the-mask-level)).
+- `SetCtrlIntLevel(level)` and `GetCtrlIntLevel()` set and read the mask level of
+  the interrupt controller (see [The mask level](#the-mask-level)).
 - `SetCpuIntLevel()`, `GetCpuIntLevel()` and `SetIntMode()` are unavailable.
 
 ## Disabling and restoring interrupts with DI and EI
@@ -301,8 +301,8 @@ threshold, with the value it already has.
 
 ## The mask level
 
-`SetCtrlIntLevel(level)` lets through the sources whose PLIC priority is at
-least `level` and holds back the others. A held back source stays pending and is
+`SetCtrlIntLevel(level)` lets through the sources whose priority is at least
+`level` and holds back the others. A held back source stays pending and is
 served when the level is lowered. `GetCtrlIntLevel()` returns the level now in
 force.
 
@@ -312,9 +312,11 @@ force.
 | `INTLEVEL_DI`, the highest priority of the board plus 1 | Lets none through.             |
 | Outside that range                                      | Cut to the nearest of the two. |
 
-- The level is the PLIC threshold plus 1: the PLIC lets through a priority
+- On a PLIC the level is the threshold plus 1: the PLIC lets through a priority
   above the threshold, and the call lets through a priority at the level or
-  above. `EnableInt(intno, level)` takes a priority on the same scale.
+  above. On [Xh3irq](#interrupts-on-xh3irq) the level is `PREEMPT` in
+  `MEICONTEXT`, the lowest priority that gets in.
+- `EnableInt(intno, level)` takes a priority on the same scale.
 - The calls change no flag of the CPU, so `DI()` and `EI()` and the level are
   independent. They work in every context and return no error.
 - The level is global. A task that sets it and then waits leaves it set for
@@ -322,16 +324,20 @@ force.
 
 ### The level in a handler
 
-- While a handler runs, the threshold is the priority of its source. So
-  `GetCtrlIntLevel()` in a handler returns that priority plus 1, or the level
-  that was in force at the trap if that is higher.
-- The kernel puts back the threshold that it found when the handler returns. A
-  level that a handler sets therefore lasts until the handler returns.
+These rules are the same on both controllers:
+
+- `GetCtrlIntLevel()` in a handler returns the priority of its source plus 1, or
+  the level that was in force at the trap if that is higher.
+- A level that a handler sets lasts until the handler returns. Then the level is
+  again the one from before the interrupt.
 - A handler can raise the level but not lower it below the priority of its own
   source: the call raises a lower level to that priority plus 1. Only a source
   of a higher priority nests in a handler, which keeps the nesting within the
   number of priorities that the interrupt stack is sized for (see
   [Nested interrupts](#nested-interrupts)).
+
+On a PLIC:
+
 - The kernel also never lowers the threshold on entry. A claim can return a
   source below a level that was raised just before the trap was taken, while the
   PLIC still asserted the interrupt. The handler then runs with the level in
@@ -340,12 +346,22 @@ force.
   that lowers its own source's priority with `EnableInt()` therefore lowers the
   floor too, and the bound on the nesting no longer holds.
 
+On Xh3irq:
+
+- The floor is the level with which the handler was entered. `EnableInt()` in the
+  handler does not change it.
+- Without the floor, a handler that lowers the level could run inside itself.
+  Xh3irq has no claim, so the source asks until its cause is cleared.
+
 ### Tests
 
 | Test                      | Checks                                                                                                                                              |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_intctl.c` | Every level against the threshold, the levels out of range, which sources get through at each level, the interrupt flag and the level of a handler. |
 | `int-level` QEMU suite    | The level on the PLIC of the machine.                                                                                                               |
+
+`test/host/test_xh3irq.c` and the `qemu-xh3irq` test check the same on the model
+of Xh3irq. The two calls have not been verified on the board.
 
 ## Calls from a handler
 
@@ -691,15 +707,14 @@ has:
 | `EnableInt`, `DisableInt`                     | Yes                | Yes               | No            |
 | `tk_ret_int`, `TKMC_RET_INT_ASM`              | Yes                | No                | No            |
 | `CheckInt`, `ClearInt`, `EndOfInt`            | Yes                | Yes               | No            |
-| `SetCtrlIntLevel`, `GetCtrlIntLevel`          | Yes                | No                | No            |
+| `SetCtrlIntLevel`, `GetCtrlIntLevel`          | Yes                | Yes               | No            |
 | `td_hok_int`                                  | Yes                | Yes               | `E_NOSPT`     |
 | The five physical timer calls                 | Yes                | Yes               | No            |
 
 On every board without a PLIC:
 
-- `TK_SUPPORT_CTRLINTLEVEL` is false, and `INTLEVEL_EI` and `INTLEVEL_DI` are not
-  defined. `TK_SUPPORT_INTCTRL` and `TK_HAS_ENAINTLEVEL` are true on the Pico 2 W
-  and false on a board without an interrupt controller.
+- `TK_SUPPORT_INTCTRL`, `TK_HAS_ENAINTLEVEL` and `TK_SUPPORT_CTRLINTLEVEL` are
+  true on the Pico 2 W and false on a board without an interrupt controller.
 - A call with "No" in the table is declared but not defined, so an application
   that uses it does not link. For `tk_ret_int` the linker names
   `tkmc_ret_int_from_sp` as the undefined symbol. The assembly macro
@@ -710,6 +725,7 @@ On every board without a PLIC:
 
 On a board without an interrupt controller:
 
+- `INTLEVEL_EI` and `INTLEVEL_DI` are not defined.
 - The kernel never enables the machine external interrupt.
 - `CFN_MAX_INTNO` is defined, with the default of 32. It does not say that an
   interrupt number can be used.
@@ -796,6 +812,9 @@ PLIC.
 - The hart does the work of the PLIC threshold: `PREEMPT` in `MEICONTEXT` is the
   lowest priority that gets in. While a handler runs it is one above the priority
   of its source. When the handler returns, it is as before the interrupt.
+- `SetCtrlIntLevel()` changes the same field (see
+  [The mask level](#the-mask-level)). `INTLEVEL_DI` is 16 on this board, one
+  above the highest level.
 - If a source of a higher level asks after the trap and before the kernel has
   read which source to serve, the kernel serves the higher one first, at its
   level.

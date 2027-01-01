@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `CheckInt`, `ClearInt` and `EndOfInt` on the Raspberry Pi Pico 2 W, and set `TK_SUPPORT_INTCTRL` and
   `TK_HAS_ENAINTLEVEL` there
   (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#interrupts-on-xh3irq))
+- Add `SetCtrlIntLevel` and `GetCtrlIntLevel` on the Raspberry Pi Pico 2 W, and set `TK_SUPPORT_CTRLINTLEVEL` there
+  (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#the-mask-level))
 - Support boards without an interrupt controller, on which the interrupt management calls are not available
   (see [docs/kernel/interrupts.md](docs/kernel/interrupts.md#boards-without-a-plic))
 - Add the five physical timer calls, such as `StartPhysicalTimer`, with one timer on QEMU `virt` and four on the

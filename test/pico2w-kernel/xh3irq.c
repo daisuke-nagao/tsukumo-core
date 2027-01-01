@@ -124,6 +124,7 @@ static void begin(void) {
     take_back(irqs[i]);
   }
   TEST_ASSERT_EQUAL(E_OK, td_hok_int(NULL));
+  SetCtrlIntLevel(INTLEVEL_EI);
   stop_alarm();
   clear_alarm();
   s_calls = 0;
@@ -145,7 +146,7 @@ static void expect_calls(UINT calls) {
 // model starts with every source enabled, forced and at the highest priority. A
 // reset of the board clears all that, so there the case would show nothing.
 static void the_kernel_starts_with_every_source_off(void) {
-  enum { CONTEXT_AT_RESET = 0x8000 };
+  enum { CONTEXT_AFTER_START = 0x18000 };
   for (UINT irq = 0; irq < BEYOND; ++irq) {
     TEST_ASSERT_FALSE_MESSAGE(is_enabled(irq), "enabled");
     TEST_ASSERT_FALSE_MESSAGE(is_forced(irq), "forced");
@@ -153,7 +154,7 @@ static void the_kernel_starts_with_every_source_off(void) {
   }
   UW context;
   __asm__ volatile("csrr %0, 0xbe5" : "=r"(context)::"memory");
-  TEST_ASSERT_EQUAL_HEX32(CONTEXT_AT_RESET, context);
+  TEST_ASSERT_EQUAL_HEX32(CONTEXT_AFTER_START, context);
 }
 #endif
 
@@ -587,7 +588,8 @@ static void check_the_priority_is_up_in_the_handler_only(UINT irq) {
   TEST_ASSERT_EQUAL_UINT(irq, s_intno);
   TEST_ASSERT_EQUAL_HEX32((MIDDLE_LEVEL + 1) << 16 | MRETEIRQ,
                           s_context_in_handler & (PREEMPT | MRETEIRQ));
-  TEST_ASSERT_EQUAL_HEX32(0, read_context() & (PREEMPT | MRETEIRQ));
+  TEST_ASSERT_EQUAL_HEX32(INTLEVEL_EI << 16,
+                          read_context() & (PREEMPT | MRETEIRQ));
 }
 
 // The request of IRQ 51 is up before the trap, and that of the alarm comes up
@@ -605,6 +607,110 @@ the_hart_raises_the_priority_in_a_handler_and_lowers_it_after(void) {
   EnableInt(ALARM_IRQ, MIDDLE_LEVEL);
   set_alarm(ALARM_US);
   check_the_priority_is_up_in_the_handler_only(ALARM_IRQ);
+}
+
+// The mask level: a source gets in when its level is at least the mask level.
+static void a_source_below_the_level_waits_until_the_level_is_lowered(void) {
+  begin();
+  define(SPARE_IRQ, note_call);
+  EnableInt(SPARE_IRQ, MIDDLE_LEVEL);
+  SetCtrlIntLevel(MIDDLE_LEVEL + 1);
+  force_spare();
+  expect_calls(0);
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(SPARE_IRQ), "the request is lost");
+  SetCtrlIntLevel(MIDDLE_LEVEL);
+  expect_calls(1);
+}
+
+static void the_level_di_holds_back_every_source_until_ei(void) {
+  begin();
+  define(SPARE_IRQ, note_call);
+  EnableInt(SPARE_IRQ, HIGHEST_LEVEL);
+  SetCtrlIntLevel(INTLEVEL_DI);
+  force_spare();
+  expect_calls(0);
+  TEST_ASSERT_TRUE_MESSAGE(CheckInt(SPARE_IRQ), "the request is lost");
+  SetCtrlIntLevel(INTLEVEL_EI);
+  expect_calls(1);
+}
+
+static void the_level_ei_lets_the_lowest_priority_through(void) {
+  begin();
+  define(SPARE_IRQ, note_call);
+  EnableInt(SPARE_IRQ, LOWEST_LEVEL);
+  SetCtrlIntLevel(INTLEVEL_EI);
+  force_spare();
+  expect_calls(1);
+}
+
+static volatile INT s_level_in_handler;
+static volatile INT s_level_after_lowering;
+
+static void level_setting_handler(UINT intno) {
+  s_level_in_handler = GetCtrlIntLevel();
+  SetCtrlIntLevel(INTLEVEL_EI);
+  s_level_after_lowering = GetCtrlIntLevel();
+  SetCtrlIntLevel(INTLEVEL_DI);
+  note_call(intno);
+}
+
+static void a_handler_sees_its_priority_and_leaves_the_level_it_found(void) {
+  begin();
+  define(SPARE_IRQ, level_setting_handler);
+  EnableInt(SPARE_IRQ, MIDDLE_LEVEL);
+  SetCtrlIntLevel(MIDDLE_LEVEL - 1);
+  force_spare();
+  expect_calls(1);
+  TEST_ASSERT_EQUAL_INT(MIDDLE_LEVEL + 1, s_level_in_handler);
+  TEST_ASSERT_EQUAL_INT(MIDDLE_LEVEL + 1, s_level_after_lowering);
+  TEST_ASSERT_EQUAL_INT(MIDDLE_LEVEL - 1, GetCtrlIntLevel());
+}
+
+// The alarm still asks while its handler tries to let it in. A second call ends
+// the request at once, so that a wrong kernel does not nest without an end.
+static volatile UINT s_entries;
+
+static void opening_handler(UINT intno) {
+  if (s_entries++ == 0) {
+    SetCtrlIntLevel(INTLEVEL_EI);
+    EI(0);
+    spin_us(SETTLE_US);
+  }
+  clearing_handler(intno);
+}
+
+static void a_handler_is_not_called_again_when_it_lowers_the_level(void) {
+  begin();
+  s_entries = 0;
+  define(ALARM_IRQ, opening_handler);
+  EnableInt(ALARM_IRQ, MIDDLE_LEVEL);
+  set_alarm(ALARM_US);
+  expect_calls(1);
+}
+
+// The alarm comes due around the call, a few cycles later in each round. If the
+// hart took the interrupt with the new level, the return would lose the level.
+static void
+the_level_di_is_kept_when_an_interrupt_comes_at_the_same_time(void) {
+  enum { ROUNDS = 64, LEAD_US = 4, LATER_US = 100 };
+  begin();
+  define(ALARM_IRQ, clearing_handler);
+  EnableInt(ALARM_IRQ, MIDDLE_LEVEL);
+  for (UINT round = 0; round < ROUNDS; ++round) {
+    const UW start = set_alarm(ALARM_US) - LEAD_US * (TEST_MTIME_PER_MS / 1000);
+    while ((W)(alarm_time() - start) < 0) {
+    }
+    for (volatile UINT i = 0; i < round; ++i) {
+    }
+    SetCtrlIntLevel(INTLEVEL_DI);
+    const INT at_once = GetCtrlIntLevel();
+    spin_us(LATER_US);
+    const INT later = GetCtrlIntLevel();
+    SetCtrlIntLevel(INTLEVEL_EI);
+    TEST_ASSERT_EQUAL_INT(INTLEVEL_DI, at_once);
+    TEST_ASSERT_EQUAL_INT(INTLEVEL_DI, later);
+    expect_calls(round + 1);
+  }
 }
 
 enum { ENTER = 100, HANDLER = 200, LEAVE = 300 };
@@ -768,6 +874,12 @@ static const test_case_t cases[] = {
     CASE(the_higher_of_two_waiting_levels_is_served_first),
     CASE(three_levels_nest_and_the_switch_waits_for_the_outermost),
     CASE(the_hart_raises_the_priority_in_a_handler_and_lowers_it_after),
+    CASE(a_source_below_the_level_waits_until_the_level_is_lowered),
+    CASE(the_level_di_holds_back_every_source_until_ei),
+    CASE(the_level_ei_lets_the_lowest_priority_through),
+    CASE(a_handler_sees_its_priority_and_leaves_the_level_it_found),
+    CASE(a_handler_is_not_called_again_when_it_lowers_the_level),
+    CASE(the_level_di_is_kept_when_an_interrupt_comes_at_the_same_time),
     CASE(the_interrupt_hook_runs_around_the_handler_of_irq_0),
     CASE(bad_numbers_attributes_and_levels_are_refused),
     CASE(a_source_keeps_its_state_when_its_neighbour_changes),

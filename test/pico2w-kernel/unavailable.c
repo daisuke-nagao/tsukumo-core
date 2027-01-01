@@ -7,7 +7,7 @@
 // Refers to every API of the interrupt management and of the physical timers.
 // The declarations are there on every board, and the link must fail for each
 // API that the board does not support: all of them without an interrupt
-// controller, and those that need a PLIC on the Raspberry Pi Pico 2 W.
+// controller, and tk_ret_int() on the Raspberry Pi Pico 2 W.
 // no-plic-unavailable and pico2w-kernel-unavailable in test/CMakeLists.txt list
 // the symbols that the linker has to report.
 
