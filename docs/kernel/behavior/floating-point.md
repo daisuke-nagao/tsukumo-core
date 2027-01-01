@@ -34,7 +34,8 @@ cmake -S . -B build -G Ninja \
 CMake refuses the option when `RISCV_MARCH` has no F extension, and when it has
 the D extension (double precision, also in `rv32gc`). The kernel saves the 32 bits
 of a register that single precision uses, so a `double` would not survive a
-switch.
+switch. The headers of the kernel refuse the D extension too, as extensions such
+as V and Zcd include it.
 
 To try it with the tests of the kernel on QEMU, use the preset `debug-fpu` (see
 [Building with TKERNEL_SUPPORT_FPU on](../../developer/testing.md#building-with-tkernel_support_fpu-on)).
@@ -102,7 +103,7 @@ integers to a `TA_FPU` task instead.
 Keep `float` out of the routines of
 [`td_hok_dsp()` and `td_hok_int()`](debugger-support.md) too. The FPU is off in
 them, except in a dispatch routine that runs because a `TA_FPU` task ends. So a
-mistake there stops the system at some switches only.
+mistake in a dispatch routine stops the system at some switches only.
 
 ## Stack
 
