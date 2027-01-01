@@ -81,11 +81,11 @@ SECTIONS
     PROVIDE(_isr_stack_guard = .);
     . = . + 16;
     PROVIDE(_isr_stack_start = .);
-    . = . + 8192;
+    . = . + 5120;
     PROVIDE(_isr_stack_end = .);
   } >ram
-  ASSERT(_isr_stack_end - _isr_stack_start == 8192,
-         "the interrupt stack is not 8192 bytes")
+  ASSERT(_isr_stack_end - _isr_stack_start == 5120,
+         "the interrupt stack is not 5120 bytes")
   ASSERT(_isr_stack_start - _isr_stack_guard == 16,
          "the guard below the interrupt stack is not 16 bytes")
   ASSERT(_isr_stack_guard >= _stack_end,
