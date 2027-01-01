@@ -13,8 +13,8 @@ volatile tkmc_context_record tkmc_last_context_failure;
 // The record is written here, not in tkmc_panic(), so that it exists even when
 // a board or a test replaces the hook, and a test can check what the kernel
 // recorded.
-__attribute__((__noreturn__)) void tkmc_fatal_trap(UW mcause, UW mepc,
-                                                   UW mtval) {
+__attribute__((__noreturn__)) void
+tkmc_fatal_trap(tkm_ureg mcause, tkm_ureg mepc, tkm_ureg mtval) {
   tkmc_last_trap.mcause = mcause;
   tkmc_last_trap.mepc = mepc;
   tkmc_last_trap.mtval = mtval;
@@ -24,8 +24,8 @@ __attribute__((__noreturn__)) void tkmc_fatal_trap(UW mcause, UW mepc,
 // Weak so that a board can report the cause where it has a console. The kernel
 // does not print it itself: the UART address belongs to the board, and the
 // kernel should not depend on it.
-__attribute__((weak, __noreturn__)) void tkmc_panic(UW mcause, UW mepc,
-                                                    UW mtval) {
+__attribute__((weak, __noreturn__)) void
+tkmc_panic(tkm_ureg mcause, tkm_ureg mepc, tkm_ureg mtval) {
   (void)mcause;
   (void)mepc;
   (void)mtval;

@@ -158,24 +158,32 @@ extern ER tk_sus_tsk(ID tskid);
 extern ER tk_rsm_tsk(ID tskid);
 extern ER tk_frsm_tsk(ID tskid);
 
+// One general register or CSR of the CPU, which has 32 bits on RV32 and 64 on
+// RV64. INT and UINT have 32 bits on both.
+#if defined(__riscv) && __riscv_xlen == 64
+typedef UD tkm_ureg;
+#else
+typedef UW tkm_ureg;
+#endif
+
 // The registers of a task that is not running (see
 // docs/kernel/behavior.md#task-registers). T_REGS is the general registers the
 // task saves when it stops, in the order of the saved frame; the zero register,
 // sp, gp and tp are not in it. T_EIT is the pc the task resumes at, and T_CREGS
 // the sp it resumes with.
 typedef struct T_REGS {
-  UW ra;                                       /* x1 */
-  UW t0, t1, t2;                               /* x5 - x7 */
-  UW s0, s1;                                   /* x8, x9 */
-  UW a0, a1, a2, a3, a4, a5, a6, a7;           /* x10 - x17 */
-  UW s2, s3, s4, s5, s6, s7, s8, s9, s10, s11; /* x18 - x27 */
-  UW t3, t4, t5, t6;                           /* x28 - x31 */
+  tkm_ureg ra;                                       /* x1 */
+  tkm_ureg t0, t1, t2;                               /* x5 - x7 */
+  tkm_ureg s0, s1;                                   /* x8, x9 */
+  tkm_ureg a0, a1, a2, a3, a4, a5, a6, a7;           /* x10 - x17 */
+  tkm_ureg s2, s3, s4, s5, s6, s7, s8, s9, s10, s11; /* x18 - x27 */
+  tkm_ureg t3, t4, t5, t6;                           /* x28 - x31 */
 } T_REGS;
 typedef struct T_EIT {
-  UW pc; /* mepc */
+  tkm_ureg pc; /* mepc */
 } T_EIT;
 typedef struct T_CREGS {
-  UW sp; /* x2 */
+  tkm_ureg sp; /* x2 */
 } T_CREGS;
 extern ER tk_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit,
                      T_CREGS *pk_cregs);

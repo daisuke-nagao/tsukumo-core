@@ -18,7 +18,7 @@
 
 volatile panic_expect_t panic_expect;
 
-static void put_field(const char *name, UW got, UW want) {
+static void put_field(const char *name, tkm_ureg got, tkm_ureg want) {
   putstring(" ");
   putstring(name);
   putstring("=");
@@ -30,10 +30,11 @@ static void put_field(const char *name, UW got, UW want) {
   }
 }
 
-__attribute__((__noreturn__)) void tkmc_panic(UW mcause, UW mepc, UW mtval) {
-  UW want_cause = panic_expect.mcause;
-  UW want_epc = panic_expect.mepc;
-  UW want_tval = panic_expect.mtval;
+__attribute__((__noreturn__)) void tkmc_panic(tkm_ureg mcause, tkm_ureg mepc,
+                                              tkm_ureg mtval) {
+  tkm_ureg want_cause = panic_expect.mcause;
+  tkm_ureg want_epc = panic_expect.mepc;
+  tkm_ureg want_tval = panic_expect.mtval;
   // The arguments and the record must both match: they are two paths from the
   // CSRs to here.
   int ok = mcause == want_cause && mepc == want_epc && mtval == want_tval &&

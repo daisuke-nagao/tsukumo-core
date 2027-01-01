@@ -208,31 +208,31 @@ extern ER tkmc_check_tskid_or_self(ID tskid);
 /// including `mepc` (Machine Exception Program Counter), and is used to save
 /// the context when entering a trap handler.
 ///
-/// The padding ensures the structure is exactly 32 words (128 bytes),
-/// matching the register save area expectations in the trap handling mechanism.
-/// The outermost external trap borrows the first padding word (word 29) to keep
-/// the `mie` bits it masked, until it leaves.
+/// The padding ensures the structure is as large as 32 registers (128 bytes on
+/// RV32, 256 on RV64), matching the register save area expectations in the trap
+/// handling mechanism. The outermost external trap borrows the first padding
+/// register (number 29) to keep the `mie` bits it masked, until it leaves.
 typedef union StashedRegisters {
   struct {
-    UINT ra;                             ///< Return address (x1)
-    UINT t0, t1, t2;                     ///< Temporary registers (x5-x7)
-    UINT s0, s1;                         ///< Saved registers (x8-x9)
-    UINT a0, a1, a2, a3, a4, a5, a6, a7; ///< Argument registers (x10-x17)
-    UINT s2, s3, s4, s5, s6, s7, s8, s9, s10,
-        s11;             ///< Saved registers (x18-x27)
-    UINT t3, t4, t5, t6; ///< Temporary registers (x28-x31)
-    UINT mepc;           ///< Machine Exception Program Counter
+    tkm_ureg ra;                             ///< Return address (x1)
+    tkm_ureg t0, t1, t2;                     ///< Temporary registers (x5-x7)
+    tkm_ureg s0, s1;                         ///< Saved registers (x8-x9)
+    tkm_ureg a0, a1, a2, a3, a4, a5, a6, a7; ///< Argument registers (x10-x17)
+    tkm_ureg s2, s3, s4, s5, s6, s7, s8, s9, s10,
+        s11;                 ///< Saved registers (x18-x27)
+    tkm_ureg t3, t4, t5, t6; ///< Temporary registers (x28-x31)
+    tkm_ureg mepc;           ///< Machine Exception Program Counter
 
-    UINT padding[3];
+    tkm_ureg padding[3];
   } __attribute__((
-      packed)) registers; ///< Padding to ensure the structure is 32 words
-  UINT array[32];
+      packed)) registers; ///< Padding to ensure the structure is 32 registers
+  tkm_ureg array[32];
 } StashedRegisters;
 
-// Ensure that the structure occupies exactly 32 words (128 bytes),
-// matching the size of a full register context save
-_Static_assert(sizeof(StashedRegisters) == sizeof(UINT[32]),
-               "StashedRegisters must be exactly 32 UINTs in size (128 bytes)");
+// Ensure that the structure is as large as 32 registers, matching the size of a
+// full register context save
+_Static_assert(sizeof(StashedRegisters) == sizeof(tkm_ureg[32]),
+               "StashedRegisters must be exactly 32 registers in size");
 
 // Resumes the task whose saved frame *sp points to, with interrupts on, and
 // saves nothing of the running context. Interrupts must be disabled.

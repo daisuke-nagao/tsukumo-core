@@ -15,6 +15,9 @@ The registers go in three packets, and a NULL pointer leaves a packet out:
 | `T_EIT`   | `pc`, the address the task resumes at (mepc)                                            |
 | `T_CREGS` | `sp`, the stack pointer the task resumes with                                           |
 
+Each member has the type `tkm_ureg`, which is as wide as a register of the CPU: 32
+bits on RV32 and 64 on RV64.
+
 `T_REGS` does not hold the zero register, gp or tp. The kernel never changes gp
 and tp.
 

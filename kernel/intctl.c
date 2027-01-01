@@ -241,7 +241,7 @@ __attribute__((__noreturn__)) void tkmc_ret_int_from_sp(void *entry_sp) {
   void *resume_frame = ctx->frame;
   UW saved_mie_bits = 0;
   if (ctx->depth == 1) {
-    saved_mie_bits = ((UW *)ctx->frame)[29] & ((1u << 3) | (1u << 7));
+    saved_mie_bits = (UW)((tkm_ureg *)ctx->frame)[29] & ((1u << 3) | (1u << 7));
   }
   UINT depth = ctx->depth;
   tkmc_finish_external_interrupt(ctx);

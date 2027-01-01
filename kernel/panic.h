@@ -19,9 +19,9 @@ extern "C" {
 /// the resume address of the frame the exit was about to resume, and mtval the
 /// guard's address (kernel/asm/rv32/isr_guard.h).
 typedef struct {
-  UW mcause;
-  UW mepc;
-  UW mtval;
+  tkm_ureg mcause;
+  tkm_ureg mepc;
+  tkm_ureg mtval;
 } tkmc_trap_record;
 
 /// The last fatal trap. Not static, so a debugger or a test can read it after
@@ -32,16 +32,16 @@ extern volatile tkmc_trap_record tkmc_last_trap;
 /// exit that found the interrupt-stack guard broken, with the values described
 /// at tkmc_trap_record. Records them in tkmc_last_trap and calls tkmc_panic().
 /// Never returns.
-extern __attribute__((__noreturn__)) void tkmc_fatal_trap(UW mcause, UW mepc,
-                                                          UW mtval);
+extern __attribute__((__noreturn__)) void
+tkmc_fatal_trap(tkm_ureg mcause, tkm_ureg mepc, tkm_ureg mtval);
 
 /// Stops the system after a fatal trap. The default definition (weak) halts
 /// with a wfi loop. A board or a test replaces it to report the cause; the
 /// kernel itself has no console to report on. Never returns. A replacement must
 /// not fault: a second trap re-enters the handler and overwrites
 /// tkmc_last_trap, so the first cause is lost.
-extern __attribute__((__noreturn__)) void tkmc_panic(UW mcause, UW mepc,
-                                                     UW mtval);
+extern __attribute__((__noreturn__)) void
+tkmc_panic(tkm_ureg mcause, tkm_ureg mepc, tkm_ureg mtval);
 
 typedef enum {
   TKMC_STARTUP_NONE = 0,

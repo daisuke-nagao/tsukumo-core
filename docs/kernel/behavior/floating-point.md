@@ -32,7 +32,8 @@ cmake -S . -B build -G Ninja \
 ```
 
 CMake refuses the option when `RISCV_MARCH` has no F extension, and when it has
-the D extension (double precision, also in `rv32gc`). The kernel saves the 32 bits
+the D extension (double precision, also in `rv32gc`). It refuses RV64 too, on
+which no test runs the FPU support. The kernel saves the 32 bits
 of a register that single precision uses, so a `double` would not survive a
 switch. The headers of the kernel refuse the D extension too, as extensions such
 as V and Zcd include it.
