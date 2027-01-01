@@ -44,9 +44,6 @@ _Static_assert(TKMC_PLIC_CLAIM_OFFSET == PLIC_CLAIM_OFFSET,
 // The highest level of EnableInt().
 #define MAX_LEVEL PLIC_MAX_PRIORITY
 
-// Whether tk_def_int() takes a TA_ASM handler.
-#define HAS_ASM_HANDLERS 1
-
 static BOOL is_intno(UINT intno) { return intno >= 1 && intno < CFN_MAX_INTNO; }
 
 static BOOL is_enabled(UINT src) {
@@ -245,31 +242,5 @@ void SetCtrlIntLevel(INT level) {
 }
 
 INT GetCtrlIntLevel(void) { return (INT)in_w(PLIC_THRESHOLD) + 1; }
-
-__attribute__((__noreturn__)) void tkmc_ret_int_from_sp(void *entry_sp) {
-  UINT intsts;
-  DI(intsts);
-  tkmc_interrupt_context *ctx = tkmc_active_interrupt_context;
-  if (!isDI(intsts) || ctx == NULL ||
-      (ctx->kind & TKMC_INTERRUPT_KIND_MASK) != TKMC_INTERRUPT_KIND_ASM ||
-      ctx->depth != tkmc_isr_depth || ctx->entry_sp != entry_sp ||
-      ctx->intno == 0 || ctx->frame == NULL || current == NULL) {
-    tkmc_invalid_ret_int();
-  }
-
-  void *resume_frame = ctx->frame;
-  UW saved_mie_bits = 0;
-  if (ctx->depth == 1) {
-    saved_mie_bits = ((UW *)ctx->frame)[29] & ((1u << 3) | (1u << 7));
-  }
-  UINT depth = ctx->depth;
-  tkmc_finish_external_interrupt(ctx);
-  if (depth == 1 && (in_w(TKM_BOARD_MSIP_ADDRESS) & 1u) != 0) {
-    out_w(TKM_BOARD_MSIP_ADDRESS, TKM_BOARD_MSIP_CLEAR);
-    resume_frame = schedule(resume_frame);
-  }
-  tkmc_isr_depth = tkmc_isr_depth - 1;
-  tkmc_restore_external_interrupt_frame(resume_frame, saved_mie_bits);
-}
 
 #endif /* UUID_01A2BAF3_C716_7A20_AAF8_0BBCDE282E8F */

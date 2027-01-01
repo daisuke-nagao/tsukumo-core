@@ -88,10 +88,6 @@ extern UW csr_read_set(UINT csr, UW bits);
 // The highest level of EnableInt(), which is the priority of the source.
 #define MAX_LEVEL TKM_BOARD_XH3IRQ_MAX_PRIORITY
 
-// A TA_ASM handler returns through tk_ret_int() or TKMC_RET_INT_ASM, which are
-// written for a PLIC.
-#define HAS_ASM_HANDLERS 0
-
 static BOOL is_intno(UINT intno) { return intno < CFN_MAX_INTNO; }
 
 static void set_enabled(UINT irq, BOOL on) {

@@ -186,8 +186,7 @@ ER tk_def_int(UINT intno, CONST T_DINT *pk_dint) {
   } else if (pk_dint == NULL) {
     s_handlers[intno] =
         (interrupt_handler){.handler = NULL, .kind = TKMC_INTERRUPT_KIND_NONE};
-  } else if (pk_dint->intatr != TA_HLNG &&
-             (pk_dint->intatr != TA_ASM || !HAS_ASM_HANDLERS)) {
+  } else if (pk_dint->intatr != TA_HLNG && pk_dint->intatr != TA_ASM) {
     ercd = E_RSATR;
   } else if (pk_dint->inthdr == NULL) {
     ercd = E_PAR;
@@ -226,6 +225,32 @@ void DisableInt(UINT intno) {
 
 __attribute__((__noreturn__)) void tkmc_invalid_ret_int(void) {
   tkmc_fatal_context(TKMC_CONTEXT_RET_INT);
+}
+
+__attribute__((__noreturn__)) void tkmc_ret_int_from_sp(void *entry_sp) {
+  UINT intsts;
+  DI(intsts);
+  tkmc_interrupt_context *ctx = tkmc_active_interrupt_context;
+  if (!isDI(intsts) || ctx == NULL ||
+      (ctx->kind & TKMC_INTERRUPT_KIND_MASK) != TKMC_INTERRUPT_KIND_ASM ||
+      ctx->depth != tkmc_isr_depth || ctx->entry_sp != entry_sp ||
+      ctx->intno == NO_INTERRUPT || ctx->frame == NULL || current == NULL) {
+    tkmc_invalid_ret_int();
+  }
+
+  void *resume_frame = ctx->frame;
+  UW saved_mie_bits = 0;
+  if (ctx->depth == 1) {
+    saved_mie_bits = ((UW *)ctx->frame)[29] & ((1u << 3) | (1u << 7));
+  }
+  UINT depth = ctx->depth;
+  tkmc_finish_external_interrupt(ctx);
+  if (depth == 1 && (in_w(TKM_BOARD_MSIP_ADDRESS) & 1u) != 0) {
+    out_w(TKM_BOARD_MSIP_ADDRESS, TKM_BOARD_MSIP_CLEAR);
+    resume_frame = schedule(resume_frame);
+  }
+  tkmc_isr_depth = tkmc_isr_depth - 1;
+  tkmc_restore_external_interrupt_frame(resume_frame, saved_mie_bits);
 }
 
 // Sets the routines that run before and after every TA_HLNG interrupt handler

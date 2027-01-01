@@ -117,12 +117,19 @@ if(XH3IRQ_ON_QEMU)
   return()
 endif()
 
-# app.elf uses what the board supports and has to link. unavailable.elf refers
-# to every API that the board does not support and must fail to link, so only
-# check_undefined_symbols.cmake builds it.
+# app.elf uses what the board supports and has to link, and so has
+# available.elf, which refers to every API of the interrupt management. Without
+# an interrupt controller the same source must fail to link as unavailable.elf,
+# so only check_undefined_symbols.cmake builds it.
 add_executable(app.elf app.c)
-add_executable(unavailable.elf EXCLUDE_FROM_ALL unavailable.c)
-foreach(target app.elf unavailable.elf)
+if(NO_PLIC_ON_QEMU)
+  set(every_api unavailable.elf)
+  add_executable(${every_api} EXCLUDE_FROM_ALL unavailable.c)
+else()
+  set(every_api available.elf)
+  add_executable(${every_api} unavailable.c)
+endif()
+foreach(target app.elf ${every_api})
   target_link_libraries(${target} PRIVATE tsukumo-core::kernel)
   # The shared headers of the QEMU tests (putstring.h, finish.h), which include
   # a header of the kernel's own directory.

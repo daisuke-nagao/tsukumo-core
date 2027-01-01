@@ -756,8 +756,9 @@ static void bad_numbers_attributes_and_levels_are_refused(void) {
   TEST_ASSERT_EQUAL(
       E_PAR, tk_def_int(BEYOND,
                         &(T_DINT){.intatr = TA_HLNG, .inthdr = (FP)note_call}));
+  enum { NO_ATTRIBUTE = 2 };
   TEST_ASSERT_EQUAL(E_RSATR,
-                    tk_def_int(ALARM_IRQ, &(T_DINT){.intatr = TA_ASM,
+                    tk_def_int(ALARM_IRQ, &(T_DINT){.intatr = NO_ATTRIBUTE,
                                                     .inthdr = (FP)note_call}));
   define(ALARM_IRQ, clearing_handler);
   const UINT priority = priority_of(ALARM_IRQ);

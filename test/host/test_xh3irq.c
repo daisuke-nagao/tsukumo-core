@@ -399,7 +399,6 @@ static void test_tk_def_int_refuses_what_xh3irq_cannot_serve(void) {
       {BEYOND, TA_HLNG, (FP)host_counting_handler, E_PAR, "number 52"},
       {HOST_NO_INTERRUPT, TA_HLNG, (FP)host_counting_handler, E_PAR,
        "the value for no interrupt"},
-      {FIRST, TA_ASM, (FP)host_counting_handler, E_RSATR, "TA_ASM"},
       {FIRST, 2, (FP)host_counting_handler, E_RSATR, "unknown attribute"},
       {FIRST, TA_HLNG, NULL, E_PAR, "no handler"},
   };
@@ -421,6 +420,113 @@ static void test_tk_def_int_refuses_what_xh3irq_cannot_serve(void) {
     TEST_ASSERT_EQUAL_UINT_MESSAGE(1, host_handler_calls, cases[i].what);
   }
   TEST_ASSERT_EQUAL(E_PAR, tk_def_int(BEYOND, NULL));
+}
+
+// What the trap entry does up to the jump to the handler: the hart raises its
+// priority, and the context record goes onto the interrupt stack.
+static host_context_t take_interrupt_of_irq_0(tkmc_interrupt_context *context,
+                                              UW *frame, ATR intatr) {
+  enum { LEVEL = 3 };
+  const T_DINT definition = {.intatr = intatr,
+                             .inthdr = (FP)host_counting_handler};
+  TEST_ASSERT_EQUAL(E_OK, tk_def_int(FIRST, &definition));
+  EnableInt(FIRST, LEVEL);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  host_controller_enter();
+  const host_context_t entered = host_enter(TRUE, TRUE);
+  tkmc_prepare_external_interrupt(context, frame);
+  return entered;
+}
+
+static void test_a_ta_asm_handler_of_irq_0_is_entered_and_finished(void) {
+  _Alignas(16) UW frame[32] = {0};
+  tkmc_interrupt_context context;
+  const UW before = host_xh3irq_context();
+  const host_context_t entered =
+      take_interrupt_of_irq_0(&context, frame, TA_ASM);
+  TEST_ASSERT_EQUAL_UINT(FIRST, context.intno);
+  TEST_ASSERT_EQUAL_UINT(TKMC_INTERRUPT_KIND_ASM, context.kind);
+  TEST_ASSERT_EQUAL_PTR(host_counting_handler, context.handler);
+  TEST_ASSERT_EQUAL_PTR(frame, context.frame);
+  TEST_ASSERT_EQUAL_PTR(&context, context.entry_sp);
+  TEST_ASSERT_NOT_EQUAL_UINT(before, host_xh3irq_context());
+  TEST_ASSERT_EQUAL_UINT(0, host_handler_calls);
+
+  tkmc_finish_external_interrupt(&context);
+  host_controller_leave();
+  TEST_ASSERT_EQUAL_HEX32(before, host_xh3irq_context());
+  TEST_ASSERT_NULL(tkmc_active_interrupt_context);
+  host_leave(entered);
+}
+
+static void assert_ret_int_stops(void *entry_sp, const char *what) {
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  tkmc_interrupt_context *const active = tkmc_active_interrupt_context;
+  const tkmc_interrupt_context record =
+      active != NULL ? *active : (tkmc_interrupt_context){0};
+  const UW context = host_xh3irq_context();
+  host_fatal_t fatal;
+  HOST_CATCH_FATAL_CONTEXT(fatal, tkmc_ret_int_from_sp(entry_sp));
+  TEST_ASSERT_TRUE_MESSAGE(fatal.stopped, what);
+  TEST_ASSERT_EQUAL_MESSAGE(TKMC_CONTEXT_RET_INT, fatal.api, what);
+  TEST_ASSERT_TRUE_MESSAGE(fatal.interrupts_off, what);
+  host_assert_unchanged(&before, what);
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(active, tkmc_active_interrupt_context, what);
+  if (active != NULL) {
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&record, active, sizeof(record), what);
+  }
+  TEST_ASSERT_EQUAL_HEX32_MESSAGE(context, host_xh3irq_context(), what);
+  host_check_kernel_queues();
+}
+
+// The return itself is assembly, so the suite xh3irq shows it on QEMU.
+static void test_tk_ret_int_stops_in_a_bad_context(void) {
+  _Alignas(16) UW frame[32] = {0};
+  tkmc_interrupt_context context;
+  UINT saved;
+  host_two_tasks_and_objects();
+  DI(saved);
+  assert_ret_int_stops(NULL, "outside an interrupt");
+  EI(saved);
+
+  const struct {
+    const char *what;
+    ATR intatr;
+    unsigned char *entry_sp;
+    UINT depth;
+    BOOL interrupts_on;
+    BOOL no_task;
+  } cases[] = {
+      {"a TA_HLNG handler", TA_HLNG, (unsigned char *)&context, 1, FALSE,
+       FALSE},
+      {"another stack pointer", TA_ASM,
+       (unsigned char *)&context + sizeof(void *), 1, FALSE, FALSE},
+      {"another depth", TA_ASM, (unsigned char *)&context, 2, FALSE, FALSE},
+      {"interrupts on", TA_ASM, (unsigned char *)&context, 1, TRUE, FALSE},
+      {"no current task", TA_ASM, (unsigned char *)&context, 1, FALSE, TRUE},
+  };
+  for (UINT i = 0; i < HOST_COUNT(cases); ++i) {
+    host_reset();
+    host_two_tasks_and_objects();
+    const host_context_t entered =
+        take_interrupt_of_irq_0(&context, frame, cases[i].intatr);
+    TCB *const task = current;
+    tkmc_isr_depth = cases[i].depth;
+    if (cases[i].interrupts_on) {
+      EI(0);
+    }
+    if (cases[i].no_task) {
+      current = NULL;
+    }
+    assert_ret_int_stops(cases[i].entry_sp, cases[i].what);
+    current = task;
+    tkmc_isr_depth = 1;
+    DI(saved);
+    tkmc_finish_external_interrupt(&context);
+    host_controller_leave();
+    host_leave(entered);
+  }
 }
 
 // A device keeps its line up until its cause is gone, so a source without a
@@ -935,6 +1041,8 @@ void run_xh3irq_tests(void) {
   RUN_TEST(test_end_of_int_changes_nothing_for_any_number);
   RUN_TEST(test_end_of_int_leaves_a_request_that_waits);
   RUN_TEST(test_tk_def_int_refuses_what_xh3irq_cannot_serve);
+  RUN_TEST(test_a_ta_asm_handler_of_irq_0_is_entered_and_finished);
+  RUN_TEST(test_tk_ret_int_stops_in_a_bad_context);
   RUN_TEST(test_a_source_without_a_handler_is_switched_off);
   RUN_TEST(
       test_a_source_whose_handler_was_removed_is_switched_off_until_redefined);
