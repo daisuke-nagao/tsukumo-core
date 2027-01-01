@@ -42,7 +42,7 @@ _Static_assert(BEHIND_CASE > TEST_CASE_PRIORITY,
 
 // A task for the cases that create one themselves. They share one stack, so at
 // most one such task exists at a time, and each case deletes the task it makes.
-static _Alignas(16) UW s_stack[256];
+static _Alignas(16) UW s_stack[256 * TEST_STACK_SCALE];
 static volatile UINT s_ran;
 
 static void end_at_once(INT stacd, void *exinf) {

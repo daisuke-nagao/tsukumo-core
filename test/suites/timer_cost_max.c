@@ -61,7 +61,7 @@ enum {
   WAITS = CFN_MAX_TSKID - 1, // Every task but the idle task.
   CHILDREN = WAITS - 1,      // The waits besides usermain's.
   CHILD_PRIORITY = 2,        // Below usermain, so they wait after it.
-  CHILD_STACK_WORDS = 128,
+  CHILD_STACK_WORDS = 128 * (sizeof(tkm_ureg) / sizeof(UW)),
   TICK_MS = 10,
   TICK_COUNTS = TICK_MS * TEST_MTIME_PER_MS,
   // The longest wait is WAITS * TICK_MS ms (usermain's, or shortest first the

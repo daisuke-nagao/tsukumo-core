@@ -23,7 +23,7 @@ enum { CHILD_PRIORITY = 2 };
 _Static_assert(CHILD_PRIORITY < TEST_CASE_PRIORITY,
                "the child must run before its parent resumes");
 
-static _Alignas(16) UW s_stack[256];
+static _Alignas(16) UW s_stack[256 * TEST_STACK_SCALE];
 
 static volatile UINT s_entries;
 static volatile UW s_mask_at_entry;

@@ -92,17 +92,20 @@ static void tkmc_memcpy_copies_exactly_requested_range(void) {
   }
 }
 
-// 32 bytes, so that the word loops run, and no padding, so that copying the
-// struct copies every byte that is compared.
+// At least 32 bytes, so that the word loops run, and no padding, so that
+// copying the struct copies every byte that is compared. With a pointer of 8
+// bytes that takes one word more.
+enum { RECORD_WORDS = sizeof(void *) == 8 ? 5 : 4 };
 typedef struct {
+  void *link;
   UW count;
   UW flags;
   UH low;
   UH high;
-  void *link;
-  UW words[4];
+  UW words[RECORD_WORDS];
 } record_t;
-_Static_assert(sizeof(record_t) == 4 + 4 + 2 + 2 + sizeof(void *) + 16,
+_Static_assert(sizeof(record_t) ==
+                   sizeof(void *) + 4 + 4 + 2 + 2 + 4 * RECORD_WORDS,
                "record_t has no padding");
 _Static_assert(sizeof(record_t) >= 32, "record_t takes the word path");
 
@@ -160,7 +163,7 @@ static void write_old_record(record_t *r) {
   r->low = 3;
   r->high = 4;
   r->link = r;
-  for (UINT i = 0; i < 4; ++i) {
+  for (UINT i = 0; i < RECORD_WORDS; ++i) {
     r->words[i] = 5 + i;
   }
 }
@@ -174,7 +177,7 @@ static void read_record(record_t *observed, const record_t *target) {
   observed->low = target->low;
   observed->high = target->high;
   observed->link = target->link;
-  for (UINT i = 0; i < 4; ++i) {
+  for (UINT i = 0; i < RECORD_WORDS; ++i) {
     observed->words[i] = target->words[i];
   }
 }

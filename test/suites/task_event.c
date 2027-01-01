@@ -291,7 +291,7 @@ tk_sig_tev_in_alarm_handler_releases_task_after_handler_returns(void) {
   TEST_ASSERT_EQUAL_HEX(EV2, s_left);
 }
 
-static _Alignas(16) UW s_stack[256];
+static _Alignas(16) UW s_stack[256 * TEST_STACK_SCALE];
 
 static volatile UINT s_runs;
 static volatile UINT s_events_at_entry;
