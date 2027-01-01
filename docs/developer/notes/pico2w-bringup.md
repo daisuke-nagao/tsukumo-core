@@ -257,18 +257,18 @@ These tests need QEMU, and `uv` for the UF2 file. The file is
 [as above](#write-the-program-to-the-board).
 
 A run that passes prints these lines, with a `RUN` line and a `PASS` line for
-each of the 16 cases:
+each of the 20 cases:
 
 ```text
 RUN irq_0_runs_its_handler_once_with_number_0
 xh3irq:<line>:irq_0_runs_its_handler_once_with_number_0:PASS
 ...
 -----------------------
-16 Tests 0 Failures 0 Ignored
+20 Tests 0 Failures 0 Ignored
 OK
 ```
 
-A run without the line `16 Tests 0 Failures 0 Ignored` has failed. An interrupt
+A run without the line `20 Tests 0 Failures 0 Ignored` has failed. An interrupt
 that comes again and again stops every task, and the output then ends in the
 middle. After a fatal error the last line contains `:FAIL:` and the cause.
 
@@ -283,17 +283,18 @@ wake, without an external interrupt: 83 reports with `bad=0`.
 
 ### Result on the board
 
-The suite ran once on the board, built as this section says
-(MinSizeRel, Clang 20.1.7). All 16 cases passed:
+An image from before handlers could nest ran once on the board, built as this
+section says (MinSizeRel, Clang 20.1.7). The cases that check nesting, the order
+of the levels and the priority of the hart in a handler have not run there. All
+16 cases that the suite had then passed:
 `16 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
 
 - in each of 1000 rounds IRQ 0 called its handler exactly once and woke the task
   that clears the cause;
 - a source without a handler, or whose handler was removed, is switched off and
   does not stop the tasks or IRQ 51;
-- a handler that calls `EI()` is not interrupted by a source of a higher level,
-  which is served afterwards, and a source of the lowest level is still served
-  after that;
+- a source of the lowest level is still served after a handler that called `EI()`
+  (the kernel of that image kept sources of a higher level out of a handler);
 - `CheckInt` shows the request of TIMER0 in its handler until the cause is
   cleared, and a request of `MEIFA` only until the handler starts, and takes
   neither away;
@@ -523,7 +524,7 @@ board. All 24 suites with 231 cases passed. The run took 27.6 seconds by `mtime`
 0.01 % less than by the clock of the PC. It was the first time that `xh3irq` and
 `ptimer` ran after other suites. This record predates the four `xh3irq` cases for
 `CheckInt`, `ClearInt` and `EndOfInt`; they passed on the board only in the image
-of that suite alone. The current 235-case image and the build ID check have not
+of that suite alone. The current 239-case image and the build ID check have not
 been verified on the board.
 
 The tools that made and ran the image had these versions: Clang and LLD 20.1.7,
@@ -602,4 +603,6 @@ check that the vector table is on a 64-byte boundary.
 - An array CSR of Xh3irq takes the number of a window of 16 bits in the low bits
   of the operand and the bits for it in the high 16 bits. The hart raises its
   priority when it takes an external interrupt and puts it back at `mret`, unless
-  another trap came in between.
+  another trap came in between. A read of `MEINEXT` with `UPDATE` sets the
+  priority for the source that it returns, and a write of `MEICONTEXT` puts back
+  what a nested trap has pushed out.

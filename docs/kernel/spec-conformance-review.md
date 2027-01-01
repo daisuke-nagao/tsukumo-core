@@ -1755,10 +1755,6 @@ An application that uses a call that its board does not have does not link,
 instead of defining a handler that never runs. On the Pico 2 W `tk_def_int`
 returns `E_RSATR` for `TA_ASM`, the error for an attribute that cannot be used.
 
-The specification lets a handler that enables interrupts be interrupted by
-another one. On the Pico 2 W the kernel does not nest handlers: the other
-interrupt is served after the handler has returned.
-
 See [Boards without a PLIC](interrupts.md#boards-without-a-plic) and [the
 interrupt management
 chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_os.html).
