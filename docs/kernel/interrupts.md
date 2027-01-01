@@ -46,7 +46,7 @@ variable `intsts`. `EI(intsts)` puts back the state that `DI()` saved.
 `isDI(intsts)` tells whether interrupts were already disabled when `DI()` saved
 `intsts`.
 
-On this RV32 kernel the interrupt state is `mstatus.MIE`, the machine-mode
+On this kernel the interrupt state is `mstatus.MIE`, the machine-mode
 interrupt-enable bit of the `mstatus` register. The specification describes these
 macros in its
 [μT-Kernel/SM interrupt management chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html).
@@ -162,7 +162,7 @@ not exist.
 | `CheckInt(intno)`            | Returns whether the source's PLIC pending bit is set at the time of one pending-register read.      |
 
 `TA_HLNG` selects a C function `void inthdr(UINT intno)`. `TA_ASM` selects
-an assembly entry with the [RV32 assembly contract](assembly-entry.md).
+an assembly entry with the [assembly contract](assembly-entry.md).
 
 `tk_def_int` returns these errors. It makes the `E_CTX` check first.
 
@@ -494,9 +494,9 @@ and `tk_ref_sys` adds `TSS_QTSK` to `sysstat` while it runs.
 
 ## Interrupt stack
 
-Each trap (software dispatch, timer and external interrupt) pushes its
-128-byte frame of saved registers on the stack of the task it interrupted,
-then moves to the interrupt stack for its C code: the handler and
+Each trap (software dispatch, timer and external interrupt) pushes its frame of
+saved registers, 128 bytes on RV32 and 256 on RV64, on the stack of the task it
+interrupted, then moves to the interrupt stack for its C code: the handler and
 `schedule()`. A nested external interrupt is already on the interrupt stack,
 so it pushes its frame there and stays.
 
@@ -568,8 +568,9 @@ The interrupt stack held seven levels of the tested handlers in each of the
 eight cross presets that the [deep nesting
 record](../developer/notes/deep-interrupt-nesting-validation.md) names.
 
-A trap that starts inside a handler pushes a 128-byte frame, a 32-byte
-external-entry record and its own handler's frames on the same stack. The PLIC
+A trap that starts inside a handler pushes its saved registers (128 bytes on
+RV32, 256 on RV64), an external-entry record (32 bytes on RV32, 48 on RV64) and
+its own handler's frames on the same stack. The PLIC
 has 7 priorities. A chain admitted only at strictly increasing priorities can
 therefore reach seven levels. Handler call frames also consume this stack.
 

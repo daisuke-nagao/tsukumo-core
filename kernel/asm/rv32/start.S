@@ -8,12 +8,12 @@
 #include <tk/asm/rv32/interrupt.h>
 
 /*
- * The frame that a trap pushes on the stack of the task it interrupts: 32
- * words, the registers in the order below, the resume address (mepc) in word
- * 28, the rest unused except word 29: the outermost external trap keeps the
- * mie it masked there while it runs. A task is switched out as this frame and
- * resumed from it, so every trap entry that can switch must build and unwind
- * the same one.
+ * The frame that a trap pushes on the stack of the task it interrupts: room
+ * for 32 registers (128 bytes on RV32, 256 on RV64), which are the registers in
+ * the order below, the resume address (mepc) as number 28, and the rest unused
+ * except number 29: the outermost external trap keeps the mie it masked there
+ * while it runs. A task is switched out as this frame and resumed from it, so
+ * every trap entry that can switch must build and unwind the same one.
  * It is the layout of StashedRegisters in kernel/task.h, which kernel/task.c
  * also uses to build the first frame of a task; __launch_task, below, resumes
  * one without a trap.
@@ -22,76 +22,76 @@
  * ENTER_ISR, below, changes s0 and sp after it.
  */
   .macro SAVE_FRAME
-  addi sp, sp, -32*4
+  addi sp, sp, -32*TKMC_REGBYTES
 
-  sw ra, 0*4(sp)
-  sw t0, 1*4(sp)
-  sw t1, 2*4(sp)
-  sw t2, 3*4(sp)
-  sw s0, 4*4(sp)
-  sw s1, 5*4(sp)
-  sw a0, 6*4(sp)
-  sw a1, 7*4(sp)
-  sw a2, 8*4(sp)
-  sw a3, 9*4(sp)
-  sw a4, 10*4(sp)
-  sw a5, 11*4(sp)
-  sw a6, 12*4(sp)
-  sw a7, 13*4(sp)
-  sw s2, 14*4(sp)
-  sw s3, 15*4(sp)
-  sw s4, 16*4(sp)
-  sw s5, 17*4(sp)
-  sw s6, 18*4(sp)
-  sw s7, 19*4(sp)
-  sw s8, 20*4(sp)
-  sw s9, 21*4(sp)
-  sw s10, 22*4(sp)
-  sw s11, 23*4(sp)
-  sw t3, 24*4(sp)
-  sw t4, 25*4(sp)
-  sw t5, 26*4(sp)
-  sw t6, 27*4(sp)
+  TKMC_REG_S ra, 0*TKMC_REGBYTES(sp)
+  TKMC_REG_S t0, 1*TKMC_REGBYTES(sp)
+  TKMC_REG_S t1, 2*TKMC_REGBYTES(sp)
+  TKMC_REG_S t2, 3*TKMC_REGBYTES(sp)
+  TKMC_REG_S s0, 4*TKMC_REGBYTES(sp)
+  TKMC_REG_S s1, 5*TKMC_REGBYTES(sp)
+  TKMC_REG_S a0, 6*TKMC_REGBYTES(sp)
+  TKMC_REG_S a1, 7*TKMC_REGBYTES(sp)
+  TKMC_REG_S a2, 8*TKMC_REGBYTES(sp)
+  TKMC_REG_S a3, 9*TKMC_REGBYTES(sp)
+  TKMC_REG_S a4, 10*TKMC_REGBYTES(sp)
+  TKMC_REG_S a5, 11*TKMC_REGBYTES(sp)
+  TKMC_REG_S a6, 12*TKMC_REGBYTES(sp)
+  TKMC_REG_S a7, 13*TKMC_REGBYTES(sp)
+  TKMC_REG_S s2, 14*TKMC_REGBYTES(sp)
+  TKMC_REG_S s3, 15*TKMC_REGBYTES(sp)
+  TKMC_REG_S s4, 16*TKMC_REGBYTES(sp)
+  TKMC_REG_S s5, 17*TKMC_REGBYTES(sp)
+  TKMC_REG_S s6, 18*TKMC_REGBYTES(sp)
+  TKMC_REG_S s7, 19*TKMC_REGBYTES(sp)
+  TKMC_REG_S s8, 20*TKMC_REGBYTES(sp)
+  TKMC_REG_S s9, 21*TKMC_REGBYTES(sp)
+  TKMC_REG_S s10, 22*TKMC_REGBYTES(sp)
+  TKMC_REG_S s11, 23*TKMC_REGBYTES(sp)
+  TKMC_REG_S t3, 24*TKMC_REGBYTES(sp)
+  TKMC_REG_S t4, 25*TKMC_REGBYTES(sp)
+  TKMC_REG_S t5, 26*TKMC_REGBYTES(sp)
+  TKMC_REG_S t6, 27*TKMC_REGBYTES(sp)
 
   csrr t0, mepc
-  sw t0, 28*4(sp)
+  TKMC_REG_S t0, 28*TKMC_REGBYTES(sp)
   .endm
 
 /* Pops the frame at sp, mepc included, and leaves sp above it. */
   .macro RESTORE_FRAME
-  lw t0, 28*4(sp)
+  TKMC_REG_L t0, 28*TKMC_REGBYTES(sp)
   csrw mepc, t0
 
-  lw t6, 27*4(sp)
-  lw t5, 26*4(sp)
-  lw t4, 25*4(sp)
-  lw t3, 24*4(sp)
-  lw s11, 23*4(sp)
-  lw s10, 22*4(sp)
-  lw s9, 21*4(sp)
-  lw s8, 20*4(sp)
-  lw s7, 19*4(sp)
-  lw s6, 18*4(sp)
-  lw s5, 17*4(sp)
-  lw s4, 16*4(sp)
-  lw s3, 15*4(sp)
-  lw s2, 14*4(sp)
-  lw a7, 13*4(sp)
-  lw a6, 12*4(sp)
-  lw a5, 11*4(sp)
-  lw a4, 10*4(sp)
-  lw a3, 9*4(sp)
-  lw a2, 8*4(sp)
-  lw a1, 7*4(sp)
-  lw a0, 6*4(sp)
-  lw s1, 5*4(sp)
-  lw s0, 4*4(sp)
-  lw t2, 3*4(sp)
-  lw t1, 2*4(sp)
-  lw t0, 1*4(sp)
-  lw ra, 0*4(sp)
+  TKMC_REG_L t6, 27*TKMC_REGBYTES(sp)
+  TKMC_REG_L t5, 26*TKMC_REGBYTES(sp)
+  TKMC_REG_L t4, 25*TKMC_REGBYTES(sp)
+  TKMC_REG_L t3, 24*TKMC_REGBYTES(sp)
+  TKMC_REG_L s11, 23*TKMC_REGBYTES(sp)
+  TKMC_REG_L s10, 22*TKMC_REGBYTES(sp)
+  TKMC_REG_L s9, 21*TKMC_REGBYTES(sp)
+  TKMC_REG_L s8, 20*TKMC_REGBYTES(sp)
+  TKMC_REG_L s7, 19*TKMC_REGBYTES(sp)
+  TKMC_REG_L s6, 18*TKMC_REGBYTES(sp)
+  TKMC_REG_L s5, 17*TKMC_REGBYTES(sp)
+  TKMC_REG_L s4, 16*TKMC_REGBYTES(sp)
+  TKMC_REG_L s3, 15*TKMC_REGBYTES(sp)
+  TKMC_REG_L s2, 14*TKMC_REGBYTES(sp)
+  TKMC_REG_L a7, 13*TKMC_REGBYTES(sp)
+  TKMC_REG_L a6, 12*TKMC_REGBYTES(sp)
+  TKMC_REG_L a5, 11*TKMC_REGBYTES(sp)
+  TKMC_REG_L a4, 10*TKMC_REGBYTES(sp)
+  TKMC_REG_L a3, 9*TKMC_REGBYTES(sp)
+  TKMC_REG_L a2, 8*TKMC_REGBYTES(sp)
+  TKMC_REG_L a1, 7*TKMC_REGBYTES(sp)
+  TKMC_REG_L a0, 6*TKMC_REGBYTES(sp)
+  TKMC_REG_L s1, 5*TKMC_REGBYTES(sp)
+  TKMC_REG_L s0, 4*TKMC_REGBYTES(sp)
+  TKMC_REG_L t2, 3*TKMC_REGBYTES(sp)
+  TKMC_REG_L t1, 2*TKMC_REGBYTES(sp)
+  TKMC_REG_L t0, 1*TKMC_REGBYTES(sp)
+  TKMC_REG_L ra, 0*TKMC_REGBYTES(sp)
 
-  addi sp, sp, 32*4
+  addi sp, sp, 32*TKMC_REGBYTES
   .endm
 
 /*
@@ -111,7 +111,7 @@
  * not on the stack of the task the trap interrupted. SAVE_FRAME has already
  * put the task's frame on its own stack, so a task is still switched out as
  * that frame; only what the C code pushes goes elsewhere. The task stacks then
- * need room for the 128 byte frame and nothing more, however deep a handler
+ * need room for the frame and nothing more, however deep a handler
  * calls. (A task with a task exception handler also needs the room to start
  * it: see tkmc_resume_frame() in kernel/task_exception.c.)
  *
@@ -195,7 +195,7 @@
   .global __launch_task, @function
   .balign 4
 __launch_task:
-  lw sp, 0(a0)
+  TKMC_REG_L sp, 0(a0)
   /* The task that ends may have had the FPU, and the next one may not. */
   FPU_OFF
   TKMC_FPU_FOR_TASK
@@ -341,14 +341,15 @@ timer_interrupt:
    * External interrupts may nest only when a handler enables mstatus.MIE; the
    * PLIC threshold, or the priority that Xh3irq keeps for the hart, admits only
    * sources above the active source's priority. The outer trap masks
-   * MTIE/MSIE and saves those mie bits in frame word 29. They remain masked
-   * until the outermost exit, where an MSIP request is dispatched once. Nested traps
-   * stay on the ISR stack and leave scheduling to the outer exit. Timer/software
-   * nesting is unsupported.
+   * MTIE/MSIE and saves those mie bits as register 29 of the frame. They remain
+   * masked until the outermost exit, where an MSIP request is dispatched once.
+   * Nested traps stay on the ISR stack and leave scheduling to the outer exit.
+   * Timer/software nesting is unsupported.
    *
-   * Each trap gets a 32-byte context record below its saved frame (or below the
-   * ISR stack top for the outer trap). C prepare returns before a raw ASM entry
-   * so no C dispatcher frame is live when that handler starts. TA_HLNG handlers
+   * Each trap gets a context record of TKMC_IRQCTX_SIZE bytes below its saved
+   * frame (or below the ISR stack top for the outer trap). C prepare returns
+   * before a raw ASM entry so no C dispatcher frame is live when that handler
+   * starts. TA_HLNG handlers
    * return through C finish; TA_ASM handlers use tk_ret_int or the public direct
    * return macro, and must disable MIE before exit. A TA_HLNG handler may return
    * with MIE on, so MIE is cleared as soon as it returns: finish, the dispatch
@@ -376,7 +377,7 @@ external_interrupt:
   la sp, _isr_stack_end
   li t1, (1<<3) | (1<<7)
   csrrc t1, mie, t1
-  sw t1, 29*4(s0)
+  TKMC_REG_S t1, 29*TKMC_REGBYTES(s0)
   FPU_OFF
 1:
   addi sp, sp, -TKMC_IRQCTX_SIZE
@@ -402,7 +403,7 @@ external_interrupt:
 
 .Lexternal_hlng:
   lw a0, TKMC_IRQCTX_INTNO(sp)
-  lw t0, TKMC_IRQCTX_HANDLER(sp)
+  TKMC_REG_L t0, TKMC_IRQCTX_HANDLER(sp)
   jalr ra, t0, 0
   csrci mstatus, 8
   mv a0, sp
@@ -416,8 +417,8 @@ external_interrupt:
 
 .Lexternal_asm:
   lw a0, TKMC_IRQCTX_INTNO(sp)
-  lw a1, TKMC_IRQCTX_FRAME(sp)
-  lw t0, TKMC_IRQCTX_HANDLER(sp)
+  TKMC_REG_L a1, TKMC_IRQCTX_FRAME(sp)
+  TKMC_REG_L t0, TKMC_IRQCTX_HANDLER(sp)
   la ra, .Linvalid_asm_return
   jr t0
 .Linvalid_asm_return:
@@ -440,7 +441,7 @@ external_interrupt:
   mv sp, s0
 3:
   TKMC_CHECK_ISR_STACK
-  lw t0, 29*4(s0)
+  TKMC_REG_L t0, 29*TKMC_REGBYTES(s0)
   andi t0, t0, (1<<3) | (1<<7)
   csrs mie, t0
   li t0, 3<<11
@@ -491,7 +492,7 @@ sync_exception_handler:
   .balign 4
   .globl tkmc_isr_stack_overflow
 tkmc_isr_stack_overflow:
-  lw a1, 28*4(sp)
+  TKMC_REG_L a1, 28*TKMC_REGBYTES(sp)
   la sp, _stack_end
   li a0, TKMC_TRAP_ISR_STACK_OVERFLOW
   la a2, _isr_stack_guard

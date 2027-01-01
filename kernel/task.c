@@ -241,7 +241,7 @@ void tkmc_init_tcb(void) {
  * Returns:
  * - Task ID of the newly created task, or an error code if creation fails:
  *   E_PAR for a NULL packet, entry or buffer, a priority outside
- *   1..CFN_MAX_PRI, a stack of at most the 128 byte saved frame (and the 144
+ *   1..CFN_MAX_PRI, a stack of at most the saved frame (and the 144
  *   byte FpuContext with TA_FPU), a stack that runs past the end of the address
  *   space, or one that does not end on a 16 byte boundary; E_RSATR for an
  *   attribute the kernel does not know (TA_SSTKSZ included, and TA_FPU without

@@ -79,9 +79,9 @@ _Static_assert((TKMC_INTERRUPT_KIND_MASK & TKMC_INTERRUPT_COMPLETED) == 0 &&
                     (TKMC_INTERRUPT_COMPLETED - 1)) == 0,
                "interrupt completion flag must be a distinct single bit");
 
-#if defined(__riscv) && __riscv_xlen == 32
+#if defined(__riscv)
 _Static_assert(sizeof(tkmc_interrupt_context) == TKMC_IRQCTX_SIZE,
-               "RV32 interrupt context size must match its assembly ABI");
+               "interrupt context size must match its assembly ABI");
 _Static_assert(__builtin_offsetof(tkmc_interrupt_context, previous) ==
                    TKMC_IRQCTX_PREVIOUS,
                "previous offset must match the assembly ABI");
@@ -109,6 +109,12 @@ _Static_assert(__builtin_offsetof(tkmc_interrupt_context, kind) ==
 _Static_assert(TKMC_IRQCTX_KIND + sizeof(((tkmc_interrupt_context *)0)->kind) ==
                    TKMC_IRQCTX_SIZE,
                "kind field must end at the context ABI size");
+_Static_assert(
+    sizeof(StashedRegisters) == 32 * TKMC_REGBYTES,
+    "the saved frame must be as large as the assembly code makes it");
+_Static_assert(__builtin_offsetof(StashedRegisters, registers.mepc) ==
+                   28 * TKMC_REGBYTES,
+               "mepc must be where the assembly code saves it");
 #endif
 
 // Claim one external source and capture all per-nesting state before dispatch.
