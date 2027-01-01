@@ -220,6 +220,19 @@ target_compile_options(host-dsname-tests PRIVATE -Wno-macro-redefined
 add_test(NAME host-dsname-tests COMMAND host-dsname-tests)
 set_tests_properties(host-dsname-tests PROPERTIES TIMEOUT 60)
 
+# The kernel with tasks that use the FPU, which are off by default.
+add_host_kernel(kernel-host-fpu ${TSUKUMO_BOARD_DIR})
+target_compile_definitions(kernel-host-fpu PUBLIC TKERNEL_SUPPORT_FPU)
+target_sources(kernel-host-fpu PRIVATE ${PROJECT_SOURCE_DIR}/kernel/fpu.c)
+add_executable(host-fpu-tests test_fpu.c fakes.c fakes_plic.c
+                              fakes_goldfish_rtc.c memset_under_test.c)
+target_include_directories(host-fpu-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(host-fpu-tests PRIVATE kernel-host-fpu unity::framework)
+target_compile_options(host-fpu-tests PRIVATE -Wno-macro-redefined
+                                              -Wno-pointer-to-int-cast)
+add_test(NAME host-fpu-tests COMMAND host-fpu-tests)
+set_tests_properties(host-fpu-tests PROPERTIES TIMEOUT 60)
+
 # Configurations that must not compile. The message is what passes the test,
 # because a compiler that fails for another reason fails too.
 function(add_compile_error_test name board_dir source message)
@@ -323,7 +336,7 @@ if(WIN32)
   string(REPLACE ";" "\;" host_path "$ENV{PATH}")
   set_tests_properties(
     host-tests host-xh3irq-tests host-ptimer-settings-tests host-dsname-tests
-    sysconf-limits-test
+    host-fpu-tests sysconf-limits-test
     PROPERTIES ENVIRONMENT
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()

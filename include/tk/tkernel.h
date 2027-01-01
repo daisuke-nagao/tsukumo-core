@@ -49,6 +49,7 @@ extern "C" {
 #define TA_COP1 0x00002000U /* Use coprocessor (ID=1) */
 #define TA_COP2 0x00004000U /* Use coprocessor (ID=2) */
 #define TA_COP3 0x00008000U /* Use coprocessor (ID=3) */
+#define TA_FPU TA_COP0      /* Use the FPU, which is coprocessor 0 */
 
 #define TA_TFIFO 0x00000000    /* Manage waiting tasks in FIFO order */
 #define TA_TPRI 0x00000001     /* Manage waiting tasks in order of priority */
