@@ -51,6 +51,7 @@
 #define tk_frsm_tsk tkmc_impl_tk_frsm_tsk
 #define tk_get_cfn tkmc_impl_tk_get_cfn
 #define tk_get_cfs tkmc_impl_tk_get_cfs
+#define tk_get_cpr tkmc_impl_tk_get_cpr
 #define tk_get_dev tkmc_impl_tk_get_dev
 #define tk_get_mpf tkmc_impl_tk_get_mpf
 #define tk_get_mpf_u tkmc_impl_tk_get_mpf_u
@@ -99,6 +100,7 @@
 #define tk_rel_wai tkmc_impl_tk_rel_wai
 #define tk_rot_rdq tkmc_impl_tk_rot_rdq
 #define tk_rsm_tsk tkmc_impl_tk_rsm_tsk
+#define tk_set_cpr tkmc_impl_tk_set_cpr
 #define tk_set_flg tkmc_impl_tk_set_flg
 #define tk_set_pow tkmc_impl_tk_set_pow
 #define tk_set_reg tkmc_impl_tk_set_reg

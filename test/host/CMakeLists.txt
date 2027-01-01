@@ -223,7 +223,9 @@ set_tests_properties(host-dsname-tests PROPERTIES TIMEOUT 60)
 # The kernel with tasks that use the FPU, which are off by default.
 add_host_kernel(kernel-host-fpu ${TSUKUMO_BOARD_DIR})
 target_compile_definitions(kernel-host-fpu PUBLIC TKERNEL_SUPPORT_FPU)
-target_sources(kernel-host-fpu PRIVATE ${PROJECT_SOURCE_DIR}/kernel/fpu.c)
+target_sources(
+  kernel-host-fpu PRIVATE ${PROJECT_SOURCE_DIR}/kernel/fpu.c
+                          ${PROJECT_SOURCE_DIR}/kernel/fpu_regops.c)
 add_executable(host-fpu-tests test_fpu.c fakes.c fakes_plic.c
                               fakes_goldfish_rtc.c memset_under_test.c)
 target_include_directories(host-fpu-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)

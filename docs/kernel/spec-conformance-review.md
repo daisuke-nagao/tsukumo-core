@@ -1,6 +1,6 @@
 # Specification conformance review of the implemented API
 
-This review compares the 225 APIs that tsukumo-core implements with the official
+This review compares the 227 APIs that tsukumo-core implements with the official
 Japanese
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html).
 It says what the kernel conforms to today, where it still differs and how to
@@ -21,7 +21,7 @@ The review covers this configuration:
   below](#tk_def_int-and-tk_ret_int-on-a-board-without-an-interrupt-controller)
   and the [interrupt controller profile](#interrupt-controller-profile).
 - The service profile in `include/sys/profile.h`.
-- The 225 entries checked in [API support status](api-support-status.md) (all
+- The 227 entries checked in [API support status](api-support-status.md) (all
   provided APIs), cross-checked against their public declarations and their
   definitions. Findings about the shared declarations and the service profile
   apply to all of them.
@@ -50,7 +50,7 @@ labels:
 
 ## Current state
 
-All 225 entries in scope were reviewed. For ISR, PLIC and other terms, see
+All 227 entries in scope were reviewed. For ISR, PLIC and other terms, see
 [Terms used in this review](#terms-used-in-this-review).
 
 ### Remaining differences
@@ -465,11 +465,12 @@ The reference is the
 [task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html).
 The service profile item is `TK_SUPPORT_REGOPS`.
 
-| Entry                      | Assessment               | Source and tests                                                               |
-| -------------------------- | ------------------------ | ------------------------------------------------------------------------------ |
-| `tk_get_reg`, `tk_set_reg` | Checked / Defined choice | `kernel/regops.c`, `include/tk/tkernel.h`, `test/host/test_regops.c`, `regops` |
+| Entry                      | Assessment               | Source and tests                                                                    |
+| -------------------------- | ------------------------ | ----------------------------------------------------------------------------------- |
+| `tk_get_reg`, `tk_set_reg` | Checked / Defined choice | `kernel/regops.c`, `include/tk/tkernel.h`, `test/host/test_regops.c`, `regops`      |
+| `tk_get_cpr`, `tk_set_cpr` | Checked / Defined choice | `kernel/fpu_regops.c`, `include/tk/tkernel.h`, `test/host/test_fpu.c`, `fpu-switch` |
 
-Checked evidence for both calls:
+Checked evidence for `tk_get_reg` and `tk_set_reg`:
 
 - The registers of a ready, a waiting and a suspended task, and those of the
   start of a task that has not run.
@@ -482,12 +483,24 @@ Checked evidence for both calls:
 The contents of the packets and the refusals of `tk_set_reg` are
 [defined choices](spec-conformance-choices.md#tk_get_reg-and-tk_set_reg).
 
-`tk_get_cpr` and `tk_set_cpr` are not provided, and `TK_SUPPORT_COP0` to
-`TK_SUPPORT_COP3` are FALSE. The specification offers the two calls only where a
-coprocessor exists, and the default target (`rv32imac`) has none. The reference
-implementation does not build them either when its number of coprocessors is 0.
-`TK_SUPPORT_FPU` is TRUE in a build with `TKERNEL_SUPPORT_FPU` and FALSE in every
-other. No floating-point registers are in `T_REGS`.
+The specification offers `tk_get_cpr` and `tk_set_cpr` only where a coprocessor
+exists. The default target (`rv32imac`) has none: `TK_SUPPORT_FPU` and
+`TK_SUPPORT_COP0` to `TK_SUPPORT_COP3` are FALSE and the calls are not declared.
+In a build with `TKERNEL_SUPPORT_FPU` the FPU is the coprocessor 0,
+`TK_SUPPORT_FPU` and `TK_SUPPORT_COP0` are TRUE, and both calls are there.
+
+Checked evidence for `tk_get_cpr` and `tk_set_cpr`:
+
+- The 33 words of a task that is not running, read and written, with the rest of
+  its stack unchanged.
+- Order of checks: `E_CTX`, `E_OBJ` for `TSK_SELF`, `E_ID`, `E_PAR` for the
+  coprocessor and the packet, `E_NOEXS`, `E_OBJ`, `E_PAR` for a task without
+  `TA_FPU`, `E_PAR` for `fcsr`. A refusal changes nothing.
+- On the target, a task that wakes with the register and the rounding mode it was
+  given.
+
+The refusals are
+[defined choices](spec-conformance-choices.md#tk_get_cpr-and-tk_set_cpr).
 
 ### Synchronization and communication
 

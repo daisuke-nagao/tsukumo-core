@@ -192,7 +192,7 @@ if(CMAKE_CROSSCOMPILING)
     endif()
     target_compile_definitions(tsukumo-core-kernel PUBLIC TKERNEL_SUPPORT_FPU)
     target_sources(tsukumo-core-kernel PRIVATE kernel/asm/rv32/fpu.S
-                                               kernel/fpu.c)
+                                               kernel/fpu.c kernel/fpu_regops.c)
   endif()
 
   add_library(tsukumo-core::kernel ALIAS tsukumo-core-kernel)

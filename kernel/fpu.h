@@ -29,8 +29,7 @@ extern "C" {
 /// of the stack of the task, above the first frame. Aligned to 16 bytes, so
 /// that the frame below it stays so.
 typedef struct FpuContext {
-  UW f[32];
-  UW fcsr;
+  T_COP0REG registers;
 } __attribute__((aligned(16))) FpuContext;
 _Static_assert(sizeof(FpuContext) == 144,
                "FpuContext must be 33 words, padded to 144 bytes");

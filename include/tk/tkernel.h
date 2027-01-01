@@ -70,10 +70,10 @@ extern "C" {
 /*
  * TSK_SELF is 0. Only tk_ref_tsk, tk_chg_pri and tk_can_wup accept it.
  * tk_sta_tsk, tk_wup_tsk, tk_rel_wai, tk_del_tsk, tk_ter_tsk, tk_sus_tsk,
- * tk_rsm_tsk, tk_frsm_tsk, tk_get_reg and tk_set_reg refuse 0 from a task with
- * E_OBJ, as a request on the calling task, and with E_ID from an ISR or before
- * the first task (tk_get_reg and tk_set_reg give E_CTX to an ISR first);
- * everywhere else 0 is an invalid ID (E_ID). See
+ * tk_rsm_tsk, tk_frsm_tsk, tk_get_reg, tk_set_reg, tk_get_cpr and tk_set_cpr
+ * refuse 0 from a task with E_OBJ, as a request on the calling task, and with
+ * E_ID from an ISR or before the first task (the last four give E_CTX to an ISR
+ * first); everywhere else 0 is an invalid ID (E_ID). See
  * docs/kernel/api-support-status.md.
  */
 #define TSK_SELF 0 /* The calling task, for an API that accepts it */
@@ -181,6 +181,20 @@ extern ER tk_get_reg(ID tskid, T_REGS *pk_regs, T_EIT *pk_eit,
                      T_CREGS *pk_cregs);
 extern ER tk_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
                      CONST T_CREGS *pk_cregs);
+
+#if TK_SUPPORT_COP0
+// The floating-point registers of a TA_FPU task that is not running, as bits.
+// The FPU is the coprocessor 0, and the kernel knows no other.
+typedef struct T_COP0REG {
+  UW f[32]; /* f0 - f31 */
+  UW fcsr;  /* Rounding mode and exception flags */
+} T_COP0REG;
+typedef struct T_COPREGS {
+  T_COP0REG cop0;
+} T_COPREGS;
+extern ER tk_get_cpr(ID tskid, INT copno, T_COPREGS *pk_copregs);
+extern ER tk_set_cpr(ID tskid, INT copno, CONST T_COPREGS *pk_copregs);
+#endif
 
 // tk_dis_wai returns what the task waits for after the call, in the bits of
 // tskwait of tk_ref_tsk (0 if it does not wait), or an error code.

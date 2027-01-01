@@ -81,11 +81,12 @@
 
 /* FPU(COP) Support Functions */
 #ifdef TKERNEL_SUPPORT_FPU
-#define TK_SUPPORT_FPU TRUE /* Support of FPU */
+#define TK_SUPPORT_FPU TRUE  /* Support of FPU */
+#define TK_SUPPORT_COP0 TRUE /* Support of co-processor number 0 */
 #else
-#define TK_SUPPORT_FPU FALSE /* Support of FPU */
-#endif
+#define TK_SUPPORT_FPU FALSE  /* Support of FPU */
 #define TK_SUPPORT_COP0 FALSE /* Support of co-processor number 0 */
+#endif
 #define TK_SUPPORT_COP1 FALSE /* Support of co-processor number 1 */
 #define TK_SUPPORT_COP2 FALSE /* Support of co-processor number 2 */
 #define TK_SUPPORT_COP3 FALSE /* Support of co-processor number 3 */
