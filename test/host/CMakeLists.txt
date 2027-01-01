@@ -220,20 +220,26 @@ target_compile_options(host-dsname-tests PRIVATE -Wno-macro-redefined
 add_test(NAME host-dsname-tests COMMAND host-dsname-tests)
 set_tests_properties(host-dsname-tests PROPERTIES TIMEOUT 60)
 
-# The kernel with tasks that use the FPU, which are off by default.
-add_host_kernel(kernel-host-fpu ${TSUKUMO_BOARD_DIR})
-target_compile_definitions(kernel-host-fpu PUBLIC TKERNEL_SUPPORT_FPU)
-target_sources(
-  kernel-host-fpu PRIVATE ${PROJECT_SOURCE_DIR}/kernel/fpu.c
-                          ${PROJECT_SOURCE_DIR}/kernel/fpu_regops.c)
-add_executable(host-fpu-tests test_fpu.c fakes.c fakes_plic.c
-                              fakes_goldfish_rtc.c memset_under_test.c)
-target_include_directories(host-fpu-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
-target_link_libraries(host-fpu-tests PRIVATE kernel-host-fpu unity::framework)
-target_compile_options(host-fpu-tests PRIVATE -Wno-macro-redefined
-                                              -Wno-pointer-to-int-cast)
-add_test(NAME host-fpu-tests COMMAND host-fpu-tests)
-set_tests_properties(host-fpu-tests PROPERTIES TIMEOUT 60)
+# The kernel with tasks that use the FPU, which are off by default: with
+# registers of 32 bits (host-fpu-tests) and of 64 (host-fpu64-tests).
+function(add_host_fpu_tests name flen)
+  add_host_kernel(kernel-${name} ${TSUKUMO_BOARD_DIR})
+  target_compile_definitions(kernel-${name} PUBLIC TKERNEL_SUPPORT_FPU
+                                                   TKERNEL_FPU_FLEN=${flen})
+  target_sources(
+    kernel-${name} PRIVATE ${PROJECT_SOURCE_DIR}/kernel/fpu.c
+                           ${PROJECT_SOURCE_DIR}/kernel/fpu_regops.c)
+  add_executable(${name}-tests test_fpu.c fakes.c fakes_plic.c
+                               fakes_goldfish_rtc.c memset_under_test.c)
+  target_include_directories(${name}-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
+  target_link_libraries(${name}-tests PRIVATE kernel-${name} unity::framework)
+  target_compile_options(${name}-tests PRIVATE -Wno-macro-redefined
+                                               -Wno-pointer-to-int-cast)
+  add_test(NAME ${name}-tests COMMAND ${name}-tests)
+  set_tests_properties(${name}-tests PROPERTIES TIMEOUT 60)
+endfunction()
+add_host_fpu_tests(host-fpu 32)
+add_host_fpu_tests(host-fpu64 64)
 
 # Configurations that must not compile. The message is what passes the test,
 # because a compiler that fails for another reason fails too.
@@ -258,14 +264,16 @@ add_compile_error_test(
   xh3irq-max-intno-compile-error ${xh3irq_board_dir}
   ${PROJECT_SOURCE_DIR}/kernel/intctl.c
   "CFN_MAX_INTNO must not exceed the IRQs of the board" -DCFN_MAX_INTNO=53)
-# The kernel saves 32 bits of a floating-point register. The compiler sets
-# __riscv_flen to 64 for every spelling of a set with the D extension.
+# An application whose f registers are wider than what the kernel saves. The
+# compiler sets __riscv_flen to 64 for every spelling of a set with the D
+# extension.
 add_compile_error_test(
   fpu-d-extension-compile-error
   ${TSUKUMO_BOARD_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/test_fpu.c
-  "TKERNEL_SUPPORT_FPU needs the F extension without the D extension"
+  "TKERNEL_FPU_FLEN must be the width of the f registers of the CPU"
   -DTKERNEL_SUPPORT_FPU
+  -DTKERNEL_FPU_FLEN=32
   -D__riscv_flen=64)
 # One more physical timer than each board has, and one less than none.
 set(ptimer_source ${PROJECT_SOURCE_DIR}/kernel/ptimer.c)
@@ -346,8 +354,13 @@ if(WIN32)
   # they are escaped.
   string(REPLACE ";" "\;" host_path "$ENV{PATH}")
   set_tests_properties(
-    host-tests host-xh3irq-tests host-ptimer-settings-tests host-dsname-tests
-    host-fpu-tests sysconf-limits-test
+    host-tests
+    host-xh3irq-tests
+    host-ptimer-settings-tests
+    host-dsname-tests
+    host-fpu-tests
+    host-fpu64-tests
+    sysconf-limits-test
     PROPERTIES ENVIRONMENT
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
 endif()

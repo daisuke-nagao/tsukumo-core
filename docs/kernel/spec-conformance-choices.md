@@ -36,7 +36,8 @@ Basis:
   specification gives for a coprocessor that does not exist. `TA_COP1` to
   `TA_COP3` return `E_RSATR` in every build.
 - The kernel never returns `E_NOCOP`. A kernel built with `TKERNEL_SUPPORT_FPU`
-  runs only on a CPU with the F extension, and does not look for it.
+  runs only on a CPU with the F extension, and with the D extension too if it is
+  built for that, and does not look for them.
 - Each `TA_FPU` task has floating-point registers, a rounding mode and exception
   flags of its own, which the kernel saves and restores at every switch. The FPU
   is off in all other code: a floating-point instruction in a task without
@@ -280,8 +281,9 @@ See [kernel behavior](behavior/task-registers.md).
 These calls exist in a kernel built with `TKERNEL_SUPPORT_FPU`, where the FPU is
 the coprocessor 0.
 
-- `T_COP0REG` holds the bits of f0 to f31 and `fcsr`. `T_COPREGS` has no member
-  for the coprocessors 1 to 3, which do not exist.
+- `T_COP0REG` holds the bits of f0 to f31, as wide as the registers of the CPU,
+  and `fcsr`. `T_COPREGS` has no member for the coprocessors 1 to 3, which do not
+  exist.
 - A task without `TA_FPU` has no such registers and gets `E_PAR`, the error of a
   coprocessor that does not exist. So does a NULL packet.
 - `tk_set_cpr` refuses with `E_PAR` an `fcsr` whose rounding mode is above 4 or

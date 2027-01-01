@@ -17,8 +17,9 @@ set(CMAKE_ASM_COMPILER clang)
 # Explicitly set cross-compilation
 set(CMAKE_CROSSCOMPILING TRUE)
 
-# Specify RISC-V target (e.g., RV32IMAC). cmake/toolchain-fpu.cmake and
-# cmake/toolchain-rv64.cmake set what differs before they include this file.
+# Specify RISC-V target (e.g., RV32IMAC). cmake/toolchain-fpu.cmake,
+# cmake/toolchain-rv64.cmake and cmake/toolchain-rv64-fpu.cmake set what differs
+# before they include this file.
 if(NOT DEFINED TARGET_ARCH)
   set(TARGET_ARCH "riscv32-unknown-none-elf")
 endif()

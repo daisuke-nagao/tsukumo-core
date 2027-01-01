@@ -20,9 +20,9 @@ implementation choices and known differences from the specification.
 - Sizes on RV64: `INT` and `SZ` have 32 bits there too, so one stack or one memory
   pool is smaller than 2 GiB.
 - FPU: off by default. With the CMake option `TKERNEL_SUPPORT_FPU`, tasks can use
-  the single-precision FPU of an `rv32imafc` CPU (see
-  [Floating point](docs/kernel/behavior/floating-point.md)). On RV64 the kernel has
-  no FPU support.
+  the single-precision FPU of an `rv32imafc` CPU, and the single- and
+  double-precision FPU of an `rv64imafdc` CPU (see
+  [Floating point](docs/kernel/behavior/floating-point.md)).
 - Emulator: QEMU `virt` machine
 - Build hosts: Windows and Linux, with Clang as the compiler. Linux builds are
   verified by Kernel CI on Ubuntu 26.04.

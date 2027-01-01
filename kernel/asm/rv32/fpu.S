@@ -6,18 +6,30 @@
 
 /*
  * The only floating-point instructions of the kernel. The rest of it is
- * compiled without the F extension (see RISCV_KERNEL_MARCH in CMakeLists.txt),
- * so this file turns the extension on for itself.
+ * compiled without the F and D extensions (see RISCV_KERNEL_MARCH in
+ * CMakeLists.txt), so this file turns on the one it needs. TKERNEL_FPU_FLEN is
+ * the width of an f register. With 64 bits, fsw would leave out the upper half
+ * of a double, and flw would fill it with ones.
  */
+#if TKERNEL_FPU_FLEN == 64
+  .option arch, +d
+#define FPU_S fsd
+#define FPU_L fld
+#define FPU_BYTES 8
+#else
   .option arch, +f
+#define FPU_S fsw
+#define FPU_L flw
+#define FPU_BYTES 4
+#endif
 
 #define MSTATUS_FS (3 << 13)
-#define CONTEXT_FCSR (32 * 4)
+#define CONTEXT_FCSR (32 * FPU_BYTES)
 
   .macro EACH_REGISTER op
   .irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, \
           20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
-  \op f\n, \n*4(a0)
+  \op f\n, \n*FPU_BYTES(a0)
   .endr
   .endm
 
@@ -28,7 +40,7 @@
 tkmc_fpu_save:
   li t0, MSTATUS_FS
   csrs mstatus, t0
-  EACH_REGISTER fsw
+  EACH_REGISTER FPU_S
   csrr t1, fcsr
   sw t1, CONTEXT_FCSR(a0)
   csrc mstatus, t0
@@ -40,7 +52,7 @@ tkmc_fpu_save:
 tkmc_fpu_restore:
   li t0, MSTATUS_FS
   csrs mstatus, t0
-  EACH_REGISTER flw
+  EACH_REGISTER FPU_L
   lw t1, CONTEXT_FCSR(a0)
   csrw fcsr, t1
   csrc mstatus, t0

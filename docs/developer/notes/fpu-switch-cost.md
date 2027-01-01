@@ -13,13 +13,16 @@ point](../../kernel/behavior/floating-point.md) tells how to use the FPU.
   between two other tasks in `debug-fpu` (978 and 868), and 87 more in
   `release-lto-fpu` (360 and 273). When one of the two tasks has `TA_FPU`, it is
   about half of that.
+- RV64 takes as many instructions, or one more, although each store and load moves
+  64 bits there.
 - Every measured switch stays far inside the budget of 31250 instructions, a
   tenth of a 10 ms kernel tick.
 - A switch between two tasks without `TA_FPU` takes 63 instructions more in
   `debug-fpu` than in `debug`, and 19 more in `release-lto-fpu` than in
-  `release-lto`.
-- Each `TA_FPU` task uses 144 bytes more of its stack, and another 144 for each
-  task exception handler that has started and not returned.
+  `release-lto`. It is the same on RV64.
+- Each `TA_FPU` task uses 144 bytes more of its stack, or 272 with the D
+  extension, and as much again for each task exception handler that has started
+  and not returned.
 - A kernel without `TKERNEL_SUPPORT_FPU` pays nothing: every FPU function is
   then empty.
 - These are QEMU instruction counts, not time on hardware.
@@ -47,34 +50,37 @@ one that only saves (33 stores), and than one that only restores (33 loads).
 
 The largest of 10 samples, the same in two runs:
 
-| Task that wakes the other | Woken task | `debug-fpu` | `release-lto-fpu` |
-| ------------------------- | ---------- | ----------: | ----------------: |
-| Without `TA_FPU`          | Without    |         868 |               273 |
-| Without `TA_FPU`          | `TA_FPU`   |         923 |               319 |
-| `TA_FPU`                  | Without    |         923 |               314 |
-| `TA_FPU`                  | `TA_FPU`   |         978 |               360 |
+| Task that wakes the other | Woken task | `debug-fpu` | `release-lto-fpu` | `debug-rv64-fpu` | `release-lto-rv64-fpu` |
+| ------------------------- | ---------- | ----------: | ----------------: | ---------------: | ---------------------: |
+| Without `TA_FPU`          | Without    |         868 |               273 |              868 |                    274 |
+| Without `TA_FPU`          | `TA_FPU`   |         923 |               319 |              923 |                    320 |
+| `TA_FPU`                  | Without    |         923 |               314 |              923 |                    315 |
+| `TA_FPU`                  | `TA_FPU`   |         978 |               360 |              978 |                    361 |
 
 The task that stops has its registers saved (33 stores), and the task that goes
 on has its own restored (33 loads). The kernel does both at every switch. It does
 not look whether the task changed a register.
 
 The first row, in a kernel without the option, takes 805 instructions in `debug`
-and 254 in `release-lto`. The rest of the 868 and 273 is the code that looks for
-`TA_FPU` in both tasks and turns the FPU off and on.
+and `debug-rv64`, 254 in `release-lto` and 255 in `release-lto-rv64`. The rest of
+the 868, 273 and 274 is the code that looks for `TA_FPU` in both tasks and turns
+the FPU off and on.
 
 ## ROM and RAM
 
 `llvm-size` of the same test program, `tsukumo-core-test-task-timer.elf`, with
 and without the option, in bytes:
 
-| Presets                             | ROM (`text` + `data`) | More | RAM (`data` + `bss`) | More |
-| ----------------------------------- | --------------------: | ---: | -------------------: | ---: |
-| `debug` and `debug-fpu`             |       65567 and 66239 |  672 |    111668 and 111668 |    0 |
-| `release-lto` and `release-lto-fpu` |       35198 and 36062 |  864 |    111568 and 111568 |    0 |
+| Presets                                       | ROM (`text` + `data`) | More | RAM (`data` + `bss`) | More |
+| --------------------------------------------- | --------------------: | ---: | -------------------: | ---: |
+| `debug` and `debug-fpu`                       |       65567 and 66239 |  672 |    111668 and 111668 |    0 |
+| `release-lto` and `release-lto-fpu`           |       35198 and 36062 |  864 |    111568 and 111568 |    0 |
+| `debug-rv64` and `debug-rv64-fpu`             |       64123 and 64815 |  692 |    219624 and 219624 |    0 |
+| `release-lto-rv64` and `release-lto-rv64-fpu` |       35374 and 36222 |  848 |    219552 and 219568 |   16 |
 
 The kernel has one more variable, `tkmc_fpu_fs` of 4 bytes, which goes into
-padding here. The application in this program is also compiled for another
-instruction set, so take the ROM as a guide only.
+padding in the first three rows. The application in this program is also compiled
+for another instruction set, so take the ROM as a guide only.
 
 Without the option, the library of the `release` preset has the same size and the
 same instructions as one built from the sources without the FPU support.
@@ -86,16 +92,21 @@ the task, and looks for the lowest byte that changed. It does so once for a task
 alone, and once with a task exception handler that interrupts preempt too. In
 bytes:
 
-| Preset            | Task             | Alone | With a handler |
-| ----------------- | ---------------- | ----: | -------------: |
-| `debug-fpu`       | Without `TA_FPU` |   144 |            400 |
-| `debug-fpu`       | `TA_FPU`         |   288 |            688 |
-| `release-lto-fpu` | Without `TA_FPU` |   128 |            320 |
-| `release-lto-fpu` | `TA_FPU`         |   272 |            608 |
+| Preset                 | Task             | Alone | With a handler |
+| ---------------------- | ---------------- | ----: | -------------: |
+| `debug-fpu`            | Without `TA_FPU` |   144 |            400 |
+| `debug-fpu`            | `TA_FPU`         |   288 |            688 |
+| `release-lto-fpu`      | Without `TA_FPU` |   128 |            320 |
+| `release-lto-fpu`      | `TA_FPU`         |   272 |            608 |
+| `debug-rv64-fpu`       | Without `TA_FPU` |   288 |            768 |
+| `debug-rv64-fpu`       | `TA_FPU`         |   560 |           1312 |
+| `release-lto-rv64-fpu` | Without `TA_FPU` |   256 |            624 |
+| `release-lto-rv64-fpu` | `TA_FPU`         |   528 |           1168 |
 
-`TA_FPU` adds 144 bytes alone and 288 with one handler. The numbers are those of
-the sum in [Stack size](../../kernel/behavior/tasks.md#stack-size). For
-`debug-fpu`, `TA_FPU` and a handler:
+`TA_FPU` adds 144 bytes alone and 288 with one handler, and 272 and 544 on RV64
+with the D extension. The numbers are those of the sum in
+[Stack size](../../kernel/behavior/tasks.md#stack-size). For `debug-fpu`, `TA_FPU`
+and a handler:
 
 | Item                                                  | Bytes |
 | ----------------------------------------------------- | ----: |
@@ -113,8 +124,8 @@ the sum in [Stack size](../../kernel/behavior/tasks.md#stack-size). For
 
 - QEMU counts retired instructions under `-icount`. It does not model caches,
   pipelines or memory wait states, so the numbers are not cycles. The FPU adds
-  66 accesses to the RAM, so on hardware the added time depends on the memory
-  that holds the stacks.
+  66 accesses to the RAM, 64 of them of 64 bits on RV64, so on hardware the added
+  time depends on the memory that holds the stacks.
 - The section has one switch between two tasks and no other wait that ends. The
   time of the timer handler is in [timer-handler-cost.md](timer-handler-cost.md).
 

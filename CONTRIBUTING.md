@@ -55,8 +55,8 @@ errors, checked by `test/check_const_off_build.py`), the
 the CTest registration check makes sure the interrupt-stack guard suites are
 absent there and present in every other RV32 preset), the `debug-fpu` and
 `release-lto-fpu` presets (with `TKERNEL_SUPPORT_FPU` on), the `debug-rv64` and
-`release-lto-rv64` presets (the kernel for RV64), and pre-commit hooks across all
-files. See
+`release-lto-rv64` presets (the kernel for RV64), the `debug-rv64-fpu` and
+`release-lto-rv64-fpu` presets (both), and pre-commit hooks across all files. See
 [Building and running the tests](docs/developer/testing.md) for test details and
 local build commands.
 

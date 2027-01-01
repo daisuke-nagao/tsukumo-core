@@ -121,10 +121,11 @@ extern "C" {
 // TA_USERBUF yields E_NOSPT. Attribute checks precede field validation.
 // The caller supplies writable storage and keeps it valid until task deletion.
 // stksz is in bytes and must exceed the initial frame, which has 128 bytes on
-// RV32 and 256 on RV64. The numerical end address (bufptr address plus stksz)
+// RV32 and 256 on RV64, plus the 144 or 272 bytes of the floating-point
+// registers with TA_FPU. The numerical end address (bufptr address plus stksz)
 // must not wrap and must be 16-byte aligned; bufptr itself need not be 16-byte
 // aligned. After checking attributes, tk_cre_tsk returns E_PAR for a NULL
-// bufptr, a size of the initial frame or less, or a wrapping or misaligned end.
+// bufptr, a size of that sum or less, or a wrapping or misaligned end.
 // See docs/kernel/behavior.md.
 typedef struct T_CTSK {
   void *exinf; /* Extended Information */
@@ -192,11 +193,19 @@ extern ER tk_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
                      CONST T_CREGS *pk_cregs);
 
 #if TK_SUPPORT_COP0
-// The floating-point registers of a TA_FPU task that is not running, as bits.
-// The FPU is the coprocessor 0, and the kernel knows no other.
+// One floating-point register of the CPU, as bits: 64 with the D extension, and
+// 32 without it. With 64, a float is in the lower half, below 32 bits of 1.
+#if TKERNEL_FPU_FLEN == 64
+typedef UD tkm_freg;
+#else
+typedef UW tkm_freg;
+#endif
+
+// The floating-point registers of a TA_FPU task that is not running. The FPU is
+// the coprocessor 0, and the kernel knows no other.
 typedef struct T_COP0REG {
-  UW f[32]; /* f0 - f31 */
-  UW fcsr;  /* Rounding mode and exception flags */
+  tkm_freg f[32]; /* f0 - f31 */
+  UW fcsr;        /* Rounding mode and exception flags */
 } T_COP0REG;
 typedef struct T_COPREGS {
   T_COP0REG cop0;

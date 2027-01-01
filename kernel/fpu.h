@@ -31,8 +31,9 @@ extern "C" {
 typedef struct FpuContext {
   T_COP0REG registers;
 } __attribute__((aligned(16))) FpuContext;
-_Static_assert(sizeof(FpuContext) == 144,
-               "FpuContext must be 33 words, padded to 144 bytes");
+_Static_assert(
+    sizeof(FpuContext) == (TKERNEL_FPU_FLEN == 64 ? 272 : 144),
+    "FpuContext must be 32 registers and a word, padded to 16 bytes");
 
 /// The bytes at the top of the stack that a task with these attributes keeps
 /// for its FpuContext: 0 without TA_FPU.

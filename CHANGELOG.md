@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `release-lto-rv64` (see [docs/developer/testing.md](docs/developer/testing.md#building-for-rv64))
 - Add `TKERNEL_SUPPORT_FPU`, a CMake option with which tasks created with `TA_FPU` use the single-precision FPU
   (see [docs/kernel/behavior/floating-point.md](docs/kernel/behavior/floating-point.md))
+- Support `TKERNEL_SUPPORT_FPU` on RV64 with the F and D extensions, where tasks can use double precision too
+  (see [docs/kernel/behavior/floating-point.md](docs/kernel/behavior/floating-point.md#building))
 - Add `tk_get_cpr` and `tk_set_cpr`, which read and write the floating-point registers of a `TA_FPU` task
   (see [docs/kernel/behavior/task-registers.md](docs/kernel/behavior/task-registers.md#floating-point-registers))
 - Add an image that runs 24 kernel test suites on the Raspberry Pi Pico 2 W, and a script that judges its log

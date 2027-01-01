@@ -1,8 +1,9 @@
 # Floating point
 
-A task can use the FPU of a CPU with the F extension (single precision). Each
-such task has floating-point registers of its own, and the kernel saves and
-restores them when it switches tasks.
+A task can use the FPU of a CPU with the F extension (single precision), and with
+the D extension too (double precision). Each such task has floating-point
+registers of its own, and the kernel saves and restores them when it switches
+tasks.
 
 The kernel does not support the FPU by default. In such a build the compiler turns
 the arithmetic of `float` into calls of a runtime library, such as `__addsf3`,
@@ -12,18 +13,25 @@ and neither the kernel nor its toolchain files provide one.
 
 Check three things:
 
-- The CPU has the F extension. The kernel does not look for it: on a CPU without
-  it, the first switch to a task with `TA_FPU` stops the system.
+- The CPU has the F extension, and the D extension too if the kernel is built for
+  it. The kernel does not look for them: on a CPU without them, the first switch
+  to a task with `TA_FPU` stops the system.
 - The kernel is built with the CMake option `TKERNEL_SUPPORT_FPU`, for an
   instruction set that has the F extension.
 - Every task that runs floating-point instructions is created with `TA_FPU`.
 
 ## Building
 
-`cmake/toolchain-fpu.cmake` is `cmake/toolchain.cmake` with
-`-march=rv32imafc -mabi=ilp32` for the application. The kernel itself stays at
-`rv32imac`, so that the compiler makes no floating-point instruction in it. Pass
-both the toolchain file and the option when you configure your project:
+There is a toolchain file for each of these CPUs:
+
+| CPU                         | Toolchain file                   | Application  | Kernel     | ABI     |
+| --------------------------- | -------------------------------- | ------------ | ---------- | ------- |
+| RV32 with single precision  | `cmake/toolchain-fpu.cmake`      | `rv32imafc`  | `rv32imac` | `ilp32` |
+| RV64 with single and double | `cmake/toolchain-rv64-fpu.cmake` | `rv64imafdc` | `rv64imac` | `lp64`  |
+
+The kernel has an instruction set without F and D, so that the compiler makes no
+floating-point instruction in it. Pass both the toolchain file and the option when
+you configure your project:
 
 ```shell
 cmake -S . -B build -G Ninja \
@@ -31,14 +39,19 @@ cmake -S . -B build -G Ninja \
   -DTKERNEL_SUPPORT_FPU=ON
 ```
 
-CMake refuses the option when `RISCV_MARCH` has no F extension, and when it has
-the D extension (double precision, also in `rv32gc`). It refuses RV64 too, on
-which no test runs the FPU support. The kernel saves the 32 bits
-of a register that single precision uses, so a `double` would not survive a
-switch. The headers of the kernel refuse the D extension too, as extensions such
-as V and Zcd include it.
+With a toolchain file of your own, `RISCV_MARCH` decides how much of each register
+the kernel saves: 64 bits with the D extension (also as `rv64gc`), and 32 bits
+without it. CMake passes that width on as `TKERNEL_FPU_FLEN`, and refuses the
+option when `RISCV_MARCH` has no F extension. The headers of the kernel refuse an
+application whose compiler has registers of another width. That happens when
+`RISCV_MARCH` names D only through an extension that includes it, such as V or
+Zcd: name `d` too.
 
-To try it with the tests of the kernel on QEMU, use the preset `debug-fpu` (see
+The presets of the kernel test the two CPUs of the table. CMake also accepts RV32
+with the D extension and RV64 without it, which no preset tests.
+
+To try it with the tests of the kernel on QEMU, use the preset `debug-fpu` or
+`debug-rv64-fpu` (see
 [Building with TKERNEL_SUPPORT_FPU on](../../developer/testing.md#building-with-tkernel_support_fpu-on)).
 
 ## Creating a task that uses the FPU
@@ -98,28 +111,29 @@ A floating-point instruction there is an illegal instruction. It
 
 With the F extension the compiler can also use these instructions where the
 source has no arithmetic, such as for a copy of a `float`. So keep code that
-handles `float` out of handlers and of tasks without `TA_FPU`. A handler can pass
-integers to a `TA_FPU` task instead.
+handles `float` or `double` out of handlers and of tasks without `TA_FPU`. A
+handler can pass integers to a `TA_FPU` task instead.
 
-Keep `float` out of the routines of
+Keep them out of the routines of
 [`td_hok_dsp()` and `td_hok_int()`](debugger-support.md) too. The FPU is off in
 them, except in a dispatch routine that runs because a `TA_FPU` task ends. So a
 mistake in a dispatch routine stops the system at some switches only.
 
 ## Stack
 
-A `TA_FPU` task needs 144 bytes more for its registers, at the top of its stack.
-Each task exception handler that has started and not returned takes another 144
-bytes. [Stack size](tasks.md#stack-size) has the whole sum.
+A `TA_FPU` task needs more stack for its registers, at the top of its stack: 272
+bytes with the D extension, and 144 without it. Each task exception handler that
+has started and not returned takes as much again.
+[Stack size](tasks.md#stack-size) has the whole sum.
 
 [The cost of a switch](../../developer/notes/fpu-switch-cost.md) tells how many
 instructions the registers add to a task switch.
 
 ## Limits
 
-- The F extension has single precision only. The arithmetic of `double` calls
-  functions such as `__adddf3`, so a program that uses it does not link, unless
-  your project links a runtime library that has them. Write `1.0f`, as `1.0` is a
-  `double`.
-- `float` arguments and results go through integer registers, because the ABI is
-  `ilp32`. Link only code built for the same ABI.
+- Without the D extension the FPU has single precision only. The arithmetic of
+  `double` calls functions such as `__adddf3`, so a program that uses it does not
+  link, unless your project links a runtime library that has them. Write `1.0f`,
+  as `1.0` is a `double`.
+- `float` and `double` arguments and results go through integer registers, because
+  the ABI is `ilp32` or `lp64`. Link only code built for the same ABI.

@@ -120,7 +120,7 @@ these tests:
 | `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*`                                                                           | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
 | `host-xh3irq-tests`, `host-ptimer-settings-tests`, `xh3irq-and-plic-compile-error`, `xh3irq-max-intno-compile-error`, `ptimer-*-compile-error`, `fpu-d-extension-compile-error`                                   | The interrupt management on Xh3irq, the physical timers of the Pico 2 W and the settings that must not compile, on the PC. See [What the PC tests compile](#what-the-pc-tests-compile).                                                                                             |
 | `host-dsname-tests`                                                                                                                                                                                               | The DS object names, on the PC. See [What the PC tests compile](#what-the-pc-tests-compile).                                                                                                                                                                                        |
-| `host-fpu-tests`                                                                                                                                                                                                  | The tasks that use the FPU, on the PC. See [What the PC tests compile](#what-the-pc-tests-compile).                                                                                                                                                                                 |
+| `host-fpu-tests`, `host-fpu64-tests`                                                                                                                                                                              | The tasks that use the FPU, with registers of 32 and of 64 bits, on the PC. See [What the PC tests compile](#what-the-pc-tests-compile).                                                                                                                                            |
 | `sysconf-limits-test`                                                                                                                                                                                             | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
 | `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title`                                                                                 | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests).                                                                                                                                                          |
 | `lwip-configure`, `lwip-build`, `qemu-lwip`                                                                                                                                                                       | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests).                                                                                                                                                                                                            |
@@ -429,11 +429,19 @@ configuring with a preset again does not reset it.
 
 ### Building with TKERNEL_SUPPORT_FPU on
 
-The `debug-fpu` and `release-lto-fpu` presets build `debug` and `release-lto`
-with the CMake option `TKERNEL_SUPPORT_FPU` on. Their toolchain file,
-`cmake/toolchain-fpu.cmake`, compiles the tests for `rv32imafc`, and the kernel
-for `rv32imac` as before. [Floating point](../kernel/behavior/floating-point.md)
-tells how to build an application with the option.
+These presets build another preset with the CMake option `TKERNEL_SUPPORT_FPU`
+on. Their toolchain file compiles the tests for a CPU with an FPU, and the kernel
+without floating-point instructions as before:
+
+| Preset                 | Builds             | Toolchain file                   | Tests        | Kernel     |
+| ---------------------- | ------------------ | -------------------------------- | ------------ | ---------- |
+| `debug-fpu`            | `debug`            | `cmake/toolchain-fpu.cmake`      | `rv32imafc`  | `rv32imac` |
+| `release-lto-fpu`      | `release-lto`      | `cmake/toolchain-fpu.cmake`      | `rv32imafc`  | `rv32imac` |
+| `debug-rv64-fpu`       | `debug-rv64`       | `cmake/toolchain-rv64-fpu.cmake` | `rv64imafdc` | `rv64imac` |
+| `release-lto-rv64-fpu` | `release-lto-rv64` | `cmake/toolchain-rv64-fpu.cmake` | `rv64imafdc` | `rv64imac` |
+
+[Floating point](../kernel/behavior/floating-point.md) tells how to build an
+application with the option.
 
 ```shell
 cmake --preset debug-fpu
@@ -441,14 +449,15 @@ cmake --build --preset debug-fpu
 ctest --test-dir build/debug-fpu --output-on-failure --no-tests=error
 ```
 
-They run the same suites as the other RV32 presets and the `fpu-*` suites. They
+They run the same suites as the other presets and the `fpu-*` suites. They
 leave out the tests that configure a project of their own after the consumer
 test, such as the Pico 2 W builds and the examples, because these do not use the
 FPU.
 
-`QEMU_CPU` is the `-cpu` argument of QEMU. These presets set it to
+`QEMU_CPU` is the `-cpu` argument of QEMU. The two RV32 presets set it to
 `rv32,d=false`: the default CPU also has double precision (the D extension), and
-without it an instruction that the kernel does not support traps.
+without it an instruction that the kernel does not support traps. The two RV64
+presets use the default CPU, which has the D extension.
 
 ### Building for RV64
 
@@ -568,10 +577,10 @@ Also run the tests in these two presets:
   `TKERNEL_CHECK_ISR_STACK` off (see
   [Building with TKERNEL_CHECK_ISR_STACK off](#building-with-tkernel_check_isr_stack-off)).
 
-And in the two presets with the FPU, `debug-fpu` and `release-lto-fpu` (see
-[Building with TKERNEL_SUPPORT_FPU on](#building-with-tkernel_support_fpu-on)),
-and in the two for RV64, `debug-rv64` and `release-lto-rv64` (see
-[Building for RV64](#building-for-rv64)).
+And in the two presets for RV64, `debug-rv64` and `release-lto-rv64` (see
+[Building for RV64](#building-for-rv64)), and in the four with the FPU,
+`debug-fpu`, `release-lto-fpu`, `debug-rv64-fpu` and `release-lto-rv64-fpu` (see
+[Building with TKERNEL_SUPPORT_FPU on](#building-with-tkernel_support_fpu-on)).
 
 Every new build directory downloads Unity when it is configured. To reuse a
 copy without network access, see
@@ -609,7 +618,7 @@ The kernel sources are compiled unchanged, with these stand-ins:
 | Source                                                                                                                                                                                                                                                                                                                                                                                                                           | In the PC tests                                                                                                                       |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `kernel/context.c`, `task.c`, `task_event.c`, `task_exception.c`, `subsystem.c`, `micro_wait.c`, `cache.c`, `power.c`, `sysconf.c`, `fastlock.c`, `fastmlock.c`, `kmalloc.c`, `device.c`, `deviceio.c`, `regops.c`, `system.c`, `dsname.c`, `timer.c`, `semaphore.c`, `event_flag.c`, `mailbox.c`, `message_buffer.c`, `mutex.c`, `fixed_memory_pool.c`, `variable_memory_pool.c`, `cyclic.c`, `alarm.c`, `intctl.c`, `ptimer.c` | Compiled                                                                                                                              |
-| `kernel/fpu.c`, `fpu_regops.c`                                                                                                                                                                                                                                                                                                                                                                                                   | Compiled for `host-fpu-tests` only                                                                                                    |
+| `kernel/fpu.c`, `fpu_regops.c`                                                                                                                                                                                                                                                                                                                                                                                                   | Compiled for `host-fpu-tests` and `host-fpu64-tests` only                                                                             |
 | `kernel/memset.c`                                                                                                                                                                                                                                                                                                                                                                                                                | Compiled through `test/host/memset_under_test.c`, which disables its weak `memset` alias so that it does not clash with the C library |
 | `kernel/memcpy.c`                                                                                                                                                                                                                                                                                                                                                                                                                | Not compiled: its weak `memcpy` alias would clash with the C library. The `memcpy` QEMU suite tests it.                               |
 | `kernel/start.c` (boot, linker symbols, the first task launch), `kernel/ini_tsk.c`, `kernel/panic.c` and the assembly files                                                                                                                                                                                                                                                                                                      | Not compiled. The QEMU tests cover them.                                                                                              |
@@ -626,11 +635,13 @@ the kernel with two physical timers at the highest interrupt level.
 `host-dsname-tests` runs `test/host/test_dsname.c` on the kernel with DS object
 names (`TKM_USE_DSNAME` set to 1), which `host-tests` has without them.
 `host-fpu-tests` runs `test/host/test_fpu.c` on the kernel with
-`TKERNEL_SUPPORT_FPU`, and a variable stands for the registers of the FPU. The two
+`TKERNEL_SUPPORT_FPU`, and a variable stands for the registers of the FPU.
+`host-fpu64-tests` does the same with registers of 64 bits. The two
 `xh3irq-*-compile-error` tests check that a board with both controllers and a
 `CFN_MAX_INTNO` above the number of IRQs do not compile, by the error message.
 `fpu-d-extension-compile-error` checks that an application with the D extension
-does not compile with `TKERNEL_SUPPORT_FPU`. The `ptimer-*-compile-error` tests
+does not compile against a kernel that saves 32 bits of each floating-point
+register. The `ptimer-*-compile-error` tests
 check the limits of the [physical timer
 settings](../kernel/behavior/physical-timers.md#settings) in the same way.
 

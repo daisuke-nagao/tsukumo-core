@@ -78,10 +78,33 @@ static void division_by_zero_sets_flag(void) {
   TEST_ASSERT_EQUAL_HEX32(FLAG_DIVIDE_BY_ZERO, division.fcsr);
 }
 
+#if TKERNEL_FPU_FLEN == 64
+
+static void double_division_rounds_to_nearest(void) {
+  volatile double one = 1.0;
+  volatile double three = 3.0;
+  volatile union {
+    double value;
+    UW words[2];
+  } third;
+  UW fcsr;
+  __asm__ volatile("csrw fcsr, zero");
+  third.value = one / three;
+  __asm__ volatile("csrr %0, fcsr" : "=r"(fcsr));
+  TEST_ASSERT_EQUAL_HEX32(0x3fd55555, third.words[1]);
+  TEST_ASSERT_EQUAL_HEX32(0x55555555, third.words[0]);
+  TEST_ASSERT_EQUAL_HEX32(FLAG_INEXACT, fcsr);
+}
+
+#endif
+
 static const test_case_t s_cases[] = {
     CASE_FPU(division_rounds_to_nearest),
     CASE_FPU(division_rounds_toward_zero),
     CASE_FPU(division_by_zero_sets_flag),
+#if TKERNEL_FPU_FLEN == 64
+    CASE_FPU(double_division_rounds_to_nearest),
+#endif
 };
 
 TEST_SUITE_MAIN("fpu-smoke", s_cases, 2000)
