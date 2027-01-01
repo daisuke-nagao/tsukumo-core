@@ -9,7 +9,9 @@
 // lets a handler change all of them, and looks at what the task finds.
 //
 // The case is itself the TA_FPU task that is interrupted. It spins, and a child
-// above it raises the exception.
+// above it raises the exception. The child has TA_FPU and values of its own, so
+// the kernel must give the case its registers back before it starts the
+// handler.
 
 #include <tk/tkernel.h>
 #include <unity.h>
@@ -34,16 +36,30 @@ enum {
 static volatile UW s_done;
 static volatile UINT s_handlers;
 static volatile UINT s_raised_codes;
+static volatile BOOL s_raiser_waits;
 static ID s_case;
+static UW s_seen[TEST_FPU_WORDS];
 
-// Waits until the case spins, and raises the codes on it.
+static void check_seen(UW pattern, UW fcsr) {
+  for (UINT i = 0; i < 32; ++i) {
+    TEST_ASSERT_EQUAL_HEX32(pattern + i, s_seen[i]);
+  }
+  TEST_ASSERT_EQUAL_HEX32(fcsr, s_seen[32]);
+}
+
+// Waits until the case spins, and raises the codes on it. Then it ends, or
+// waits first: the kernel resumes the case in another way after each.
 static void raising_task(void *arg) {
   (void)arg;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_dly_tsk(5));
+  test_change_fpu(OTHER_PATTERN, ALL_FLAGS_UPWARD);
   for (INT code = 0; code < 32; ++code) {
     if ((s_raised_codes >> code) & 1U) {
       TEST_ASSERT_EQUAL_INT(E_OK, tk_ras_tex(s_case, code));
     }
+  }
+  if (s_raiser_waits) {
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_dly_tsk(5));
   }
   test_checkpoint();
 }
@@ -59,7 +75,7 @@ static void spin_over_handlers(void (*handler)(INT), UINT codes) {
       E_OK, tk_def_tex(TSK_SELF,
                        &(T_DTEX){.texatr = TA_HLNG, .texhdr = (FP)handler}));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(TSK_SELF, codes));
-  test_spawn(raising_task, RAISER_PRIORITY, NULL);
+  test_spawn_fpu(raising_task, RAISER_PRIORITY, NULL);
   const UW deadline = test_mtime() + LIMIT_MS * TEST_MTIME_PER_MS;
   TEST_ASSERT_EQUAL_HEX32(0, test_spin_with_fpu(&s_done, deadline, TASK_PATTERN,
                                                 TOWARD_ZERO_INEXACT, NULL, 0));
@@ -67,15 +83,28 @@ static void spin_over_handlers(void (*handler)(INT), UINT codes) {
 
 static void changing_handler(INT texcd) {
   (void)texcd;
+  test_read_fpu(s_seen);
   ++s_handlers;
   test_change_fpu(HANDLER_PATTERN, ALL_FLAGS_UPWARD);
   s_done = 1;
 }
 
-static void exception_handler_does_not_change_registers(void) {
+// The handler starts with the registers of the task, as a call in it would.
+static void spin_over_changing_handler(BOOL raiser_waits) {
+  s_raiser_waits = raiser_waits;
   spin_over_handlers(changing_handler, CODE_2);
+  s_raiser_waits = FALSE;
   TEST_ASSERT_EQUAL_UINT(1, s_handlers);
+  check_seen(TASK_PATTERN, TOWARD_ZERO_INEXACT);
   test_join_expect(1);
+}
+
+static void exception_handler_does_not_change_registers(void) {
+  spin_over_changing_handler(FALSE);
+}
+
+static void handler_started_as_raiser_waits_does_not_change_registers(void) {
+  spin_over_changing_handler(TRUE);
 }
 
 static volatile UW s_handler_result;
@@ -111,11 +140,15 @@ static volatile INT s_next_code;
 // it, before tk_end_tex() returns.
 static void ending_handler(INT texcd) {
   ++s_handlers;
-  test_change_fpu(HANDLER_PATTERN, ALL_FLAGS_UPWARD);
-  if (texcd == 2) {
-    s_next_code = tk_end_tex(TRUE);
-    s_done = 1;
+  if (texcd != 2) {
+    test_change_fpu(OTHER_PATTERN, 0);
+    return;
   }
+  test_change_fpu(HANDLER_PATTERN, ALL_FLAGS_UPWARD);
+  const INT next_code = tk_end_tex(TRUE);
+  test_read_fpu(s_seen);
+  s_next_code = next_code;
+  s_done = 1;
 }
 
 static void end_tex_starts_next_handler(void) {
@@ -123,11 +156,11 @@ static void end_tex_starts_next_handler(void) {
   spin_over_handlers(ending_handler, CODE_2 | CODE_3);
   TEST_ASSERT_EQUAL_INT(3, s_next_code);
   TEST_ASSERT_EQUAL_UINT(2, s_handlers);
+  check_seen(HANDLER_PATTERN, ALL_FLAGS_UPWARD);
   test_join_expect(1);
 }
 
 static _Alignas(16) UW s_stack[512];
-static UW s_seen[TEST_FPU_WORDS];
 
 // The handler of code 0 starts over that of code 2, and ends the task.
 static void nesting_handler(INT texcd) {
@@ -174,6 +207,7 @@ static void task_ended_in_nested_handler_restarts_from_zero(void) {
 
 static const test_case_t s_cases[] = {
     CASE_FPU_RNG1(exception_handler_does_not_change_registers),
+    CASE_FPU_RNG1(handler_started_as_raiser_waits_does_not_change_registers),
     CASE_FPU_RNG1(handler_that_waits_keeps_both_contexts),
     CASE_FPU_RNG1(end_tex_starts_next_handler),
     CASE(task_ended_in_nested_handler_restarts_from_zero),
