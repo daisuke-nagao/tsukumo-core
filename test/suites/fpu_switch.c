@@ -28,6 +28,7 @@ enum {
   UPWARD_DIVIDE_BY_ZERO = 0x68,
   TOWARD_ZERO = 1 << 5,
   UPWARD = 3 << 5,
+  MSTATUS_FS = 3 << 13,
 };
 
 typedef struct {
@@ -160,6 +161,67 @@ static void set_cpr_changes_a_waiting_task(void) {
   TEST_ASSERT_EQUAL_HEX32(UPWARD_DIVIDE_BY_ZERO, s_found[32]);
 }
 
+static ID s_inner;
+static volatile UINT s_handler_runs;
+static volatile UW s_handler_fs;
+
+static UW read_fs(void) {
+  UW mstatus;
+  __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus));
+  return mstatus & MSTATUS_FS;
+}
+
+static void handler(void *exinf) {
+  (void)exinf;
+  ++s_handler_runs;
+  s_handler_fs |= read_fs();
+}
+
+static void handler_that_calls_another(void *exinf) {
+  handler(exinf);
+  (void)tk_sta_alm(s_inner, 0);
+  handler(exinf);
+}
+
+static ID create_alarm(void (*function)(void *)) {
+  const ID id =
+      tk_cre_alm(&(T_CALM){.almatr = TA_HLNG, .almhdr = (FP)function});
+  TEST_ASSERT_GREATER_THAN(0, id);
+  return id;
+}
+
+// The handlers run in the call, and not in a trap. The case has TA_FPU.
+static void handler_called_by_a_task_has_no_fpu(void) {
+  s_inner = create_alarm(handler);
+  const ID outer = create_alarm(handler_that_calls_another);
+  s_handler_runs = 0;
+  s_handler_fs = 0;
+  UW after_alarm[TEST_FPU_WORDS];
+  UW after_cyclic[TEST_FPU_WORDS];
+
+  test_change_fpu(s_low.pattern, s_low.fcsr);
+  const ER started = tk_sta_alm(outer, 0);
+  test_read_fpu(after_alarm);
+  const ID cyclic = tk_cre_cyc(&(T_CCYC){.cycatr = TA_HLNG | TA_STA | TA_PHS,
+                                         .cychdr = (FP)handler,
+                                         .cyctim = LIMIT_MS,
+                                         .cycphs = 0});
+  test_read_fpu(after_cyclic);
+
+  TEST_ASSERT_EQUAL_INT(E_OK, started);
+  TEST_ASSERT_GREATER_THAN(0, cyclic);
+  TEST_ASSERT_EQUAL_UINT(4, s_handler_runs);
+  TEST_ASSERT_EQUAL_HEX32(0, s_handler_fs);
+  for (UINT i = 0; i < 32; ++i) {
+    TEST_ASSERT_EQUAL_HEX32(s_low.pattern + i, after_alarm[i]);
+  }
+  TEST_ASSERT_EQUAL_HEX32(s_low.fcsr, after_alarm[32]);
+  TEST_ASSERT_EQUAL_HEX32_ARRAY(after_alarm, after_cyclic, TEST_FPU_WORDS);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_cyc(cyclic));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_alm(outer));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_alm(s_inner));
+}
+
 static const test_case_t s_cases[] = {
     CASE(forced_switch_keeps_registers),
     CASE(forced_switch_keeps_rounding_and_flags),
@@ -167,6 +229,7 @@ static const test_case_t s_cases[] = {
     CASE(integer_task_between_fpu_tasks),
     CASE(rounding_mode_changes_the_result),
     CASE(set_cpr_changes_a_waiting_task),
+    CASE_FPU(handler_called_by_a_task_has_no_fpu),
 };
 
 TEST_SUITE_MAIN("fpu-switch", s_cases, 5000)

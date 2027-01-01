@@ -45,3 +45,19 @@ tkmc_fpu_restore:
   csrw fcsr, t1
   csrc mstatus, t0
   ret
+
+/* UW tkmc_fpu_disable(void): see kernel/fpu.h. */
+  .global tkmc_fpu_disable, @function
+  .balign 4
+tkmc_fpu_disable:
+  li t0, MSTATUS_FS
+  csrrc a0, mstatus, t0
+  and a0, a0, t0
+  ret
+
+/* void tkmc_fpu_enable(UW fs): see kernel/fpu.h. */
+  .global tkmc_fpu_enable, @function
+  .balign 4
+tkmc_fpu_enable:
+  csrs mstatus, a0
+  ret

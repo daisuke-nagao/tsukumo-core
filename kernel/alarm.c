@@ -9,6 +9,7 @@
 
 #include "context.h"
 #include "dsname.h"
+#include "fpu.h"
 #include "object_id.h"
 #include "timer.h"
 
@@ -34,13 +35,16 @@ static void call_handler(const ALMCB *almcb) {
 
 /*
  * Run the handler in the task-independent portion from a task, as the timer
- * trap would: the calls it makes see an ISR, and the switches they ask for wait
- * until interrupts are enabled again. Interrupts must be disabled.
+ * trap would: the calls it makes see an ISR, the FPU is off, and the switches
+ * they ask for wait until interrupts are enabled again. Interrupts must be
+ * disabled.
  */
 static void call_handler_as_isr(const ALMCB *almcb) {
+  const UW fs = tkmc_fpu_disable();
   tkmc_isr_depth += 1;
   call_handler(almcb);
   tkmc_isr_depth -= 1;
+  tkmc_fpu_enable(fs);
 }
 
 /**
