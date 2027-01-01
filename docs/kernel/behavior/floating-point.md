@@ -31,7 +31,10 @@ cmake -S . -B build -G Ninja \
   -DTKERNEL_SUPPORT_FPU=ON
 ```
 
-CMake refuses the option when `RISCV_MARCH` has no F extension.
+CMake refuses the option when `RISCV_MARCH` has no F extension, and when it has
+the D extension (double precision, also in `rv32gc`). The kernel saves the 32 bits
+of a register that single precision uses, so a `double` would not survive a
+switch.
 
 To try it with the tests of the kernel on QEMU, use the preset `debug-fpu` (see
 [Building with TKERNEL_SUPPORT_FPU on](../../developer/testing.md#building-with-tkernel_support_fpu-on)).
@@ -83,7 +86,8 @@ Only a `TA_FPU` task may run floating-point instructions. The FPU is off in all 
 these:
 
 - a task without `TA_FPU`, and so the initial task, which calls `usermain()`,
-- interrupt, cyclic and alarm handlers, also when they interrupt a `TA_FPU` task.
+- interrupt, cyclic and alarm handlers, also when they interrupt a `TA_FPU` task,
+  and when `tk_sta_alm()` or `tk_cre_cyc()` of such a task calls them at once.
 
 A floating-point instruction there is an illegal instruction. It
 [stops the system](../behavior.md#when-the-kernel-stops-the-system): in
@@ -94,6 +98,11 @@ With the F extension the compiler can also use these instructions where the
 source has no arithmetic, such as for a copy of a `float`. So keep code that
 handles `float` out of handlers and of tasks without `TA_FPU`. A handler can pass
 integers to a `TA_FPU` task instead.
+
+Keep `float` out of the routines of
+[`td_hok_dsp()` and `td_hok_int()`](debugger-support.md) too. The FPU is off in
+them, except in a dispatch routine that runs because a `TA_FPU` task ends. So a
+mistake there stops the system at some switches only.
 
 ## Stack
 

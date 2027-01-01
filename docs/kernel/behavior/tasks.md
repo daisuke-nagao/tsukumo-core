@@ -48,7 +48,8 @@ Keep the buffer allocated and writable until the task is deleted.
    - `task` and `bufptr` are not NULL.
    - `itskpri` is 1 to `CFN_MAX_PRI`.
    - `stksz`, the size in bytes, is greater than 128, the size of the initial
-     register frame on RV32.
+     register frame on RV32, or than 272 with `TA_FPU` (see
+     [Stack size](#stack-size)).
    - The end of the buffer, `bufptr` plus `stksz`, does not wrap the address
      space and is 16-byte aligned. The start needs no alignment.
 5. The kernel has no free task control block: `E_LIMIT`.
@@ -100,13 +101,13 @@ the handler can start wherever an interrupt can preempt the task. Below the
 128-byte frame of that interrupt, which the sum above already has, add from top
 to bottom:
 
-| Item                                         | Bytes                                                                                                       |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Record that the kernel keeps for the handler | 48                                                                                                          |
-| Floating-point registers, in a `TA_FPU` task | 144                                                                                                         |
-| Frame of the entry routine `tkmc_tex_run`    | 32 in `debug`, `debug-lto`, `debug-const-off` and `debug-isr-stack-check-off`; 16 in the other RV32 presets |
-| Deepest use of the handler                   | Depends on the handler                                                                                      |
-| Frame of an interrupt inside the handler     | 128                                                                                                         |
+| Item                                         | Bytes                                                                                                                    |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Record that the kernel keeps for the handler | 48                                                                                                                       |
+| Floating-point registers, in a `TA_FPU` task | 144                                                                                                                      |
+| Frame of the entry routine `tkmc_tex_run`    | 32 in `debug`, `debug-lto`, `debug-const-off`, `debug-isr-stack-check-off` and `debug-fpu`; 16 in the other RV32 presets |
+| Deepest use of the handler                   | Depends on the handler                                                                                                   |
+| Frame of an interrupt inside the handler     | 128                                                                                                                      |
 
 A handler that has started and not returned stays on the stack, and the kernel
 sets no limit on how many do. Each of these adds the frame of an interrupt (128
