@@ -735,7 +735,7 @@ static void test_ctrl_int_level_is_ei_after_boot(void) {
 }
 
 static void test_set_ctrl_int_level_is_the_preemption_priority(void) {
-  const UW other_fields = 0xa500932e;
+  const UW other_fields = 0xa5009320;
   for (INT level = INTLEVEL_EI; level <= INTLEVEL_DI; ++level) {
     host_xh3irq_set_context(other_fields);
     SetCtrlIntLevel(level);
@@ -835,6 +835,24 @@ static void test_a_handler_cannot_lower_the_level_below_its_own_priority(void) {
   TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
   TEST_ASSERT_EQUAL_INT(LEVEL + 1, s_level_seen);
   TEST_ASSERT_EQUAL_INT(INTLEVEL_EI, GetCtrlIntLevel());
+}
+
+static void demoted_lowering_handler(UINT intno) {
+  enum { LOWER = 2 };
+  EnableInt(intno, LOWER);
+  SetCtrlIntLevel(INTLEVEL_EI);
+  s_level_seen = GetCtrlIntLevel();
+}
+
+// Otherwise a handler could let in sources that its own entry holds back, and
+// the handlers could nest deeper than there are levels.
+static void test_a_handler_that_lowers_its_priority_keeps_its_level(void) {
+  enum { LEVEL = 9 };
+  define(FIRST, demoted_lowering_handler);
+  EnableInt(FIRST, LEVEL);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_INT(LEVEL + 1, s_level_seen);
 }
 
 static INT s_outer_level_seen;
@@ -1064,6 +1082,7 @@ void run_xh3irq_tests(void) {
   RUN_TEST(test_ctrl_int_level_calls_leave_the_interrupt_flag_alone);
   RUN_TEST(test_a_level_set_in_a_handler_lasts_until_it_returns);
   RUN_TEST(test_a_handler_cannot_lower_the_level_below_its_own_priority);
+  RUN_TEST(test_a_handler_that_lowers_its_priority_keeps_its_level);
   RUN_TEST(test_a_nested_handler_cannot_lower_the_level_below_its_priority);
   RUN_TEST(test_the_interrupt_hook_runs_around_the_handler_of_irq_0);
 }

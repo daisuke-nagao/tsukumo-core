@@ -826,6 +826,7 @@ static void a_handler_is_not_called_again_when_it_lowers_the_level(void) {
 
 // The alarm comes due around the call, a few cycles later in each round. If the
 // hart took the interrupt with the new level, the return would lose the level.
+// Only the board can fail here: the model takes no interrupt at that moment.
 static void
 the_level_di_is_kept_when_an_interrupt_comes_at_the_same_time(void) {
   enum { ROUNDS = 64, LEAD_US = 4, LATER_US = 100 };
