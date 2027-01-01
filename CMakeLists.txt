@@ -22,11 +22,17 @@ endif()
 # PLIC, the frequency of mtime), and linker.ld, the linker script that the
 # application links with (-T). An application sets this before
 # add_subdirectory(), or with -D, to use a board of its own; the default is the
-# QEMU virt machine. The library does not link with linker.ld itself: the linker
-# script is a property of the executable.
+# QEMU virt machine with a hart of the width that the toolchain compiles for. An
+# RV64 kernel needs the larger stacks of its board. The library does not link
+# with linker.ld itself: the linker script is a property of the executable.
 if(NOT DEFINED TSUKUMO_BOARD_DIR)
+  if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
+    set(default_board qemu-virt-rv64)
+  else()
+    set(default_board qemu-virt)
+  endif()
   set(TSUKUMO_BOARD_DIR
-      ${CMAKE_CURRENT_SOURCE_DIR}/boards/qemu-virt
+      ${CMAKE_CURRENT_SOURCE_DIR}/boards/${default_board}
       CACHE PATH "Directory of the board: tsukumo_board.h and linker.ld")
 endif()
 # The path must be absolute: the include path and the application's -T would

@@ -47,8 +47,8 @@ The toolchain is the application's choice.
 repository uses for its own build and tests, and an example of what the kernel
 needs: Clang and LLD for `riscv32-unknown-none-elf` with `rv32imac` and `ilp32`.
 [cmake/toolchain-rv64.cmake](../../cmake/toolchain-rv64.cmake) is the one for
-RV64, with `rv64imac` and `lp64`. Give it with a board for RV64 (see
-[The board](#the-board)).
+RV64, with `rv64imac` and `lp64`. A board of your own must then have stacks for
+RV64 (see [linker.ld](#linkerld)).
 
 For an application that uses single-precision floating point on a CPU with the F
 extension, [cmake/toolchain-fpu.cmake](../../cmake/toolchain-fpu.cmake) sets
@@ -85,19 +85,21 @@ When tsukumo-core is not the top-level project, its tests are off. Set
 ## The board
 
 A board directory provides `tsukumo_board.h` and a default `linker.ld`.
-`TSUKUMO_BOARD_DIR` names it, and its default is
-[boards/qemu-virt](../../boards/qemu-virt), the QEMU `virt` machine with one
-RV32 hart. For RV64 use [boards/qemu-virt-rv64](../../boards/qemu-virt-rv64), the
-same machine with one RV64 hart and larger stacks.
+`TSUKUMO_BOARD_DIR` names it. Its default is the QEMU `virt` machine with one
+hart:
+
+- [boards/qemu-virt](../../boards/qemu-virt) for RV32;
+- [boards/qemu-virt-rv64](../../boards/qemu-virt-rv64), which has larger stacks,
+  if the toolchain file sets `CMAKE_SYSTEM_PROCESSOR` to `riscv64`.
 
 The library puts the directory on its include path, so the kernel and the
 application both find `<tsukumo_board.h>`. The path must be absolute, as the
 example above writes it. CMake stops with an error if it is relative or if the
 directory has no `tsukumo_board.h`.
 
-To write a board of your own, copy the files of `boards/qemu-virt` and change
-them. The consumer test shows a board that includes the QEMU `virt` files and
-adds a marker to each.
+To write a board of your own, copy the files of the board for the same register
+width and change them. The consumer test shows a board that includes
+the QEMU `virt` files and adds a marker to each.
 
 ### tsukumo_board.h
 

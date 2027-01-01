@@ -18,10 +18,10 @@ repository. Git ignores `build/`.
 
 Before you start, check the following:
 
-- CMake registers the QEMU tests only if it finds `qemu-system-riscv32` when it
-  configures the build. If it does not find QEMU, it prints a warning. In that
-  case, configure again with
-  `-DQEMU_EXECUTABLE=<path to qemu-system-riscv32>`.
+- CMake registers the QEMU tests only if it finds `qemu-system-riscv32`, or
+  `qemu-system-riscv64` for the RV64 presets, when it configures the build. If it
+  does not find QEMU, it prints a warning. In that case, configure again with
+  `-DQEMU_EXECUTABLE=<path to that program>`.
 - `ctest` does not rebuild anything, so build first.
 - A build directory made before the linker script moved to `boards/qemu-virt`
   caches the old linker flags and the old toolchain path, and the build fails.
@@ -416,9 +416,9 @@ cmake --build --preset debug-isr-stack-check-off
 ctest --test-dir build/debug-isr-stack-check-off --output-on-failure --no-tests=error
 ```
 
-The `panic-isr-stack-timer`, `panic-isr-stack-software` and
-`panic-isr-stack-asm` suites break the guard and pass only if the check stops
-the system. CI checks that this preset omits those suites, their host-clock
+The `panic-isr-stack-timer`, `panic-isr-stack-software`, `panic-isr-stack-asm`
+and `panic-isr-stack-nested` suites break the guard and pass only if the check
+stops the system. CI checks that this preset omits those suites, their host-clock
 variants and the ASM suite's PLIC trace, and that the other RV32 presets
 register all of them.
 
@@ -453,9 +453,10 @@ without it an instruction that the kernel does not support traps.
 ### Building for RV64
 
 The `debug-rv64` and `release-lto-rv64` presets build `debug` and `release-lto`
-for RV64, with the toolchain file `cmake/toolchain-rv64.cmake` and the board
-`boards/qemu-virt-rv64`. `debug-rv64` also treats every compiler warning as an
-error. CMake looks for `qemu-system-riscv64` in these builds.
+for RV64, with the toolchain file `cmake/toolchain-rv64.cmake`. The board is then
+`boards/qemu-virt-rv64` unless `TSUKUMO_BOARD_DIR` names another.
+`debug-rv64` also treats every compiler warning as an error. CMake looks for
+`qemu-system-riscv64` in these builds.
 
 ```shell
 cmake --preset debug-rv64
@@ -463,8 +464,8 @@ cmake --build --preset debug-rv64
 ctest --test-dir build/debug-rv64 --output-on-failure --no-tests=error
 ```
 
-They run the same suites as the RV32 presets, but leave out most of the tests that
-configure a project of their own (see
+They run the same suites as the RV32 presets, but leave out most of the tests
+that configure a project of their own (see
 [Suites on RV64](notes/run-qemu.md#suites-on-rv64)).
 
 ### Guest clock and host-clock runs
