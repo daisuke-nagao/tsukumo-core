@@ -1598,7 +1598,9 @@ The specification defines these APIs in its
 [SM interrupt chapter](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_sm.html).
 
 On the Raspberry Pi Pico 2 W (interrupt controller Xh3irq) `TK_SUPPORT_INTCTRL`
-is TRUE too, and `TK_SUPPORT_CTRLINTLEVEL` is FALSE. Two of the calls do less
+and `TK_SUPPORT_CTRLINTLEVEL` are TRUE too. `SetCtrlIntLevel` and
+`GetCtrlIntLevel` use the field `PREEMPT` of `MEICONTEXT`, and are checked on a
+model of the controller but not on the board. Two of the other calls do less
 there than the specification says, because the controller has no such operation:
 
 - `ClearInt` "clears the interrupt if it is raised". On Xh3irq it clears only a

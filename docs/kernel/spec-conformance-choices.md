@@ -1201,22 +1201,25 @@ Basis:
 
 The range and the order of the levels:
 
-- The level runs from `INTLEVEL_EI` (1) to `INTLEVEL_DI` (the highest PLIC
-  priority of the board plus 1).
+- The level runs from `INTLEVEL_EI` (1) to `INTLEVEL_DI` (the highest priority of
+  the interrupt controller plus 1: 8 on `qemu-virt`, 16 on `pico2w`).
 - A higher level lets fewer sources through.
-- A level outside that range is cut to the nearest one, because the PLIC takes
-  no threshold above its highest priority.
+- A level outside that range is cut to the nearest one, because the controller
+  takes no higher level.
 
 The level in a handler:
 
-- A handler runs with the threshold at the priority of its source. So
-  `GetCtrlIntLevel` in a handler is that priority plus 1 (or the level in force
-  at the trap if that is higher).
-- The kernel puts back the threshold it found when the handler returns, so a
+- `GetCtrlIntLevel` in a handler is the priority of its source plus 1 (or the
+  level in force at the trap if that is higher).
+- The level from before the interrupt is back when the handler returns, so a
   level set in a handler ends then.
-- A handler cannot lower the level below the priority of its own source. This
-  keeps the nesting within the 7 priorities that the interrupt stack is sized
-  for.
+- A handler cannot lower the level below the priority of its own source plus 1.
+  This keeps the nesting within the priorities of the controller, 7 on a PLIC and
+  15 on Xh3irq.
+- On a PLIC that floor follows the priority that the source has at the call. On
+  Xh3irq it is the level with which the handler was entered, because the source
+  still asks for an interrupt and would otherwise run its handler a second time
+  inside the first.
 
 Basis: the specification leaves the range of the level, the value of
 `INTLEVEL_DI` and the order of the levels to the implementation ([Interrupt

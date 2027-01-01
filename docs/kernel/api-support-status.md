@@ -294,11 +294,12 @@ caller owns the storage and must keep it valid until the object is deleted.
 
 The list and the counts on this page are for a board with a PLIC. The Raspberry
 Pi Pico 2 W (`boards/pico2w`) provides `EnableInt`, `DisableInt`, `CheckInt`,
-`ClearInt`, `EndOfInt` and `tk_def_int` for `TA_HLNG` handlers. Its `ClearInt`
-does not clear the request of a device, and its `EndOfInt` does nothing (see
+`ClearInt`, `EndOfInt`, `SetCtrlIntLevel`, `GetCtrlIntLevel` and `tk_def_int` for
+`TA_HLNG` handlers. Its `ClearInt` does not clear the request of a device, and its
+`EndOfInt` does nothing (see
 [Interrupts on Xh3irq](interrupts.md#interrupts-on-xh3irq)). It does not provide
-`tk_ret_int`, `SetCtrlIntLevel` and `GetCtrlIntLevel`. A board without an
-interrupt controller has none of the nine calls. See
+`tk_ret_int`. A board without an interrupt controller has none of the nine calls.
+See
 [Boards without a PLIC](interrupts.md#boards-without-a-plic).
 
 | Feature                                                                                                              | Service profile and limits                                                                                                                                                              | Conditions                                                                                                                                                                                                                      |

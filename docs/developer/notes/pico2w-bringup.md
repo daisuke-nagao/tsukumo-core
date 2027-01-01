@@ -258,7 +258,7 @@ These tests need QEMU, and `uv` for the UF2 file. The file is
 [as above](#write-the-program-to-the-board).
 
 A run that passes prints these lines, with a `RUN` line and a `PASS` line for
-each of the 20 cases:
+each of the 26 cases:
 
 ```text
 RUN irq_0_runs_its_handler_once_with_number_0
@@ -525,7 +525,7 @@ board. All 24 suites with 231 cases passed. The run took 27.6 seconds by `mtime`
 0.01 % less than by the clock of the PC. It was the first time that `xh3irq` and
 `ptimer` ran after other suites. This record predates the four `xh3irq` cases for
 `CheckInt`, `ClearInt` and `EndOfInt`; they passed on the board only in the image
-of that suite alone. The current 239-case image and the build ID check have not
+of that suite alone. The current 245-case image and the build ID check have not
 been verified on the board.
 
 The tools that made and ran the image had these versions: Clang and LLD 20.1.7,
