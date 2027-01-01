@@ -86,7 +86,7 @@ def expected_cases(suite):
                         f"{path}: unsupported case condition {part}"
                     ) from error
         elif included:
-            cases += re.findall(r"CASE\(\s*(\w+)\s*\)", part)
+            cases += re.findall(r"CASE(?:_FPU)?\(\s*(\w+)\s*\)", part)
     assert cases, path
     return cases
 
