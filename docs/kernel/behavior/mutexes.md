@@ -20,7 +20,8 @@ a task that holds a mutex runs.
 The two low bits of `mtxatr` are the protocol: `TA_TFIFO`, `TA_TPRI`,
 `TA_INHERIT` or `TA_CEILING`. `TA_NODISWAI` is accepted (see
 [disabling waits](tasks.md#disabling-waits-with-tk_dis_wai)). `TA_DSNAME` is
-`E_RSATR`, since the service profile does not support it.
+`E_RSATR` without
+[object names](debugger-support.md#td_ref_dsname-and-td_set_dsname).
 
 Under `TA_CEILING` the ceiling must be 1 to `CFN_MAX_PRI`. The other protocols
 do not read it.

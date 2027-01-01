@@ -334,9 +334,13 @@ refuse `TA_DSNAME` with `E_RSATR`. The calls exist so that a debugger links.
 With `TKM_USE_DSNAME` set to 1, these objects can have a name. The other types
 of the specification return `E_NOSPT`.
 
-| Object | `type`   |
-| ------ | -------- |
-| Task   | `TN_TSK` |
+| Object     | `type`   |
+| ---------- | -------- |
+| Task       | `TN_TSK` |
+| Semaphore  | `TN_SEM` |
+| Event flag | `TN_FLG` |
+| Mailbox    | `TN_MBX` |
+| Mutex      | `TN_MTX` |
 
 An object has a name if it was created with `TA_DSNAME`. The create call copies
 the name from `dsname` of the packet. The kernel accepts any character and any
@@ -356,6 +360,9 @@ Both calls check in this order, and a refused call writes nothing:
 4. The object does not exist: `E_NOEXS`.
 5. The object was created without `TA_DSNAME`: `E_OBJ`.
 
+The two calls do not link the code of an object that the application does not
+use. Every `id` in range of such a type is `E_NOEXS`.
+
 ### Contexts
 
 Both calls work from a task, from an ISR and with interrupts disabled.
@@ -363,8 +370,9 @@ Both calls work from a task, from an ISR and with interrupts disabled.
 ### Tests
 
 `test/host/test_dsname.c` runs on a kernel with object names. It covers an
-empty, a short and a full name, each error and the order of the checks, an ID
-that is used again, and each context.
+empty, a short and a full name, each context, and for every type in the table a
+changed name, each error and the order of the checks, and an ID that is used
+again.
 
 `test/host/test_dbgspt_name.c` runs without object names and calls both in each
 context:
