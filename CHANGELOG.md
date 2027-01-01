@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/developer/library-structure.md](docs/developer/library-structure.md#tsukumo_boardh))
 - Make the micro waits and the clock calls that return an offset faster when a timer count is a whole number of ns
   (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
+- Read the machine timer once instead of twice in the microsecond clock calls and in `td_get_utc` and the other calls
+  with an offset
 
 ## [0.1.0] - 2026-12-22
 

@@ -1067,7 +1067,7 @@ number for the usual case.
   just after a tick, and prints one line:
 
   ```text
-  api-cost: tk-get-otm: avg 376 max 376 di-max -
+  api-cost: tk-get-otm: avg 381 max 381 di-max -
   ```
 
   `avg` is rounded down. `max` must be within `BUDGET_INSTRUCTIONS` of
