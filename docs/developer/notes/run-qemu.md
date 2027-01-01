@@ -29,8 +29,9 @@ and the instruction-count suites.
 ### Suites on RV64
 
 The `debug-rv64` and `release-lto-rv64` presets run every suite below except the
-`fpu-*` and `panic-fpu-*` ones, and the consumer test. They leave out the builds
-for the Pico 2 W, for a board without a PLIC, and of the examples.
+`fpu-*` and `panic-fpu-*` ones. Both presets also run the consumer test.
+They leave out the builds for the Pico 2 W, for a board without a PLIC, and of
+the examples.
 `test/CMakeLists.txt` gives the reason where it skips them.
 
 To run a suite by hand, give its ELF to `qemu-system-riscv64`:
