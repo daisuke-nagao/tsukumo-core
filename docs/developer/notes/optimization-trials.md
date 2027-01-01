@@ -185,3 +185,39 @@ is as long as before. The same loop with `next_area()` in place of the end of th
 pool was rejected. The compiler then computes the end of the pool for every area,
 and `mpl-full` grew from 862 to 1117 in `relwithdebinfo` and from 855 to 1237 in
 `minsizerel`.
+
+### No unused conversion of the limit for a driver in microseconds
+
+`call_exec()` and `call_wait()` of `kernel/deviceio.c` converted the time limit to
+milliseconds, with a 64-bit division, before they looked at the unit of the
+driver. A driver with `TDA_TMO_U` gets microseconds, so the result was thrown
+away. They now look at the unit first.
+
+`-us` rows use a driver with `TDA_TMO_U`, `-ms` rows one without, and `-d` rows a
+driver with `TDA_DEV_D`. The limit is 1.5 s, or no limit in the `-fevr` rows,
+which never needed the division.
+
+This trial added condition 6: after the change, `dev-rea-us` and `dev-wai-us`
+differ from their `-fevr` rows by at most 10 instructions. They differ by 0 or 1,
+so the division is gone.
+
+| Row               | Kind  | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| ----------------- | ----- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `dev-rea-us`      | main  | 1108 → 386           | 222                     | 1055 → 397       | 222                 |
+| `dev-rea-us-d`    | main  | 1109 → 387           | 221                     | 1053 → 395       | 220                 |
+| `dev-rea-us-fevr` | guard | 405 → 386            | 222                     | 405 → 396        | 222                 |
+| `dev-rea-ms`      | guard | 1108 → 1103          | 222                     | 1055 → 1048      | 222                 |
+| `dev-rea-ms-d`    | guard | 1109 → 1104          | 221                     | 1053 → 1046      | 220                 |
+| `dev-wai-us`      | main  | 1140 → 426           | 137                     | 1071 → 415       | 128                 |
+| `dev-wai-us-d`    | main  | 1140 → 426           | 137                     | 1071 → 415       | 128                 |
+| `dev-wai-us-fevr` | guard | 437 → 426            | 137                     | 422 → 415        | 128                 |
+| `dev-wai-ms`      | guard | 1140 → 1135          | 137                     | 1071 → 1066      | 128                 |
+| `dev-wai-ms-d`    | guard | 1140 → 1135          | 137                     | 1071 → 1066      | 128                 |
+
+| Size in bytes         | `relwithdebinfo` | `minsizerel`  |
+| --------------------- | ---------------- | ------------- |
+| ROM (`text` + `data`) | 79243 → 79209    | 55705 → 55723 |
+| RAM (`data` + `bss`)  | 118876           | 118872        |
+
+Adopted: the main rows fell by 61 % to 65 %. The PC tests whose names contain
+`gets_the_limit` check that every kind of driver still gets the right limit.
