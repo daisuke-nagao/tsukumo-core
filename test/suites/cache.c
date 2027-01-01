@@ -51,6 +51,26 @@ static void write_back_and_write_through_are_refused(void) {
   TEST_ASSERT_EQUAL(E_PAR, ControlCache(s_area, 0, CC_FLUSH));
 }
 
+// The calls take the first 4 GiB, which are all of the addresses on RV32 and
+// hold the RAM and the devices of every board on RV64. Neither call touches the
+// area, so nothing has to be there.
+static void an_area_that_passes_4_gib_is_refused(void) {
+  TEST_ASSERT_EQUAL(16, SetCacheMode((void *)0xfffffff0u, 16, CM_OFF));
+  TEST_ASSERT_EQUAL(16, ControlCache((void *)0xfffffff0u, 16, CC_FLUSH));
+  const tkm_ureg refused[] = {
+      0xfffffff1u,
+#if __riscv_xlen == 64
+      (UD)1 << 32,
+      ((UD)1 << 32) + 0x1000,
+      (UD)1 << 63,
+#endif
+  };
+  for (UINT i = 0; i < sizeof refused / sizeof refused[0]; ++i) {
+    TEST_ASSERT_EQUAL(E_PAR, SetCacheMode((void *)refused[i], 16, CM_OFF));
+    TEST_ASSERT_EQUAL(E_PAR, ControlCache((void *)refused[i], 16, CC_FLUSH));
+  }
+}
+
 static volatile SZ s_set_result;
 static volatile SZ s_control_result;
 static volatile UINT s_calls;
@@ -78,6 +98,7 @@ static void the_calls_work_in_a_handler_of_the_task_independent_portion(void) {
 static const test_case_t s_cases[] = {
     CASE(the_calls_return_the_size_of_an_area_and_keep_its_contents),
     CASE(write_back_and_write_through_are_refused),
+    CASE(an_area_that_passes_4_gib_is_refused),
     CASE(the_calls_work_in_a_handler_of_the_task_independent_portion),
 };
 
