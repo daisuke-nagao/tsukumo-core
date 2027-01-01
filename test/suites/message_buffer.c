@@ -8,7 +8,7 @@
 // tk_del_mbf), sending and receiving without waits (tk_snd_mbf, tk_rcv_mbf),
 // receive and send waits, and the state (tk_ref_mbf). The PC unit tests check
 // every refusal and the queues; these cases check that the calls work on the
-// target: 32-bit addresses, a ring at an odd address, and the size, bytes and
+// target: its address size, a ring at an odd address, and the size, bytes and
 // causes a receiving or sending task sees. Calls from a real interrupt handler
 // are checked by the task-context-isr suite.
 //

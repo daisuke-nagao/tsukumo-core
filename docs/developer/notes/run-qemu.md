@@ -394,7 +394,6 @@ a task are checked by the PC unit tests.
 - `SetCacheMode()` refuses `CM_WB` and `CM_WT` with `E_NOSPT`.
 - A size of 0 is `E_PAR`.
 - Both calls work in an alarm handler, which is the task-independent portion.
-
 - An area that passes the first 4 GiB is `E_PAR`, on RV64 too.
 
 The size checks and every mode row are checked by the PC unit tests.

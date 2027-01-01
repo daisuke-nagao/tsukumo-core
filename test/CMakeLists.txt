@@ -330,9 +330,9 @@ add_test_suite(panic-load-fault SOURCES suites/panic_load_fault.c panic_hook.c
 add_test_suite(panic-bad-stack SOURCES suites/panic_bad_stack.c panic_hook.c
                OUTPUT_REGEX "PANIC OK")
 # A broken guard below the interrupt stack stops the system at the exit of the
-# timer trap, software (switch request) trap and public assembly-handler return.
-# Without the check these suites would only time out, so they exist only where
-# the check does.
+# timer trap, software (switch request) trap, external interrupt trap and public
+# assembly-handler return. Without the check these suites would only time out,
+# so they exist only where the check does.
 if(TKERNEL_CHECK_ISR_STACK)
   add_test_suite(
     panic-isr-stack-timer

@@ -148,7 +148,7 @@ whether to detect a block that does not belong to the pool.
 
 The kernel does not detect a block that a task returns twice, and the pool would
 hand it out twice. A task must not use a block after it returns it. The pool
-keeps a link in the first word of the block while it is free.
+keeps a link at the start of the block while it is free.
 
 `tk_rel_mpf` does not wait, so a task may call it with interrupts disabled, and
 interrupts stay as they were.

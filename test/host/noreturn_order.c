@@ -14,7 +14,7 @@
 // build.
 //
 // The functions are static and unused, so no code is emitted for them and
-// nothing has to define the RV32-only panic functions on the host. Both
+// nothing has to define the panic functions of the target on the host. Both
 // diagnostics come before code generation, so they still run.
 
 #include <stdnoreturn.h>

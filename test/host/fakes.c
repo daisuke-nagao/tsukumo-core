@@ -38,7 +38,7 @@ BOOL host_off_pow_saw_interrupts_enabled;
 BOOL host_off_pow_saw_timer_interrupt_enabled;
 BOOL host_timer_interrupt_enabled;
 
-// Compatibility C entry used by host tests. The RV32 trap entry uses
+// Compatibility C entry used by host tests. The trap entry uses
 // prepare/finish directly so TA_ASM handlers are entered without a live C
 // dispatcher frame; encountering TA_ASM here is a fatal context error.
 //

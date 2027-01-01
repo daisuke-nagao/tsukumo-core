@@ -5,9 +5,9 @@
  */
 
 // What tk_cre_tsk() refuses on the target. The rules are checked on the PC as
-// well (test/host/test_task.c); what only this suite shows is the 32 bit
-// address arithmetic: on the PC the stack end that wraps around is a 64 bit
-// wrap.
+// well (test/host/test_task.c); what only this suite shows is the
+// address arithmetic of the target: on RV32 the stack end wraps around at 32
+// bits, on the PC at 64.
 //
 // A refusal leaves the free list unchanged, so the next free TCB is still the
 // one that was next. Nothing here starts a task: tk_cre_tsk() writes nothing to
@@ -107,8 +107,8 @@ static void tk_cre_tsk_refuses_end_not_on_16_byte_boundary(void) {
   check_refused(&pk, E_PAR);
 }
 
-// A stack from 256 bytes below the top of the 32 bit address space ends at
-// 2^32, which is 0 after the wrap; it is aligned and large enough. The address
+// A stack from 256 bytes below the top of the address space ends just past it,
+// which is 0 after the wrap; it is aligned and large enough. The address
 // is not used as memory.
 static void tk_cre_tsk_refuses_end_wrapping_around_address_space(void) {
   T_CTSK pk = packet(2, (void *)(addr_t)(ADDR_MAX - 255), 256);

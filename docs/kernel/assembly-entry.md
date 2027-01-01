@@ -116,18 +116,18 @@ fatal-context path.
 The frame is an array of 32 registers, each four bytes on RV32 and eight on RV64.
 The interrupted `sp` is the frame address plus 128 bytes on RV32 and 256 on RV64.
 
-| Register | Saved value                                                      |
-| -------- | ---------------------------------------------------------------- |
-| 0        | `ra`                                                             |
-| 1 to 3   | `t0` to `t2`                                                     |
-| 4 to 5   | `s0` to `s1`                                                     |
-| 6 to 13  | `a0` to `a7`                                                     |
-| 14 to 23 | `s2` to `s11`                                                    |
-| 24 to 27 | `t3` to `t6`                                                     |
-| 28       | `mepc`                                                           |
-| 29       | Outer trap's saved `mie.MSIE`/`mie.MTIE` bits                    |
-| 30       | Reserved                                                         |
-| 31       | Reserved. An RV64 kernel with `TKERNEL_CHECK_ISR_STACK` writes 0 |
+| Register | Saved value                                                                |
+| -------- | -------------------------------------------------------------------------- |
+| 0        | `ra`                                                                       |
+| 1 to 3   | `t0` to `t2`                                                               |
+| 4 to 5   | `s0` to `s1`                                                               |
+| 6 to 13  | `a0` to `a7`                                                               |
+| 14 to 23 | `s2` to `s11`                                                              |
+| 24 to 27 | `t3` to `t6`                                                               |
+| 28       | `mepc`                                                                     |
+| 29       | Outer trap's saved `mie.MSIE`/`mie.MTIE` bits                              |
+| 30       | Reserved                                                                   |
+| 31       | Reserved. On RV64 with `TKERNEL_CHECK_ISR_STACK`, 0 after an external trap |
 
 ### Returning with delayed dispatch
 

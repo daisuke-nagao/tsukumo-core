@@ -80,8 +80,8 @@ SZ SetCacheMode(void *addr, SZ len, UINT mode) {
  * @param len The size of the area in bytes.
  * @param mode CC_FLUSH, CC_INVALIDATE or both.
  * @return The size of the area that was handled, which is len, or an error
- *   code: E_PAR for a len below 1, an area that passes the end of the address
- *   space, or a mode of 0; E_NOSPT for any mode bit but CC_FLUSH and
+ *   code: E_PAR for a len below 1, an area that passes the first 4 GiB, or a
+ *   mode of 0; E_NOSPT for any mode bit but CC_FLUSH and
  *   CC_INVALIDATE.
  */
 SZ ControlCache(void *addr, SZ len, UINT mode) {
