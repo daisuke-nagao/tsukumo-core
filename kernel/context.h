@@ -13,7 +13,7 @@
 extern "C" {
 #endif /* __cplusplus */
 
-// How many trap entries the CPU is inside: the RV32 timer, external-interrupt
+// How many trap entries the CPU is inside: the timer, external-interrupt
 // and dispatch trap entries add 1 on entry and take it off before the task
 // resumes. It is above 1 only in an external interrupt that a handler with
 // interrupts on lets a source of a higher priority interrupt (see

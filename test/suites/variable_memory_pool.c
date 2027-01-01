@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Variable-size memory pools on the target. A pointer has 32 bits here and 64
-// on the PC, where the unit tests run, and the presets build the kernel at
+// Variable-size memory pools on the target. A pointer has 32 bits on RV32 and
+// 64 on the PC, where the unit tests run, and the presets build the kernel at
 // every optimization level, so the blocks and the headers that lie between them
 // in the buffer are checked on the target. What a task gets when its wait for a
 // block ends is checked here too, as the PC cannot run a task on after a

@@ -80,6 +80,18 @@ a_task_that_has_not_run_starts_where_and_with_what_it_was_given(void) {
   TEST_ASSERT_EQUAL_HEX32((UW)tk_ext_tsk, regs.ra);
   TEST_ASSERT_EQUAL_HEX32(stack_top(), cregs.sp);
 
+  // A register keeps all of its bits through both calls. No code is at the
+  // address, and the next call replaces it before the task runs.
+  const T_REGS start = regs;
+  const tkm_ureg wide = (tkm_ureg)0x5ca1000213579bdeu;
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_set_reg(id, &(T_REGS){.ra = wide, .a0 = wide, .t6 = wide},
+                       &(T_EIT){.pc = wide}, NULL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_reg(id, &regs, &eit, NULL));
+  TEST_ASSERT_TRUE(regs.ra == wide && regs.a0 == wide && regs.t6 == wide);
+  TEST_ASSERT_TRUE(eit.pc == wide);
+
+  regs = start;
   regs.a0 = 77;
   regs.a1 = 0x5555;
   eit.pc = (UW)second_entry;

@@ -51,9 +51,9 @@ static SZ contiguous_size(const void *addr, SZ len) {
  * @return The size of the area that was set, which is len (with CM_CONT, the
  *   size from addr to the end of the RAM if that is less, and 0 if addr is
  *   outside the RAM), or an error code:
- *   E_PAR for a len below 1, an area that passes the end of the address space,
- *   or CM_WB and CM_WT together; E_NOSPT for CM_WB or CM_WT alone and for any
- *   other mode bit. The area is checked first and an unknown bit second.
+ *   E_PAR for a len below 1, an area that passes the first 4 GiB, or CM_WB
+ *   and CM_WT together; E_NOSPT for CM_WB or CM_WT alone and for any other
+ *   mode bit. The area is checked first and an unknown bit second.
  */
 SZ SetCacheMode(void *addr, SZ len, UINT mode) {
   if (!area_is_valid(addr, len)) {
@@ -80,8 +80,8 @@ SZ SetCacheMode(void *addr, SZ len, UINT mode) {
  * @param len The size of the area in bytes.
  * @param mode CC_FLUSH, CC_INVALIDATE or both.
  * @return The size of the area that was handled, which is len, or an error
- *   code: E_PAR for a len below 1, an area that passes the end of the address
- *   space, or a mode of 0; E_NOSPT for any mode bit but CC_FLUSH and
+ *   code: E_PAR for a len below 1, an area that passes the first 4 GiB, or a
+ *   mode of 0; E_NOSPT for any mode bit but CC_FLUSH and
  *   CC_INVALIDATE.
  */
 SZ ControlCache(void *addr, SZ len, UINT mode) {

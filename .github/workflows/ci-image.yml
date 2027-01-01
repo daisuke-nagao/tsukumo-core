@@ -46,6 +46,7 @@ jobs:
           ninja --version
           python3 --version
           qemu-system-riscv32 --version
+          qemu-system-riscv64 --version
 
           cmake --preset host
           cmake --build --preset host

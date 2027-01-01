@@ -211,7 +211,8 @@ extern ER tkmc_check_tskid_or_self(ID tskid);
 /// The padding ensures the structure is as large as 32 registers (128 bytes on
 /// RV32, 256 on RV64), matching the register save area expectations in the trap
 /// handling mechanism. The outermost external trap borrows the first padding
-/// register (number 29) to keep the `mie` bits it masked, until it leaves.
+/// register (number 29) to keep the `mie` bits it masked, until it leaves. On
+/// RV64 an external trap may write 0 to the last one (see start.S).
 typedef union StashedRegisters {
   struct {
     tkm_ureg ra;                             ///< Return address (x1)

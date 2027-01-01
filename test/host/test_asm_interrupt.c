@@ -17,7 +17,7 @@
 #include "intctl.h"
 
 // Defines intno as a TA_ASM handler at level, raises it, and takes it as the
-// RV32 trap entry would: in the ISR state, with interrupts off. The caller
+// trap entry would: in the ISR state, with interrupts off. The caller
 // finishes the interrupt and leaves the context.
 static host_context_t take_asm_interrupt(tkmc_interrupt_context *context,
                                          UINT intno, INT level, UW *frame) {

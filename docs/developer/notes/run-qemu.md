@@ -29,8 +29,9 @@ and the instruction-count suites.
 ### Suites on RV64
 
 The `debug-rv64` and `release-lto-rv64` presets run every suite below except the
-`fpu-*` and `panic-fpu-*` ones, and the consumer test. They leave out the builds
-for the Pico 2 W, for a board without a PLIC, and of the examples.
+`fpu-*` and `panic-fpu-*` ones. Both presets also run the consumer test.
+They leave out the builds for the Pico 2 W, for a board without a PLIC, and of
+the examples.
 `test/CMakeLists.txt` gives the reason where it skips them.
 
 To run a suite by hand, give its ELF to `qemu-system-riscv64`:
@@ -92,8 +93,8 @@ test, `qemu-<suite>`, and also has a `qemu-<suite>-hostclock` run.
 | `mailbox`                | Mailboxes: `tk_cre_mbx()`, `tk_snd_mbx()`, `tk_rcv_mbx()`, `tk_del_mbx()`.                                                                                                                                                 |                                                                 |
 | `message-buffer`         | Message buffers from a task.                                                                                                                                                                                               | [Details](#the-message-buffer-suite)                            |
 | `mutex`                  | Mutexes from a task.                                                                                                                                                                                                       | [Details](#the-mutex-suite)                                     |
-| `fixed-memory-pool`      | Fixed-size memory pools on the target, where a pointer has 32 bits.                                                                                                                                                        | [Details](#the-fixed-memory-pool-suite)                         |
-| `variable-memory-pool`   | Variable-size memory pools on the target, where a pointer has 32 bits.                                                                                                                                                     | [Details](#the-variable-memory-pool-suite)                      |
+| `fixed-memory-pool`      | Fixed-size memory pools, at the pointer size of the target.                                                                                                                                                                | [Details](#the-fixed-memory-pool-suite)                         |
+| `variable-memory-pool`   | Variable-size memory pools, at the address size of the target.                                                                                                                                                             | [Details](#the-variable-memory-pool-suite)                      |
 | `memset`                 | `tkmc_memset()`, built with the undefined-shift check in trap mode.                                                                                                                                                        | [Details](#the-memset-suite)                                    |
 | `memcpy`                 | `tkmc_memcpy()` and `tkmc_memset()` of the kernel library as callers get them, on bytes and on objects of other types.                                                                                                     |                                                                 |
 | `ioport`                 | The port input and output functions of `sys/ioport.h`.                                                                                                                                                                     | [Details](#the-ioport-suite)                                    |
@@ -136,15 +137,15 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 
 ### Startup and fatal-stop suites
 
-| Suite                                                                      | What it checks                                                                                                                                                                                          | Notes                                                                                                                  |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `bss-clear`                                                                | The kernel clears `.bss` at boot.                                                                                                                                                                       | No runner. [Details](#the-bss-clear-suite)                                                                             |
-| `minimal-app`                                                              | An application that calls only task APIs runs on QEMU.                                                                                                                                                  | No runner. [Details](#the-minimal-app-suite)                                                                           |
-| `startup-<case>`                                                           | A failure to create or start the initial task or the idle task stops startup.                                                                                                                           | No runner. [Details](#the-startup-suites)                                                                              |
-| `panic-isr-stack-timer`, `panic-isr-stack-software`, `panic-isr-stack-asm` | A broken guard below the interrupt stack stops the system.                                                                                                                                              | No runner. [Details](#the-panic-isr-stack-suites)                                                                      |
-| `panic-illegal`, `panic-load-fault`, `panic-bad-stack`                     | A fatal trap stops the kernel and reports its cause.                                                                                                                                                    | No runner. [Details](#the-fatal-trap-suites)                                                                           |
-| `panic-fpu-task`, `panic-fpu-isr`                                          | A floating-point instruction stops the system in a task without `TA_FPU` and in a handler. Only with `TKERNEL_SUPPORT_FPU`.                                                                             | No runner.                                                                                                             |
-| `task-context-<case>`                                                      | Fifteen ELFs built from `test/suites/task_context.c`, one case each: calls made from an ISR, with interrupts disabled or with no current task. See [The task-context suites](#the-task-context-suites). | `isr` uses the runner and must print `1 Tests 0 Failures`. The others have no runner, and each requires a marker line. |
+| Suite                                                                                                | What it checks                                                                                                                                                                                          | Notes                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `bss-clear`                                                                                          | The kernel clears `.bss` at boot.                                                                                                                                                                       | No runner. [Details](#the-bss-clear-suite)                                                                             |
+| `minimal-app`                                                                                        | An application that calls only task APIs runs on QEMU.                                                                                                                                                  | No runner. [Details](#the-minimal-app-suite)                                                                           |
+| `startup-<case>`                                                                                     | A failure to create or start the initial task or the idle task stops startup.                                                                                                                           | No runner. [Details](#the-startup-suites)                                                                              |
+| `panic-isr-stack-timer`, `panic-isr-stack-software`, `panic-isr-stack-asm`, `panic-isr-stack-nested` | A broken guard below the interrupt stack stops the system.                                                                                                                                              | No runner. [Details](#the-panic-isr-stack-suites)                                                                      |
+| `panic-illegal`, `panic-load-fault`, `panic-bad-stack`                                               | A fatal trap stops the kernel and reports its cause.                                                                                                                                                    | No runner. [Details](#the-fatal-trap-suites)                                                                           |
+| `panic-fpu-task`, `panic-fpu-isr`                                                                    | A floating-point instruction stops the system in a task without `TA_FPU` and in a handler. Only with `TKERNEL_SUPPORT_FPU`.                                                                             | No runner.                                                                                                             |
+| `task-context-<case>`                                                                                | Fifteen ELFs built from `test/suites/task_context.c`, one case each: calls made from an ISR, with interrupts disabled or with no current task. See [The task-context suites](#the-task-context-suites). | `isr` uses the runner and must print `1 Tests 0 Failures`. The others have no runner, and each requires a marker line. |
 
 ### Test-runner self-tests
 
@@ -198,12 +199,12 @@ The suite has one case per input that `tk_cre_tsk()` refuses with `E_PAR`:
 - the stack size
 - a NULL entry or buffer
 - the alignment of the stack end
-- a stack end that wraps around the 32-bit address space
+- a stack end that wraps around the address space
 
 It starts no task.
 
-The PC unit tests check the same rules, but only this suite checks the 32-bit
-wrap; on the PC the stack end wraps at 64 bits.
+The PC unit tests check the same rules, but only this suite checks the wrap with
+the address size of the target, which is 32 bits on RV32.
 
 ### The task-terminate suite
 
@@ -394,9 +395,9 @@ a task are checked by the PC unit tests.
 - `SetCacheMode()` refuses `CM_WB` and `CM_WT` with `E_NOSPT`.
 - A size of 0 is `E_PAR`.
 - Both calls work in an alarm handler, which is the task-independent portion.
+- An area that passes the first 4 GiB is `E_PAR`, on RV64 too.
 
-The size checks, the address-space end and every mode row are checked by the PC
-unit tests.
+The size checks and every mode row are checked by the PC unit tests.
 
 ### The sysconf suite
 
@@ -534,6 +535,8 @@ PC unit tests.
 - A task that was started and has not run has the registers of its start (a0 the
   start code, a1 the extended information, pc the function, ra `tk_ext_tsk()`,
   sp the end of the stack).
+- A pc and registers that fill the width of a register come back whole from
+  `tk_get_reg()`.
 - With another pc and other arguments set, that task starts there with them and
   ends when the function returns.
 - A task that sleeps has the value it put in s2, with its pc and sp in its
@@ -789,7 +792,8 @@ raises and clears. It checks that:
   software interrupt). The suite also measures how much of that stack the
   deepest paths use; see
   [Interrupt stack](../../kernel/interrupts.md#interrupt-stack).
-- A task keeps every register, `s0` included, through a trap.
+- A task keeps every register, `s0` included, through a trap. On RV64 the values
+  fill all 64 bits.
 
 For nesting, the suite raises the goldfish RTC of the `virt` board (PLIC
 source 11) the same way, by setting an alarm at a time that has already
@@ -1274,6 +1278,8 @@ There are six ELFs: `success`, `initial-create`, `initial-start`,
   stops in the public `TKMC_RET_INT_ASM` return. It masks timer and software
   interrupts so a later trap cannot hide a missing inline check.
 - The completion trace of the assembly case checks the PLIC completion.
+- In the nested case a handler has used the whole interrupt stack when another
+  interrupt nests. The frame of that trap must break the guard.
 
 These suites are registered only with `TKERNEL_CHECK_ISR_STACK` on.
 

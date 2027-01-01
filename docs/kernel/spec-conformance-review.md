@@ -74,7 +74,7 @@ these are:
 - `ClearInt` to discard one selected pending request.
 
 Assembly task and external-interrupt entries use the documented
-[RV32 assembly contract](assembly-entry.md). The
+[assembly contract](assembly-entry.md). The
 [assembly-entry validation record](../developer/notes/assembly-entry-validation.md)
 gives the isolated fault experiments.
 
@@ -91,7 +91,7 @@ gives the isolated fault experiments.
 | `TK_HAS_*`                                    | Service profile flags that announce a variant, for example `TK_HAS_ENAINTLEVEL`, an `EnableInt` that takes a level.                                                                                                                                                                                                 |
 | DORMANT                                       | The specification's task state between creation (or `tk_ext_tsk`) and `tk_sta_tsk` (`TTS_DMT` in the source).                                                                                                                                                                                                       |
 | PC unit test                                  | A test case in `test/host/` that runs on the PC. See [How the tests run](#how-the-tests-run).                                                                                                                                                                                                                       |
-| QEMU suite                                    | A test program from `test/suites/` that runs the kernel on QEMU's RV32 `virt` machine. See [How the tests run](#how-the-tests-run).                                                                                                                                                                                 |
+| QEMU suite                                    | A test program from `test/suites/` that runs the kernel on QEMU's `virt` machine. See [How the tests run](#how-the-tests-run).                                                                                                                                                                                      |
 | Instruction-count clock, host clock           | The two clocks QEMU runs the suites on, explained in [Guest clock and host-clock runs](../developer/testing.md#guest-clock-and-host-clock-runs). "Both clocks" means both runs.                                                                                                                                     |
 | Preset                                        | A configuration in `CMakePresets.json`. Preset `<p>` builds in `build/<p>`. See [How the tests run](#how-the-tests-run).                                                                                                                                                                                            |
 | Probe                                         | A short program written for the review, in addition to the committed tests, to observe one behavior.                                                                                                                                                                                                                |
@@ -708,8 +708,8 @@ The microsecond forms `tk_get_mpf_u` and `tk_get_mpl_u` are listed under
   present. A refusal changes nothing.
 - `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` and `TA_RNG0` to `TA_RNG3` are accepted,
   and `TA_DSNAME` is refused without object names.
-- The sizes and addresses at their limits, on the PC and with 32-bit pointers on
-  QEMU.
+- The sizes and addresses at their limits, on the PC and with the pointers of the
+  target on QEMU.
 - Creation leaves the buffer alone.
 - The IDs in order and exhaustion.
 - A call with interrupts disabled.
@@ -779,8 +779,8 @@ it is an invalid `blf` (see the
   present. A refusal changes nothing, the buffer included.
 - `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` and `TA_RNG0` to `TA_RNG3` are accepted,
   and `TA_DSNAME` is refused without object names.
-- The sizes and addresses at their limits, on the PC and with 32-bit pointers on
-  QEMU.
+- The sizes and addresses at their limits, on the PC and with the pointers of the
+  target on QEMU.
 - Creation writes only the first 8 bytes of the buffer.
 - The IDs in order and exhaustion.
 - A call with interrupts disabled.
@@ -1417,7 +1417,7 @@ The choices of these calls are listed under
   [XIP cache of the Pico 2 W](behavior/cache-and-power.md#the-xip-cache-of-the-pico-2-w).
 - `CM_WB` and `CM_WT` return `E_NOSPT`, as the specification asks for a mode
   that cannot be set. `TK_SUPPORT_WBCACHE` and `TK_SUPPORT_WTCACHE` stay FALSE.
-- A size below 1 and an area past the end of the 32-bit address space are
+- A size below 1 and an area past the first 4 GiB of the address space are
   `E_PAR`.
 - Without `CM_CONT` the call returns `len`.
 - With `CM_CONT` it returns the part of the area inside the board RAM

@@ -59,7 +59,7 @@ static BOOL can_hold_pool(SZ mpfcnt, SZ blfsz, const void *bufptr) {
  *
  * The pool is a buffer of the caller's, which TA_USERBUF says: mpfcnt blocks
  * of blfsz bytes at bufptr. Creation does not touch it, and the kernel writes
- * only the link of a free block, in its first word.
+ * only the link of a free block, at its start.
  *
  * @return The pool ID on success, or an error code in this order: E_PAR for a
  * NULL packet; E_RSATR for an attribute bit the kernel does not support,
@@ -315,7 +315,7 @@ ER tk_get_mpf(ID mpfid, void **p_blf, TMO tmout) {
  * tasks wait for a block, the first waiter gets this one at once, in the
  * pointer it gave to tk_get_mpf(): its wait ends with E_OK, and a task switch
  * is requested if it should run before the caller. Otherwise the pool writes
- * its link in the first word of the block and counts the block as free. A block
+ * its link at the start of the block and counts the block as free. A block
  * released twice is not detected: the pool would hand it out twice.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL blf, then

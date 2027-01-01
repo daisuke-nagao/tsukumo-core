@@ -5,9 +5,9 @@
  */
 
 // What tk_cre_tsk() refuses on the target. The rules are checked on the PC as
-// well (test/host/test_task.c); what only this suite shows is the 32 bit
-// address arithmetic: on the PC the stack end that wraps around is a 64 bit
-// wrap.
+// well (test/host/test_task.c); what only this suite shows is the
+// address arithmetic of the target: on RV32 the stack end wraps around at 32
+// bits, on the PC at 64.
 //
 // A refusal leaves the free list unchanged, so the next free TCB is still the
 // one that was next. Nothing here starts a task: tk_cre_tsk() writes nothing to
@@ -25,7 +25,11 @@
 
 extern tkmc_list_head tkmc_free_tcb;
 
-enum { FRAME_BYTES = 32 * sizeof(tkm_ureg), STACK_ALIGN = 16 };
+enum {
+  FRAME_BYTES = 32 * sizeof(tkm_ureg),
+  STACK_ALIGN = 16,
+  LEAST_STACK_BYTES = FRAME_BYTES + STACK_ALIGN,
+};
 
 // -nostdinc rules out <stdint.h>; this is the integer type as wide as a
 // pointer.
@@ -71,8 +75,8 @@ static void tk_cre_tsk_refuses_null_entry(void) {
 }
 
 static void tk_cre_tsk_refuses_null_buffer(void) {
-  // 256 bytes from address 0 end on a boundary and hold the frame.
-  T_CTSK pk = packet(2, NULL, 256);
+  // From address 0 the least stack ends on a boundary and holds the frame.
+  T_CTSK pk = packet(2, NULL, LEAST_STACK_BYTES);
   check_refused(&pk, E_PAR);
 }
 
@@ -107,11 +111,12 @@ static void tk_cre_tsk_refuses_end_not_on_16_byte_boundary(void) {
   check_refused(&pk, E_PAR);
 }
 
-// A stack from 256 bytes below the top of the 32 bit address space ends at
-// 2^32, which is 0 after the wrap; it is aligned and large enough. The address
-// is not used as memory.
+// The least stack, at the top of the address space, ends just past it, which is
+// 0 after the wrap; it is aligned and large enough. The address is not used as
+// memory.
 static void tk_cre_tsk_refuses_end_wrapping_around_address_space(void) {
-  T_CTSK pk = packet(2, (void *)(addr_t)(ADDR_MAX - 255), 256);
+  T_CTSK pk = packet(2, (void *)(addr_t)(ADDR_MAX - (LEAST_STACK_BYTES - 1)),
+                     LEAST_STACK_BYTES);
   check_refused(&pk, E_PAR);
 }
 
@@ -140,7 +145,7 @@ static void tk_cre_tsk_smallest_stack_takes_next_free_slot(void) {
   T_CTSK refused = packet(0, s_stack, sizeof(s_stack));
   check_refused(&refused, E_PAR);
 
-  T_CTSK pk = packet(2, s_stack, FRAME_BYTES + STACK_ALIGN);
+  T_CTSK pk = packet(2, s_stack, LEAST_STACK_BYTES);
   TEST_ASSERT_EQUAL(expected, tk_cre_tsk(&pk));
   TEST_ASSERT_EQUAL(E_OK, tk_del_tsk(expected));
 }

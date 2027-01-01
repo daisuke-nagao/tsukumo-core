@@ -171,7 +171,7 @@ static row_t valid_row(api_t api, TMO tmo) {
 }
 
 // Where a call is made: whether a task is current, the ISR depth (the number
-// of traps the RV32 entries have taken), whether interrupts are off and whether
+// of traps the entries have taken), whether interrupts are off and whether
 // dispatch is disabled (tk_dis_dsp() was called before the snapshot).
 typedef struct {
   const char *name;

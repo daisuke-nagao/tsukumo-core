@@ -22,8 +22,8 @@ extern "C" {
 // the trap entries in start.S, and by tkmc_ret_int_from_sp() in intctl.c, where
 // tk_ret_int() goes); returns the frame to resume. The QEMU suites that wrap it
 // declare their wrappers with __typeof__(schedule), so that a wrapper of
-// another type fails to compile: void * and void ** come back the same way on
-// RV32, so no test run would show the difference.
+// another type fails to compile: void * and void ** come back in the
+// same register, so no test run would show the difference.
 extern void *schedule(void *sp);
 
 // Asks for a task switch, by raising the machine software interrupt. The trap

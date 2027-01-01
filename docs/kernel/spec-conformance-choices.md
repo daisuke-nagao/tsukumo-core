@@ -412,7 +412,8 @@ and before the check of the size and the address.
 It returns `E_PAR` for:
 
 - an `mpfcnt` or `blfsz` below 1
-- a `blfsz` or a `bufptr` that is no multiple of the size of a pointer (4 bytes)
+- a `blfsz` or a `bufptr` that is no multiple of the size of a pointer (4 bytes
+  on RV32, 8 on RV64)
 - a NULL `bufptr`
 - a pool of more than `INT_MAX` bytes
 - a pool whose end is above the highest address
@@ -1526,8 +1527,8 @@ See
 
 ### Parameter packets
 
-Packets omit the fields that disabled service-profile features would use. RV32
-layout checks passed for the fields kept.
+Packets omit the fields that disabled service-profile features would use. The
+build checks the layout of the fields kept, for RV32 and for RV64.
 
 The fixed-size link header of a mailbox message follows the rule for
 implementation-defined message headers.

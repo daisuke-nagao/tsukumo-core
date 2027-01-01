@@ -20,13 +20,14 @@ extern "C" {
 // other task is ready. off_pow() is called by tk_set_pow(TPW_DOSUSPEND). A
 // program does not call either.
 //
-// low_pow() runs on the 512 byte stack of the idle task. off_pow() waits for an
-// interrupt that is enabled in mie, a pending dispatch request included. With
-// the weak default and no such source enabled, tk_set_pow(TPW_DOSUSPEND) does
-// not return. A board's definition has to be in an object file that is linked
-// directly, or in a library linked with --whole-archive: the weak definitions
-// are in the kernel library, and the linker does not take a member of a later
-// library to replace a weak definition it already has.
+// low_pow() runs on the stack of the idle task, 512 bytes on RV32 and 1024 on
+// RV64. off_pow() waits for an interrupt that is enabled in mie, a pending
+// dispatch request included. With the weak default and no such source enabled,
+// tk_set_pow(TPW_DOSUSPEND) does not return. A board's definition has to be in
+// an object file that is linked directly, or in a library linked with
+// --whole-archive: the weak definitions are in the kernel library, and the
+// linker does not take a member of a later library to replace a weak definition
+// it already has.
 extern void low_pow(void);
 extern void off_pow(void);
 

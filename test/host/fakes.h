@@ -77,8 +77,8 @@ extern UD host_mtime_advance_after_low_read;
 // timer are left out of the access log, as a busy loop would fill it.
 extern UD host_mtime_step;
 
-// The power-saving fakes (kernel/low_pow.c is RV32 only). off_pow() notes what
-// it finds, and the timer interrupt mask is a flag.
+// The power-saving fakes (kernel/low_pow.c is for the target only). off_pow()
+// notes what it finds, and the timer interrupt mask is a flag.
 extern UINT host_off_pow_calls;
 extern BOOL host_off_pow_saw_interrupts_enabled;
 extern BOOL host_off_pow_saw_timer_interrupt_enabled;
@@ -88,7 +88,7 @@ extern BOOL host_timer_interrupt_enabled;
 // found them, on every path out.
 extern BOOL host_interrupts_enabled(void);
 
-// Compatibility C entry for host interrupt tests. The RV32 trap entry calls
+// Compatibility C entry for host interrupt tests. The trap entry calls
 // prepare/finish directly.
 extern void host_external_interrupt(void);
 
@@ -316,7 +316,7 @@ extern UINT host_count_creatable_semaphores(void);
 // The same for TA_TFIFO event flags.
 extern UINT host_count_creatable_flags(void);
 
-// The execution context of a call: in_isr is the state the RV32 trap entries
+// The execution context of a call: in_isr is the state the trap entries
 // set (tkmc_isr_depth), whatever the interrupt flag says; interrupts_off is a
 // task's own DI() or the MIE a handler left off. host_leave() goes back to a
 // task with interrupts on.

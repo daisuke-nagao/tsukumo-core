@@ -22,8 +22,8 @@
 #include "timer.h"
 
 // A free block holds the link to the next one, so the size and the address of a
-// block are multiples of the size of a pointer: 4 bytes on the target, 8 on the
-// PC, where these tests run.
+// block are multiples of the size of a pointer: 4 bytes on RV32, 8 on RV64 and
+// on the PC, where these tests run.
 enum {
   LINK_BYTES = sizeof(void *),
   BLOCK_BYTES = 4 * LINK_BYTES,

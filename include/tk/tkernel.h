@@ -859,7 +859,7 @@ extern ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf);
 // E_NOSPT; without TKM_USE_DSNAME, TA_DSNAME is refused with E_RSATR; TA_RNG0
 // to TA_RNG3 are accepted): mpfcnt blocks of blfsz bytes at bufptr. The caller
 // leaves it to the pool until tk_del_mpf(), apart from the blocks it holds, as
-// the kernel writes the link of a free block in its first word. For that, blfsz
+// the kernel writes the link of a free block at its start. For that, blfsz
 // and bufptr must be multiples of the size of a pointer. E_PAR also for an
 // mpfcnt or blfsz below 1, a pool of more than INT_MAX bytes, a NULL bufptr,
 // and a pool that runs past the end of the address space; an ISR gets E_CTX.

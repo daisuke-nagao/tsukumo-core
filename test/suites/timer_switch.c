@@ -10,7 +10,7 @@
 // wakes another by a call, or blocks, still switches in the software
 // interrupt.
 //
-// schedule() is the one function that every task switch of the RV32 trap
+// schedule() is the one function that every task switch of the trap
 // entries goes through. It is wrapped at link time (--wrap=schedule), and the
 // wrapper keeps the mcause of the trap it runs in. A task that a trap switches
 // to reads the value left by that switch, since no other switch can come

@@ -248,8 +248,8 @@ or assembly exit completes it automatically.
   source whose device condition is still asserted.
 - A handler should be short and use little stack. The interrupt stack is 2048
   bytes on `qemu-virt`, 4096 on `qemu-virt-rv64` and 5120 on `pico2w`, shared by
-  every function the trap calls, and nothing stops an overflow as it happens. The kernel can only
-  find one afterwards (see [Overflow check](#overflow-check)).
+  every function the trap calls, and nothing stops an overflow as it happens. The
+  kernel can only find one afterwards (see [Overflow check](#overflow-check)).
 - A handler may call `DisableInt` on its own source to mask it until deferred
   work is done. The kernel still completes the source, which the PLIC would
   otherwise ignore because the source is disabled, and the source stays
@@ -515,10 +515,10 @@ The interrupt stack is the `.isr_stack` section of the board's `linker.ld`
 (`boards/qemu-virt/linker.ld`), 2048 bytes on that board and 4096 on
 `qemu-virt-rv64`, placed after the boot stack (`.stack`, the stack the kernel
 starts on). Stacks grow down, so an overflow runs into the boot stack, which
-nothing uses after boot, and not into the kernel's tables. The two stacks are also separate because the fatal exception
-entry takes the boot stack anew. `tkmc_start` runs on the boot stack with
-interrupts still off from reset. They come on only as the first task starts, so
-no trap is taken there.
+nothing uses after boot, and not into the kernel's tables. The two stacks are
+also separate because the fatal exception entry takes the boot stack anew.
+`tkmc_start` runs on the boot stack with interrupts still off from reset. They
+come on only as the first task starts, so no trap is taken there.
 
 ### Overflow check
 
@@ -623,9 +623,8 @@ the two sources that the QEMU `virt` board lets software raise. They fail if:
 The largest seven-level count is 1988 bytes in `debug` and `debug-lto`, and 1640
 to 1768 bytes in the optimized presets. On RV64, where the interrupt stack has
 4096 bytes, it is 3608 bytes in `debug-rv64` and 3160 in `release-lto-rv64`. The
-[deep nesting
-record](../developer/notes/deep-interrupt-nesting-validation.md) lists every
-depth and preset, and the limits of these figures.
+[deep nesting record](../developer/notes/deep-interrupt-nesting-validation.md)
+lists every depth and preset, and the limits of these figures.
 
 These suites set no hook. While `td_hok_int()` has a hook set, each level with a
 `TA_HLNG` handler also holds one more C frame of the kernel. That function calls
@@ -882,7 +881,7 @@ calls already work. No macro announces `tk_def_int`.
 ## How the interrupt behavior is tested
 
 Two kinds of test check these rules. QEMU suites run on the emulated RV32
-machine (see [Running the test suites on QEMU](../developer/notes/run-qemu.md)).
+and RV64 machines (see [Running the test suites on QEMU](../developer/notes/run-qemu.md)).
 PC unit tests compile the kernel sources for the development PC and run them on a
 fake machine, without QEMU (see
 [Building and running the tests](../developer/testing.md)).

@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Fixed-size memory pools on the target. A pointer has 32 bits here and 64 on
-// the PC, where the unit tests run, so the sizes and the addresses of the
-// blocks are checked on the target: the least block is 4 bytes, the size of the
-// link that a free block keeps. What a task gets when its wait for a block ends
-// is checked here too, as the PC cannot run a task on after a wake-up: the
+// Fixed-size memory pools on the target. A pointer has 32 bits on RV32 and 64
+// on the PC, where the unit tests run, so the sizes and the addresses of the
+// blocks are checked on the target: the least block has the size of a pointer,
+// the link that a free block keeps. What a task gets when its wait for a block
+// ends is checked here too, as the PC cannot run a task on after a wake-up: the
 // value the call returns, the block it writes, and that interrupts are enabled
 // again. The order of the checks, the queues and the states are checked on the
 // PC (test/host/test_fixed_memory_pool.c).

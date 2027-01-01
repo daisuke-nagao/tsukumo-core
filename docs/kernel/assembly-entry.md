@@ -116,17 +116,18 @@ fatal-context path.
 The frame is an array of 32 registers, each four bytes on RV32 and eight on RV64.
 The interrupted `sp` is the frame address plus 128 bytes on RV32 and 256 on RV64.
 
-| Register | Saved value                                   |
-| -------- | --------------------------------------------- |
-| 0        | `ra`                                          |
-| 1 to 3   | `t0` to `t2`                                  |
-| 4 to 5   | `s0` to `s1`                                  |
-| 6 to 13  | `a0` to `a7`                                  |
-| 14 to 23 | `s2` to `s11`                                 |
-| 24 to 27 | `t3` to `t6`                                  |
-| 28       | `mepc`                                        |
-| 29       | Outer trap's saved `mie.MSIE`/`mie.MTIE` bits |
-| 30 to 31 | Reserved                                      |
+| Register | Saved value                                                                |
+| -------- | -------------------------------------------------------------------------- |
+| 0        | `ra`                                                                       |
+| 1 to 3   | `t0` to `t2`                                                               |
+| 4 to 5   | `s0` to `s1`                                                               |
+| 6 to 13  | `a0` to `a7`                                                               |
+| 14 to 23 | `s2` to `s11`                                                              |
+| 24 to 27 | `t3` to `t6`                                                               |
+| 28       | `mepc`                                                                     |
+| 29       | Outer trap's saved `mie.MSIE`/`mie.MTIE` bits                              |
+| 30       | Reserved                                                                   |
+| 31       | Reserved. On RV64 with `TKERNEL_CHECK_ISR_STACK`, 0 after an external trap |
 
 ### Returning with delayed dispatch
 
@@ -181,8 +182,8 @@ Use the matching header and kernel build together.
 can interrupt an active handler, so up to 7 handlers nest on the PLIC of
 `qemu-virt` and up to 15 with Xh3irq. Each external entry keeps a separate
 context record on the shared interrupt stack, which has 2048 bytes on
-`qemu-virt`, 4096 on `qemu-virt-rv64` and 5120 on `pico2w`. A nested entry also needs its saved
-frame and handler call frames.
+`qemu-virt`, 4096 on `qemu-virt-rv64` and 5120 on `pico2w`. A nested entry also
+needs its saved frame and handler call frames.
 
 The kernel finds an overflow only afterwards, by the guard below the interrupt
 stack (see [Interrupt stack](interrupts.md#interrupt-stack)). With

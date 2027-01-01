@@ -32,11 +32,11 @@
 _Static_assert(CFN_MAX_INTNO <= PLIC_SOURCE_COUNT,
                "CFN_MAX_INTNO must not exceed the PLIC sources of the board");
 _Static_assert(TKMC_PLIC_ENABLE_OFFSET == PLIC_ENABLE_OFFSET,
-               "public ASM PLIC enable offset must match the RV32 port");
+               "public ASM PLIC enable offset must match the kernel");
 _Static_assert(TKMC_PLIC_THRESHOLD_OFFSET == PLIC_THRESHOLD_OFFSET,
-               "public ASM PLIC threshold offset must match the RV32 port");
+               "public ASM PLIC threshold offset must match the kernel");
 _Static_assert(TKMC_PLIC_CLAIM_OFFSET == PLIC_CLAIM_OFFSET,
-               "public ASM PLIC claim offset must match the RV32 port");
+               "public ASM PLIC claim offset must match the kernel");
 
 // The number that take_interrupt() returns when no source is pending.
 #define NO_INTERRUPT 0

@@ -15,7 +15,7 @@
 extern "C" {
 #endif /* __cplusplus */
 
-// A free block keeps the link to the next free block in its first word, so a
+// A free block keeps the link to the next free block at its start, so a
 // pool needs no memory besides its blocks. The type may alias any object, like
 // a character type: the application wrote the block as whatever type it used,
 // and a link access that the optimizer took for another type could be moved
