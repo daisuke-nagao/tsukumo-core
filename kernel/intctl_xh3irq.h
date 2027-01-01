@@ -29,8 +29,9 @@ enum {
   CSR_MEIPRA = 0xbe3,     // Priority, an array of 4 bits for each IRQ.
   CSR_MEINEXT = 0xbe4,    // The IRQ to serve, shifted left by 2.
   CSR_MEICONTEXT = 0xbe5, // The priorities that the hart is at.
-  MEICONTEXT_AT_RESET = 1 << 15,
+  MEICONTEXT_NOIRQ = 1 << 15,      // Set by a reset.
   MEICONTEXT_PREEMPT = 0x1f << 16, // The lowest priority that gets in.
+  PREEMPT_SHIFT = 16,
   MEINEXT_UPDATE = 1,
 };
 
@@ -141,6 +142,8 @@ static void enable_at_level(UINT intno, INT level) {
 }
 
 // Puts back what a reset sets, for a kernel that is started again at _start.
+// PREEMPT is 1 and not the 0 of a reset, so that it is INTLEVEL_EI. It lets the
+// same sources in, because EnableInt() gives none the priority 0.
 static void init_controller(void) {
   for (UINT irq = 0; irq < TKM_BOARD_XH3IRQ_SOURCE_COUNT;
        irq += IRQS_PER_BIT_WINDOW) {
@@ -151,7 +154,7 @@ static void init_controller(void) {
        irq += IRQS_PER_PRIORITY_WINDOW) {
     csr_write(CSR_MEIPRA, irq / IRQS_PER_PRIORITY_WINDOW);
   }
-  csr_write(CSR_MEICONTEXT, MEICONTEXT_AT_RESET);
+  csr_write(CSR_MEICONTEXT, MEICONTEXT_NOIRQ | INTLEVEL_EI << PREEMPT_SHIFT);
 }
 
 BOOL CheckInt(UINT intno) {
@@ -172,5 +175,52 @@ void ClearInt(UINT intno) {
 // Xh3irq has no EOI: a request ends when the device takes it back, or for one
 // of MEIFA when take_interrupt() reads it.
 void EndOfInt(UINT intno) { (void)intno; }
+
+_Static_assert(INTLEVEL_EI == 1 &&
+                   INTLEVEL_DI == TKM_BOARD_XH3IRQ_MAX_PRIORITY + 1,
+               "the mask levels are the priorities plus the level above them "
+               "that lets none through");
+
+// The level that the innermost handler was entered with, or INTLEVEL_EI in a
+// task. A handler cannot go below it: Xh3irq has no claim, so the source of the
+// handler still asks for an interrupt and would run the handler inside itself.
+static UW level_floor_of_active_handler(void) {
+  for (const tkmc_interrupt_context *ctx = tkmc_active_interrupt_context;
+       ctx != NULL; ctx = ctx->previous) {
+    if (ctx->handler != NULL) {
+      return (ctx->saved_threshold & MEICONTEXT_PREEMPT) >> PREEMPT_SHIFT;
+    }
+  }
+  return INTLEVEL_EI;
+}
+
+// PREEMPT is the lowest priority that gets in, which is what the level means. A
+// level outside INTLEVEL_EI to INTLEVEL_DI is cut to the nearest one.
+//
+// Interrupts stay off from the read of MEICONTEXT until the write has arrived.
+// A trap between the two would lose its change of the register. One that is
+// taken with PREEMPT at INTLEVEL_DI would not come back to it: the hart saves
+// only 4 bits of PREEMPT, and 16 becomes 0.
+void SetCtrlIntLevel(INT level) {
+  if (level < INTLEVEL_EI) {
+    level = INTLEVEL_EI;
+  } else if (level > INTLEVEL_DI) {
+    level = INTLEVEL_DI;
+  }
+  UINT intsts;
+  DI(intsts);
+  const UW floor = level_floor_of_active_handler();
+  const UW preempt = (UW)level < floor ? floor : (UW)level;
+  csr_write(CSR_MEICONTEXT,
+            (csr_read(CSR_MEICONTEXT) & ~(UW)MEICONTEXT_PREEMPT) |
+                preempt << PREEMPT_SHIFT);
+  (void)csr_read(CSR_MEICONTEXT);
+  EI(intsts);
+}
+
+INT GetCtrlIntLevel(void) {
+  return (INT)((csr_read(CSR_MEICONTEXT) & MEICONTEXT_PREEMPT) >>
+               PREEMPT_SHIFT);
+}
 
 #endif /* UUID_01A2BAF3_C71B_7F81_9385_82CFF9D1C939 */

@@ -757,9 +757,12 @@ _Static_assert(TK_SUPPORT_INTCTRL == TRUE,
 _Static_assert(TK_HAS_ENAINTLEVEL == TRUE,
                "EnableInt() takes the PLIC priority of the source");
 #else
-_Static_assert(TK_SUPPORT_CTRLINTLEVEL == FALSE,
-               "the board has no interrupt controller mask level");
 #ifdef TKM_BOARD_XH3IRQ_SOURCE_COUNT
+_Static_assert(TK_SUPPORT_CTRLINTLEVEL == TRUE,
+               "the mask level calls exist with Xh3irq");
+_Static_assert(INTLEVEL_EI == 1 &&
+                   INTLEVEL_DI == TKM_BOARD_XH3IRQ_MAX_PRIORITY + 1,
+               "the mask levels follow the Xh3irq priorities of the board");
 _Static_assert(TK_SUPPORT_INTCTRL == TRUE,
                "the five calls of the profile exist with Xh3irq");
 _Static_assert(TK_HAS_ENAINTLEVEL == TRUE,
@@ -769,10 +772,14 @@ _Static_assert(TK_SUPPORT_INTCTRL == FALSE,
                "the board has no interrupt controller");
 _Static_assert(TK_HAS_ENAINTLEVEL == FALSE,
                "the level profile needs the controller profile");
+_Static_assert(TK_SUPPORT_CTRLINTLEVEL == FALSE,
+               "the board has no interrupt controller mask level");
+#if defined(INTLEVEL_EI) || defined(INTLEVEL_DI)
+#error "a board without an interrupt controller defines the mask levels"
 #endif
-#if defined(INTLEVEL_EI) || defined(INTLEVEL_DI) ||                            \
-    defined(TKMC_PLIC_BASE_ADDRESS)
-#error "a board without a PLIC defines the mask levels or a PLIC address"
+#endif
+#ifdef TKMC_PLIC_BASE_ADDRESS
+#error "a board without a PLIC defines a PLIC address"
 #endif
 #endif
 #else

@@ -1227,10 +1227,11 @@ if(QEMU_EXECUTABLE)
   add_no_plic_build(xh3irq-model -DXH3IRQ_ON_QEMU=ON
                     -DFETCHCONTENT_SOURCE_DIR_UNITY=${unity_SOURCE_DIR})
   # tk_ret_int() is there on every board, but the function it goes to is not.
-  set(plic_only_symbols tkmc_ret_int_from_sp SetCtrlIntLevel GetCtrlIntLevel)
-  set(pico2w-kernel_unavailable ${plic_only_symbols})
+  set(pico2w-kernel_unavailable tkmc_ret_int_from_sp)
   set(no-plic_unavailable
-      ${plic_only_symbols}
+      tkmc_ret_int_from_sp
+      SetCtrlIntLevel
+      GetCtrlIntLevel
       tk_def_int
       EnableInt
       DisableInt
@@ -1279,7 +1280,7 @@ if(QEMU_EXECUTABLE)
                  FIXTURES_REQUIRED
                  xh3irq-model-built
                  PASS_REGULAR_EXPRESSION
-                 "24 Tests 0 Failures 0 Ignored"
+                 "30 Tests 0 Failures 0 Ignored"
                  FAIL_REGULAR_EXPRESSION
                  ":FAIL:")
   else()
