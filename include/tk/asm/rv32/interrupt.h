@@ -9,17 +9,40 @@
 
 #include <tsukumo_board.h>
 
-/* RV32 context-record layout shared with kernel/intctl.h. */
+/*
+ * The size of a register in bytes, the instructions that load and store one,
+ * and the layout of the context record, shared with kernel/intctl.h. The first
+ * four members of the record are pointers, as wide as a register. The others
+ * have 32 bits on both, and lw and sw access them. SAVED_THRESHOLD is the
+ * priority threshold of a PLIC, or MEICONTEXT of Xh3irq.
+ */
+#if defined(__riscv) && __riscv_xlen == 64
+#define TKMC_REGBYTES 8
+#define TKMC_REG_L ld
+#define TKMC_REG_S sd
+#define TKMC_IRQCTX_PREVIOUS 0
+#define TKMC_IRQCTX_FRAME 8
+#define TKMC_IRQCTX_ENTRY_SP 16
+#define TKMC_IRQCTX_HANDLER 24
+#define TKMC_IRQCTX_DEPTH 32
+#define TKMC_IRQCTX_INTNO 36
+#define TKMC_IRQCTX_SAVED_THRESHOLD 40
+#define TKMC_IRQCTX_KIND 44
+#define TKMC_IRQCTX_SIZE 48
+#else
+#define TKMC_REGBYTES 4
+#define TKMC_REG_L lw
+#define TKMC_REG_S sw
 #define TKMC_IRQCTX_PREVIOUS 0
 #define TKMC_IRQCTX_FRAME 4
 #define TKMC_IRQCTX_ENTRY_SP 8
 #define TKMC_IRQCTX_HANDLER 12
 #define TKMC_IRQCTX_DEPTH 16
 #define TKMC_IRQCTX_INTNO 20
-/* The priority threshold of a PLIC, or MEICONTEXT of Xh3irq. */
 #define TKMC_IRQCTX_SAVED_THRESHOLD 24
 #define TKMC_IRQCTX_KIND 28
 #define TKMC_IRQCTX_SIZE 32
+#endif
 
 #define TKMC_INTERRUPT_KIND_NONE 0
 #define TKMC_INTERRUPT_KIND_HLNG 1
@@ -29,7 +52,7 @@
 
 #define TKMC_ISR_STACK_GUARD_WORD 0x15a5c0de
 
-/* The RV32 PLIC. Its base is the board's (tsukumo_board.h); C checks the
+/* The PLIC. Its base is the board's (tsukumo_board.h); C checks the
  * offsets against address.h. */
 #ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 #define TKMC_PLIC_BASE_ADDRESS TKM_BOARD_PLIC_BASE_ADDRESS
@@ -76,7 +99,7 @@
 /* The valid path returns inline without a C exit call or dispatch. */
 .macro TKMC_RET_INT_ASM
   la t0, tkmc_active_interrupt_context
-  lw t0, 0(t0)
+  TKMC_REG_L t0, 0(t0)
   beqz t0, 9f
 
   lw t1, TKMC_IRQCTX_KIND(t0)
@@ -87,7 +110,7 @@
   la t2, tkmc_isr_depth
   lw t2, 0(t2)
   bne t1, t2, 9f
-  lw t1, TKMC_IRQCTX_ENTRY_SP(t0)
+  TKMC_REG_L t1, TKMC_IRQCTX_ENTRY_SP(t0)
   bne t1, sp, 9f
   lw t1, TKMC_IRQCTX_INTNO(t0)
 #ifdef TKM_BOARD_XH3IRQ_SOURCE_COUNT
@@ -96,10 +119,10 @@
 #else
   beqz t1, 9f
 #endif
-  lw t1, TKMC_IRQCTX_FRAME(t0)
+  TKMC_REG_L t1, TKMC_IRQCTX_FRAME(t0)
   beqz t1, 9f
   la t1, current
-  lw t1, 0(t1)
+  TKMC_REG_L t1, 0(t1)
   beqz t1, 9f
   csrr t1, mstatus
   andi t1, t1, 8
@@ -143,21 +166,22 @@
   sw t4, 0(t3)
 8:
 #endif
-  lw t1, TKMC_IRQCTX_PREVIOUS(t0)
+  TKMC_REG_L t1, TKMC_IRQCTX_PREVIOUS(t0)
   la t2, tkmc_active_interrupt_context
-  sw t1, 0(t2)
+  TKMC_REG_S t1, 0(t2)
   la t1, tkmc_isr_depth
   lw t2, 0(t1)
   addi t2, t2, -1
   sw t2, 0(t1)
 
-  /* Only the outer trap masked MSIE/MTIE, recorded in frame word 29. */
-  lw sp, TKMC_IRQCTX_FRAME(t0)
+  /* Only the outer trap masked MSIE/MTIE, recorded in register 29 of the
+   * frame. */
+  TKMC_REG_L sp, TKMC_IRQCTX_FRAME(t0)
   lw t1, TKMC_IRQCTX_DEPTH(t0)
   li t2, 1
   bne t1, t2, 7f
   TKMC_CHECK_ISR_STACK
-  lw t2, 29*4(sp)
+  TKMC_REG_L t2, 29*TKMC_REGBYTES(sp)
   andi t2, t2, 0x88
   csrs mie, t2
   TKMC_FPU_FOR_TASK
@@ -165,37 +189,37 @@
   li t1, 3<<11
   csrs mstatus, t1
 
-  lw t0, 28*4(sp)
+  TKMC_REG_L t0, 28*TKMC_REGBYTES(sp)
   csrw mepc, t0
-  lw t6, 27*4(sp)
-  lw t5, 26*4(sp)
-  lw t4, 25*4(sp)
-  lw t3, 24*4(sp)
-  lw s11, 23*4(sp)
-  lw s10, 22*4(sp)
-  lw s9, 21*4(sp)
-  lw s8, 20*4(sp)
-  lw s7, 19*4(sp)
-  lw s6, 18*4(sp)
-  lw s5, 17*4(sp)
-  lw s4, 16*4(sp)
-  lw s3, 15*4(sp)
-  lw s2, 14*4(sp)
-  lw a7, 13*4(sp)
-  lw a6, 12*4(sp)
-  lw a5, 11*4(sp)
-  lw a4, 10*4(sp)
-  lw a3, 9*4(sp)
-  lw a2, 8*4(sp)
-  lw a1, 7*4(sp)
-  lw a0, 6*4(sp)
-  lw s1, 5*4(sp)
-  lw s0, 4*4(sp)
-  lw t2, 3*4(sp)
-  lw t1, 2*4(sp)
-  lw t0, 1*4(sp)
-  lw ra, 0*4(sp)
-  addi sp, sp, 32*4
+  TKMC_REG_L t6, 27*TKMC_REGBYTES(sp)
+  TKMC_REG_L t5, 26*TKMC_REGBYTES(sp)
+  TKMC_REG_L t4, 25*TKMC_REGBYTES(sp)
+  TKMC_REG_L t3, 24*TKMC_REGBYTES(sp)
+  TKMC_REG_L s11, 23*TKMC_REGBYTES(sp)
+  TKMC_REG_L s10, 22*TKMC_REGBYTES(sp)
+  TKMC_REG_L s9, 21*TKMC_REGBYTES(sp)
+  TKMC_REG_L s8, 20*TKMC_REGBYTES(sp)
+  TKMC_REG_L s7, 19*TKMC_REGBYTES(sp)
+  TKMC_REG_L s6, 18*TKMC_REGBYTES(sp)
+  TKMC_REG_L s5, 17*TKMC_REGBYTES(sp)
+  TKMC_REG_L s4, 16*TKMC_REGBYTES(sp)
+  TKMC_REG_L s3, 15*TKMC_REGBYTES(sp)
+  TKMC_REG_L s2, 14*TKMC_REGBYTES(sp)
+  TKMC_REG_L a7, 13*TKMC_REGBYTES(sp)
+  TKMC_REG_L a6, 12*TKMC_REGBYTES(sp)
+  TKMC_REG_L a5, 11*TKMC_REGBYTES(sp)
+  TKMC_REG_L a4, 10*TKMC_REGBYTES(sp)
+  TKMC_REG_L a3, 9*TKMC_REGBYTES(sp)
+  TKMC_REG_L a2, 8*TKMC_REGBYTES(sp)
+  TKMC_REG_L a1, 7*TKMC_REGBYTES(sp)
+  TKMC_REG_L a0, 6*TKMC_REGBYTES(sp)
+  TKMC_REG_L s1, 5*TKMC_REGBYTES(sp)
+  TKMC_REG_L s0, 4*TKMC_REGBYTES(sp)
+  TKMC_REG_L t2, 3*TKMC_REGBYTES(sp)
+  TKMC_REG_L t1, 2*TKMC_REGBYTES(sp)
+  TKMC_REG_L t0, 1*TKMC_REGBYTES(sp)
+  TKMC_REG_L ra, 0*TKMC_REGBYTES(sp)
+  addi sp, sp, 32*TKMC_REGBYTES
   mret
 
 9:

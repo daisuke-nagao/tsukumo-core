@@ -787,8 +787,13 @@ _Static_assert(TK_SUPPORT_CTRLINTLEVEL == FALSE,
 #endif
 
 _Static_assert(sizeof(W) == 4 && (W)-1 < 0, "W must be signed 32-bit");
+#if defined(__riscv) && __riscv_xlen == 64
+_Static_assert(TKMC_IRQCTX_SIZE == 48,
+               "the public RV64 interrupt context size changed");
+#else
 _Static_assert(TKMC_IRQCTX_SIZE == 32,
                "the public RV32 interrupt context size changed");
+#endif
 _Static_assert(sizeof(UW) == 4 && (UW)-1 > 0, "UW must be unsigned 32-bit");
 _Static_assert(sizeof(struct systim) == 8, "systim must be eight bytes");
 _Static_assert(offsetof(struct systim, hi) == 0, "systim.hi offset changed");
