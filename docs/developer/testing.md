@@ -459,8 +459,9 @@ cmake --build --preset debug-rv64
 ctest --test-dir build/debug-rv64 --output-on-failure --no-tests=error
 ```
 
-They run a part of the suites only, which
-[Suites on RV64](notes/run-qemu.md#suites-on-rv64) names.
+They run the same suites as the RV32 presets, but leave out most of the tests that
+configure a project of their own (see
+[Suites on RV64](notes/run-qemu.md#suites-on-rv64)).
 
 ### Guest clock and host-clock runs
 
