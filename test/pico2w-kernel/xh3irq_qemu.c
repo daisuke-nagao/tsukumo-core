@@ -158,6 +158,13 @@ extern void timer_entry_exit(void);
 extern void external_entry_exit(void);
 extern void xh3irq_mret_stub(void);
 
+// Called by external_entry. The alarm that raised the trap may have come due
+// since the last access: the priority has to come from it then.
+void xh3irq_on_external(void) {
+  update();
+  xh3irq_enter_external();
+}
+
 // Called by xh3irq_mret_stub.
 void xh3irq_on_mret(void) {
   xh3irq_mret();

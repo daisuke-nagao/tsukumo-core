@@ -580,9 +580,7 @@ static void a_trap_without_a_source_returns_and_changes_nothing(void) {
   set_alarm(ALARM_US);
   expect_calls(1);
 }
-#endif
 
-#ifdef XH3IRQ_ON_QEMU
 static volatile UW s_context_in_handler;
 
 static UW read_context(void) {
@@ -591,23 +589,57 @@ static UW read_context(void) {
   return context;
 }
 
-static void context_handler(UINT intno) {
-  s_context_in_handler = read_context();
-  note_call(intno);
+static void write_context(UW context) {
+  __asm__ volatile("csrw 0xbe5, %0" : : "r"(context));
 }
 
-// The model moves the priority with the real traps of the hart: up when the
-// handler of IRQ 51 is entered, and down at the mret behind it.
-static void the_model_moves_the_priority_like_the_hart(void) {
+static void context_handler(UINT intno) {
+  s_context_in_handler = read_context();
+  clearing_handler(intno);
+}
+
+static void check_the_priority_is_up_in_the_handler_only(UINT irq) {
   enum { PREEMPT = 0x1f << 16, MRETEIRQ = 1 };
+  expect_calls(1);
+  TEST_ASSERT_EQUAL_UINT(irq, s_intno);
+  TEST_ASSERT_EQUAL_HEX32((MIDDLE_LEVEL + 1) << 16 | MRETEIRQ,
+                          s_context_in_handler & (PREEMPT | MRETEIRQ));
+  TEST_ASSERT_EQUAL_HEX32(0, read_context() & (PREEMPT | MRETEIRQ));
+}
+
+// The model moves the priority with the real traps of the hart: up when a
+// handler is entered, and down at the mret behind it. The request of IRQ 51 is
+// up before the trap, and that of the alarm comes up with it.
+static void the_model_moves_the_priority_like_the_hart(void) {
   begin();
   define(SPARE_IRQ, context_handler);
   EnableInt(SPARE_IRQ, MIDDLE_LEVEL);
   force_spare();
-  expect_calls(1);
-  TEST_ASSERT_EQUAL_HEX32((MIDDLE_LEVEL + 1) << 16 | MRETEIRQ,
-                          s_context_in_handler & (PREEMPT | MRETEIRQ));
-  TEST_ASSERT_EQUAL_HEX32(0, read_context() & (PREEMPT | MRETEIRQ));
+  check_the_priority_is_up_in_the_handler_only(SPARE_IRQ);
+
+  begin();
+  define(ALARM_IRQ, context_handler);
+  EnableInt(ALARM_IRQ, MIDDLE_LEVEL);
+  set_alarm(ALARM_US);
+  check_the_priority_is_up_in_the_handler_only(ALARM_IRQ);
+}
+
+// Any other trap clears MRETEIRQ and leaves the three priorities alone, and so
+// does its mret. They differ from each other here, so that a push or a pop of
+// them shows.
+static void the_timer_and_a_dispatch_leave_the_priorities_alone(void) {
+  enum { PRIORITIES = 0x32048000, MRETEIRQ = 1 };
+  begin();
+  const UW at_rest = read_context();
+  write_context(PRIORITIES | MRETEIRQ);
+  spin_us((TICK_MS + 1) * 1000);
+  const UW after_a_tick = read_context();
+  write_context(PRIORITIES | MRETEIRQ);
+  tk_dly_tsk(1);
+  const UW after_a_dispatch = read_context();
+  write_context(at_rest);
+  TEST_ASSERT_EQUAL_HEX32(PRIORITIES, after_a_tick);
+  TEST_ASSERT_EQUAL_HEX32(PRIORITIES, after_a_dispatch);
 }
 #endif
 
@@ -634,6 +666,7 @@ static const test_case_t cases[] = {
 #ifdef XH3IRQ_ON_QEMU
     CASE(a_trap_without_a_source_returns_and_changes_nothing),
     CASE(the_model_moves_the_priority_like_the_hart),
+    CASE(the_timer_and_a_dispatch_leave_the_priorities_alone),
 #endif
 };
 

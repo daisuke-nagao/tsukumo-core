@@ -8,7 +8,7 @@
  * The traps of the hart, before the kernel gets them. xh3irq_vectors stands in
  * for the vector table of the kernel: the entry of an interrupt moves the
  * priority of the model as Xh3irq does, then goes on in the kernel's entry. The
- * mret instructions of the kernel are jumps to xh3irq_mret_stub.
+ * mret instructions of the kernel's trap handlers are jumps to xh3irq_mret_stub.
  *
  * Every entry works on a stack of its own, whose top is in mscratch, which the
  * kernel does not use: the interrupt stack then holds what it holds on the
@@ -79,7 +79,7 @@ xh3irq_trap:
 
   TRAP_ENTRY software_entry, xh3irq_enter_other
   TRAP_ENTRY timer_entry, xh3irq_enter_other
-  TRAP_ENTRY external_entry, xh3irq_enter_external
+  TRAP_ENTRY external_entry, xh3irq_on_external
 
 /* The kernel's mret jumps here. */
   .global xh3irq_mret_stub

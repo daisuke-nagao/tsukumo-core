@@ -1279,7 +1279,7 @@ if(QEMU_EXECUTABLE)
                  FIXTURES_REQUIRED
                  xh3irq-model-built
                  PASS_REGULAR_EXPRESSION
-                 "19 Tests 0 Failures 0 Ignored"
+                 "20 Tests 0 Failures 0 Ignored"
                  FAIL_REGULAR_EXPRESSION
                  ":FAIL:")
   else()
