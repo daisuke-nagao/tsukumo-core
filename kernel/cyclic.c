@@ -8,6 +8,7 @@
 #include <tk/dbgspt.h>
 
 #include "context.h"
+#include "dsname.h"
 #include "object_id.h"
 #include "timer.h"
 
@@ -42,7 +43,7 @@ static void call_handler_as_isr(const CYCCB *cyccb) {
   tkmc_isr_depth -= 1;
 }
 
-static const ATR VALID_CYCATR = TA_HLNG | TA_STA | TA_PHS;
+static const ATR VALID_CYCATR = TA_HLNG | TA_STA | TA_PHS | TKMC_DSNAME_ATR;
 
 // The shortest cycle in us that tk_cre_cyc_u() takes: the 1 ms that
 // tk_cre_cyc() takes, so that a handler is called at most 10 times for one
@@ -60,11 +61,13 @@ enum { MIN_CYCLE_US = 1000 };
  * for the handler. A handler must not turn interrupts on: neither the timer
  * trap that calls it nor this call can take a nested trap.
  *
+ * dsname is the name in the packet, or NULL without object names.
+ *
  * @return The ID, or E_CTX in an ISR, then E_LIMIT when every slot is used. A
  *         refusal changes nothing. The lowest free ID is used.
  */
 static ID create_cyclic(void *exinf, ATR cycatr, FP cychdr, UD cyctim_us,
-                        UD cycphs_us) {
+                        UD cycphs_us, CONST UB *dsname) {
   if (tkmc_in_isr()) {
     return E_CTX;
   }
@@ -92,6 +95,14 @@ static ID create_cyclic(void *exinf, ATR cycatr, FP cychdr, UD cyctim_us,
                    .cyctim_us = cyctim_us,
                    .active = (cycatr & TA_STA) != 0,
                    .next_us = first};
+#if TKM_USE_DSNAME
+  // Before the first call, in which the handler may refer to its name.
+  if ((cycatr & TA_DSNAME) != 0) {
+    tkmc_copy_dsname(cyccb->dsname, dsname);
+  }
+#else
+  (void)dsname;
+#endif
   if (cyccb->active && cycphs_us == 0) {
     cyccb->next_us = first + cyctim_us;
     call_handler_as_isr(cyccb);
@@ -107,8 +118,9 @@ static ID create_cyclic(void *exinf, ATR cycatr, FP cychdr, UD cyctim_us,
  *        cychdr (not NULL), cyctim (1 to UINT_MAX ms) and cycphs (any value,
  *        also above cyctim). Each field is read once.
  * @return The ID, or E_PAR for a NULL packet, then E_RSATR for another
- *         attribute (TA_DSNAME included), then E_PAR for a NULL handler or a
- *         cyctim of 0, then the refusals of create_cyclic().
+ *         attribute (TA_DSNAME included without TKM_USE_DSNAME), then E_PAR
+ *         for a NULL handler or a cyctim of 0, then the refusals of
+ *         create_cyclic().
  */
 ID tk_cre_cyc(CONST T_CCYC *pk_ccyc) {
   if (pk_ccyc == NULL) {
@@ -125,7 +137,7 @@ ID tk_cre_cyc(CONST T_CCYC *pk_ccyc) {
     return E_PAR;
   }
   return create_cyclic(pk_ccyc->exinf, cycatr, cychdr, (UD)cyctim * 1000,
-                       (UD)cycphs * 1000);
+                       (UD)cycphs * 1000, TKMC_PACKET_DSNAME(pk_ccyc));
 }
 
 /**
@@ -151,7 +163,8 @@ ID tk_cre_cyc_u(CONST T_CCYC_U *pk_ccyc_u) {
       cyctim_u > (UD)__INT64_MAX__ || cycphs_u > (UD)__INT64_MAX__) {
     return E_PAR;
   }
-  return create_cyclic(pk_ccyc_u->exinf, cycatr, cychdr, cyctim_u, cycphs_u);
+  return create_cyclic(pk_ccyc_u->exinf, cycatr, cychdr, cyctim_u, cycphs_u,
+                       TKMC_PACKET_DSNAME(pk_ccyc_u));
 }
 
 /**
@@ -380,6 +393,13 @@ INT td_lst_cyc(ID list[], INT nent) {
 // Refers to the state of the object as tk_ref_cyc() does. See
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_cyc(ID cycid, TD_RCYC *pk_rcyc) { return tk_ref_cyc(cycid, pk_rcyc); }
+
+#if TKM_USE_DSNAME
+ER tkmc_cyc_dsname(ID cycid, UB **name) {
+  CYCCB *const cyccb = &tkmc_cyccbs[cycid - 1];
+  return tkmc_find_dsname(exists(cyccb), cyccb->cycatr, cyccb->dsname, name);
+}
+#endif
 
 // Refers to the state of the object as tk_ref_cyc_u() does. See
 // docs/kernel/behavior.md#debugger-support.

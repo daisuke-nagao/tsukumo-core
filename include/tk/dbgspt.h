@@ -315,9 +315,9 @@ extern ER td_hok_int(CONST TD_HINT *hint);
 
 // With TKM_USE_DSNAME set to 1, these calls read and change the DS object name
 // of an object that was created with TA_DSNAME: up to 8 characters. The area of
-// td_ref_dsname() must have 9 bytes, because a '\0' follows the name. TN_CYC
-// and TN_ALM return E_NOSPT. With TKM_USE_DSNAME set to 0, the default, both
-// calls return E_NOSPT whatever the arguments are, and write nothing.
+// td_ref_dsname() must have 9 bytes, because a '\0' follows the name. With
+// TKM_USE_DSNAME set to 0, the default, both calls return E_NOSPT whatever the
+// arguments are, and write nothing.
 extern ER td_ref_dsname(UINT type, ID id, UB *dsname);
 extern ER td_set_dsname(UINT type, ID id, CONST UB *dsname);
 

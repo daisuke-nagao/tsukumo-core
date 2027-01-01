@@ -58,7 +58,20 @@ __attribute__((weak)) ER tkmc_mpl_dsname(ID mplid, UB **name) {
   return E_NOEXS;
 }
 
-// The kinds of objects that can have a name, by their type.
+__attribute__((weak)) ER tkmc_cyc_dsname(ID cycid, UB **name) {
+  (void)cycid;
+  (void)name;
+  return E_NOEXS;
+}
+
+__attribute__((weak)) ER tkmc_alm_dsname(ID almid, UB **name) {
+  (void)almid;
+  (void)name;
+  return E_NOEXS;
+}
+
+// The kinds of objects that can have a name, by their type. The numbers that
+// name no kind have no find.
 static const struct {
   ID max;
   ER (*find)(ID id, UB **name);
@@ -71,17 +84,15 @@ static const struct {
     [TN_MBF] = {CFN_MAX_MBFID, tkmc_mbf_dsname},
     [TN_MPF] = {CFN_MAX_MPFID, tkmc_mpf_dsname},
     [TN_MPL] = {CFN_MAX_MPLID, tkmc_mpl_dsname},
-    [TN_ALM] = {0, NULL},
+    [TN_CYC] = {CFN_MAX_CYCID, tkmc_cyc_dsname},
+    [TN_ALM] = {CFN_MAX_ALMID, tkmc_alm_dsname},
 };
 
 // Checks the type and then the ID, and replaces TSK_SELF by the ID of the
 // calling task.
 static ER check_object(UINT type, ID *id) {
-  if (type < TN_TSK || type > TN_ALM || type == TN_POR) {
+  if (type > TN_ALM || s_kinds[type].find == NULL) {
     return E_PAR;
-  }
-  if (s_kinds[type].find == NULL) {
-    return E_NOSPT;
   }
   if (type == TN_TSK && *id == TSK_SELF &&
       tkmc_check_tskid_or_self(TSK_SELF) == E_OK) {
@@ -99,11 +110,10 @@ static ER check_object(UINT type, ID *id) {
  * @param id The object. TSK_SELF names the calling task, but not from an ISR.
  * @param dsname Where the name goes: 9 bytes, of which the last one is always
  *        '\0'. A shorter name is filled with '\0'.
- * @return E_OK; E_PAR for a type that is not in the specification; E_NOSPT for
- *         a kind of object that cannot have a name; E_ID for an ID out of
- *         range; E_PAR for a NULL dsname; E_NOEXS for an object that does not
- *         exist; or E_OBJ for one that was created without TA_DSNAME. The
- *         checks are in this order, and dsname is written only with E_OK.
+ * @return E_OK; E_PAR for a type that is not in the specification; E_ID for an
+ *         ID out of range; E_PAR for a NULL dsname; E_NOEXS for an object that
+ *         does not exist; or E_OBJ for one that was created without TA_DSNAME.
+ *         The checks are in this order, and dsname is written only with E_OK.
  */
 ER td_ref_dsname(UINT type, ID id, UB *dsname) {
   ER ercd = check_object(type, &id);
