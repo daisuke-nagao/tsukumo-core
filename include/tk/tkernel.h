@@ -685,6 +685,9 @@ typedef struct T_CFLG {
   void *exinf;  /* Extended Information */
   ATR flgatr;   /* EventFlag Attribute*/
   UINT iflgptn; /* Initial EventFlag Pattern */
+#if TKM_USE_DSNAME
+  UB dsname[8]; /* DS Object Name (TA_DSNAME) */
+#endif
 } T_CFLG;
 
 typedef struct T_RFLG {
@@ -729,6 +732,9 @@ extern ER tk_ref_sem(ID semid, T_RSEM *pk_rsem);
 typedef struct T_CMBX {
   void *exinf; // Extended information
   ATR mbxatr;  // Mailbox attributes
+#if TKM_USE_DSNAME
+  UB dsname[8]; // DS object name (TA_DSNAME)
+#endif
 } T_CMBX;
 
 // The kernel's list link (see kernel/list.h). It is declared here because the
@@ -763,12 +769,15 @@ extern ER tk_rcv_mbx_u(ID mbxid, T_MSG **ppk_msg, TMO_U tmout_u);
 extern ER tk_ref_mbx(ID mbxid, T_RMBX *pk_rmbx);
 
 // ceilpri is read only under TA_CEILING. The two low bits of mtxatr are the
-// protocol (TA_TFIFO, TA_TPRI, TA_INHERIT, TA_CEILING); TA_DSNAME is refused
-// with E_RSATR, and an ISR gets E_CTX.
+// protocol (TA_TFIFO, TA_TPRI, TA_INHERIT, TA_CEILING); without object names
+// (TKM_USE_DSNAME), TA_DSNAME is refused with E_RSATR. An ISR gets E_CTX.
 typedef struct T_CMTX {
   void *exinf; // Extended information
   ATR mtxatr;  // Mutex attributes
   PRI ceilpri; // Ceiling priority of the mutex
+#if TKM_USE_DSNAME
+  UB dsname[8]; // DS object name (TA_DSNAME)
+#endif
 } T_CMTX;
 
 extern ID tk_cre_mtx(CONST T_CMTX *pk_cmtx);

@@ -21,6 +21,9 @@ typedef struct FLGCB {
   void *exinf;
   ATR flgatr;
   UINT flgptn;
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in flgatr.
+#endif
 } FLGCB;
 
 extern void tkmc_init_flgcb(void);

@@ -23,7 +23,10 @@
 _Static_assert(offsetof(T_CTSK, stksz) < offsetof(T_CTSK, dsname) &&
                    offsetof(T_CTSK, dsname) < offsetof(T_CTSK, bufptr),
                "dsname is not between stksz and bufptr");
-_Static_assert(offsetof(T_CSEM, maxsem) < offsetof(T_CSEM, dsname),
+_Static_assert(offsetof(T_CSEM, maxsem) < offsetof(T_CSEM, dsname) &&
+                   offsetof(T_CFLG, iflgptn) < offsetof(T_CFLG, dsname) &&
+                   offsetof(T_CMBX, mbxatr) < offsetof(T_CMBX, dsname) &&
+                   offsetof(T_CMTX, ceilpri) < offsetof(T_CMTX, dsname),
                "dsname is not the last field");
 
 enum { SENTINEL = 0xa5 };
@@ -77,6 +80,24 @@ static ID create_semaphore(ATR attribute, const UB *name) {
   return tk_cre_sem(&packet);
 }
 
+static ID create_event_flag(ATR attribute, const UB *name) {
+  T_CFLG packet = {.flgatr = attribute};
+  put_name(packet.dsname, name);
+  return tk_cre_flg(&packet);
+}
+
+static ID create_mailbox(ATR attribute, const UB *name) {
+  T_CMBX packet = {.mbxatr = attribute};
+  put_name(packet.dsname, name);
+  return tk_cre_mbx(&packet);
+}
+
+static ID create_mutex(ATR attribute, const UB *name) {
+  T_CMTX packet = {.mtxatr = attribute};
+  put_name(packet.dsname, name);
+  return tk_cre_mtx(&packet);
+}
+
 // Every kind of object that can have a name.
 static const struct {
   UINT type;
@@ -86,6 +107,9 @@ static const struct {
 } s_kinds[] = {
     {TN_TSK, CFN_MAX_TSKID, create_task, tk_del_tsk},
     {TN_SEM, CFN_MAX_SEMID, create_semaphore, tk_del_sem},
+    {TN_FLG, CFN_MAX_FLGID, create_event_flag, tk_del_flg},
+    {TN_MBX, CFN_MAX_MBXID, create_mailbox, tk_del_mbx},
+    {TN_MTX, CFN_MAX_MTXID, create_mutex, tk_del_mtx},
 };
 
 static void check_name(UINT type, ID id, const UB *expected) {
@@ -183,6 +207,11 @@ static void test_a_named_object_works_like_one_without_a_name(void) {
   TEST_ASSERT_EQUAL_INT(E_TMOUT, tk_wai_sem(semid, 1, TMO_POL));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_sig_sem(semid, 1));
   check_name(TN_SEM, semid, s_eight);
+  const ID mtxid = create_mutex(TA_INHERIT | TA_DSNAME, s_eight);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_loc_mtx(mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(E_ILUSE, tk_loc_mtx(mtxid, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_unl_mtx(mtxid));
+  check_name(TN_MTX, mtxid, s_eight);
   host_check_kernel_state();
 }
 
@@ -270,8 +299,7 @@ test_the_name_calls_work_in_an_isr_and_with_interrupts_disabled(void) {
 }
 
 static void test_the_other_kinds_are_not_supported_yet(void) {
-  static const UINT types[] = {TN_FLG, TN_MBX, TN_MBF, TN_MTX,
-                               TN_MPL, TN_MPF, TN_CYC, TN_ALM};
+  static const UINT types[] = {TN_MBF, TN_MPL, TN_MPF, TN_CYC, TN_ALM};
   for (UINT t = 0; t < HOST_COUNT(types); ++t) {
     check_refused(E_NOSPT, types[t], 1);
   }

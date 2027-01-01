@@ -9,6 +9,7 @@
 
 #include "context.h"
 #include "dispatch.h"
+#include "dsname.h"
 #include "list.h"
 #include "object_id.h"
 #include "task.h"
@@ -156,9 +157,8 @@ void tkmc_mtx_unlock_all(TCB *tcb) {
 }
 
 // The protocol is the two low bits of mtxatr (TA_TFIFO, TA_TPRI, TA_INHERIT,
-// TA_CEILING). The kernel has no object names (TK_SUPPORT_DSNAME), so
-// TA_DSNAME is reserved.
-static const ATR VALID_MTXATR = TA_CEILING | TA_NODISWAI;
+// TA_CEILING). Without object names (TKM_USE_DSNAME) TA_DSNAME is reserved.
+static const ATR VALID_MTXATR = TA_CEILING | TA_NODISWAI | TKMC_DSNAME_ATR;
 
 /**
  * @brief Create a mutex.
@@ -202,6 +202,7 @@ ID tk_cre_mtx(CONST T_CMTX *pk_cmtx) {
     mtxcb->mtxid = mtxid;
     mtxcb->exinf = pk_cmtx->exinf;
     mtxcb->mtxatr = mtxatr;
+    TKMC_KEEP_DSNAME(mtxcb, mtxatr, pk_cmtx);
     mtxcb->ceilpri = ceilpri;
   }
 
@@ -422,6 +423,14 @@ static ER ref_mtx(ID mtxid, T_RMTX *pk_rmtx, BOOL isr_ok) {
 ER td_ref_mtx(ID mtxid, TD_RMTX *pk_rmtx) {
   return ref_mtx(mtxid, pk_rmtx, TRUE);
 }
+
+#if TKM_USE_DSNAME
+ER tkmc_mtx_dsname(ID mtxid, UB **name) {
+  MTXCB *const mtxcb = &tkmc_mtxcbs[mtxid - 1];
+  return tkmc_find_dsname((mtxcb->mtxid & TKMC_NOEXS_MASK) == 0, mtxcb->mtxatr,
+                          mtxcb->dsname, name);
+}
+#endif
 
 /** @brief tk_loc_mtx() with a time limit in microseconds; see
  * tkmc_timeout_ticks_u() for how the limit is counted. */

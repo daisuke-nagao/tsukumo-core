@@ -22,6 +22,24 @@ __attribute__((weak)) ER tkmc_sem_dsname(ID semid, UB **name) {
   return E_NOEXS;
 }
 
+__attribute__((weak)) ER tkmc_flg_dsname(ID flgid, UB **name) {
+  (void)flgid;
+  (void)name;
+  return E_NOEXS;
+}
+
+__attribute__((weak)) ER tkmc_mbx_dsname(ID mbxid, UB **name) {
+  (void)mbxid;
+  (void)name;
+  return E_NOEXS;
+}
+
+__attribute__((weak)) ER tkmc_mtx_dsname(ID mtxid, UB **name) {
+  (void)mtxid;
+  (void)name;
+  return E_NOEXS;
+}
+
 // The kinds of objects that can have a name, by their type.
 static const struct {
   ID max;
@@ -29,6 +47,9 @@ static const struct {
 } s_kinds[] = {
     [TN_TSK] = {CFN_MAX_TSKID, tkmc_tsk_dsname},
     [TN_SEM] = {CFN_MAX_SEMID, tkmc_sem_dsname},
+    [TN_FLG] = {CFN_MAX_FLGID, tkmc_flg_dsname},
+    [TN_MBX] = {CFN_MAX_MBXID, tkmc_mbx_dsname},
+    [TN_MTX] = {CFN_MAX_MTXID, tkmc_mtx_dsname},
     [TN_ALM] = {0, NULL},
 };
 
@@ -60,8 +81,8 @@ static ER check_object(UINT type, ID *id) {
  * @return E_OK; E_PAR for a type that is not in the specification; E_NOSPT for
  *         a kind of object that cannot have a name; E_ID for an ID out of
  *         range; E_PAR for a NULL dsname; E_NOEXS for an object that does not
- * exist; or E_OBJ for one that was created without TA_DSNAME. The checks are in
- * this order, and dsname is written only with E_OK.
+ *         exist; or E_OBJ for one that was created without TA_DSNAME. The
+ *         checks are in this order, and dsname is written only with E_OK.
  */
 ER td_ref_dsname(UINT type, ID id, UB *dsname) {
   ER ercd = check_object(type, &id);

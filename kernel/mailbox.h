@@ -21,6 +21,9 @@ typedef struct MBXCB {
   ID mbxid;                  // Mailbox ID
   void *exinf;               // Extended information
   ATR mbxatr;                // Mailbox attributes
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in mbxatr.
+#endif
 } MBXCB;
 
 extern void tkmc_init_mbxcb(void);
