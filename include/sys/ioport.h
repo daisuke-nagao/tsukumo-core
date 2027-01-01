@@ -13,9 +13,19 @@
 extern "C" {
 #endif /* __cplusplus */
 
-static inline void out_b(INT port, UB data) { *(_UB *)port = data; }
-static inline void out_h(INT port, UH data) { *(_UH *)port = data; }
-static inline void out_w(INT port, UW data) { *(_UW *)port = data; }
+// A port is an address below 4 GiB. The cast to UINT keeps a port of 0x80000000
+// or more from being sign-extended where a pointer has 64 bits.
+#define TKM_PORT_ADDRESS(port) ((__UINTPTR_TYPE__)(UINT)(port))
+
+static inline void out_b(INT port, UB data) {
+  *(_UB *)TKM_PORT_ADDRESS(port) = data;
+}
+static inline void out_h(INT port, UH data) {
+  *(_UH *)TKM_PORT_ADDRESS(port) = data;
+}
+static inline void out_w(INT port, UW data) {
+  *(_UW *)TKM_PORT_ADDRESS(port) = data;
+}
 static inline void out_d(INT port, UD data) {
   // Write lower 32 bits first
   out_w(port, (UW)(data & 0xFFFFFFFFUL));
@@ -23,9 +33,9 @@ static inline void out_d(INT port, UD data) {
   out_w(port + 4, (UW)(data >> 32));
 }
 
-static inline UB in_b(INT port) { return *(_UB *)port; }
-static inline UH in_h(INT port) { return *(_UH *)port; }
-static inline UW in_w(INT port) { return *(_UW *)port; }
+static inline UB in_b(INT port) { return *(_UB *)TKM_PORT_ADDRESS(port); }
+static inline UH in_h(INT port) { return *(_UH *)TKM_PORT_ADDRESS(port); }
+static inline UW in_w(INT port) { return *(_UW *)TKM_PORT_ADDRESS(port); }
 static inline UD in_d(INT port) {
   UD low = (UD)in_w(port);
   UD high = (UD)in_w(port + 4);

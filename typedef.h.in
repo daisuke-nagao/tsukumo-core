@@ -37,8 +37,11 @@ typedef @TYPE_64BIT_UNSIGNED@ UD;  /* Unsigned 64-bit integer */
 /* Bit-width dependent types */
 typedef char                 VB;  /* 8-bit data of unknown type */
 typedef short                VH;  /* 16-bit data of unknown type */
-typedef long                 VW;  /* 32-bit data of unknown type */
-typedef long long            VD;  /* 64-bit data of unknown type */
+typedef @TYPE_32BIT_SIGNED@   VW;  /* 32-bit data of unknown type */
+typedef @TYPE_64BIT_SIGNED@   VD;  /* 64-bit data of unknown type */
+
+_Static_assert(sizeof(B) == 1 && sizeof(H) == 2 && sizeof(W) == 4 && sizeof(D) == 8, "B, H, W and D must have 8, 16, 32 and 64 bits");
+_Static_assert(sizeof(VB) == 1 && sizeof(VH) == 2 && sizeof(VW) == 4 && sizeof(VD) == 8, "VB, VH, VW and VD must have 8, 16, 32 and 64 bits");
 
 /* Volatile types */
 typedef volatile B           _B;  /* Volatile signed 8-bit integer */
