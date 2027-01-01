@@ -37,6 +37,7 @@ static volatile UW s_done;
 static volatile UINT s_handlers;
 static volatile UINT s_raised_codes;
 static volatile BOOL s_raiser_waits;
+static volatile UB s_spins;
 static ID s_case;
 static UW s_seen[TEST_FPU_WORDS];
 
@@ -51,7 +52,7 @@ static void check_seen(UW pattern, UW fcsr) {
 // waits first: the kernel resumes the case in another way after each.
 static void raising_task(void *arg) {
   (void)arg;
-  TEST_ASSERT_EQUAL_INT(E_OK, tk_dly_tsk(5));
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_spins, LIMIT_MS));
   test_change_fpu(OTHER_PATTERN, ALL_FLAGS_UPWARD);
   for (INT code = 0; code < 32; ++code) {
     if ((s_raised_codes >> code) & 1U) {
@@ -68,6 +69,7 @@ static void raising_task(void *arg) {
 // had its registers back after them. The last handler ends the spin.
 static void spin_over_handlers(void (*handler)(INT), UINT codes) {
   s_done = 0;
+  s_spins = 0;
   s_handlers = 0;
   s_raised_codes = codes;
   s_case = tk_get_tid();
@@ -77,8 +79,9 @@ static void spin_over_handlers(void (*handler)(INT), UINT codes) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_ena_tex(TSK_SELF, codes));
   test_spawn_fpu(raising_task, RAISER_PRIORITY, NULL);
   const UW deadline = test_mtime() + LIMIT_MS * TEST_MTIME_PER_MS;
-  TEST_ASSERT_EQUAL_HEX32(0, test_spin_with_fpu(&s_done, deadline, TASK_PATTERN,
-                                                TOWARD_ZERO_INEXACT, NULL, 0));
+  TEST_ASSERT_EQUAL_HEX32(0,
+                          test_spin_with_fpu(&s_done, deadline, TASK_PATTERN,
+                                             TOWARD_ZERO_INEXACT, &s_spins, 1));
 }
 
 static void changing_handler(INT texcd) {
