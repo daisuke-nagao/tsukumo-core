@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <tk/asm/rv32/interrupt.h>
+
   .text
   .global asm_task_di_ret_entry, @function
   .balign 4
 asm_task_di_ret_entry:
   addi sp, sp, -16
-  sw ra, 12(sp)
+  TKMC_REG_S ra, 8(sp)
   call asm_task_di_ret_capture
-  lw ra, 12(sp)
+  TKMC_REG_L ra, 8(sp)
   addi sp, sp, 16
   csrci mstatus, 8
   ret

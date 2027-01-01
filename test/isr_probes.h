@@ -292,7 +292,7 @@ static inline BOOL isr_probes_call_ok(ER result, BOOL returns_id) {
 }
 
 static inline const char *isr_probes_compatible_calls(void) {
-  static UW probe_stack[256] __attribute__((aligned(16)));
+  static UW probe_stack[256 * TEST_STACK_SCALE] __attribute__((aligned(16)));
   probe_task = tk_cre_tsk(&(T_CTSK){.tskatr = TA_HLNG | TA_USERBUF,
                                     .task = (FP)isr_probes_created,
                                     .itskpri = PROBE_PRIORITY,
@@ -527,7 +527,7 @@ static inline const char *isr_probes_prepare(PRI priority) {
   }
   // A kernel that lets a handler consume the wake-up count would show it here.
   current->wupcnt = 1;
-  static UW start_stack[256] __attribute__((aligned(16)));
+  static UW start_stack[256 * TEST_STACK_SCALE] __attribute__((aligned(16)));
   probe_start_task = tk_cre_tsk(&(T_CTSK){.tskatr = TA_HLNG | TA_USERBUF,
                                           .task = (FP)isr_probes_started,
                                           .itskpri = priority,

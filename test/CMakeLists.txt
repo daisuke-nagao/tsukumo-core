@@ -27,10 +27,15 @@ endif()
 # leave out every other one there.
 set(RV64_SUITES
     bss-clear
+    idle-halt
+    interrupt-state
     minimal-app
     panic-bad-stack
     panic-illegal
+    panic-isr-stack-software
+    panic-isr-stack-timer
     panic-load-fault
+    regops
     selftest-child-fail
     selftest-fail
     selftest-hang
@@ -43,7 +48,29 @@ set(RV64_SUITES
     startup-idle-start-mie
     startup-initial-create
     startup-initial-start
-    startup-success)
+    startup-success
+    task-context-di-exd
+    task-context-di-ext
+    task-context-isr
+    task-context-isr-exd
+    task-context-isr-ext
+    task-context-no-current-exd
+    task-context-no-current-ext
+    task-context-no-current-wait
+    task-context-ret-asm-task-di
+    task-context-ret-hlng
+    task-context-ret-no-current
+    task-context-ret-software
+    task-context-ret-task
+    task-context-ret-task-di
+    task-context-ret-timer
+    task-exception
+    task-priority
+    task-restart
+    task-timer
+    timer-switch
+    wait-context
+    wakeup-context)
 
 # The suites keep addresses in a UW to compare and print them. The RAM of the
 # board ends below 4 GiB, so the cast loses nothing on RV64. The kernel is built

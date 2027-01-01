@@ -85,8 +85,8 @@ static volatile UINT s_external_schedules, s_software_schedules;
 static volatile BOOL s_schedule_ok = TRUE;
 
 void *__wrap_schedule(void *frame) {
-  UW cause, sp;
-  __asm__ volatile("csrr %0, mcause" : "=r"(cause));
+  const UW cause = test_read_mcause();
+  UW sp;
   __asm__ volatile("mv %0, sp" : "=r"(sp));
   // Gated on the chain: before level 1 enters, a tick can wake the polling
   // runner, and its timer-trap switch and the software-trap switch of its

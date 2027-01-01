@@ -48,8 +48,7 @@ static volatile UW s_last_mcause;
 static volatile UINT s_schedule_calls;
 
 void *__wrap_schedule(void *sp) {
-  UW cause;
-  __asm__ volatile("csrr %0, mcause" : "=r"(cause));
+  const UW cause = test_read_mcause();
   s_last_mcause = cause;
   s_schedule_calls = s_schedule_calls + 1;
   return __real_schedule(sp);
@@ -176,41 +175,48 @@ static void each_signal_makes_exactly_two_switches(void) {
 }
 
 // Every register that the trap frame holds, except ra, s0, a0 and a1, holds a
-// value of its own (0xa5000000 plus its number) for as long as a task spins.
-// a0 holds the address of the flag, then the count of the registers that differ
-// at the end, and a1 is a scratch.
+// value of its own, which ends in the number of the register in hexadecimal,
+// for as long as a task spins. On RV64 the upper half has the number too, so
+// that a trap that keeps only 32 bits of a register shows. a0 holds the address
+// of the flag, then the count of the registers that differ at the end, and a1
+// is a scratch.
+#if __riscv_xlen == 64
+#define PATTERN_VALUE(number) "0x5ca100" #number "a50000" #number
+#else
+#define PATTERN_VALUE(number) "0xa50000" #number
+#endif
 #define PATTERN_REGS(X)                                                        \
-  X(t0, 0xa5000005)                                                            \
-  X(t1, 0xa5000006)                                                            \
-  X(t2, 0xa5000007)                                                            \
-  X(s1, 0xa5000009)                                                            \
-  X(a2, 0xa500000c)                                                            \
-  X(a3, 0xa500000d)                                                            \
-  X(a4, 0xa500000e)                                                            \
-  X(a5, 0xa500000f)                                                            \
-  X(a6, 0xa5000010)                                                            \
-  X(a7, 0xa5000011)                                                            \
-  X(s2, 0xa5000012)                                                            \
-  X(s3, 0xa5000013)                                                            \
-  X(s4, 0xa5000014)                                                            \
-  X(s5, 0xa5000015)                                                            \
-  X(s6, 0xa5000016)                                                            \
-  X(s7, 0xa5000017)                                                            \
-  X(s8, 0xa5000018)                                                            \
-  X(s9, 0xa5000019)                                                            \
-  X(s10, 0xa500001a)                                                           \
-  X(s11, 0xa500001b)                                                           \
-  X(t3, 0xa500001c)                                                            \
-  X(t4, 0xa500001d)                                                            \
-  X(t5, 0xa500001e)                                                            \
-  X(t6, 0xa500001f)
+  X(t0, 05)                                                                    \
+  X(t1, 06)                                                                    \
+  X(t2, 07)                                                                    \
+  X(s1, 09)                                                                    \
+  X(a2, 0c)                                                                    \
+  X(a3, 0d)                                                                    \
+  X(a4, 0e)                                                                    \
+  X(a5, 0f)                                                                    \
+  X(a6, 10)                                                                    \
+  X(a7, 11)                                                                    \
+  X(s2, 12)                                                                    \
+  X(s3, 13)                                                                    \
+  X(s4, 14)                                                                    \
+  X(s5, 15)                                                                    \
+  X(s6, 16)                                                                    \
+  X(s7, 17)                                                                    \
+  X(s8, 18)                                                                    \
+  X(s9, 19)                                                                    \
+  X(s10, 1a)                                                                   \
+  X(s11, 1b)                                                                   \
+  X(t3, 1c)                                                                    \
+  X(t4, 1d)                                                                    \
+  X(t5, 1e)                                                                    \
+  X(t6, 1f)
 
-#define SET_PATTERN(reg, value) "li " #reg ", " #value "\n"
+#define SET_PATTERN(reg, value) "li " #reg ", " PATTERN_VALUE(value) "\n"
 #define COUNT_IF_CHANGED(reg, value)                                           \
-  "li a1, " #value "\n"                                                        \
-  "xor a1, a1, " #reg "\n"                                                     \
-  "snez a1, a1\n"                                                              \
-  "add a0, a0, a1\n"
+  "li a1, " PATTERN_VALUE(value) "\n"                                          \
+                                 "xor a1, a1, " #reg "\n"                      \
+                                 "snez a1, a1\n"                               \
+                                 "add a0, a0, a1\n"
 #define CLOBBER(reg, value) #reg,
 
 // The memory that the spinning task shares: the flag it waits for, and two

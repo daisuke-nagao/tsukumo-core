@@ -90,8 +90,8 @@ static void reset_trap_records(void) {
 }
 
 void *__wrap_schedule(void *frame) {
-  UW cause, sp;
-  __asm__ volatile("csrr %0, mcause" : "=r"(cause));
+  const UW cause = test_read_mcause();
+  UW sp;
   __asm__ volatile("mv %0, sp" : "=r"(sp));
   if (s_last_mcause == 0) {
     s_last_mcause = cause; // The first trap since a handler cleared it.

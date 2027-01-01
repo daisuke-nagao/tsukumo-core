@@ -38,6 +38,15 @@ static const UW MCAUSE_SOFTWARE = 0x80000003u; // Machine software interrupt
 static const UW MCAUSE_TIMER = 0x80000007u;    // Machine timer interrupt
 static const UW MCAUSE_EXTERNAL = 0x8000000bu; // Machine external interrupt
 
+// Reads mcause as the values above have it: the interrupt bit, which is the top
+// bit of the register, is bit 31 on RV64 too.
+static inline UW test_read_mcause(void) {
+  tkm_ureg cause;
+  __asm__ volatile("csrr %0, mcause" : "=r"(cause));
+  const tkm_ureg interrupt = cause >> (sizeof(cause) * 8 - 1);
+  return (UW)cause | (UW)interrupt << 31;
+}
+
 enum {
   PLIC_LOWEST_LEVEL = 1, // The lowest PLIC priority that raises an interrupt.
   // The mie bits of the machine timer and software interrupts.

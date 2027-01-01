@@ -292,7 +292,7 @@ void usermain(int argument) {
   }
 #if CONTEXT_TEST_MODE == RET_ASM_TASK_DI
   {
-    static _Alignas(16) UW stack[128];
+    static _Alignas(16) UW stack[128 * TEST_STACK_SCALE];
     ID id = tk_cre_tsk(&(T_CTSK){.tskatr = TA_ASM | TA_USERBUF,
                                  .task = (FP)asm_task_di_ret_entry,
                                  .itskpri = ASM_TASK_PRIORITY,
