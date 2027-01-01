@@ -21,6 +21,9 @@ typedef struct CYCCB {
   UD cyctim_us; // Cycle time (us)
   BOOL active;  // TRUE while the handler is started (TCYC_STA)
   UD next_us;   // Operating time (us) of the next activation
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in cycatr.
+#endif
 } CYCCB;
 
 extern void tkmc_init_cyccb(void);

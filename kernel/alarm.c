@@ -8,6 +8,7 @@
 #include <tk/dbgspt.h>
 
 #include "context.h"
+#include "dsname.h"
 #include "object_id.h"
 #include "timer.h"
 
@@ -48,16 +49,16 @@ static void call_handler_as_isr(const ALMCB *almcb) {
  * @param pk_calm exinf, almatr (TA_HLNG or TA_ASM) and almhdr (not NULL). Each
  *        field is read once.
  * @return The ID, or E_PAR for a NULL packet, then E_RSATR for another
- *         attribute (TA_DSNAME included), then E_PAR for a NULL handler, then
- *         E_CTX in an ISR, then E_LIMIT when every slot is used. A refusal
- *         changes nothing. The lowest free ID is used.
+ *         attribute (TA_DSNAME included without TKM_USE_DSNAME), then E_PAR
+ *         for a NULL handler, then E_CTX in an ISR, then E_LIMIT when every
+ *         slot is used. A refusal changes nothing. The lowest free ID is used.
  */
 ID tk_cre_alm(CONST T_CALM *pk_calm) {
   if (pk_calm == NULL) {
     return E_PAR;
   }
   const ATR almatr = pk_calm->almatr;
-  static const ATR VALID_ALMATR = TA_HLNG;
+  static const ATR VALID_ALMATR = TA_HLNG | TKMC_DSNAME_ATR;
   if ((almatr & ~VALID_ALMATR) != 0) {
     return E_RSATR;
   }
@@ -88,6 +89,7 @@ ID tk_cre_alm(CONST T_CALM *pk_calm) {
                    .exinf = pk_calm->exinf,
                    .almatr = almatr,
                    .almhdr = almhdr};
+  TKMC_KEEP_DSNAME(almcb, almatr, pk_calm);
   EI(intsts);
   return almid;
 }
@@ -308,6 +310,13 @@ INT td_lst_alm(ID list[], INT nent) {
 // Refers to the state of the object as tk_ref_alm() does. See
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_alm(ID almid, TD_RALM *pk_ralm) { return tk_ref_alm(almid, pk_ralm); }
+
+#if TKM_USE_DSNAME
+ER tkmc_alm_dsname(ID almid, UB **name) {
+  ALMCB *const almcb = &tkmc_almcbs[almid - 1];
+  return tkmc_find_dsname(exists(almcb), almcb->almatr, almcb->dsname, name);
+}
+#endif
 
 // Refers to the state of the object as tk_ref_alm_u() does. See
 // docs/kernel/behavior.md#debugger-support.

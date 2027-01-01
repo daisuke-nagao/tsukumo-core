@@ -20,6 +20,9 @@ typedef struct ALMCB {
   FP almhdr;   // Alarm handler address
   BOOL active; // TRUE while the handler is started (TALM_STA)
   UD due_us;   // Operating time (us) the handler is called at, while started
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in almatr.
+#endif
 } ALMCB;
 
 extern void tkmc_init_almcb(void);

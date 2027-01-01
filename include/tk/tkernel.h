@@ -563,6 +563,9 @@ typedef struct T_CCYC {
   FP cychdr;     /* Cyclic handler address */
   RELTIM cyctim; /* Cycle time (ms) */
   RELTIM cycphs; /* Cycle phase (ms) */
+#if TKM_USE_DSNAME
+  UB dsname[8]; /* DS object name (TA_DSNAME) */
+#endif
 } T_CCYC;
 
 #define TCYC_STP 0x00 /* The cyclic handler is stopped */
@@ -580,6 +583,9 @@ typedef struct T_CCYC_U {
   FP cychdr;         /* Cyclic handler address */
   RELTIM_U cyctim_u; /* Cycle time (us) */
   RELTIM_U cycphs_u; /* Cycle phase (us) */
+#if TKM_USE_DSNAME
+  UB dsname[8]; /* DS object name (TA_DSNAME) */
+#endif
 } T_CCYC_U;
 
 typedef struct T_RCYC_U {
@@ -600,6 +606,9 @@ typedef struct T_CALM {
   void *exinf; /* Extended information */
   ATR almatr;  /* Alarm handler attribute */
   FP almhdr;   /* Alarm handler address */
+#if TKM_USE_DSNAME
+  UB dsname[8]; /* DS object name (TA_DSNAME) */
+#endif
 } T_CALM;
 
 #define TALM_STP 0x00 /* The alarm handler is stopped */

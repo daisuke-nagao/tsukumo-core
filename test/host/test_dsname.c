@@ -33,7 +33,10 @@ _Static_assert(offsetof(T_CMBF, maxmsz) < offsetof(T_CMBF, dsname) &&
 _Static_assert(offsetof(T_CSEM, maxsem) < offsetof(T_CSEM, dsname) &&
                    offsetof(T_CFLG, iflgptn) < offsetof(T_CFLG, dsname) &&
                    offsetof(T_CMBX, mbxatr) < offsetof(T_CMBX, dsname) &&
-                   offsetof(T_CMTX, ceilpri) < offsetof(T_CMTX, dsname),
+                   offsetof(T_CMTX, ceilpri) < offsetof(T_CMTX, dsname) &&
+                   offsetof(T_CCYC, cycphs) < offsetof(T_CCYC, dsname) &&
+                   offsetof(T_CCYC_U, cycphs_u) < offsetof(T_CCYC_U, dsname) &&
+                   offsetof(T_CALM, almhdr) < offsetof(T_CALM, dsname),
                "dsname is not the last field");
 
 enum { SENTINEL = 0xa5 };
@@ -135,7 +138,29 @@ static ID create_variable_size_pool(ATR attribute, const UB *name) {
   return tk_cre_mpl(&packet);
 }
 
-// Every kind of object that can have a name.
+static void handler(void *exinf) { (void)exinf; }
+
+static ID create_cyclic_handler(ATR attribute, const UB *name) {
+  T_CCYC packet = {
+      .cycatr = TA_HLNG | attribute, .cychdr = (FP)handler, .cyctim = 10};
+  put_name(packet.dsname, name);
+  return tk_cre_cyc(&packet);
+}
+
+static ID create_cyclic_handler_us(ATR attribute, const UB *name) {
+  T_CCYC_U packet = {
+      .cycatr = TA_HLNG | attribute, .cychdr = (FP)handler, .cyctim_u = 10000};
+  put_name(packet.dsname, name);
+  return tk_cre_cyc_u(&packet);
+}
+
+static ID create_alarm_handler(ATR attribute, const UB *name) {
+  T_CALM packet = {.almatr = TA_HLNG | attribute, .almhdr = (FP)handler};
+  put_name(packet.dsname, name);
+  return tk_cre_alm(&packet);
+}
+
+// Every kind of object that can have a name, and every call that creates it.
 static const struct {
   UINT type;
   ID max;
@@ -150,6 +175,9 @@ static const struct {
     {TN_MBF, CFN_MAX_MBFID, create_message_buffer, tk_del_mbf},
     {TN_MPF, CFN_MAX_MPFID, create_fixed_size_pool, tk_del_mpf},
     {TN_MPL, CFN_MAX_MPLID, create_variable_size_pool, tk_del_mpl},
+    {TN_CYC, CFN_MAX_CYCID, create_cyclic_handler, tk_del_cyc},
+    {TN_CYC, CFN_MAX_CYCID, create_cyclic_handler_us, tk_del_cyc},
+    {TN_ALM, CFN_MAX_ALMID, create_alarm_handler, tk_del_alm},
 };
 
 static void check_name(UINT type, ID id, const UB *expected) {
@@ -338,11 +366,28 @@ test_the_name_calls_work_in_an_isr_and_with_interrupts_disabled(void) {
   }
 }
 
-static void test_the_other_kinds_are_not_supported_yet(void) {
-  static const UINT types[] = {TN_CYC, TN_ALM};
-  for (UINT t = 0; t < HOST_COUNT(types); ++t) {
-    check_refused(E_NOSPT, types[t], 1);
-  }
+// What the first call of read_own_name() got. The first cyclic handler has
+// ID 1.
+static ER s_own_result;
+static UB s_own_name[9];
+static void read_own_name(void *exinf) {
+  (void)exinf;
+  s_own_result = td_ref_dsname(TN_CYC, 1, s_own_name);
+}
+
+// With TA_STA and a phase of 0, tk_cre_cyc() calls the handler.
+static void
+test_a_cyclic_handler_that_starts_at_creation_can_read_its_name(void) {
+  s_own_result = E_SYS;
+  memset(s_own_name, SENTINEL, sizeof s_own_name);
+  T_CCYC packet = {.cycatr = TA_HLNG | TA_STA | TA_DSNAME,
+                   .cychdr = (FP)read_own_name,
+                   .cyctim = 10};
+  put_name(packet.dsname, s_eight);
+  TEST_ASSERT_EQUAL_INT(1, tk_cre_cyc(&packet));
+  TEST_ASSERT_EQUAL_INT(E_OK, s_own_result);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(s_eight, s_own_name, sizeof s_eight);
+  TEST_ASSERT_EQUAL_HEX8('\0', s_own_name[8]);
 }
 
 int main(void) {
@@ -363,6 +408,6 @@ int main(void) {
   RUN_TEST(test_a_named_object_works_like_one_without_a_name);
   RUN_TEST(test_tsk_self_names_the_calling_task_only_from_a_task);
   RUN_TEST(test_the_name_calls_work_in_an_isr_and_with_interrupts_disabled);
-  RUN_TEST(test_the_other_kinds_are_not_supported_yet);
+  RUN_TEST(test_a_cyclic_handler_that_starts_at_creation_can_read_its_name);
   return UNITY_END();
 }

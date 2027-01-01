@@ -38,6 +38,10 @@ static inline void tkmc_copy_dsname(UB dst[8], CONST UB *src) {
     }                                                                          \
   } while (0)
 
+// The name in the packet of a create call, for a function that does not get the
+// packet.
+#define TKMC_PACKET_DSNAME(packet) ((packet)->dsname)
+
 // The result of a tkmc_xxx_dsname() call for an object with these fields in its
 // control block. A deleted object may keep its attribute, so whether it exists
 // is checked first.
@@ -64,9 +68,12 @@ extern ER tkmc_mtx_dsname(ID mtxid, UB **name);
 extern ER tkmc_mbf_dsname(ID mbfid, UB **name);
 extern ER tkmc_mpf_dsname(ID mpfid, UB **name);
 extern ER tkmc_mpl_dsname(ID mplid, UB **name);
+extern ER tkmc_cyc_dsname(ID cycid, UB **name);
+extern ER tkmc_alm_dsname(ID almid, UB **name);
 #else
 #define TKMC_DSNAME_ATR 0UL
 #define TKMC_KEEP_DSNAME(cb, atr, packet) ((void)0)
+#define TKMC_PACKET_DSNAME(packet) NULL
 #endif
 
 #ifdef __cplusplus
