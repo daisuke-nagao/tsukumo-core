@@ -859,6 +859,103 @@ static void device_requests_stay_within_budget(void) {
   TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qda", NULL, NULL));
 }
 
+// The choice of the task to run next, and the calls that fill and empty a ready
+// queue. s_param is the priority of the measured task, the highest one that is
+// ready. Two spinners share the priority below the lowest measured one, because
+// tk_rot_rdq() chooses a task only when the queue that it rotates has a second
+// one.
+
+static ID s_sleeper, s_low;
+static ER s_ercd2;
+static volatile BOOL s_low_runs, s_ready_quit;
+
+static void spinner(void *arg) {
+  (void)arg;
+  while (!s_ready_quit) {
+  }
+}
+// Wakes, sleeps again and so gives the CPU back to the measured task.
+static void sleeper(void *arg) {
+  (void)arg;
+  while (tk_slp_tsk(TMO_FEVR) == E_OK && !s_ready_quit) {
+  }
+}
+// The only ready task of its priority while ready-suspend-resume is measured.
+static void low_runner(void *arg) {
+  (void)arg;
+  while (tk_slp_tsk(TMO_FEVR) == E_OK && !s_ready_quit) {
+    while (s_low_runs) {
+    }
+  }
+}
+
+static void prepare_choose(void) {
+  s_ercd = E_SYS;
+  s_ercd2 = E_SYS;
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(TSK_SELF, (PRI)s_param));
+}
+static void prepare_wake(void) {
+  prepare_choose();
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(s_sleeper, (PRI)s_param - 1));
+}
+static void prepare_suspend(void) {
+  prepare_choose();
+  s_low_runs = TRUE;
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_low));
+}
+
+static void call_rotate(void) { s_ercd = tk_rot_rdq(CFN_MAX_PRI - 1); }
+static void call_wake(void) { s_ercd = tk_wup_tsk(s_sleeper); }
+static void call_suspend_resume(void) {
+  s_ercd = tk_sus_tsk(s_low);
+  s_ercd2 = tk_rsm_tsk(s_low);
+}
+
+static void finish_choose(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_chg_pri(TSK_SELF, TPRI_INI));
+  TEST_ASSERT_EQUAL(E_OK, s_ercd);
+}
+static void finish_wake(void) {
+  TEST_ASSERT_EQUAL(TTS_WAI, test_task_state(s_sleeper));
+  finish_choose();
+}
+static BOOL low_sleeps(void) {
+  return TEST_WAIT_UNTIL(test_task_state(s_low) == TTS_WAI, 100);
+}
+static void finish_suspend(void) {
+  TEST_ASSERT_EQUAL(E_OK, s_ercd2);
+  TEST_ASSERT_EQUAL(TTS_RDY, test_task_state(s_low));
+  s_low_runs = FALSE;
+  TEST_ASSERT_TRUE(low_sleeps());
+  finish_choose();
+}
+
+static const cost_row_t s_ready_queue_rows[] = {
+    {"ready-choose-high", prepare_choose, call_rotate, finish_choose, 3},
+    {"ready-choose-low", prepare_choose, call_rotate, finish_choose,
+     CFN_MAX_PRI - 2},
+    {"ready-wake-high", prepare_wake, call_wake, finish_wake, 3},
+    {"ready-wake-middle", prepare_wake, call_wake, finish_wake,
+     CFN_MAX_PRI / 2 + 1},
+    {"ready-wake-low", prepare_wake, call_wake, finish_wake, CFN_MAX_PRI - 2},
+    {"ready-suspend-resume", prepare_suspend, call_suspend_resume,
+     finish_suspend, 3},
+};
+
+static void choosing_the_next_task_stays_within_budget(void) {
+  s_ready_quit = FALSE;
+  s_low_runs = FALSE;
+  test_spawn(spinner, CFN_MAX_PRI - 1, NULL);
+  test_spawn(spinner, CFN_MAX_PRI - 1, NULL);
+  s_low = test_spawn(low_runner, CFN_MAX_PRI - 2, NULL);
+  s_sleeper = test_spawn(sleeper, TEST_CASE_PRIORITY - 1, NULL);
+  TEST_ASSERT_TRUE(low_sleeps());
+  MEASURE(s_ready_queue_rows);
+  s_ready_quit = TRUE;
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_sleeper));
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_low));
+}
+
 static const test_case_t s_cases[] = {
     CASE(nothing_costs_a_few_instructions),
 #ifdef TEST_MEASURE_DI
@@ -873,6 +970,7 @@ static const test_case_t s_cases[] = {
     CASE(inheriting_mutex_handover_stays_within_budget),
     CASE(timer_queue_calls_stay_within_budget),
     CASE(device_requests_stay_within_budget),
+    CASE(choosing_the_next_task_stays_within_budget),
 };
 
 TEST_SUITE_MAIN("api-cost", s_cases, 20000)
