@@ -314,6 +314,10 @@ runs each check as a program. The RISC-V presets register each check as
 The [tests of boards without a PLIC](#tests-of-boards-without-a-plic) build the
 same files for those boards.
 
+For RV32 and for RV64, the file also compares the size of the public structures and
+the offsets of their members with fixed values. A change of the layout stops the
+build.
+
 ### Link-content tests
 
 These tests run `llvm-nm` on the ELF of a suite to check which kernel modules it

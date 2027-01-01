@@ -642,6 +642,148 @@ _Static_assert(sizeof(T_DEVREQ_D) == 40 && offsetof(T_DEVREQ_D, next) == 0 &&
 _Static_assert(sizeof(T_IDEV) == 4 && offsetof(T_IDEV, evtmbfid) == 0,
                "RV32 T_IDEV layout changed");
 #endif
+#if defined(__riscv) && __riscv_xlen == 64
+_Static_assert(sizeof(T_RMBF) == 32 && offsetof(T_RMBF, exinf) == 0 &&
+                   offsetof(T_RMBF, wtsk) == 8 &&
+                   offsetof(T_RMBF, stsk) == 12 &&
+                   offsetof(T_RMBF, msgsz) == 16 &&
+                   offsetof(T_RMBF, frbufsz) == 20 &&
+                   offsetof(T_RMBF, maxmsz) == 24,
+               "RV64 T_RMBF layout changed");
+_Static_assert(sizeof(T_REGS) == 224 && offsetof(T_REGS, ra) == 0 &&
+                   offsetof(T_REGS, a0) == 48 && offsetof(T_REGS, s2) == 112 &&
+                   offsetof(T_REGS, t6) == 216 && sizeof(T_EIT) == 8 &&
+                   offsetof(T_EIT, pc) == 0 && sizeof(T_CREGS) == 8 &&
+                   offsetof(T_CREGS, sp) == 0,
+               "RV64 task register packet layout changed");
+_Static_assert(
+    sizeof(T_RTSK) == 48 && offsetof(T_RTSK, exinf) == 0 &&
+        offsetof(T_RTSK, tskpri) == 8 && offsetof(T_RTSK, tskbpri) == 12 &&
+        offsetof(T_RTSK, tskstat) == 16 && offsetof(T_RTSK, tskwait) == 20 &&
+        offsetof(T_RTSK, wid) == 24 && offsetof(T_RTSK, wupcnt) == 28 &&
+        offsetof(T_RTSK, suscnt) == 32 && offsetof(T_RTSK, waitmask) == 36 &&
+        offsetof(T_RTSK, texmask) == 40 && offsetof(T_RTSK, tskevent) == 44,
+    "RV64 T_RTSK layout changed");
+_Static_assert(sizeof(T_CMBF) == 32 && offsetof(T_CMBF, exinf) == 0 &&
+                   offsetof(T_CMBF, mbfatr) == 8 &&
+                   offsetof(T_CMBF, bufsz) == 12 &&
+                   offsetof(T_CMBF, maxmsz) == 16 &&
+                   offsetof(T_CMBF, bufptr) == 24,
+               "RV64 T_CMBF layout changed");
+_Static_assert(sizeof(T_CMPF) == 32 && offsetof(T_CMPF, exinf) == 0 &&
+                   offsetof(T_CMPF, mpfatr) == 8 &&
+                   offsetof(T_CMPF, mpfcnt) == 12 &&
+                   offsetof(T_CMPF, blfsz) == 16 &&
+                   offsetof(T_CMPF, bufptr) == 24,
+               "RV64 T_CMPF layout changed");
+_Static_assert(sizeof(T_RMPF) == 16 && offsetof(T_RMPF, exinf) == 0 &&
+                   offsetof(T_RMPF, wtsk) == 8 &&
+                   offsetof(T_RMPF, frbcnt) == 12,
+               "RV64 T_RMPF layout changed");
+_Static_assert(sizeof(T_CMPL) == 24 && offsetof(T_CMPL, exinf) == 0 &&
+                   offsetof(T_CMPL, mplatr) == 8 &&
+                   offsetof(T_CMPL, mplsz) == 12 &&
+                   offsetof(T_CMPL, bufptr) == 16,
+               "RV64 T_CMPL layout changed");
+_Static_assert(sizeof(T_RMPL) == 24 && offsetof(T_RMPL, exinf) == 0 &&
+                   offsetof(T_RMPL, wtsk) == 8 &&
+                   offsetof(T_RMPL, frsz) == 12 &&
+                   offsetof(T_RMPL, maxsz) == 16,
+               "RV64 T_RMPL layout changed");
+_Static_assert(sizeof(T_CMTX) == 16 && offsetof(T_CMTX, exinf) == 0 &&
+                   offsetof(T_CMTX, mtxatr) == 8 &&
+                   offsetof(T_CMTX, ceilpri) == 12,
+               "RV64 T_CMTX layout changed");
+_Static_assert(sizeof(T_RMTX) == 16 && offsetof(T_RMTX, exinf) == 0 &&
+                   offsetof(T_RMTX, htsk) == 8 && offsetof(T_RMTX, wtsk) == 12,
+               "RV64 T_RMTX layout changed");
+_Static_assert(sizeof(T_RFLG) == 16 && offsetof(T_RFLG, exinf) == 0 &&
+                   offsetof(T_RFLG, wtsk) == 8 &&
+                   offsetof(T_RFLG, flgptn) == 12,
+               "RV64 T_RFLG layout changed");
+_Static_assert(sizeof(T_RSEM) == 16 && offsetof(T_RSEM, exinf) == 0 &&
+                   offsetof(T_RSEM, wtsk) == 8 &&
+                   offsetof(T_RSEM, semcnt) == 12,
+               "RV64 T_RSEM layout changed");
+_Static_assert(sizeof(T_RMBX) == 24 && offsetof(T_RMBX, exinf) == 0 &&
+                   offsetof(T_RMBX, wtsk) == 8 &&
+                   offsetof(T_RMBX, pk_msg) == 16,
+               "RV64 T_RMBX layout changed");
+_Static_assert(sizeof(T_CCYC) == 32 && offsetof(T_CCYC, exinf) == 0 &&
+                   offsetof(T_CCYC, cycatr) == 8 &&
+                   offsetof(T_CCYC, cychdr) == 16 &&
+                   offsetof(T_CCYC, cyctim) == 24 &&
+                   offsetof(T_CCYC, cycphs) == 28,
+               "RV64 T_CCYC layout changed");
+_Static_assert(sizeof(T_RCYC) == 16 && offsetof(T_RCYC, exinf) == 0 &&
+                   offsetof(T_RCYC, lfttim) == 8 &&
+                   offsetof(T_RCYC, cycstat) == 12,
+               "RV64 T_RCYC layout changed");
+_Static_assert(sizeof(T_CCYC_U) == 40 && offsetof(T_CCYC_U, exinf) == 0 &&
+                   offsetof(T_CCYC_U, cycatr) == 8 &&
+                   offsetof(T_CCYC_U, cychdr) == 16 &&
+                   offsetof(T_CCYC_U, cyctim_u) == 24 &&
+                   offsetof(T_CCYC_U, cycphs_u) == 32,
+               "RV64 T_CCYC_U layout changed");
+_Static_assert(sizeof(T_RCYC_U) == 24 && offsetof(T_RCYC_U, exinf) == 0 &&
+                   offsetof(T_RCYC_U, lfttim_u) == 8 &&
+                   offsetof(T_RCYC_U, cycstat) == 16,
+               "RV64 T_RCYC_U layout changed");
+_Static_assert(sizeof(T_RALM_U) == 24 && offsetof(T_RALM_U, exinf) == 0 &&
+                   offsetof(T_RALM_U, lfttim_u) == 8 &&
+                   offsetof(T_RALM_U, almstat) == 16,
+               "RV64 T_RALM_U layout changed");
+_Static_assert(sizeof(T_CALM) == 24 && offsetof(T_CALM, exinf) == 0 &&
+                   offsetof(T_CALM, almatr) == 8 &&
+                   offsetof(T_CALM, almhdr) == 16,
+               "RV64 T_CALM layout changed");
+_Static_assert(sizeof(T_RALM) == 16 && offsetof(T_RALM, exinf) == 0 &&
+                   offsetof(T_RALM, lfttim) == 8 &&
+                   offsetof(T_RALM, almstat) == 12,
+               "RV64 T_RALM layout changed");
+_Static_assert(sizeof(T_DTEX) == 16 && offsetof(T_DTEX, texatr) == 0 &&
+                   offsetof(T_DTEX, texhdr) == 8,
+               "RV64 T_DTEX layout changed");
+_Static_assert(sizeof(T_RTEX) == 8 && offsetof(T_RTEX, pendtex) == 0 &&
+                   offsetof(T_RTEX, texmask) == 4,
+               "RV64 T_RTEX layout changed");
+_Static_assert(sizeof(T_DSSY) == 32 && offsetof(T_DSSY, ssyatr) == 0 &&
+                   offsetof(T_DSSY, ssypri) == 4 &&
+                   offsetof(T_DSSY, svchdr) == 8 &&
+                   offsetof(T_DSSY, breakfn) == 16 &&
+                   offsetof(T_DSSY, eventfn) == 24,
+               "RV64 T_DSSY layout changed");
+_Static_assert(sizeof(T_RSSY) == 4 && offsetof(T_RSSY, ssypri) == 0,
+               "RV64 T_RSSY layout changed");
+_Static_assert(
+    sizeof(T_DDEV) == 72 && offsetof(T_DDEV, exinf) == 0 &&
+        offsetof(T_DDEV, drvatr) == 8 && offsetof(T_DDEV, devatr) == 12 &&
+        offsetof(T_DDEV, nsub) == 16 && offsetof(T_DDEV, blksz) == 20 &&
+        offsetof(T_DDEV, openfn) == 24 && offsetof(T_DDEV, closefn) == 32 &&
+        offsetof(T_DDEV, execfn) == 40 && offsetof(T_DDEV, waitfn) == 48 &&
+        offsetof(T_DDEV, abortfn) == 56 && offsetof(T_DDEV, eventfn) == 64,
+    "RV64 T_DDEV layout changed");
+_Static_assert(sizeof(T_DEVREQ) == 48 && offsetof(T_DEVREQ, next) == 0 &&
+                   offsetof(T_DEVREQ, exinf) == 8 &&
+                   offsetof(T_DEVREQ, devid) == 16 &&
+                   offsetof(T_DEVREQ, start) == 24 &&
+                   offsetof(T_DEVREQ, size) == 28 &&
+                   offsetof(T_DEVREQ, buf) == 32 &&
+                   offsetof(T_DEVREQ, asize) == 40 &&
+                   offsetof(T_DEVREQ, error) == 44,
+               "RV64 T_DEVREQ layout changed");
+_Static_assert(sizeof(T_DEVREQ_D) == 56 && offsetof(T_DEVREQ_D, next) == 0 &&
+                   offsetof(T_DEVREQ_D, exinf) == 8 &&
+                   offsetof(T_DEVREQ_D, devid) == 16 &&
+                   offsetof(T_DEVREQ_D, start_d) == 24 &&
+                   offsetof(T_DEVREQ_D, size) == 32 &&
+                   offsetof(T_DEVREQ_D, buf) == 40 &&
+                   offsetof(T_DEVREQ_D, asize) == 48 &&
+                   offsetof(T_DEVREQ_D, error) == 52,
+               "RV64 T_DEVREQ_D layout changed");
+_Static_assert(sizeof(T_IDEV) == 4 && offsetof(T_IDEV, evtmbfid) == 0,
+               "RV64 T_IDEV layout changed");
+#endif
 _Static_assert(_Generic(&tk_get_utc, ER (*)(SYSTIM *): 1, default: 0),
                "tk_get_utc() must take a mutable SYSTIM pointer");
 _Static_assert(_Generic(&tk_get_tim, ER (*)(SYSTIM *): 1, default: 0),
