@@ -28,9 +28,12 @@ and the instruction-count suites.
 
 ### Suites on RV64
 
-The `debug-rv64` and `release-lto-rv64` presets build and run only the suites in
-the list `RV64_SUITES` of `test/CMakeLists.txt`. To run one by hand, give its ELF
-to `qemu-system-riscv64`:
+The `debug-rv64` and `release-lto-rv64` presets run every suite below except the
+`fpu-*` and `panic-fpu-*` ones, and the consumer test. They leave out the builds
+for the Pico 2 W, for a board without a PLIC, and of the examples.
+`test/CMakeLists.txt` gives the reason where it skips them.
+
+To run a suite by hand, give its ELF to `qemu-system-riscv64`:
 
 ```shell
 qemu-system-riscv64 -machine virt -bios none -nographic -kernel build/debug-rv64/test/tsukumo-core-test-minimal-app.elf
@@ -631,7 +634,7 @@ The PC unit tests check every refusal and the queues.
 Blocks:
 
 - `tk_get_mpf()` hands out each block of a pool once, whole and inside the
-  buffer, for the least block size (4 bytes, the size of a pointer) and for
+  buffer, for the least block size (the size of a pointer) and for
   blocks of 16 bytes, and writes nothing outside the blocks.
 - A poll of a pool with no free block returns `E_TMOUT`.
 - `tk_rel_mpf()` takes each block back, so that every block comes out again.
@@ -647,14 +650,14 @@ Waiting:
 
 Creating a pool:
 
-- `tk_cre_mpf()` takes or refuses a pool by its size and address in 32 bits, and
-  does not touch the buffer.
-- It takes blocks of 12 bytes at an address that is no multiple of 8, the most
-  blocks of 4 bytes that fit in `INT_MAX` bytes, and a pool that ends below the
-  end of the address space.
+- `tk_cre_mpf()` takes or refuses a pool by its size and address, and does not
+  touch the buffer.
+- It takes blocks of three pointers at an address that is no multiple of two
+  pointers, the most blocks of one pointer that fit in `INT_MAX` bytes, and a
+  pool that ends below the end of the address space.
 - It returns `E_PAR` for:
-  - blocks of 6 bytes,
-  - a buffer at an address that is no multiple of 4,
+  - blocks of one and a half pointers,
+  - a buffer at an address that is no multiple of the size of a pointer,
   - a pool of more than `INT_MAX` bytes, also one whose size is 0 in 32 bits,
   - a pool that runs past the end of the address space.
 
@@ -709,7 +712,7 @@ Interrupts disabled:
 
 Creating a pool:
 
-- `tk_cre_mpl()` takes or refuses a pool by its size and address in 32 bits.
+- `tk_cre_mpl()` takes or refuses a pool by its size and address.
 - It takes the least pool, of 16 bytes, and a buffer at an address that is a
   multiple of 8 and no multiple of 16.
 - It returns `E_PAR` for:

@@ -25,14 +25,14 @@
 
 extern tkmc_list_head tkmc_free_tcb;
 
-enum { FRAME_BYTES = 128, STACK_ALIGN = 16 };
+enum { FRAME_BYTES = 32 * sizeof(tkm_ureg), STACK_ALIGN = 16 };
 
 // -nostdinc rules out <stdint.h>; this is the integer type as wide as a
 // pointer.
 typedef __UINTPTR_TYPE__ addr_t;
 #define ADDR_MAX ((addr_t) - 1)
 
-static _Alignas(STACK_ALIGN) UW s_stack[256];
+static _Alignas(STACK_ALIGN) UW s_stack[256 * TEST_STACK_SCALE];
 
 static void entry(INT stacd, void *exinf) {
   (void)stacd;

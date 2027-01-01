@@ -128,7 +128,7 @@ static void tk_sus_tsk_in_alarm_handler_stops_task_it_interrupted(void) {
 }
 
 // A task for the case that creates one itself, which never starts it.
-static _Alignas(16) UW s_stack[256];
+static _Alignas(16) UW s_stack[256 * TEST_STACK_SCALE];
 
 static void never_started(INT stacd, void *exinf) {
   (void)stacd;

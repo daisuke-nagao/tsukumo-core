@@ -481,10 +481,11 @@ memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
   TEST_ASSERT_TRUE(off_after_delete);
 }
 
-// The pools that tk_cre_mpl() takes or refuses here, where a pointer has 32
-// bits. The call writes the header of a pool that it takes at the start of the
-// buffer, so such a row needs a real buffer. A row that it refuses may name an
-// address that nothing is mapped at: the call does not touch the buffer then.
+// The pools that tk_cre_mpl() takes or refuses here, also at the end of the
+// address space. The call writes the header of a pool that it takes at the
+// start of the buffer, so such a row needs a real buffer. A row that it refuses
+// may name an address that nothing is mapped at: the call does not touch the
+// buffer then.
 typedef struct {
   const char *what;
   SZ mplsz;
@@ -492,9 +493,9 @@ typedef struct {
   BOOL accepted;
 } pool_shape_t;
 
-static void
-tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address_in_32_bits(void) {
-  UB *const top = (UB *)0xFFFFFFF0u;
+static void tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address(void) {
+  // 16 bytes below the end of the address space.
+  UB *const top = (UB *)-(tkm_ureg)16;
   const pool_shape_t shapes[] = {
       {"the least pool, of 16 bytes", 16, s_buffer, TRUE},
       {"an address that is no multiple of 16", 24, s_buffer + 8, TRUE},
@@ -530,7 +531,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_get_mpl_returns_e_dlt_after_tk_del_mpl_and_leaves_pointer),
     CASE(tk_get_mpl_with_interrupts_disabled_returns_e_ctx_and_takes_no_block),
     CASE(memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled),
-    CASE(tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address_in_32_bits),
+    CASE(tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address),
 };
 
 TEST_SUITE_MAIN("variable-memory-pool", s_cases, 5000)

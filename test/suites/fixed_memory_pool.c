@@ -338,9 +338,10 @@ memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
   TEST_ASSERT_TRUE(off_after_delete);
 }
 
-// The pools that tk_cre_mpf() takes or refuses at the size of a pointer here,
-// 4 bytes. Creation does not touch the buffer, so a row may name an address
-// that nothing is mapped at.
+// The pools that tk_cre_mpf() takes or refuses at the size of a pointer here, 4
+// bytes on RV32 and 8 on RV64, and at the end of the address space. Creation
+// does not touch the buffer, so a row may name an address that nothing is
+// mapped at.
 typedef struct {
   const char *what;
   SZ mpfcnt;
@@ -349,23 +350,30 @@ typedef struct {
   BOOL accepted;
 } pool_shape_t;
 
-static void
-tk_cre_mpf_accepts_or_refuses_pool_by_size_and_address_in_32_bits(void) {
-  // The most blocks of 4 bytes that fit in INT_MAX bytes.
-  enum { LARGEST_COUNT = 0x1FFFFFFF };
-  UB *const bottom = (UB *)4;
-  UB *const top = (UB *)0xFFFFFFF0u;
+static void tk_cre_mpf_accepts_or_refuses_pool_by_size_and_address(void) {
+  enum {
+    LINK = sizeof(void *), // The least block, which takes one pointer.
+    // The most blocks of that size that fit in INT_MAX bytes.
+    LARGEST_COUNT = 0x7FFFFFFF / LINK,
+    TOP_BYTES = 16, // From top to the end of the address space.
+  };
+  UB *const bottom = (UB *)LINK;
+  UB *const top = (UB *)-(tkm_ureg)TOP_BYTES;
   const pool_shape_t shapes[] = {
-      {"blocks of 12 bytes at an address that is no multiple of 8", BLOCKS, 12,
-       s_buffer + 4, TRUE},
-      {"blocks of 6 bytes", BLOCKS, 6, s_buffer, FALSE},
-      {"a buffer 1 byte past a multiple of 4", BLOCKS, 4, s_buffer + 1, FALSE},
-      {"a buffer 2 bytes past a multiple of 4", BLOCKS, 4, s_buffer + 2, FALSE},
-      {"a pool that ends below the end of the address space", 3, 4, top, TRUE},
-      {"a pool that runs past the end of the address space", 5, 4, top, FALSE},
-      {"the most blocks that fit in INT_MAX bytes", LARGEST_COUNT, 4, bottom,
+      {"blocks of 3 pointers at an address that is no multiple of 2 pointers",
+       BLOCKS, 3 * LINK, s_buffer + LINK, TRUE},
+      {"blocks of 1.5 pointers", BLOCKS, LINK + LINK / 2, s_buffer, FALSE},
+      {"a buffer 1 byte past a multiple of a pointer", BLOCKS, LINK,
+       s_buffer + 1, FALSE},
+      {"a buffer half a pointer past a multiple of a pointer", BLOCKS, LINK,
+       s_buffer + LINK / 2, FALSE},
+      {"a pool that ends below the end of the address space",
+       TOP_BYTES / LINK - 1, LINK, top, TRUE},
+      {"a pool that runs past the end of the address space",
+       TOP_BYTES / LINK + 1, LINK, top, FALSE},
+      {"the most blocks that fit in INT_MAX bytes", LARGEST_COUNT, LINK, bottom,
        TRUE},
-      {"a pool of INT_MAX + 1 bytes", LARGEST_COUNT + 1, 4, bottom, FALSE},
+      {"a pool of INT_MAX + 1 bytes", LARGEST_COUNT + 1, LINK, bottom, FALSE},
       {"a pool of 2^32 bytes, a size of 0 in 32 bits", 0x10000000, 16, bottom,
        FALSE},
   };
@@ -392,7 +400,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_get_mpf_returns_e_dlt_after_tk_del_mpf_and_leaves_pointer),
     CASE(tk_get_mpf_with_interrupts_disabled_returns_e_ctx_and_takes_no_block),
     CASE(memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled),
-    CASE(tk_cre_mpf_accepts_or_refuses_pool_by_size_and_address_in_32_bits),
+    CASE(tk_cre_mpf_accepts_or_refuses_pool_by_size_and_address),
 };
 
 TEST_SUITE_MAIN("fixed-memory-pool", s_cases, 5000)
