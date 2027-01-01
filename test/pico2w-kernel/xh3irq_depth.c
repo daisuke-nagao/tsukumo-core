@@ -211,9 +211,9 @@ static void check_every_depth(const chain_kind_t *kind) {
                                          : NULL));
   for (UINT level = 1; level <= LEVELS; ++level) {
     const BOOL in_c = way_of(level) == RETURN;
-    const T_DINT definition = {.intatr = in_c ? TA_HLNG : TA_ASM,
-                               .inthdr = in_c ? (FP)level_handler
-                                              : (FP)xh3irq_asm_entry};
+    T_DINT definition = {.intatr = in_c ? TA_HLNG : TA_ASM,
+                         .inthdr =
+                             in_c ? (FP)level_handler : (FP)xh3irq_asm_entry};
     TEST_ASSERT_EQUAL(E_OK, tk_def_int(s_irqs[level - 1], &definition));
     EnableInt(s_irqs[level - 1], (INT)level);
   }
