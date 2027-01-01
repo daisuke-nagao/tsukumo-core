@@ -90,6 +90,11 @@ the 2048 bytes of the example are not a recommendation. Add up:
 `tk_cre_tsk` also reserves the top 128 bytes of the buffer for the task's initial
 register frame, which `tk_sta_tsk` writes there each time it starts the task.
 
+For a task created with `TA_FPU`, it reserves the top 144 bytes for the
+floating-point registers `f0` to `f31` and `fcsr`, and the 128 bytes of the frame
+lie below them. Each start sets these registers to 0. The size check counts both
+parts: a stack of 272 bytes or less is `E_PAR`.
+
 A task that has a [task exception handler](task-exceptions.md) needs more, since
 the handler can start wherever an interrupt can preempt the task. Below the
 128-byte frame of that interrupt, which the sum above already has, add from top
