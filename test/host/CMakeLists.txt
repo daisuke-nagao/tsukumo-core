@@ -111,6 +111,7 @@ add_executable(
   test_cache.c
   test_power.c
   test_ptimer.c
+  test_ready_queue.c
   test_sysconf.c
   test_fastlock.c
   test_kmalloc.c

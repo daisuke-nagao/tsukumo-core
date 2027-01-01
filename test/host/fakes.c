@@ -524,10 +524,25 @@ static void check_device_requests(void) {
                                  "a request in use is in no list");
 }
 
+// The task that runs next is the first one of the highest priority that has a
+// ready task.
+static void check_highest_ready_task(void) {
+  const TCB *highest = NULL;
+  for (PRI prio = 1; prio <= CFN_MAX_PRI && highest == NULL; ++prio) {
+    if (!tkmc_list_empty(&tkmc_ready_queue[prio - 1])) {
+      highest = host_first_ready(prio);
+    }
+  }
+  TEST_ASSERT_EQUAL_PTR_MESSAGE(highest, tkmc_get_highest_priority_task(),
+                                "the kernel does not choose the first task of "
+                                "the highest priority");
+}
+
 void host_check_kernel_queues(void) {
   for (UINT prio = 0; prio < CFN_MAX_PRI; ++prio) {
     check_ring(&tkmc_ready_queue[prio]);
   }
+  check_highest_ready_task();
   check_mutexes();
   check_ring(&tkmc_timer_queue);
   check_timer_order();
