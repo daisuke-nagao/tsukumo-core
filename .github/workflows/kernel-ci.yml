@@ -236,6 +236,8 @@ jobs:
               "qemu-panic-isr-stack-asm",
               "qemu-panic-isr-stack-asm-hostclock",
               "qemu-panic-isr-stack-asm-trace",
+              "qemu-panic-isr-stack-nested",
+              "qemu-panic-isr-stack-nested-hostclock",
           }
           if os.environ["PRESET"] == "debug-isr-stack-check-off":
               present = guard_suites & names
@@ -324,6 +326,8 @@ jobs:
               "qemu-panic-isr-stack-asm",
               "qemu-panic-isr-stack-asm-hostclock",
               "qemu-panic-isr-stack-asm-trace",
+              "qemu-panic-isr-stack-nested",
+              "qemu-panic-isr-stack-nested-hostclock",
               "qemu-interrupt",
               "qemu-task-exception",
               "qemu-consumer",
@@ -426,6 +430,9 @@ jobs:
               "module-independence-mutex",
               "module-independence-semaphore",
               "module-independence-variable-memory-pool",
+              "public-declarations-direct-link",
+              "public-declarations-umbrella-off-link",
+              "public-declarations-umbrella-on-link",
               "qemu-alarm",
               "qemu-alarm-hostclock",
               "qemu-asm-task",
@@ -500,6 +507,8 @@ jobs:
               "qemu-panic-isr-stack-asm",
               "qemu-panic-isr-stack-asm-hostclock",
               "qemu-panic-isr-stack-asm-trace",
+              "qemu-panic-isr-stack-nested",
+              "qemu-panic-isr-stack-nested-hostclock",
               "qemu-panic-isr-stack-software",
               "qemu-panic-isr-stack-software-hostclock",
               "qemu-panic-isr-stack-timer",
