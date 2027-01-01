@@ -130,6 +130,61 @@ static void rounding_mode_changes_the_result(void) {
   test_join_expect(2);
 }
 
+#if TKERNEL_FPU_FLEN == 64
+
+typedef struct {
+  double step;
+  double sum;
+} sum_t;
+
+static double add_repeatedly(double step) {
+  double sum = 0.0;
+  for (UINT i = 0; i < 10000; ++i) {
+    sum += step;
+  }
+  return sum;
+}
+
+static volatile UINT s_wrong_sums;
+
+static void check_sum(const sum_t *expected) {
+  if (add_repeatedly(expected->step) != expected->sum) {
+    ++s_wrong_sums;
+  }
+}
+
+static void adding_task(void *arg) {
+  while (!s_done) {
+    check_sum(arg);
+  }
+  test_checkpoint();
+}
+
+// Takes the CPU from adding_task() in the middle of a sum.
+static void sleeping_adding_task(void *arg) {
+  for (UINT i = 0; i < WAKEUPS; ++i) {
+    TEST_ASSERT_EQUAL_INT(E_OK, tk_dly_tsk(PERIOD_MS));
+    check_sum(arg);
+  }
+  s_done = 1;
+  test_checkpoint();
+}
+
+// The case works out the sums itself, before there is a task to switch to.
+static void double_values_survive_forced_switch(void) {
+  static sum_t low = {.step = 0.1}, high = {.step = 1.0 / 3.0};
+  low.sum = add_repeatedly(low.step);
+  high.sum = add_repeatedly(high.step);
+  s_done = 0;
+  s_wrong_sums = 0;
+  test_spawn_fpu(adding_task, LOW_PRIORITY, &low);
+  test_spawn_fpu(sleeping_adding_task, HIGH_PRIORITY, &high);
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL_UINT(0, s_wrong_sums);
+}
+
+#endif
+
 static T_COP0REG s_found;
 
 // Sleeps with its own values, and reads what it has when it wakes.
@@ -223,6 +278,9 @@ static const test_case_t s_cases[] = {
     CASE(voluntary_wait_keeps_registers),
     CASE(integer_task_between_fpu_tasks),
     CASE(rounding_mode_changes_the_result),
+#if TKERNEL_FPU_FLEN == 64
+    CASE_FPU(double_values_survive_forced_switch),
+#endif
     CASE(set_cpr_changes_a_waiting_task),
     CASE_FPU(handler_called_by_a_task_has_no_fpu),
 };
