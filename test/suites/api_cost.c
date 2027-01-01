@@ -498,6 +498,164 @@ static void device_calls_convert_the_limit_within_budget(void) {
   MEASURE(s_device_timeout_rows);
 }
 
+// The mutexes.
+
+// One tk_loc_mtx() or tk_unl_mtx() while the task holds other mutexes. param is
+// the index of the condition.
+enum {
+  MUTEX_CEILING = TEST_CASE_PRIORITY - 1,
+  MUTEX_WAITER_PRIORITY = TEST_CASE_PRIORITY + 1,
+  MOST_OTHERS = 3
+};
+
+typedef struct {
+  ATR target;   // The mutex that is measured
+  BOOL unlocks; // The call unlocks the target, or else locks it
+  BOOL waited;  // A child waits for the target
+  UINT others;  // How many other mutexes the task holds
+  ATR other[MOST_OTHERS];
+} mutex_condition_t;
+
+enum {
+  LOCK_0,
+  UNLOCK_0,
+  LOCK_3,
+  UNLOCK_3,
+  HANDOVER_3,
+  LOCK_MIXED,
+  LOCK_INHERIT,
+  UNLOCK_INHERIT,
+  HANDOVER_INHERIT,
+  LOCK_CEILING,
+  UNLOCK_CEILING
+};
+
+static const mutex_condition_t s_mutex_conditions[] = {
+    [LOCK_0] = {.target = TA_TFIFO},
+    [UNLOCK_0] = {.target = TA_TFIFO, .unlocks = TRUE},
+    [LOCK_3] = {.target = TA_TFIFO, .others = 3},
+    [UNLOCK_3] = {.target = TA_TFIFO, .unlocks = TRUE, .others = 3},
+    [HANDOVER_3] = {.target = TA_TFIFO,
+                    .unlocks = TRUE,
+                    .waited = TRUE,
+                    .others = 3},
+    [LOCK_MIXED] = {.target = TA_TFIFO,
+                    .others = 3,
+                    .other = {TA_INHERIT, TA_CEILING, TA_TFIFO}},
+    [LOCK_INHERIT] = {.target = TA_INHERIT, .others = 3},
+    [UNLOCK_INHERIT] = {.target = TA_INHERIT, .unlocks = TRUE, .others = 3},
+    [HANDOVER_INHERIT] = {.target = TA_INHERIT,
+                          .unlocks = TRUE,
+                          .waited = TRUE,
+                          .others = 3},
+    [LOCK_CEILING] = {.target = TA_CEILING, .others = 3},
+    [UNLOCK_CEILING] = {.target = TA_CEILING, .unlocks = TRUE, .others = 3},
+};
+
+static ID s_target;             // The mutex that is measured
+static ID s_waiter;             // The child that waits for it
+static ID s_other[MOST_OTHERS]; // The other mutexes that the task holds
+
+static ID create_mutex(ATR mtxatr) {
+  const ID mtxid =
+      tk_cre_mtx(&(T_CMTX){.mtxatr = mtxatr, .ceilpri = MUTEX_CEILING});
+  TEST_ASSERT_GREATER_THAN(0, mtxid);
+  return mtxid;
+}
+
+static void wait_for_the_target(void *arg) {
+  (void)arg;
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_target, TMO_FEVR));
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(s_target));
+  test_checkpoint();
+}
+
+static void prepare_mutex(void) {
+  const mutex_condition_t *c = &s_mutex_conditions[s_param];
+  s_ercd = E_SYS;
+  s_target = create_mutex(c->target);
+  if (c->unlocks) {
+    TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_target, TMO_POL));
+  }
+  for (UINT i = 0; i < c->others; ++i) {
+    s_other[i] = create_mutex(c->other[i]);
+    TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(s_other[i], TMO_POL));
+  }
+  if (c->waited) {
+    s_waiter = test_spawn(wait_for_the_target, MUTEX_WAITER_PRIORITY, NULL);
+    TEST_ASSERT_TRUE(
+        TEST_WAIT_UNTIL(test_task_state(s_waiter) == TTS_WAI, 1000));
+  }
+}
+
+static void call_lock(void) { s_ercd = tk_loc_mtx(s_target, TMO_POL); }
+static void call_unlock(void) { s_ercd = tk_unl_mtx(s_target); }
+
+static void finish_mutex(void) {
+  const mutex_condition_t *c = &s_mutex_conditions[s_param];
+  TEST_ASSERT_EQUAL(E_OK, s_ercd);
+
+  T_RMTX mutex;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mtx(s_target, &mutex));
+  TEST_ASSERT_EQUAL(!c->unlocks ? tk_get_tid()
+                    : c->waited ? s_waiter
+                                : 0,
+                    mutex.htsk);
+
+  BOOL ceiling = !c->unlocks && c->target == TA_CEILING;
+  for (UINT i = 0; i < c->others; ++i) {
+    ceiling = ceiling || c->other[i] == TA_CEILING;
+  }
+  T_RTSK task;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(TSK_SELF, &task));
+  TEST_ASSERT_EQUAL(ceiling ? MUTEX_CEILING : TEST_CASE_PRIORITY, task.tskpri);
+  TEST_ASSERT_EQUAL(TEST_CASE_PRIORITY, task.tskbpri);
+
+  if (!c->unlocks) {
+    TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(s_target));
+  }
+  for (UINT i = 0; i < c->others; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(s_other[i]));
+  }
+  test_join();
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_target));
+  for (UINT i = 0; i < c->others; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_del_mtx(s_other[i]));
+  }
+}
+
+static const cost_row_t s_mutex_rows[] = {
+    {"mtx-lock-0", prepare_mutex, call_lock, finish_mutex, LOCK_0},
+    {"mtx-unlock-0", prepare_mutex, call_unlock, finish_mutex, UNLOCK_0},
+    {"mtx-lock-3", prepare_mutex, call_lock, finish_mutex, LOCK_3},
+    {"mtx-unlock-3", prepare_mutex, call_unlock, finish_mutex, UNLOCK_3},
+    {"mtx-lock-mixed", prepare_mutex, call_lock, finish_mutex, LOCK_MIXED},
+    {"mtx-lock-inherit", prepare_mutex, call_lock, finish_mutex, LOCK_INHERIT},
+    {"mtx-unlock-inherit", prepare_mutex, call_unlock, finish_mutex,
+     UNLOCK_INHERIT},
+    {"mtx-lock-ceiling", prepare_mutex, call_lock, finish_mutex, LOCK_CEILING},
+    {"mtx-unlock-ceiling", prepare_mutex, call_unlock, finish_mutex,
+     UNLOCK_CEILING},
+};
+static void mutex_calls_stay_within_budget(void) { MEASURE(s_mutex_rows); }
+
+// A child for each run: one row to a case, as a case can start 32 children.
+static const cost_row_t s_mutex_handover_rows[] = {
+    {"mtx-handover-3", prepare_mutex, call_unlock, finish_mutex, HANDOVER_3},
+};
+static void mutex_handover_stays_within_budget(void) {
+  MEASURE(s_mutex_handover_rows);
+  test_join_expect(COST_RUNS);
+}
+static const cost_row_t s_mutex_inherit_handover_rows[] = {
+    {"mtx-handover-inherit", prepare_mutex, call_unlock, finish_mutex,
+     HANDOVER_INHERIT},
+};
+static void inheriting_mutex_handover_stays_within_budget(void) {
+  MEASURE(s_mutex_inherit_handover_rows);
+  test_join_expect(COST_RUNS);
+}
+
 static const test_case_t s_cases[] = {
     CASE(nothing_costs_a_few_instructions),
 #ifdef TEST_MEASURE_DI
@@ -507,6 +665,9 @@ static const test_case_t s_cases[] = {
     CASE(variable_pool_with_many_areas_stays_within_budget),
     CASE(releasing_a_block_serves_a_waiter_within_budget),
     CASE(device_calls_convert_the_limit_within_budget),
+    CASE(mutex_calls_stay_within_budget),
+    CASE(mutex_handover_stays_within_budget),
+    CASE(inheriting_mutex_handover_stays_within_budget),
 };
 
 TEST_SUITE_MAIN("api-cost", s_cases, 20000)

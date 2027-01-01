@@ -1480,6 +1480,79 @@ static void test_tk_unl_mtx_allows_task_di_and_keeps_interrupts_off(void) {
   host_check_kernel_state();
 }
 
+// A mutex without a protocol (TA_TFIFO or TA_TPRI) changes no priority: its
+// holder keeps the priority that a mutex with a ceiling or with inheritance
+// gives it, whether it locks or unlocks the other one, and loses it only with
+// the mutex that gave it.
+static void test_a_mutex_without_a_protocol_keeps_the_lifted_priority(void) {
+  static const struct {
+    const char *name;
+    ATR lifting; // The mutex that lifts the holder, or TA_TFIFO for none
+    PRI lifted;
+  } rows[] = {
+      {"no other mutex", TA_TFIFO, LEVEL_C},
+      {"a ceiling", TA_CEILING, LEVEL_B},
+      {"inheritance", TA_INHERIT, LEVEL_A},
+  };
+  static const ATR plain_attributes[] = {TA_TFIFO, TA_TPRI};
+  for (UINT a = 0; a < HOST_COUNT(plain_attributes); ++a) {
+    for (UINT i = 0; i < HOST_COUNT(rows); ++i) {
+      const char *where = rows[i].name;
+      const PRI lifted = rows[i].lifted;
+      host_reset();
+      const ID plain = create_mutex(plain_attributes[a], 0);
+      const ID holder = host_make_task(LEVEL_C);
+      host_set_current(holder);
+      ID lifting = 0;
+      if (rows[i].lifting != TA_TFIFO) {
+        lifting = create_mutex(rows[i].lifting, LEVEL_B);
+        TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(lifting, TMO_POL));
+        if (rows[i].lifting == TA_INHERIT) {
+          wait_as(LEVEL_A, lifting, TMO_FEVR);
+          host_set_current(holder);
+        }
+      }
+      check_priorities(holder, lifted, LEVEL_C, where);
+      TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(plain, TMO_POL));
+      check_priorities(holder, lifted, LEVEL_C, where);
+      TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(plain));
+      check_priorities(holder, lifted, LEVEL_C, where);
+      TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(plain, TMO_POL));
+      check_priorities(holder, lifted, LEVEL_C, where);
+      if (lifting != 0) {
+        TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(lifting));
+      }
+      check_priorities(holder, LEVEL_C, LEVEL_C, where);
+      TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(plain));
+      check_priorities(holder, LEVEL_C, LEVEL_C, where);
+      host_check_kernel_state();
+    }
+  }
+}
+
+// A mutex without a protocol that goes from one lifted task to another changes
+// the priority of neither.
+static void
+test_a_mutex_without_a_protocol_changes_hands_between_lifted_tasks(void) {
+  const ID plain = create_mutex(TA_TFIFO, 0);
+  const ID inherit = create_mutex(TA_INHERIT, 0);
+  const ID ceiling = create_mutex(TA_CEILING, LEVEL_AB);
+  const ID waiter = lock_as(LEVEL_C, inherit);
+  const ID holder = lock_as(LEVEL_B, plain);
+  TEST_ASSERT_EQUAL(E_OK, tk_loc_mtx(ceiling, TMO_POL));
+  wait_with(waiter, plain, TMO_FEVR);
+  wait_as(LEVEL_A, inherit, TMO_FEVR);
+  host_set_current(holder);
+
+  TEST_ASSERT_EQUAL(E_OK, tk_unl_mtx(plain));
+
+  TEST_ASSERT_TRUE(holds(waiter, plain));
+  check_priorities(holder, LEVEL_AB, LEVEL_B, "the old holder");
+  check_priorities(waiter, LEVEL_A, LEVEL_C, "the new holder");
+  TEST_ASSERT_TRUE(is_ready(waiter));
+  host_check_kernel_state();
+}
+
 void run_mutex_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mtx_checks_arguments_before_isr_and_limit);
@@ -1537,4 +1610,6 @@ void run_mutex_tests(void) {
   RUN_TEST(test_tk_del_mtx_lowering_the_holder_lets_another_task_run);
   RUN_TEST(test_tk_unl_mtx_lowering_the_holder_lets_another_task_run);
   RUN_TEST(test_tk_unl_mtx_allows_task_di_and_keeps_interrupts_off);
+  RUN_TEST(test_a_mutex_without_a_protocol_keeps_the_lifted_priority);
+  RUN_TEST(test_a_mutex_without_a_protocol_changes_hands_between_lifted_tasks);
 }
