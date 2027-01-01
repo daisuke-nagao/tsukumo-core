@@ -8,6 +8,7 @@
 #include "context.h"
 #include "dispatch.h"
 #include "dsname.h"
+#include "fpu.h"
 #include "memset.h"
 #include "message_buffer.h"
 #include "mutex.h"
@@ -240,10 +241,11 @@ void tkmc_init_tcb(void) {
  * Returns:
  * - Task ID of the newly created task, or an error code if creation fails:
  *   E_PAR for a NULL packet, entry or buffer, a priority outside
- *   1..CFN_MAX_PRI, a stack of at most the 128 byte saved frame, a stack that
- *   runs past the end of the address space, or one that does not end on a 16
- *   byte boundary; E_RSATR for an attribute the kernel does not know
- *   (TA_SSTKSZ included); E_NOSPT for TA_USERSTACK or a missing TA_USERBUF.
+ *   1..CFN_MAX_PRI, a stack of at most the 128 byte saved frame (and the 144
+ *   byte FpuContext with TA_FPU), a stack that runs past the end of the address
+ *   space, or one that does not end on a 16 byte boundary; E_RSATR for an
+ *   attribute the kernel does not know (TA_SSTKSZ included, and TA_FPU without
+ *   TKERNEL_SUPPORT_FPU); E_NOSPT for TA_USERSTACK or a missing TA_USERBUF.
  *   Both attribute errors are checked before the parameters, E_RSATR first;
  *   E_LIMIT when no TCB is free. A refused call changes nothing.
  *
@@ -272,7 +274,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
   // TA_SSTKSZ is reserved here and therefore returns E_RSATR.
   static const ATR VALID_TSKATR = TA_ASM | TA_HLNG | TA_USERSTACK | TA_USERBUF |
                                   TA_RNG0 | TA_RNG1 | TA_RNG2 | TA_RNG3 |
-                                  TKMC_DSNAME_ATR;
+                                  TKMC_DSNAME_ATR | TKMC_FPU_ATR;
 
   /* Validate task attributes */
   if ((tskatr & ~VALID_TSKATR) != 0) {
@@ -290,7 +292,8 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
   if (itskpri < 1 || itskpri > CFN_MAX_PRI) {
     return E_PAR; // tkmc_ready_queue[itskpri - 1] would be out of range
   }
-  if (stksz <= (SZ)sizeof(StashedRegisters)) {
+  const SZ reserved = (SZ)sizeof(StashedRegisters) + tkmc_fpu_reserve(tskatr);
+  if (stksz <= reserved) {
     // The frame must fit with room left. This also rules out a negative size.
     return E_PAR;
   }
@@ -320,7 +323,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     new_id = new_tcb->tskid;
 
     /* Initialize the TCB for the new task */
-    stack_end -= sizeof(StashedRegisters); // Reserve the initial context
+    stack_end -= reserved; // Reserve the initial context
 
     new_tcb->tskstat = TTS_DMT;      // Set initial task state
     new_tcb->tskatr = tskatr;        // Kept for tk_def_tex()
@@ -592,6 +595,7 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
   regs->registers.mepc = (UINT)tcb->task;
   regs->registers.a0 = (UINT)stacd;      // Set a0 register
   regs->registers.a1 = (UINT)tcb->exinf; // Set a1 register
+  tkmc_fpu_init_context(tcb);
   tcb->tskstat = TTS_RDY;
   tkmc_init_list_head(&tcb->head);
   tkmc_list_add_tail(&tcb->head, &tkmc_ready_queue[tskpri - 1]);

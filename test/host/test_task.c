@@ -385,6 +385,8 @@ test_tk_cre_tsk_reports_attribute_error_before_every_parameter_error(void) {
     ER result;
   } cases[] = {
       {TA_HLNG | TA_USERBUF | TA_DSNAME, E_RSATR}, // unsupported attribute bit
+      // No FPU in this kernel (TKERNEL_SUPPORT_FPU); test_fpu.c has one.
+      {TA_HLNG | TA_USERBUF | TA_FPU, E_RSATR},
       // An unsupported bit still wins when TA_USERBUF is missing.
       {TA_HLNG | TA_DSNAME, E_RSATR},
       {TA_HLNG, E_NOSPT}, // no TA_USERBUF

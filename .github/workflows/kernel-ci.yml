@@ -57,6 +57,7 @@ jobs:
               "host-xh3irq-tests",
               "host-ptimer-settings-tests",
               "host-dsname-tests",
+              "host-fpu-tests",
               "xh3irq-and-plic-compile-error",
               "xh3irq-max-intno-compile-error",
               "ptimer-count-above-rp2350-compile-error",

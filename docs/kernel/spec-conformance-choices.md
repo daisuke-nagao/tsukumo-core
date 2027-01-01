@@ -26,6 +26,21 @@ Basis:
 [Task-management rules](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html),
 [common call rules](https://tron-forum.github.io/mtk3_spec_jp/system_calls.html).
 
+### `TA_FPU` in `tk_cre_tsk`
+
+- `TA_FPU` has the value of `TA_COP0`: the FPU is the coprocessor 0. The
+  specification leaves the number to the hardware, and its example and the
+  reference implementation choose 0 as well.
+- `TA_FPU` is defined in every build, so that the same source compiles for all of
+  them. A kernel built without `TKERNEL_SUPPORT_FPU` returns `E_RSATR`, which the
+  specification gives for a coprocessor that does not exist. `TA_COP1` to
+  `TA_COP3` return `E_RSATR` in every build.
+- The kernel never returns `E_NOCOP`. A kernel built with `TKERNEL_SUPPORT_FPU`
+  runs only on a CPU with the F extension, and does not look for it.
+
+Basis:
+[Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html).
+
 ### `tk_ext_tsk` and `tk_exd_tsk` from an invalid context
 
 A call from an invalid context does not return.
