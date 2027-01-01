@@ -385,6 +385,10 @@ extern BOOL host_controller_raises(void);
 // An access to a register of the controller. FALSE if it has none at port.
 extern BOOL host_controller_out(INT port, UW data);
 extern BOOL host_controller_in(INT port, UW *value);
+// What the controller does when the hart takes the external interrupt and at
+// the mret that returns from it.
+extern void host_controller_enter(void);
+extern void host_controller_leave(void);
 extern void host_controller_reset(void);
 
 #ifdef TKM_BOARD_PLIC_BASE_ADDRESS
@@ -425,8 +429,8 @@ extern INT host_plic_priority_port(UINT src);
 // MEINEXT shows the enabled pending source of the highest priority that is at
 // least PPREEMPT, the lowest number first, and reading it clears the force bit
 // of the source that it shows. The hart takes the trap for a source of at least
-// PREEMPT, and only while MEIE is set. The model does not change MEICONTEXT at
-// a trap, as the hart does.
+// PREEMPT, and only while MEIE is set. host_external_interrupt() raises the
+// priorities in MEICONTEXT at the trap and puts them back at the return.
 
 // A source has a line that a device holds up until its cause is gone, like the
 // alarm of TIMER0.

@@ -661,8 +661,30 @@ static void test_the_model_admits_an_enabled_source_from_the_priority_on(void) {
   TEST_ASSERT_FALSE(xh3irq_admits(LAST));
 }
 
+static UINT preempt_of_the_hart(void) {
+  return (host_xh3irq_context() >> 16) & 0x1f;
+}
+
+static UINT s_preempt_in_handler;
+static void noting_preempt_handler(UINT intno) {
+  (void)intno;
+  s_preempt_in_handler = preempt_of_the_hart();
+}
+
+static void test_the_priority_is_back_after_a_handler(void) {
+  enum { LEVEL = 3 };
+  s_preempt_in_handler = 0;
+  define(FIRST, noting_preempt_handler);
+  EnableInt(FIRST, LEVEL);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(LEVEL + 1, s_preempt_in_handler);
+  TEST_ASSERT_EQUAL_UINT(0, preempt_of_the_hart());
+}
+
 void run_xh3irq_tests(void) {
   UnitySetTestFile(__FILE__);
+  RUN_TEST(test_the_priority_is_back_after_a_handler);
   RUN_TEST(test_the_model_pushes_the_priorities_when_the_hart_enters);
   RUN_TEST(test_the_model_masks_all_when_the_hart_enters_without_a_source);
   RUN_TEST(test_the_model_pops_the_priorities_at_mret);

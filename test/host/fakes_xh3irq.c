@@ -84,6 +84,9 @@ UW csr_read_window(UINT csr, UW window) {
 
 void tkmc_enable_external_interrupt(void) { csr_set(CSR_MIE, MIE_MEIE); }
 
+void host_controller_enter(void) { xh3irq_enter_external(); }
+void host_controller_leave(void) { xh3irq_mret(); }
+
 void host_controller_reset(void) {
   memset(&xh3irq, 0, sizeof(xh3irq));
   xh3irq.context = 0x8000;

@@ -124,6 +124,10 @@ UINT host_external_interrupt_enable_count(void) {
 }
 void tkmc_enable_external_interrupt(void) { ++s_external_interrupt_enables; }
 
+// The hart has no part in the priorities of the PLIC.
+void host_controller_enter(void) {}
+void host_controller_leave(void) {}
+
 void host_controller_reset(void) {
   s_external_interrupt_enables = 0;
   memset(s_plic_enable, 0, sizeof(s_plic_enable));
