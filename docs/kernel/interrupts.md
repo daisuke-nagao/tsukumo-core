@@ -703,18 +703,18 @@ has:
 | Calls                                         | `qemu-virt` (PLIC) | `pico2w` (Xh3irq) | No controller |
 | --------------------------------------------- | ------------------ | ----------------- | ------------- |
 | `tk_def_int` with `TA_HLNG`                   | Yes                | Yes               | No            |
-| `tk_def_int` with `TA_ASM`                    | Yes                | `E_RSATR`         | No            |
+| `tk_def_int` with `TA_ASM`                    | Yes                | Yes               | No            |
 | `EnableInt`, `DisableInt`                     | Yes                | Yes               | No            |
-| `tk_ret_int`, `TKMC_RET_INT_ASM`              | Yes                | No                | No            |
+| `tk_ret_int`, `TKMC_RET_INT_ASM`              | Yes                | Yes               | No            |
 | `CheckInt`, `ClearInt`, `EndOfInt`            | Yes                | Yes               | No            |
 | `SetCtrlIntLevel`, `GetCtrlIntLevel`          | Yes                | Yes               | No            |
 | `td_hok_int`                                  | Yes                | Yes               | `E_NOSPT`     |
 | The five physical timer calls                 | Yes                | Yes               | No            |
 
-On every board without a PLIC:
+On a board without an interrupt controller:
 
 - `TK_SUPPORT_INTCTRL`, `TK_HAS_ENAINTLEVEL` and `TK_SUPPORT_CTRLINTLEVEL` are
-  true on the Pico 2 W and false on a board without an interrupt controller.
+  false. They are true on the other boards.
 - A call with "No" in the table is declared but not defined, so an application
   that uses it does not link. For `tk_ret_int` the linker names
   `tkmc_ret_int_from_sp` as the undefined symbol. The assembly macro
@@ -722,9 +722,6 @@ On every board without a PLIC:
 - `TK_SUPPORT_ASM` stays true, because `TA_ASM` tasks, cyclic handlers and alarm
   handlers work. It does not say that `tk_ret_int` or `TA_ASM` interrupt
   handlers are available, and no other macro does: see the table above.
-
-On a board without an interrupt controller:
-
 - `INTLEVEL_EI` and `INTLEVEL_DI` are not defined.
 - The kernel never enables the machine external interrupt.
 - `CFN_MAX_INTNO` is defined, with the default of 32. It does not say that an
@@ -766,7 +763,9 @@ The interrupt number is the IRQ number of the RP2350:
 - The `level` of `EnableInt` is the Xh3irq priority, 1 to 15. 1 is the lowest.
   Any other level changes nothing. Of the pending sources, the one of the
   highest priority is served first, and of equal priorities the lowest number.
-- `tk_def_int` returns `E_RSATR` for `TA_ASM`.
+- A `TA_ASM` handler leaves through `tk_ret_int` or `TKMC_RET_INT_ASM`, as on a
+  PLIC (see [assembly entry conventions](assembly-entry.md)). Neither has been
+  verified on the board.
 
 Xh3irq has no claim and no completion:
 

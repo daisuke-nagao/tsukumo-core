@@ -292,15 +292,15 @@ caller owns the storage and must keep it valid until the object is deleted.
 `tk_cre_mpf` and `tk_cre_mpl`. The create calls refuse `TA_DSNAME` with
 `E_RSATR`.
 
-The list and the counts on this page are for a board with a PLIC. The Raspberry
-Pi Pico 2 W (`boards/pico2w`) provides `EnableInt`, `DisableInt`, `CheckInt`,
-`ClearInt`, `EndOfInt`, `SetCtrlIntLevel`, `GetCtrlIntLevel` and `tk_def_int` for
-`TA_HLNG` handlers. Its `ClearInt` does not clear the request of a device, and its
-`EndOfInt` does nothing (see
-[Interrupts on Xh3irq](interrupts.md#interrupts-on-xh3irq)). It does not provide
-`tk_ret_int`. A board without an interrupt controller has none of the nine calls.
-See
-[Boards without a PLIC](interrupts.md#boards-without-a-plic).
+The list and the counts on this page are for a board with an interrupt
+controller. The Raspberry Pi Pico 2 W (`boards/pico2w`) provides all nine
+interrupt management calls: `tk_def_int`, `tk_ret_int`, `EnableInt`,
+`DisableInt`, `CheckInt`, `ClearInt`, `EndOfInt`, `SetCtrlIntLevel` and
+`GetCtrlIntLevel`. Its `ClearInt` does not clear the request of a device, and
+its `EndOfInt` does nothing (see [Interrupts on
+Xh3irq](interrupts.md#interrupts-on-xh3irq)). A board without an interrupt
+controller has none of the nine. See [Boards without a
+PLIC](interrupts.md#boards-without-a-plic).
 
 | Feature                                                                                                              | Service profile and limits                                                                                                                                                              | Conditions                                                                                                                                                                                                                      |
 | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

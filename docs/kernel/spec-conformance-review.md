@@ -17,8 +17,8 @@ Related pages:
 The review covers this configuration:
 
 - RV32 `rv32imac`/`ilp32` on a single hart (one RISC-V hardware thread).
-- A board with a PLIC. For the others, see
-  [the difference below](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic)
+- A board with a PLIC. For the others, see [the difference
+  below](#tk_def_int-and-tk_ret_int-on-a-board-without-an-interrupt-controller)
   and the [interrupt controller profile](#interrupt-controller-profile).
 - The service profile in `include/sys/profile.h`.
 - The 225 entries checked in [API support status](api-support-status.md) (all
@@ -55,13 +55,13 @@ All 225 entries in scope were reviewed. For ISR, PLIC and other terms, see
 
 ### Remaining differences
 
-| Calls                      | What differs                                                                                         |
-| -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `tk_ref_mbf`               | [An empty ring with a waiting sender](#tk_ref_mbf-with-an-empty-ring-and-a-waiting-sender)           |
-| Task exception calls       | [Where a handler starts](#start-of-a-task-exception-handler)                                         |
-| Subsystem calls            | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls)        |
-| `tk_def_int`, `tk_ret_int` | [Missing or limited on a board without a PLIC](#tk_def_int-and-tk_ret_int-on-a-board-without-a-plic) |
-| `ClearInt`, `EndOfInt`     | [Limited on the Pico 2 W by its interrupt controller](#interrupt-controller-profile)                 |
+| Calls                      | What differs                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `tk_ref_mbf`               | [An empty ring with a waiting sender](#tk_ref_mbf-with-an-empty-ring-and-a-waiting-sender)                                  |
+| Task exception calls       | [Where a handler starts](#start-of-a-task-exception-handler)                                                                |
+| Subsystem calls            | [The functions that the kernel never calls](#subsystem-functions-that-the-kernel-never-calls)                               |
+| `tk_def_int`, `tk_ret_int` | [Missing on a board without an interrupt controller](#tk_def_int-and-tk_ret_int-on-a-board-without-an-interrupt-controller) |
+| `ClearInt`, `EndOfInt`     | [Limited on the Pico 2 W by its interrupt controller](#interrupt-controller-profile)                                        |
 
 ### Interrupt support
 
@@ -1352,7 +1352,7 @@ For the five physical timer calls it is the
 | Entry                                | Assessment               | Source and tests                                                                                                   | Checked evidence                                                                                                                                                                                                                          |
 | ------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tk_def_int`                         | Checked / Defined choice | `kernel/intctl.c`, `kernel/asm/rv32/start.S`, `test/host/test_intctl.c`, `interrupt`                               | See [`tk_def_int` checks](#tk_def_int-checks).                                                                                                                                                                                            |
-| `tk_ret_int`                         | Checked / Defined choice | `kernel/intctl_plic.h`, `kernel/asm/rv32/start.S`, `kernel/asm/rv32/ret_int.S`, `interrupt`                        | Matching ASM entry/depth/stack and disabled MIE required, fatal invalid context, exactly-once completion and outermost delayed dispatch. The [assembly contract](assembly-entry.md) also defines the direct-return alternative.           |
+| `tk_ret_int`                         | Checked / Defined choice | `kernel/intctl.c`, `kernel/asm/rv32/start.S`, `kernel/asm/rv32/ret_int.S`, `interrupt`                             | Matching ASM entry/depth/stack and disabled MIE required, fatal invalid context, exactly-once completion and outermost delayed dispatch. The [assembly contract](assembly-entry.md) also defines the direct-return alternative.           |
 | `EnableInt`                          | Checked / Defined choice | `kernel/intctl.c`, `test/host/test_intctl.c`, `interrupt`                                                          | Setting the priority, enabling the source, and delivery of an interrupt that was already pending. A consumer written to the service profile compiles and sets the level.                                                                  |
 | `DisableInt`                         | Checked / Defined choice | `kernel/intctl.c`, `test/host/test_intctl.c`, `interrupt`                                                          | Masking a source, a handler disabling its own source, and completion of the source. `TK_SUPPORT_INTCTRL` announces it.                                                                                                                    |
 | `CheckInt`                           | Checked / Defined choice | `kernel/intctl_plic.h`, `test/host/test_pending_int.c`, `interrupt`; [Pico 2 W](#interrupt-controller-profile)     | Pending snapshots with disabled sources, repeated reads, and a claim observed from C and assembly handlers.                                                                                                                               |
@@ -1738,25 +1738,22 @@ management functions:
 See [kernel behavior](behavior/subsystems.md) and [the subsystem management
 chapter](https://tron-forum.github.io/mtk3_spec_jp/subsystem_management_functions.html).
 
-### `tk_def_int` and `tk_ret_int` on a board without a PLIC
+### `tk_def_int` and `tk_ret_int` on a board without an interrupt controller
 
 On a board without an interrupt controller the kernel does not provide
-`tk_def_int` and `tk_ret_int`. On the Raspberry Pi Pico 2 W (`boards/pico2w`,
-interrupt controller Xh3irq) it provides `tk_def_int` for `TA_HLNG` handlers and
-not `tk_ret_int`. The specification makes `tk_def_int` available on every
-system. For `tk_ret_int` it is not consistent: its list of APIs says the
+`tk_def_int` and `tk_ret_int`. The specification makes `tk_def_int` available on
+every system. For `tk_ret_int` it is not consistent: its list of APIs says the
 same, but the chapter on interrupt management supports the call only where
 `TK_SUPPORT_ASM` is true.
 
-`TK_SUPPORT_ASM` is true on these boards too, although `tk_ret_int` and `TA_ASM`
+`TK_SUPPORT_ASM` is true on such a board too, although `tk_ret_int` and `TA_ASM`
 interrupt handlers are missing. The item also covers `TA_ASM` tasks, cyclic
 handlers and alarm handlers, which work there. No service profile macro tells an
 application whether the two calls are available. The
 [table of calls per board](interrupts.md#boards-without-a-plic) does.
 
 An application that uses a call that its board does not have does not link,
-instead of defining a handler that never runs. On the Pico 2 W `tk_def_int`
-returns `E_RSATR` for `TA_ASM`, the error for an attribute that cannot be used.
+instead of defining a handler that never runs.
 
 See [Boards without a PLIC](interrupts.md#boards-without-a-plic) and [the
 interrupt management
