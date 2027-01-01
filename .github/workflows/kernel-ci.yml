@@ -61,6 +61,7 @@ jobs:
               "host-fpu-tests",
               "host-fpu64-tests",
               "host-reqdev-33-tests",
+              "host-pri-33-tests",
               "xh3irq-and-plic-compile-error",
               "xh3irq-max-intno-compile-error",
               "fpu-d-extension-compile-error",
