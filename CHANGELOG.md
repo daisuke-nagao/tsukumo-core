@@ -64,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** Replace the board macro `TKM_BOARD_CLINT_BASE_ADDRESS` with the addresses of `mtime`, `mtimecmp` and
   `msip` and the values that set and clear `msip`
   (see [docs/developer/library-structure.md](docs/developer/library-structure.md#tsukumo_boardh))
+- Make the micro waits and the clock calls that return an offset faster when a timer count is a whole number of ns
+  (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
 
 ## [0.1.0] - 2026-12-22
 

@@ -1074,9 +1074,7 @@ number for the usual case.
   `test/cost.h`.
 - The counts include the measurement itself, which is the row `nothing`.
 - The counts depend on the compiler and the preset, so compare two runs of the
-  same preset and the same compiler. Most rows give the same numbers in every
-  run. In `debug`, a row that reads an offset can differ by about 30
-  instructions, because the path through the division depends on the time read.
+  same preset and the same compiler. Such runs give the same numbers.
 - To see the lines, run the suite with `-V`:
 
   ```sh
