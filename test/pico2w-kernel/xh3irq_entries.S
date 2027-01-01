@@ -7,9 +7,9 @@
 #include <tk/asm/rv32/interrupt.h>
 
 /*
- * The TA_ASM entry of the suite xh3irq: xh3irq_asm_callback() runs the handler
- * and returns nonzero to leave by the direct return, 0 to leave through
- * tk_ret_int.
+ * The TA_ASM entry of the suites xh3irq and xh3irq-depth: xh3irq_asm_callback()
+ * runs the handler and returns nonzero to leave by the direct return, 0 to leave
+ * through tk_ret_int.
  */
   .text
   .global xh3irq_asm_entry, @function

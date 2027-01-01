@@ -13,9 +13,10 @@
 extern "C" {
 #endif /* __cplusplus */
 
-// What the suite xh3irq needs from the machine it runs on: xh3irq_rp2350.c has
-// it for the Raspberry Pi Pico 2 W and xh3irq_qemu.c for QEMU virt. The alarm
-// is the device of IRQ 0. Its request stays up until the cause is cleared.
+// What the suites xh3irq and xh3irq-depth need from the machine they run on:
+// xh3irq_rp2350.c has it for the Raspberry Pi Pico 2 W and xh3irq_qemu.c for
+// QEMU virt. The alarm is the device of IRQ 0. Its request stays up until the
+// cause is cleared.
 
 /// Makes the console, mtime and the alarm ready. Called once, before the test
 /// runner starts.

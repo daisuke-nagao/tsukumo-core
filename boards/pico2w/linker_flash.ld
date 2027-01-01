@@ -68,7 +68,9 @@ SECTIONS
   /* The boot stack and the interrupt stack of the kernel, with the order and the
    * guard of boards/qemu-virt/linker.ld, which explains them. The interrupt
    * stack is larger than there, because Xh3irq has 15 priorities that can nest
-   * and the PLIC has 7. */
+   * and the PLIC has 7. Its size is in three scripts that must agree: this one,
+   * the linker.ld here and test/pico2w-kernel/qemu-xh3irq/linker.ld, with
+   * which the tests measure its use. */
   .stack (NOLOAD) : {
     . = ALIGN(16);
     PROVIDE(_stack_start = .);

@@ -579,11 +579,14 @@ separate bounds on reserved stack space for each build configuration.
 On the Pico 2 W the interrupt stack has 5120 bytes, because the 15 priorities of
 Xh3irq can nest. It holds 15 levels of the tested handlers, which use at most
 3484 bytes (see [Stack use on the Pico 2 W](#stack-use-on-the-pico-2-w)). The
-other 1636 bytes are for handlers that need more: 109 bytes more in each of the
-15 levels. If yours need more than that, make `.isr_stack` larger in the linker
-script that you use (`boards/pico2w/linker.ld`, or `linker_flash.ld` for a Flash
-image). The size follows from the measured use, times 1.25 and rounded up to a
-multiple of 1024. It has not been checked on the board.
+other 1636 bytes are for handlers that need more: 96 bytes more in each of the
+15 levels (109, rounded down to the 16 bytes in which the stack pointer moves).
+A handler of a physical timer and a routine of `td_hok_svc()` need some of that
+for the kernel functions that call them. If yours need more than that, make
+`.isr_stack` larger in the linker script that you use
+(`boards/pico2w/linker.ld`, or `linker_flash.ld` for a Flash image). The size
+follows from the measured use, times 1.25 and rounded up to a multiple of 1024.
+It has not been checked on the board.
 
 ### Measured stack use
 

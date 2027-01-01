@@ -393,8 +393,8 @@ always builds with the option on.
 
 The CMake option `TKERNEL_CHECK_ISR_STACK` is on by default in every preset but
 `debug-isr-stack-check-off`. With the option on, the kernel checks the guard
-below the interrupt stack each time a trap exits through the kernel to a task
-(see [Interrupt stack](../kernel/interrupts.md#interrupt-stack)).
+below the interrupt stack each time a trap exits to a task (see [Interrupt
+stack](../kernel/interrupts.md#interrupt-stack)).
 
 The `debug-isr-stack-check-off` preset builds `debug` with the option off:
 
@@ -441,7 +441,7 @@ that is meant to pass also runs once on the host clock, as
 - the suites that `test/CMakeLists.txt` marks `ICOUNT_ONLY`: the
   instruction-count suites listed below, and `ptimer` (see
   [The ptimer suite](notes/run-qemu.md#the-ptimer-suite));
-- `xh3irq` (see
+- `xh3irq` and `xh3irq-depth` (see
   [Tests of boards without a PLIC](#tests-of-boards-without-a-plic)).
 
 The command is:

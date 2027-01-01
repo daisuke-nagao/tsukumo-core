@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The machine of the suite xh3irq on QEMU virt, which has no Xh3irq. The CSR
-// instructions of the kernel raise an illegal instruction exception there. It
-// comes here and is carried out on the model of test/xh3irq_model.h, so the
-// kernel is built from the sources that the board runs, unchanged.
+// The machine of the suites xh3irq and xh3irq-depth on QEMU virt, which has no
+// Xh3irq. The CSR instructions of the kernel raise an illegal instruction
+// exception there. It comes here and is carried out on the model of
+// test/xh3irq_model.h, so the kernel is built from the sources that the board
+// runs, unchanged.
 //
 // The external interrupt of the hart (MEIP) is real: the RTC raises it through
 // the PLIC, whose source 11 stays enabled. The kernel does not know either. The
