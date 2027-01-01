@@ -168,11 +168,9 @@ The suite checks the same budget and the same semaphore margin as
 
 - The call found 32 edges and ended 31 waits.
 - Each wait ends with the result planned for it.
-- The timer queue lists the waits with the ticks of their limits, `usermain`'s
-  first. This check also shows that the waits began in one tick. When the limits
-  are distinct, neighboring entries differ by one tick, so the check also shows
-  the order of the queue. When all waits have one limit, it does not show the
-  order.
+- Each wait has the ticks of its limit left, which shows that the waits began in
+  one tick. Each task also notes its number right before its wait, which shows
+  that they began in the planned order, `usermain`'s first.
 - The children leave their waits in the order of the deadlines, equal ones in
   the order of the queue, with each wait that a time-out serves right after that
   time-out.

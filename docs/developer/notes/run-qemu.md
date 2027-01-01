@@ -1264,8 +1264,7 @@ two tasks.
 - The link-time wrap of the handler makes the call 31 ticks late, inside the
   trap, by spinning with interrupts disabled.
 - It checks the budget and the semaphore margin.
-- It checks that the waits began in one tick (and, where their limits differ, in
-  the planned order).
+- It checks that the waits began in one tick and in the planned order.
 - It checks that the call found 32 tick edges and ended 31 waits, each with the
   result planned for it.
 - It checks that the children leave their waits in the order of the deadlines,
