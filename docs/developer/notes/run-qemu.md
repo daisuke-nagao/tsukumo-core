@@ -1210,9 +1210,8 @@ disabled. The suite measures the mutex calls whose work grows.
   holders from the highest level to the level of the chain, and holds that call
   to the budget.
 - A second timer handler case puts every task but idle on the timer queue with a
-  time limit. The handler scans that queue for each wait it ends. The case holds
-  the call to the budget in optimized builds only, because the call is over the
-  budget in an unoptimized build.
+  time limit, so the handler also takes the passed tick off the waits that stay.
+  The case holds the call to the budget.
 
 See [mutex-di-budget.md](mutex-di-budget.md) for the budget and the
 measurements.

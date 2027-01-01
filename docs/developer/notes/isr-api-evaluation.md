@@ -81,7 +81,7 @@ and deletion ends waits with `E_DLT`.
 
 The cost of a deletion with waiters is not measured. Reading the code suggests
 that a deletion does less work for each released wait than the timer handler,
-which also scans the timer queue for each wait it ends. The timer handler's
+which also takes the passed ticks off the waits that stay. The timer handler's
 worst case of 31 ended waits is measured, and is within the budget (see [Timer
 handler instruction budget and worst case](timer-delay-budget.md)).
 

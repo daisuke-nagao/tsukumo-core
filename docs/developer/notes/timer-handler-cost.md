@@ -8,28 +8,26 @@ budget and measures the worst cases that this note leaves out.
 ## Summary
 
 - With 29 waits, plus one wait of the test runner, ending in one call, the
-  handler took 19494 instructions in the `debug` preset and 7625 in
+  handler took 7428 instructions in the `debug` preset and 3005 in
   `minsizerel`. (`debug` and `minsizerel` are CMake presets in
   `CMakePresets.json` with the Debug and MinSizeRel build types.)
-- That is 62% and 24% of the budget of 31250 instructions, which
+- That is 24% and 10% of the budget of 31250 instructions, which
   [timer-delay-budget.md](timer-delay-budget.md) sets: a tenth of a 10 ms tick
   when QEMU runs with `-icount shift=5`, under which each instruction counts as
   32 ns of guest time. The handler is inside the budget in every case here.
-- From 8 to 29 waits, the cost per ended wait rises, which fits the queue scan
-  per wait described below.
+- Each further wait costs the same, 220 instructions in `debug` and 93 in
+  `minsizerel`.
 - The worst cases, at the kernel's limit of 31 waits and with a late
   interrupt, are in [timer-delay-budget.md](timer-delay-budget.md).
 
 ## Why the cost grows with the number of waits
 
 `tkmc_timer_handler()` in [timer.c](../../../kernel/timer.c) runs in the timer
-interrupt, with interrupts disabled. It scans the timer queue for every wait it
-ends, to find the earliest deadline, and takes the elapsed ticks off the waits
-that are left in one pass at the end (see [Aging the
-queue](timer-delay-budget.md#aging-the-queue)). If n waits end in the same tick,
-the work of the scans grows with the square of n. The kernel has at most 32
-tasks (`CFN_MAX_TSKID`). A comment in the handler says to revisit the scans when
-the instruction budget that the `qemu-timer-cost` suites check is exceeded.
+interrupt, with interrupts disabled. The timer queue is in the order of the
+deadlines, so the handler ends the first wait for as long as it is due, and takes
+the elapsed ticks off the waits that are left in one pass at the end (see [Aging
+the queue](timer-delay-budget.md#aging-the-queue)). So the work grows in
+proportion to the waits. The kernel has at most 32 tasks (`CFN_MAX_TSKID`).
 
 ## What is measured
 
@@ -69,26 +67,24 @@ Instructions in the timer handler, under QEMU `-icount shift=5`, with clang
 
 | Waits ended in one call | `debug` | `minsizerel` |
 | ----------------------- | ------- | ------------ |
-| 1 (+1 other)            | 1350    | 429          |
-| 8 (+1 other)            | 3975    | 1493         |
-| 29 (+1 other)           | 19494   | 7625         |
+| 1 (+1 other)            | 1268    | 401          |
+| 8 (+1 other)            | 2808    | 1052         |
+| 29 (+1 other)           | 7428    | 3005         |
 
 Instructions per ended wait, counting the other one (2, 9 and 30 waits):
 
 | Waits ended in one call | `debug` | `minsizerel` |
 | ----------------------- | ------- | ------------ |
-| 2                       | 675     | 215          |
-| 9                       | 442     | 166          |
-| 30                      | 650     | 254          |
+| 2                       | 634     | 201          |
+| 9                       | 312     | 117          |
+| 30                      | 248     | 100          |
 
-With 2 waits, the fixed part of the call, which every call takes whatever ends
-in it, makes up much of the cost per wait. From 9 to 30 waits, the cost per wait
-rises to about 1.5 times in both presets. A cost that was only linear would
-not rise. This fits the scan of the queue for each wait. Three points do not
-prove a square law, because a quadratic curve passes through any three points.
+The cost per wait falls, because every call has a fixed part whatever ends in it.
+From 2 to 9 and from 9 to 30 waits, each further wait adds 220 instructions in
+`debug` and 93 in `minsizerel`, so the cost is linear in the waits.
 
 A tick is 10 ms and holds 312500 instructions at shift 5. The handler with 29
-waits and the runner's one takes about 6.2% of a tick in `debug` and 2.4% in
+waits and the runner's one takes about 2.4% of a tick in `debug` and 1.0% in
 `minsizerel`.
 
 ## How to reproduce the counts
