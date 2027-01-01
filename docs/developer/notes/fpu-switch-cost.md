@@ -40,8 +40,8 @@ are inside this section. So when all of it is within the budget, they are too.
 Each sample starts right after a tick, so that no timer interrupt falls into it.
 The suite takes 10 samples of each pair of tasks and prints the largest. It fails
 when one is over `BUDGET_INSTRUCTIONS` of `test/cost.h`, or when the switch
-between two tasks without `TA_FPU` does not cost less than the one between two
-`TA_FPU` tasks.
+between two tasks without `TA_FPU` is not at least 66 instructions cheaper than
+the one between two `TA_FPU` tasks: 33 stores and 33 loads.
 
 ## Instructions
 
@@ -69,8 +69,8 @@ and without the option, in bytes:
 
 | Presets                             | ROM (`text` + `data`) | More | RAM (`data` + `bss`) | More |
 | ----------------------------------- | --------------------: | ---: | -------------------: | ---: |
-| `debug` and `debug-fpu`             |       65567 and 66221 |  654 |    111668 and 111668 |    0 |
-| `release-lto` and `release-lto-fpu` |       35198 and 36046 |  848 |    111568 and 111568 |    0 |
+| `debug` and `debug-fpu`             |       65567 and 66239 |  672 |    111668 and 111668 |    0 |
+| `release-lto` and `release-lto-fpu` |       35198 and 36062 |  864 |    111568 and 111568 |    0 |
 
 The kernel has one more variable, `tkmc_fpu_fs` of 4 bytes, which goes into
 padding here. The application in this program is also compiled for another
