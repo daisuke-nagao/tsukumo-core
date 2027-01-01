@@ -341,6 +341,163 @@ static void releasing_a_block_serves_a_waiter_within_budget(void) {
   test_join_expect(COST_RUNS);
 }
 
+// The devices.
+
+// One start of a request and one wait for it, on drivers with the four
+// combinations of TDA_DEV_D and TDA_TMO_U. param is the index of the condition.
+static TMO_U s_driver_limit; // The limit that the driver function got
+
+static ER exec_ms(T_DEVREQ *req, TMO tmout, void *exinf) {
+  (void)req;
+  (void)exinf;
+  s_driver_limit = tmout;
+  return E_OK;
+}
+static ER exec_us(T_DEVREQ *req, TMO_U tmout_u, void *exinf) {
+  (void)req;
+  (void)exinf;
+  s_driver_limit = tmout_u;
+  return E_OK;
+}
+static ER exec_ms_d(T_DEVREQ_D *req, TMO tmout, void *exinf) {
+  (void)req;
+  (void)exinf;
+  s_driver_limit = tmout;
+  return E_OK;
+}
+static ER exec_us_d(T_DEVREQ_D *req, TMO_U tmout_u, void *exinf) {
+  (void)req;
+  (void)exinf;
+  s_driver_limit = tmout_u;
+  return E_OK;
+}
+static INT wait_ms(T_DEVREQ *req, INT nreq, TMO tmout, void *exinf) {
+  (void)nreq;
+  (void)exinf;
+  s_driver_limit = tmout;
+  req->asize = 1;
+  req->error = E_OK;
+  return 0;
+}
+static INT wait_us(T_DEVREQ *req, INT nreq, TMO_U tmout_u, void *exinf) {
+  (void)nreq;
+  (void)exinf;
+  s_driver_limit = tmout_u;
+  req->asize = 1;
+  req->error = E_OK;
+  return 0;
+}
+static INT wait_ms_d(T_DEVREQ_D *req, INT nreq, TMO tmout, void *exinf) {
+  (void)nreq;
+  (void)exinf;
+  s_driver_limit = tmout;
+  req->asize = 1;
+  req->error = E_OK;
+  return 0;
+}
+static INT wait_us_d(T_DEVREQ_D *req, INT nreq, TMO_U tmout_u, void *exinf) {
+  (void)nreq;
+  (void)exinf;
+  s_driver_limit = tmout_u;
+  req->asize = 1;
+  req->error = E_OK;
+  return 0;
+}
+
+typedef struct {
+  ATR drvatr;
+  FP execfn;
+  FP waitfn;
+  TMO_U limit;    // What the call gets
+  TMO_U expected; // What the driver must get
+} device_condition_t;
+
+enum { DEV_US, DEV_US_D, DEV_US_FEVR, DEV_MS, DEV_MS_D };
+static const device_condition_t s_device_conditions[] = {
+    [DEV_US] = {TDA_TMO_U, (FP)exec_us, (FP)wait_us, 1500000, 1500000},
+    [DEV_US_D] = {TDA_DEV_D | TDA_TMO_U, (FP)exec_us_d, (FP)wait_us_d, 1500000,
+                  1500000},
+    [DEV_US_FEVR] = {TDA_TMO_U, (FP)exec_us, (FP)wait_us, TMO_FEVR, TMO_FEVR},
+    [DEV_MS] = {0, (FP)exec_ms, (FP)wait_ms, 1500000, 1500},
+    [DEV_MS_D] = {TDA_DEV_D, (FP)exec_ms_d, (FP)wait_ms_d, 1500000, 1500},
+};
+
+static ID s_dd;
+static ID s_req;  // The request that tk_rea_dev_du() started
+static ID s_done; // What tk_wai_dev_u() returned
+static UB s_device_buffer[4];
+static SZ s_asize;
+static ER s_ioer;
+
+static void prepare_device(void) {
+  const device_condition_t *c = &s_device_conditions[s_param];
+  T_DDEV ddev = {.drvatr = c->drvatr,
+                 .blksz = 1,
+                 .execfn = c->execfn,
+                 .waitfn = c->waitfn};
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"cost", &ddev, NULL));
+  s_dd = tk_opn_dev((UB *)"cost", TD_READ);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  s_req = E_SYS;
+  s_done = E_SYS;
+  s_driver_limit = 0x5a5a;
+}
+static void call_start_read(void) {
+  s_req = tk_rea_dev_du(s_dd, 0, s_device_buffer, 1,
+                        s_device_conditions[s_param].limit);
+}
+static void call_wait_read(void) {
+  s_done = tk_wai_dev_u(s_dd, s_req, &s_asize, &s_ioer,
+                        s_device_conditions[s_param].limit);
+}
+static void prepare_device_request(void) {
+  prepare_device();
+  call_start_read();
+  TEST_ASSERT_GREATER_THAN(0, s_req);
+  s_driver_limit = 0x5a5a;
+}
+
+static void close_device(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"cost", NULL, NULL));
+}
+static void finish_start_read(void) {
+  TEST_ASSERT_GREATER_THAN(0, s_req);
+  TEST_ASSERT_TRUE(s_driver_limit == s_device_conditions[s_param].expected);
+  TEST_ASSERT_EQUAL(s_req,
+                    tk_wai_dev_u(s_dd, s_req, &s_asize, &s_ioer, TMO_FEVR));
+  close_device();
+}
+static void finish_wait_read(void) {
+  TEST_ASSERT_EQUAL(s_req, s_done);
+  TEST_ASSERT_TRUE(s_driver_limit == s_device_conditions[s_param].expected);
+  close_device();
+}
+
+static const cost_row_t s_device_timeout_rows[] = {
+    {"dev-rea-us", prepare_device, call_start_read, finish_start_read, DEV_US},
+    {"dev-rea-us-d", prepare_device, call_start_read, finish_start_read,
+     DEV_US_D},
+    {"dev-rea-us-fevr", prepare_device, call_start_read, finish_start_read,
+     DEV_US_FEVR},
+    {"dev-rea-ms", prepare_device, call_start_read, finish_start_read, DEV_MS},
+    {"dev-rea-ms-d", prepare_device, call_start_read, finish_start_read,
+     DEV_MS_D},
+    {"dev-wai-us", prepare_device_request, call_wait_read, finish_wait_read,
+     DEV_US},
+    {"dev-wai-us-d", prepare_device_request, call_wait_read, finish_wait_read,
+     DEV_US_D},
+    {"dev-wai-us-fevr", prepare_device_request, call_wait_read,
+     finish_wait_read, DEV_US_FEVR},
+    {"dev-wai-ms", prepare_device_request, call_wait_read, finish_wait_read,
+     DEV_MS},
+    {"dev-wai-ms-d", prepare_device_request, call_wait_read, finish_wait_read,
+     DEV_MS_D},
+};
+static void device_calls_convert_the_limit_within_budget(void) {
+  MEASURE(s_device_timeout_rows);
+}
+
 static const test_case_t s_cases[] = {
     CASE(nothing_costs_a_few_instructions),
 #ifdef TEST_MEASURE_DI
@@ -349,6 +506,7 @@ static const test_case_t s_cases[] = {
     CASE(clock_calls_and_micro_waits_stay_within_budget),
     CASE(variable_pool_with_many_areas_stays_within_budget),
     CASE(releasing_a_block_serves_a_waiter_within_budget),
+    CASE(device_calls_convert_the_limit_within_budget),
 };
 
 TEST_SUITE_MAIN("api-cost", s_cases, 20000)
