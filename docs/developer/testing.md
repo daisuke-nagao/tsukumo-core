@@ -108,21 +108,21 @@ one plain test, `qemu-selftest-pass`, that must pass.
 Besides the suites, CMake registers [word-access-tbaa](#word-access-tbaa) and
 these tests:
 
-| Test                                                                                                                                                                                         | What it checks                                                                                                                                                                                                                                                                      |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-ptimer-trace`, `qemu-interrupt-depth-<n>-trace`                                                                              | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
-| `interrupt-completion-trace-self-test`                                                                                                                                                       | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
-| `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                                                                      | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
-| `pico2w-kernel-configure`, `pico2w-kernel-build`, `no-plic-configure`, `no-plic-build`, `no-plic-unavailable`, `qemu-no-plic`, `xh3irq-model-configure`, `xh3irq-model-build`, `qemu-xh3irq` | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
-| `qemu-pico2w-regression`, `pico2w-regression-image`, `pico2w-run_regression-self-test`                                                                                                       | The kernel suites in one image for the Raspberry Pi Pico 2 W. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                                                |
-| `qemu-pico2w-tasks`, `qemu-pico2w-tasks-disturbed`                                                                                                                                           | The tasks and the log of the program for the Raspberry Pi Pico 2 W, on QEMU. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                 |
-| `pico2w-tasks-configure`, `pico2w-tasks-build`, `pico2w-tasks-image`, `pico2w-xh3irq-image`, `pico2w-ptimer-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`                   | The programs for the Raspberry Pi Pico 2 W and the two Python tools that handle their images. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                |
-| `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*`                                                      | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
-| `host-xh3irq-tests`, `host-ptimer-settings-tests`, `xh3irq-and-plic-compile-error`, `xh3irq-max-intno-compile-error`, `ptimer-*-compile-error`                                               | The interrupt management on Xh3irq, the physical timers of the Pico 2 W and the settings that must not compile, on the PC. See [What the PC tests compile](#what-the-pc-tests-compile).                                                                                             |
-| `sysconf-limits-test`                                                                                                                                                                        | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
-| `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title`                                                            | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests).                                                                                                                                                          |
-| `lwip-configure`, `lwip-build`, `qemu-lwip`                                                                                                                                                  | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests).                                                                                                                                                                                                            |
-| `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on`                                                                                          | Two translation units that include the public headers compile and link. See [Public-declaration checks](#public-declaration-checks).                                                                                                                                                |
+| Test                                                                                                                                                                                                              | What it checks                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-ptimer-trace`, `qemu-interrupt-depth-<n>-trace`                                                                                                   | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
+| `interrupt-completion-trace-self-test`                                                                                                                                                                            | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
+| `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                                                                                           | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
+| `pico2w-kernel-configure`, `pico2w-kernel-build`, `no-plic-configure`, `no-plic-build`, `no-plic-unavailable`, `qemu-no-plic`, `xh3irq-model-configure`, `xh3irq-model-build`, `qemu-xh3irq`, `qemu-xh3irq-depth` | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
+| `qemu-pico2w-regression`, `pico2w-regression-image`, `pico2w-run_regression-self-test`                                                                                                                            | The kernel suites in one image for the Raspberry Pi Pico 2 W. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                                                |
+| `qemu-pico2w-tasks`, `qemu-pico2w-tasks-disturbed`                                                                                                                                                                | The tasks and the log of the program for the Raspberry Pi Pico 2 W, on QEMU. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                 |
+| `pico2w-tasks-configure`, `pico2w-tasks-build`, `pico2w-tasks-image`, `pico2w-xh3irq-image`, `pico2w-xh3irq-depth-image`, `pico2w-ptimer-image`, `pico2w-uf2-self-test`, `pico2w-check_image-self-test`           | The programs for the Raspberry Pi Pico 2 W and the two Python tools that handle their images. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                |
+| `minimal-app-symbols`, `minimal-app-symbols-control*`, `module-independence-*`, `cost-suite-links-cyclic-*`, `cost-suite-links-alarm-*`                                                                           | Which kernel modules an ELF links. See [Link-content tests](#link-content-tests).                                                                                                                                                                                                   |
+| `host-xh3irq-tests`, `host-ptimer-settings-tests`, `xh3irq-and-plic-compile-error`, `xh3irq-max-intno-compile-error`, `ptimer-*-compile-error`                                                                    | The interrupt management on Xh3irq, the physical timers of the Pico 2 W and the settings that must not compile, on the PC. See [What the PC tests compile](#what-the-pc-tests-compile).                                                                                             |
+| `sysconf-limits-test`                                                                                                                                                                                             | The limits that `kernel/sysconf.c` reports. See [sysconf-limits-test](#sysconf-limits-test).                                                                                                                                                                                        |
+| `taskballs-configure`, `taskballs-build`, `taskballs-play`, `hoshifuri-configure`, `hoshifuri-build`, `hoshifuri-quit-from-title`                                                                                 | The graphics demo and the example game build and run on QEMU. See [Example application tests](#example-application-tests).                                                                                                                                                          |
+| `lwip-configure`, `lwip-build`, `qemu-lwip`                                                                                                                                                                       | The lwIP example builds and runs on QEMU. See [lwIP tests](#lwip-tests).                                                                                                                                                                                                            |
+| `public-declarations-direct`, `public-declarations-umbrella-off`, `public-declarations-umbrella-on`                                                                                                               | Two translation units that include the public headers compile and link. See [Public-declaration checks](#public-declaration-checks).                                                                                                                                                |
 
 The trace tests, the self-test, the consumer tests, the
 [tests of boards without a PLIC](#tests-of-boards-without-a-plic), the
@@ -198,10 +198,17 @@ are built with the options of the preset.
   a `TA_ASM` handler, so that the model raises the priority in `MEICONTEXT` at a
   trap and lowers it at the return, as the hart does. The model does not have
   the timing of the hardware or the fields `MTIESAVE`, `MSIESAVE` and `CLEARTS`.
-- `qemu-xh3irq` has no `-hostclock` test, because the timers of QEMU can be
-  milliseconds late on the host clock and the suite has limits of 1 ms and 2 ms.
-  CMake registers it only if `QEMU_ICOUNT_SHIFT` is from 0 to 6: each access to
-  the model costs guest time, and with a larger value it costs more than the
+- `qemu-xh3irq-depth` runs `test/pico2w-kernel/xh3irq_depth.c` on the same
+  model. It nests 1 to 15 handlers and prints a `STACK` line with the use of the
+  interrupt stack for each depth (`ctest --verbose` shows them). It fails if 15
+  handlers use more than 80 % of the stack, if they start, end or raise the
+  priority in the wrong order, or if something writes below the stack. Both
+  suites run with the interrupt stack of the Pico 2 W
+  (`test/pico2w-kernel/qemu-xh3irq/linker.ld`).
+- The two have no `-hostclock` test, because the timers of QEMU can be
+  milliseconds late on the host clock and `xh3irq` has limits of 1 ms and 2 ms.
+  CMake registers them only if `QEMU_ICOUNT_SHIFT` is from 0 to 6: each access
+  to the model costs guest time, and with a larger value it costs more than the
   limits allow in a debug build.
 
 The `pico2w-kernel-*` tests run no program, so they cannot tell whether the
@@ -223,18 +230,21 @@ needs and against the ELF. See
 - Each boot mode has its own fixtures to order the three tests.
 - They need `uv`, not QEMU, and CMake registers them only where it finds `uv`.
 
-Two suites run on the board and report over UART0: `test/pico2w-kernel/xh3irq.c`
-for external interrupts and `test/suites/ptimer.c` for the physical timers.
-`pico2w-xh3irq-image` and `pico2w-ptimer-image` check their UF2 files in the same
-way, where CMake finds both `uv` and QEMU. No automatic test runs the suites on
-the hardware or uses TIMER0 or TIMER1. `qemu-xh3irq`
-[runs the first on a model](#tests-of-boards-without-a-plic), and `qemu-ptimer`
-runs the second on the RTC of QEMU. See
+Three suites run on the board and report over UART0:
+`test/pico2w-kernel/xh3irq.c` for external interrupts,
+`test/pico2w-kernel/xh3irq_depth.c` for the stack use of nested handlers and
+`test/suites/ptimer.c` for the physical timers. `pico2w-xh3irq-image`,
+`pico2w-xh3irq-depth-image` and `pico2w-ptimer-image` check their UF2 files in
+the same way, where CMake finds both `uv` and QEMU. No automatic test runs the
+suites on the hardware or uses TIMER0 or TIMER1. `qemu-xh3irq` and
+`qemu-xh3irq-depth` [run the first two on a
+model](#tests-of-boards-without-a-plic), and `qemu-ptimer` runs the third on the
+RTC of QEMU. See
 [External interrupt suite](notes/pico2w-bringup.md#external-interrupt-suite) and
 [Physical timer suite](notes/pico2w-bringup.md#physical-timer-suite).
 
-`test/pico2w-kernel/regression.c` runs these two and 22 of the QEMU suites one
-after another in one image, with a new start of the kernel for each.
+`test/pico2w-kernel/regression.c` runs `xh3irq`, `ptimer` and 22 of the QEMU
+suites one after another in one image, with a new start of the kernel for each.
 `pico2w-regression-image` checks that its UF2 has the form required by the boot
 ROM and matches its ELF; it does not run the image or check its suites.
 `qemu-pico2w-regression` runs the 22 suites on the board of `qemu-no-plic`, and
@@ -245,8 +255,8 @@ own. CMake registers it only with `uv` and if `QEMU_ICOUNT_SHIFT` is a number of
 8 or less, which the suite `idle-halt` needs. A new suite for the image has to
 go into three lists: that of `CMakeLists.txt`, which compiles it, that of
 `regression.c`, which runs it, and the suite list of `run_regression.py`, which
-rejects a log with other suites. See
-[Regression image](notes/pico2w-bringup.md#regression-image).
+rejects a log with other suites. See [Regression
+image](notes/pico2w-bringup.md#regression-image).
 
 `pico2w-uf2-self-test`, `pico2w-check_image-self-test` and
 `pico2w-run_regression-self-test` are the self-tests of the three Python tools.

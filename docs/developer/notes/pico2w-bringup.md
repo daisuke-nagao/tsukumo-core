@@ -310,6 +310,26 @@ from a request to its handler were not checked. The run showed that `EnableInt`
 sets the priority of a source, but not that a source of a higher level is served
 before one of a lower level when both wait.
 
+### Stack use of nested handlers
+
+`test/pico2w-kernel/xh3irq_depth.c` nests 1 to 15 handlers and prints how many
+bytes of the interrupt stack they use. It is built like the suite above, and the
+file is `build/minsizerel/test/pico2w-kernel/xh3irq-depth.uf2`. It has not run
+on the board. On QEMU it runs with the model as the test `qemu-xh3irq-depth`.
+
+A run that passes prints, for each of 5 cases, a `RUN` line, 15 lines like the
+one below and a `PASS` line, and ends with `5 Tests 0 Failures 0 Ignored`:
+
+```text
+STACK kind=c depth=15 used=2508 size=8192
+```
+
+A run without that last line has failed. The `used` values are to be compared
+with the `minsizerel` rows of [Stack use on the Pico 2
+W](../../kernel/interrupts.md#stack-use-on-the-pico-2-w). A count on the board
+can be a little larger, where an interrupt starts a few instructions later than
+on QEMU, in a function that the handler calls.
+
 ## Physical timer suite
 
 `test/suites/ptimer.c` checks the
