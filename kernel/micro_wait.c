@@ -37,6 +37,10 @@ static void wait_counts(UD counts) {
  * @param usec The time to wait, in microseconds.
  */
 void WaitUsec(UW usec) {
+  if (TKM_BOARD_MTIME_FREQUENCY % 1000000u == 0) {
+    wait_counts((UD)usec * (TKM_BOARD_MTIME_FREQUENCY / 1000000u));
+    return;
+  }
   // The sum cannot overflow UD: usec and the frequency are below 2^32 (see the
   // assertion above).
   const UD ticks = (UD)usec * TKM_BOARD_MTIME_FREQUENCY + (1000000u - 1);
@@ -49,6 +53,13 @@ void WaitUsec(UW usec) {
  * @param nsec The time to wait, in nanoseconds.
  */
 void WaitNsec(UW nsec) {
+  if (1000000000u % TKM_BOARD_MTIME_FREQUENCY == 0) {
+    // Not (nsec + ns_per_count - 1) / ns_per_count, which overflows near the
+    // largest nsec.
+    const UW ns_per_count = (UW)(1000000000u / TKM_BOARD_MTIME_FREQUENCY);
+    wait_counts(nsec / ns_per_count + (nsec % ns_per_count != 0));
+    return;
+  }
   const UD ticks = (UD)nsec * TKM_BOARD_MTIME_FREQUENCY + (1000000000u - 1);
   wait_counts(tkmc_divide(ticks, 1000000000u, NULL));
 }
