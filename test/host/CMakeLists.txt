@@ -31,6 +31,7 @@ set(kernel_host_sources
     ${PROJECT_SOURCE_DIR}/kernel/task_event.c
     ${PROJECT_SOURCE_DIR}/kernel/task_exception.c
     ${PROJECT_SOURCE_DIR}/kernel/system.c
+    ${PROJECT_SOURCE_DIR}/kernel/dsname.c
     ${PROJECT_SOURCE_DIR}/kernel/svc_hook_api.c
     ${PROJECT_SOURCE_DIR}/kernel/svc_trace.c
     ${PROJECT_SOURCE_DIR}/kernel/timer.c
