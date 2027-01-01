@@ -248,6 +248,44 @@ static void test_the_name_calls_check_every_kind_of_object_alike(void) {
   }
 }
 
+// The ID 0 stands for the calling task, and for nothing of another kind: not
+// for the object whose ID is that of the task.
+static void test_zero_is_an_id_for_tasks_only(void) {
+  const ID self = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(self);
+  for (UINT k = 0; k < HOST_COUNT(s_kinds); ++k) {
+    if (s_kinds[k].type != TN_TSK) {
+      s_kinds[k].create(TA_DSNAME, s_eight);
+      check_name(s_kinds[k].type, self, s_eight);
+      check_refused(E_ID, s_kinds[k].type, 0);
+    }
+  }
+}
+
+static UINT s_deleted_kind; // In s_kinds
+static ID s_deleted_id;
+static void the_object_is_deleted(void) {
+  TEST_ASSERT_EQUAL_INT(E_OK, s_kinds[s_deleted_kind].delete(s_deleted_id));
+}
+
+// An interrupt that arrives just before the calls disable interrupts may lead
+// to the end of the object. They look for it only after that.
+static void test_the_name_calls_find_the_object_with_interrupts_disabled(void) {
+  for (UINT k = 0; k < HOST_COUNT(s_kinds); ++k) {
+    s_deleted_kind = k;
+    UB name[9];
+    s_deleted_id = s_kinds[k].create(TA_DSNAME, s_eight);
+    host_run_before_next_di(the_object_is_deleted);
+    TEST_ASSERT_EQUAL_INT(E_NOEXS,
+                          td_ref_dsname(s_kinds[k].type, s_deleted_id, name));
+    s_deleted_id = s_kinds[k].create(TA_DSNAME, s_eight);
+    host_run_before_next_di(the_object_is_deleted);
+    TEST_ASSERT_EQUAL_INT(
+        E_NOEXS, td_set_dsname(s_kinds[k].type, s_deleted_id, s_eight));
+  }
+  host_check_kernel_state();
+}
+
 static void
 test_a_reused_id_does_not_show_the_old_name_of_any_kind_of_object(void) {
   for (UINT k = 0; k < HOST_COUNT(s_kinds); ++k) {
@@ -404,6 +442,8 @@ int main(void) {
   RUN_TEST(
       test_the_name_calls_read_and_change_the_name_of_every_kind_of_object);
   RUN_TEST(test_the_name_calls_check_every_kind_of_object_alike);
+  RUN_TEST(test_zero_is_an_id_for_tasks_only);
+  RUN_TEST(test_the_name_calls_find_the_object_with_interrupts_disabled);
   RUN_TEST(test_a_reused_id_does_not_show_the_old_name_of_any_kind_of_object);
   RUN_TEST(test_a_named_object_works_like_one_without_a_name);
   RUN_TEST(test_tsk_self_names_the_calling_task_only_from_a_task);

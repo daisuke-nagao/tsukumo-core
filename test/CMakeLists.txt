@@ -1188,7 +1188,8 @@ if(QEMU_EXECUTABLE)
     NAME consumer-symbols
     COMMAND
       ${CMAKE_COMMAND} -DELF=${consumer_dir}/consumer.elf -DNM=${LLVM_NM}
-      -DMODE=absent "-DSYMBOLS=tkmc_mtxcbs;tkmc_mbfcbs;tkmc_mplcbs"
+      -DMODE=absent
+      "-DSYMBOLS=tkmc_semcbs;tkmc_flgcbs;tkmc_mbxcbs;tkmc_mtxcbs;tkmc_mbfcbs;tkmc_mpfcbs;tkmc_mplcbs;tkmc_almcbs"
       "-DREQUIRED=td_ref_dsname;tkmc_cyccbs" -P
       ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
   set_tests_properties(consumer-symbols PROPERTIES FIXTURES_REQUIRED

@@ -135,7 +135,7 @@ static void test_tk_cre_sem_refuses_count_outside_range(void) {
 }
 
 static void test_tk_cre_sem_reports_attribute_error_before_count_error(void) {
-  // TA_DSNAME is a bit the kernel does not support.
+  // TA_DSNAME is a bit the kernel does not support with TKM_USE_DSNAME 0.
   check_bad_counts_refused(TA_TPRI | TA_DSNAME, E_RSATR);
 }
 
