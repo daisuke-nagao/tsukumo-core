@@ -24,7 +24,8 @@ extern "C" {
 /// What tk_cre_tsk() accepts for the FPU.
 #define TKMC_FPU_ATR TA_FPU
 
-/// f0 to f31 and fcsr of a TA_FPU task that is not running. It lies at the top
+/// f0 to f31 and fcsr of a TA_FPU task that is not running. Those of the
+/// running task are in the CPU, and what is here is old. It lies at the top
 /// of the stack of the task, above the first frame. Aligned to 16 bytes, so
 /// that the frame below it stays so.
 typedef struct FpuContext {
@@ -48,6 +49,21 @@ static inline FpuContext *tkmc_fpu_context(const TCB *tcb) {
 /// Clears the context of a task that starts, if it has one.
 extern void tkmc_fpu_init_context(const TCB *tcb);
 
+/// f0 to f31 and fcsr, to and from *context. They turn the FPU on while they
+/// run and leave it off. Interrupts must be disabled.
+extern void tkmc_fpu_save(FpuContext *context);
+extern void tkmc_fpu_restore(const FpuContext *context);
+
+/// Gives the FPU registers of the CPU to the task that runs next. from is the
+/// task that runs until now, or NULL when its registers are thrown away.
+/// Interrupts must be disabled, and the FPU stays off until the exit to the
+/// task turns it on (TKMC_FPU_FOR_TASK).
+extern void tkmc_fpu_switch(const TCB *from, const TCB *to);
+
+/// What the exit to the current task sets in mstatus: the FS field if the task
+/// has TA_FPU, or 0.
+extern UW tkmc_fpu_fs;
+
 #else
 
 #define TKMC_FPU_ATR 0U
@@ -57,6 +73,10 @@ static inline SZ tkmc_fpu_reserve(ATR tskatr) {
   return 0;
 }
 static inline void tkmc_fpu_init_context(const TCB *tcb) { (void)tcb; }
+static inline void tkmc_fpu_switch(const TCB *from, const TCB *to) {
+  (void)from;
+  (void)to;
+}
 
 #endif
 

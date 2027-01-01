@@ -683,6 +683,7 @@ void tkmc_force_dispatch(void) {
   if (from != NULL && from != next) {
     tkmc_run_dispatch_hooks(from, next);
   }
+  tkmc_fpu_switch(NULL, next);
   void *sp = tkmc_resume_frame(current, current->sp);
   __launch_task(&sp);
 }

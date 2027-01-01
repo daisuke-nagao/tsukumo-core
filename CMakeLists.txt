@@ -191,7 +191,8 @@ if(CMAKE_CROSSCOMPILING)
                     "(${RISCV_MARCH}). Use cmake/toolchain-fpu.cmake.")
     endif()
     target_compile_definitions(tsukumo-core-kernel PUBLIC TKERNEL_SUPPORT_FPU)
-    target_sources(tsukumo-core-kernel PRIVATE kernel/fpu.c)
+    target_sources(tsukumo-core-kernel PRIVATE kernel/asm/rv32/fpu.S
+                                               kernel/fpu.c)
   endif()
 
   add_library(tsukumo-core::kernel ALIAS tsukumo-core-kernel)

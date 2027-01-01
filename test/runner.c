@@ -160,7 +160,7 @@ static void child_entry(INT stacd, void *exinf) {
   tk_exd_tsk();
 }
 
-ID test_spawn(void (*fn)(void *), PRI prio, void *arg) {
+static ID spawn(void (*fn)(void *), PRI prio, void *arg, ATR tskatr) {
   // The stack comes first: a slot reserved for a child that never gets created
   // would be left looking "not registered yet" and block the case forever.
   UW *stack = take_stack();
@@ -182,7 +182,7 @@ ID test_spawn(void (*fn)(void *), PRI prio, void *arg) {
   s_child[slot].fn = fn;
   s_child[slot].arg = arg;
   ID id = tk_cre_tsk(&(T_CTSK){.exinf = &s_child[slot],
-                               .tskatr = TA_HLNG | TA_USERBUF,
+                               .tskatr = TA_HLNG | TA_USERBUF | tskatr,
                                .task = (FP)child_entry,
                                .itskpri = prio,
                                .stksz = STACK_WORDS * sizeof(UW),
@@ -201,6 +201,14 @@ ID test_spawn(void (*fn)(void *), PRI prio, void *arg) {
     TEST_FAIL_MESSAGE("test_spawn: tk_sta_tsk failed");
   }
   return id;
+}
+
+ID test_spawn(void (*fn)(void *), PRI prio, void *arg) {
+  return spawn(fn, prio, arg, 0);
+}
+
+ID test_spawn_fpu(void (*fn)(void *), PRI prio, void *arg) {
+  return spawn(fn, prio, arg, TA_FPU);
 }
 
 void test_join(void) {
@@ -249,7 +257,8 @@ static void run_case(void) {
   s_pool_used = 0;
   UW *stack = take_stack();
   ID id = stack ? tk_cre_tsk(&(T_CTSK){.exinf = 0,
-                                       .tskatr = TA_HLNG | TA_USERBUF,
+                                       .tskatr = TA_HLNG | TA_USERBUF |
+                                                 s_cases[s_index].tskatr,
                                        .task = (FP)case_entry,
                                        .itskpri = TEST_CASE_PRIORITY,
                                        .stksz = STACK_WORDS * sizeof(UW),

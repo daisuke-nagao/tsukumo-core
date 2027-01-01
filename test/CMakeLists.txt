@@ -341,9 +341,20 @@ if(TKERNEL_CHECK_ISR_STACK)
   add_completion_trace(qemu-panic-isr-stack-asm-trace panic-isr-stack-asm)
 endif()
 
-# The floating-point instructions of an application run.
+# The floating-point instructions of an application run, each TA_FPU task has
+# registers of its own, and no other code may use the FPU.
 if(TKERNEL_SUPPORT_FPU)
   add_test_suite(fpu-smoke SOURCES suites/fpu_smoke.c)
+  add_test_suite(fpu-switch SOURCES suites/fpu_switch.c spin_with_fpu.S)
+  foreach(entry "task|0" "isr|1")
+    string(REPLACE "|" ";" entry "${entry}")
+    list(GET entry 0 fpu_user)
+    list(GET entry 1 fpu_in_handler)
+    add_test_suite(panic-fpu-${fpu_user} SOURCES suites/panic_fpu.c
+                   panic_hook.c OUTPUT_REGEX "PANIC OK")
+    target_compile_definitions(${PROJECT_NAME}-test-panic-fpu-${fpu_user}.elf
+                               PRIVATE FPU_IN_HANDLER=${fpu_in_handler})
+  endforeach()
 endif()
 
 # Each startup failure stops before the runner exists. Wrapping is confined to

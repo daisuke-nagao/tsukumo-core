@@ -37,6 +37,11 @@ Basis:
   `TA_COP3` return `E_RSATR` in every build.
 - The kernel never returns `E_NOCOP`. A kernel built with `TKERNEL_SUPPORT_FPU`
   runs only on a CPU with the F extension, and does not look for it.
+- Each `TA_FPU` task has floating-point registers, a rounding mode and exception
+  flags of its own, which the kernel saves and restores at every switch. The FPU
+  is off in all other code: a floating-point instruction in a task without
+  `TA_FPU`, or in any interrupt, cyclic or alarm handler, stops the system as an
+  illegal instruction does.
 
 Basis:
 [Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html).

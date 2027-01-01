@@ -18,6 +18,7 @@
 #include "dispatch.h"
 #include "event_flag.h"
 #include "fixed_memory_pool.h"
+#include "fpu.h"
 #include "idl_tsk.h"
 #include "ini_tsk.h"
 #include "intctl.h"
@@ -219,6 +220,7 @@ void *schedule(void *sp) {
 
   if (tmp != next) {
     tkmc_run_dispatch_hooks(tmp, next);
+    tkmc_fpu_switch(tmp, next);
   }
 
   /* Return the stack pointer of the next task. */

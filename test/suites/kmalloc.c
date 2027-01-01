@@ -178,8 +178,6 @@ static void a_task_with_dispatch_disabled_gets_no_block(void) {
   expect_area_whole();
 }
 
-#define CASE(fn) {#fn, fn}
-
 static const test_case_t s_cases[] = {
     CASE(the_first_calls_of_two_tasks_take_one_memory_pool),
     CASE(tasks_that_hold_blocks_together_never_share_a_byte),

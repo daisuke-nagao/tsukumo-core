@@ -14,10 +14,12 @@ extern "C" {
 #endif /* __cplusplus */
 
 /// One test case. fn runs in its own task, so a failed assert ends only that
-/// task and the runner moves on to the next case.
+/// task and the runner moves on to the next case. tskatr is an attribute that
+/// the task needs besides the usual ones.
 typedef struct {
   const char *name;
   void (*fn)(void);
+  ATR tskatr;
 } test_case_t;
 
 enum { TEST_STACK_WORDS = 512 };
@@ -45,6 +47,9 @@ extern void test_start_runner(const char *suite, const test_case_t *cases,
 /// that has a higher priority than the case runs as soon as it starts. A failed
 /// assert in fn ends only the child.
 extern ID test_spawn(void (*fn)(void *), PRI prio, void *arg);
+
+/// test_spawn() for a child that uses the FPU (TA_FPU).
+extern ID test_spawn_fpu(void (*fn)(void *), PRI prio, void *arg);
 
 /// Waits until every child spawned by the running case has exited.
 extern void test_join(void);
@@ -145,7 +150,17 @@ static inline UW test_read_mie(void) {
   })
 
 /// One entry of a case table, named after the case function.
-#define CASE(fn) {#fn, fn}
+#define CASE(fn) {#fn, fn, 0}
+
+/// The same for a case that uses float. In a build with the F extension the
+/// compiler makes floating-point instructions of it, which only a TA_FPU task
+/// may run. Without the extension it makes none, and the kernel refuses the
+/// attribute.
+#ifdef TKERNEL_SUPPORT_FPU
+#define CASE_FPU(fn) {#fn, fn, TA_FPU}
+#else
+#define CASE_FPU(fn) CASE(fn)
+#endif
 
 /// The state of a task (TTS_*), read from the kernel's task table with
 /// interrupts off.
