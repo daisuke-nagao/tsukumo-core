@@ -708,6 +708,9 @@ typedef struct T_CSEM {
   ATR sematr;  // Semaphore attributes
   INT isemcnt; // Initial semaphore count
   INT maxsem;  // Maximum semaphore count
+#if TKM_USE_DSNAME
+  UB dsname[8]; // DS object name (TA_DSNAME)
+#endif
 } T_CSEM;
 
 typedef struct T_RSEM {

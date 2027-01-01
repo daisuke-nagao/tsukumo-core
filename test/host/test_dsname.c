@@ -23,6 +23,8 @@
 _Static_assert(offsetof(T_CTSK, stksz) < offsetof(T_CTSK, dsname) &&
                    offsetof(T_CTSK, dsname) < offsetof(T_CTSK, bufptr),
                "dsname is not between stksz and bufptr");
+_Static_assert(offsetof(T_CSEM, maxsem) < offsetof(T_CSEM, dsname),
+               "dsname is not the last field");
 
 enum { SENTINEL = 0xa5 };
 
@@ -45,36 +47,60 @@ static void entry(INT stacd, void *exinf) {
 // No task of these tests runs, so they can share the stack.
 static UB s_stack[1024] __attribute__((aligned(16)));
 
-// name has 8 bytes, or fewer with a '\0' at the end.
+// Puts name, which has 8 bytes or fewer with a '\0' at the end, in a packet.
+// The kernel must not copy what comes after the end.
+static void put_name(UB dsname[8], const UB *name) {
+  memset(dsname, SENTINEL, 8);
+  for (UINT i = 0; i < 8; ++i) {
+    dsname[i] = name[i];
+    if (name[i] == '\0') {
+      break;
+    }
+  }
+}
+
 static ID create_task(ATR attribute, const UB *name) {
   T_CTSK packet = {.tskatr = TA_HLNG | TA_USERBUF | attribute,
                    .task = (FP)entry,
                    .itskpri = HOST_HIGH_PRIORITY,
                    .stksz = sizeof s_stack,
                    .bufptr = s_stack};
-  for (UINT i = 0; i < sizeof packet.dsname; ++i) {
-    packet.dsname[i] = name[i];
-    if (name[i] == '\0') {
-      // A name ends here. The kernel must not copy what comes after.
-      memset(&packet.dsname[i + 1], SENTINEL, sizeof packet.dsname - i - 1);
-      break;
-    }
-  }
+  put_name(packet.dsname, name);
   const ID id = tk_cre_tsk(&packet);
   TEST_ASSERT_GREATER_THAN(0, id);
   return id;
 }
 
+static ID create_semaphore(ATR attribute, const UB *name) {
+  T_CSEM packet = {.sematr = attribute, .isemcnt = 1, .maxsem = 1};
+  put_name(packet.dsname, name);
+  return tk_cre_sem(&packet);
+}
+
+// Every kind of object that can have a name.
+static const struct {
+  UINT type;
+  ID max;
+  ID (*create)(ATR attribute, const UB *name);
+  ER (*delete)(ID id);
+} s_kinds[] = {
+    {TN_TSK, CFN_MAX_TSKID, create_task, tk_del_tsk},
+    {TN_SEM, CFN_MAX_SEMID, create_semaphore, tk_del_sem},
+};
+
 static void check_name(UINT type, ID id, const UB *expected) {
+  char where[64];
+  snprintf(where, sizeof where, "type %u, ID %d", (unsigned)type, (int)id);
   name_area_t area;
   memset(&area, SENTINEL, sizeof area);
-  TEST_ASSERT_EQUAL_INT(E_OK, td_ref_dsname(type, id, area.text));
+  TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, td_ref_dsname(type, id, area.text),
+                                where);
   UB padded[sizeof area.text] = {0};
   for (UINT i = 0; i < 8 && expected[i] != '\0'; ++i) {
     padded[i] = expected[i];
   }
-  TEST_ASSERT_EQUAL_HEX8_ARRAY(padded, area.text, sizeof padded);
-  TEST_ASSERT_EQUAL_HEX8(SENTINEL, area.after);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(padded, area.text, sizeof padded, where);
+  TEST_ASSERT_EQUAL_HEX8_MESSAGE(SENTINEL, area.after, where);
 }
 
 // Both calls give error, and change neither the area of the caller nor the
@@ -94,8 +120,70 @@ static void check_refused(ER error, UINT type, ID id) {
 }
 
 static void check_refused_without_name(ER error, UINT type, ID id) {
-  TEST_ASSERT_EQUAL_INT(error, td_ref_dsname(type, id, NULL));
-  TEST_ASSERT_EQUAL_INT(error, td_set_dsname(type, id, NULL));
+  char where[64];
+  snprintf(where, sizeof where, "type %u, ID %d", (unsigned)type, (int)id);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(error, td_ref_dsname(type, id, NULL), where);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(error, td_set_dsname(type, id, NULL), where);
+}
+
+static void
+test_the_name_calls_read_and_change_the_name_of_every_kind_of_object(void) {
+  for (UINT k = 0; k < HOST_COUNT(s_kinds); ++k) {
+    // The objects of each kind have names of their own.
+    const UB names[][8] = {{'a', (UB)('0' + k)}, "b", "c"};
+    const ID first = s_kinds[k].create(TA_DSNAME, names[0]);
+    const ID second = s_kinds[k].create(TA_DSNAME, names[1]);
+    check_name(s_kinds[k].type, first, names[0]);
+    check_name(s_kinds[k].type, second, names[1]);
+    TEST_ASSERT_EQUAL_INT(E_OK,
+                          td_set_dsname(s_kinds[k].type, first, names[2]));
+    check_name(s_kinds[k].type, first, names[2]);
+    check_name(s_kinds[k].type, second, names[1]);
+  }
+  host_check_kernel_state();
+}
+
+static void test_the_name_calls_check_every_kind_of_object_alike(void) {
+  for (UINT k = 0; k < HOST_COUNT(s_kinds); ++k) {
+    const UINT type = s_kinds[k].type;
+    const ID max = s_kinds[k].max;
+    check_refused(E_ID, type, max + 1);
+    check_refused_without_name(E_ID, type, max + 1);
+    check_refused(E_ID, type, -1);
+    check_refused_without_name(E_PAR, type, max);
+    check_refused(E_NOEXS, type, max);
+    check_refused(E_OBJ, type, s_kinds[k].create(0, s_eight));
+  }
+}
+
+static void
+test_a_reused_id_does_not_show_the_old_name_of_any_kind_of_object(void) {
+  for (UINT k = 0; k < HOST_COUNT(s_kinds); ++k) {
+    const UINT type = s_kinds[k].type;
+    const ID id = s_kinds[k].create(TA_DSNAME, s_eight);
+    TEST_ASSERT_GREATER_THAN(0, id);
+    TEST_ASSERT_EQUAL_INT(E_OK, s_kinds[k].delete(id));
+    check_refused(E_NOEXS, type, id);
+    // The kernel may give a free ID again only after the others.
+    ID reused;
+    do {
+      reused = s_kinds[k].create(0, (const UB *)"");
+      TEST_ASSERT_GREATER_THAN(0, reused);
+    } while (reused != id);
+    check_refused(E_OBJ, type, id);
+  }
+}
+
+// The name does not change what the attribute says otherwise.
+static void test_a_named_object_works_like_one_without_a_name(void) {
+  const ID task = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(task);
+  const ID semid = create_semaphore(TA_TPRI | TA_DSNAME, s_eight);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_wai_sem(semid, 1, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(E_TMOUT, tk_wai_sem(semid, 1, TMO_POL));
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_sig_sem(semid, 1));
+  check_name(TN_SEM, semid, s_eight);
+  host_check_kernel_state();
 }
 
 static void test_td_ref_dsname_reads_the_name_a_task_was_created_with(void) {
@@ -152,26 +240,6 @@ static void test_the_name_calls_refuse_a_null_name_before_a_missing_task(void) {
   check_name(TN_TSK, id, s_eight);
 }
 
-static void test_the_name_calls_refuse_a_task_that_does_not_exist(void) {
-  check_refused(E_NOEXS, TN_TSK, CFN_MAX_TSKID);
-  const ID id = create_task(TA_DSNAME, s_eight);
-  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_tsk(id));
-  check_refused(E_NOEXS, TN_TSK, id);
-}
-
-static void test_the_name_calls_refuse_a_task_without_a_name(void) {
-  check_refused(E_OBJ, TN_TSK, create_task(0, s_eight));
-}
-
-static void test_a_reused_task_id_does_not_show_the_old_name(void) {
-  const ID id = create_task(TA_DSNAME, s_eight);
-  TEST_ASSERT_EQUAL_INT(E_OK, tk_del_tsk(id));
-  // The kernel gives a free ID again after the others.
-  while (create_task(0, (const UB *)"") != id) {
-  }
-  check_refused(E_OBJ, TN_TSK, id);
-}
-
 static void test_tsk_self_names_the_calling_task_only_from_a_task(void) {
   create_task(TA_DSNAME, (const UB *)"other");
   const ID self = create_task(TA_DSNAME, (const UB *)"self");
@@ -202,7 +270,7 @@ test_the_name_calls_work_in_an_isr_and_with_interrupts_disabled(void) {
 }
 
 static void test_the_other_kinds_are_not_supported_yet(void) {
-  static const UINT types[] = {TN_SEM, TN_FLG, TN_MBX, TN_MBF, TN_MTX,
+  static const UINT types[] = {TN_FLG, TN_MBX, TN_MBF, TN_MTX,
                                TN_MPL, TN_MPF, TN_CYC, TN_ALM};
   for (UINT t = 0; t < HOST_COUNT(types); ++t) {
     check_refused(E_NOSPT, types[t], 1);
@@ -220,9 +288,11 @@ int main(void) {
   RUN_TEST(test_the_name_calls_refuse_an_unknown_type);
   RUN_TEST(test_the_name_calls_check_the_id_before_the_name);
   RUN_TEST(test_the_name_calls_refuse_a_null_name_before_a_missing_task);
-  RUN_TEST(test_the_name_calls_refuse_a_task_that_does_not_exist);
-  RUN_TEST(test_the_name_calls_refuse_a_task_without_a_name);
-  RUN_TEST(test_a_reused_task_id_does_not_show_the_old_name);
+  RUN_TEST(
+      test_the_name_calls_read_and_change_the_name_of_every_kind_of_object);
+  RUN_TEST(test_the_name_calls_check_every_kind_of_object_alike);
+  RUN_TEST(test_a_reused_id_does_not_show_the_old_name_of_any_kind_of_object);
+  RUN_TEST(test_a_named_object_works_like_one_without_a_name);
   RUN_TEST(test_tsk_self_names_the_calling_task_only_from_a_task);
   RUN_TEST(test_the_name_calls_work_in_an_isr_and_with_interrupts_disabled);
   RUN_TEST(test_the_other_kinds_are_not_supported_yet);

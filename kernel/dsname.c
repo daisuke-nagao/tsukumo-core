@@ -7,9 +7,30 @@
 #include <tk/dbgspt.h>
 
 #include "dsname.h"
+#include "object_id.h"
 #include "task.h"
 
 #if TKM_USE_DSNAME
+
+// A module is linked only when the application calls one of its APIs, and its
+// definition then replaces the default here. Without the module no object of
+// its kind exists. The defaults must be in the file that calls them (see the
+// weak definitions in task.c).
+__attribute__((weak)) ER tkmc_sem_dsname(ID semid, UB **name) {
+  (void)semid;
+  (void)name;
+  return E_NOEXS;
+}
+
+// The kinds of objects that can have a name, by their type.
+static const struct {
+  ID max;
+  ER (*find)(ID id, UB **name);
+} s_kinds[] = {
+    [TN_TSK] = {CFN_MAX_TSKID, tkmc_tsk_dsname},
+    [TN_SEM] = {CFN_MAX_SEMID, tkmc_sem_dsname},
+    [TN_ALM] = {0, NULL},
+};
 
 // Checks the type and then the ID, and replaces TSK_SELF by the ID of the
 // calling task.
@@ -17,14 +38,14 @@ static ER check_object(UINT type, ID *id) {
   if (type < TN_TSK || type > TN_ALM || type == TN_POR) {
     return E_PAR;
   }
-  if (type != TN_TSK) {
+  if (s_kinds[type].find == NULL) {
     return E_NOSPT;
   }
-  const ER ercd = tkmc_check_tskid_or_self(*id);
-  if (ercd == E_OK && *id == TSK_SELF) {
+  if (type == TN_TSK && *id == TSK_SELF &&
+      tkmc_check_tskid_or_self(TSK_SELF) == E_OK) {
     *id = current->tskid;
   }
-  return ercd;
+  return tkmc_id_in_range(*id, s_kinds[type].max) ? E_OK : E_ID;
 }
 
 /**
@@ -37,10 +58,10 @@ static ER check_object(UINT type, ID *id) {
  * @param dsname Where the name goes: 9 bytes, of which the last one is always
  *        '\0'. A shorter name is filled with '\0'.
  * @return E_OK; E_PAR for a type that is not in the specification; E_NOSPT for
- *         an object other than a task; E_ID for an ID out of range; E_PAR for
- *         a NULL dsname; E_NOEXS for an object that does not exist; or E_OBJ
- *         for one that was created without TA_DSNAME. The checks are in this
- *         order, and dsname is written only with E_OK.
+ *         a kind of object that cannot have a name; E_ID for an ID out of
+ *         range; E_PAR for a NULL dsname; E_NOEXS for an object that does not
+ * exist; or E_OBJ for one that was created without TA_DSNAME. The checks are in
+ * this order, and dsname is written only with E_OK.
  */
 ER td_ref_dsname(UINT type, ID id, UB *dsname) {
   ER ercd = check_object(type, &id);
@@ -53,7 +74,7 @@ ER td_ref_dsname(UINT type, ID id, UB *dsname) {
   UB *name;
   UINT intsts = 0;
   DI(intsts);
-  ercd = tkmc_tsk_dsname(id, &name);
+  ercd = s_kinds[type].find(id, &name);
   if (ercd == E_OK) {
     tkmc_copy_dsname(dsname, name);
     dsname[8] = '\0';
@@ -80,7 +101,7 @@ ER td_set_dsname(UINT type, ID id, CONST UB *dsname) {
   UB *name;
   UINT intsts = 0;
   DI(intsts);
-  ercd = tkmc_tsk_dsname(id, &name);
+  ercd = s_kinds[type].find(id, &name);
   if (ercd == E_OK) {
     tkmc_copy_dsname(name, dsname);
   }

@@ -23,6 +23,9 @@ typedef struct SEMCB {
   INT semcnt;                // Current semaphore count
   INT maxsem;                // Maximum semaphore count
   UD generation; // A released lock waiter may outlive the object ID.
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in sematr.
+#endif
 } SEMCB;
 
 extern void tkmc_init_semcb(void);
