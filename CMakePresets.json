@@ -113,6 +113,25 @@
       }
     },
     {
+      "name": "debug-rv64",
+      "inherits": "debug",
+      "displayName": "Debug Build for RV64, warnings as errors",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-rv64.cmake",
+        "CMAKE_COMPILE_WARNING_AS_ERROR": "ON",
+        "TSUKUMO_CORE_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "release-lto-rv64",
+      "inherits": "release-lto",
+      "displayName": "Release Build with LTO for RV64",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-rv64.cmake",
+        "TSUKUMO_CORE_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "host",
       "displayName": "PC unit tests (host clang, no RISC-V toolchain)",
       "generator": "Ninja",
@@ -172,6 +191,14 @@
     {
       "name": "release-lto-fpu",
       "configurePreset": "release-lto-fpu"
+    },
+    {
+      "name": "debug-rv64",
+      "configurePreset": "debug-rv64"
+    },
+    {
+      "name": "release-lto-rv64",
+      "configurePreset": "release-lto-rv64"
     },
     {
       "name": "host",

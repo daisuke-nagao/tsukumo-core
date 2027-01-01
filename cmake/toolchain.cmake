@@ -6,7 +6,9 @@
 
 # Set system name and processor
 set(CMAKE_SYSTEM_NAME Generic)
-set(CMAKE_SYSTEM_PROCESSOR riscv32)
+if(NOT DEFINED CMAKE_SYSTEM_PROCESSOR)
+  set(CMAKE_SYSTEM_PROCESSOR riscv32)
+endif()
 
 # Set Clang path (For Windows, adjust the path as appropriate)
 set(CMAKE_C_COMPILER clang)
@@ -15,13 +17,17 @@ set(CMAKE_ASM_COMPILER clang)
 # Explicitly set cross-compilation
 set(CMAKE_CROSSCOMPILING TRUE)
 
-# Specify RISC-V target (e.g., RV32IMAC). cmake/toolchain-fpu.cmake sets
-# RISCV_MARCH before it includes this file.
-set(TARGET_ARCH "riscv32-unknown-none-elf")
+# Specify RISC-V target (e.g., RV32IMAC). cmake/toolchain-fpu.cmake and
+# cmake/toolchain-rv64.cmake set what differs before they include this file.
+if(NOT DEFINED TARGET_ARCH)
+  set(TARGET_ARCH "riscv32-unknown-none-elf")
+endif()
 if(NOT DEFINED RISCV_MARCH)
   set(RISCV_MARCH "rv32imac")
 endif()
-set(RISCV_MABI "ilp32")
+if(NOT DEFINED RISCV_MABI)
+  set(RISCV_MABI "ilp32")
+endif()
 
 # Initial setup of compilation flags
 set(RISCV_COMPILE_OPTIONS
