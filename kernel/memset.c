@@ -36,7 +36,7 @@ void *tkmc_memset(void *dest, int c, size_t n) {
    * For larger sizes, optimize by filling in word-aligned chunks
    * when the destination is aligned to a 4-byte boundary.
    */
-  while (((UINT)d8 & 0x3) && n) {
+  while (((__UINTPTR_TYPE__)d8 & 0x3) && n) {
     *d8++ = value;
     n--;
   }

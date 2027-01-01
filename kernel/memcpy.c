@@ -36,7 +36,7 @@ void *tkmc_memcpy(void *restrict dest, CONST void *restrict src, size_t n) {
   /*
    * If the lower 2 bits of the difference are non-zero, src and dest are
    * misaligned */
-  if ((((UINT)d8) ^ ((UINT)s8)) & 0x3) {
+  if (((__UINTPTR_TYPE__)d8 ^ (__UINTPTR_TYPE__)s8) & 0x3) {
     /* Perform byte-by-byte copying */
     while (n--) {
       *d8++ = *s8++;
@@ -48,7 +48,7 @@ void *tkmc_memcpy(void *restrict dest, CONST void *restrict src, size_t n) {
    * Since the alignments of src and dest are the same,
    * align dest to a 4-byte boundary by performing byte-by-byte copying.
    */
-  while ((((UINT)d8) & 0x3) && n) {
+  while (((__UINTPTR_TYPE__)d8 & 0x3) && n) {
     *d8++ = *s8++;
     n--;
   }

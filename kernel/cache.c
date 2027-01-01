@@ -14,9 +14,16 @@
  * is left to the program that writes the Flash.
  */
 
-// Whether the area of len bytes at addr lies inside the 32-bit address space
-// of the target. The check takes the low 32 bits of addr.
+// Whether the area of len bytes at addr lies inside the first 4 GiB, which is
+// the address space of RV32 and holds the RAM and the devices of every board.
+// The check takes the low 32 bits of addr. On the PC they stand for the
+// address.
 static BOOL area_is_valid(const void *addr, SZ len) {
+#if defined(__riscv) && __riscv_xlen == 64
+  if ((tkm_ureg)addr > __UINT32_MAX__) {
+    return FALSE;
+  }
+#endif
   return len > 0 && (UW)len - 1 <= __UINT32_MAX__ - (UW)(__UINTPTR_TYPE__)addr;
 }
 
