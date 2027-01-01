@@ -18,10 +18,9 @@
  * It is written in assembly because C cannot do this: the compiler does not
  * allow s0 as a clobber, and a call in the wait would change the registers it
  * is meant to watch. The wait itself needs four registers, which are the ones
- * left out: t0, t1, a0 and a1 (ra is the return address). Of these only a0,
- * the flag pointer, makes the wait fail if a trap restores it wrongly; t0 and
- * t1 are covered for the timer entry by the timer-switch suite, which checks
- * them with a different wait. A spin saves and restores ra and s0-s11 for its
+ * left out: t0, t1, a0 and a1 (ra is the return address). These five have a
+ * spin of their own, test_spin_with_temporaries() in spin_with_registers.S,
+ * whose wait uses s0 to s5. A spin saves and restores ra and s0-s11 for its
  * caller.
  *
  * The spin arms the interrupt itself, once the patterns are in place. A caller
@@ -58,13 +57,22 @@
   li \reg, TEST_SPIN_REG(\n)
   .endm
 
-  /* Sets bit \bit of a0 if \reg does not hold its pattern. */
-  .macro CHECK reg, n, bit
-  li t0, TEST_SPIN_REG(\n)
-  beq \reg, t0, 1f
-  li t1, 1 << \bit
-  or a0, a0, t1
+  /* Sets bit \bit of \result if \reg does not hold its pattern. */
+  .macro CHECK reg, n, bit, result=a0, value=t0, mask=t1
+  li \value, TEST_SPIN_REG(\n)
+  beq \reg, \value, 1f
+  li \mask, 1 << \bit
+  or \result, \result, \mask
 1:
+  .endm
+
+  /* The time and the deadline have 32 bits, and so has their difference. */
+  .macro TIME_MINUS_DEADLINE time, deadline
+#if __riscv_xlen == 64
+  subw \time, \time, \deadline
+#else
+  sub \time, \time, \deadline
+#endif
   .endm
 
   .macro SPIN name, store
@@ -121,12 +129,7 @@
   lw t1, 0(a0)
   bnez t1, 3f
   lw t1, 0(t0)
-#if __riscv_xlen == 64
-  /* The time and the deadline have 32 bits, and so has their difference. */
-  subw t1, t1, a1
-#else
-  sub t1, t1, a1
-#endif
+  TIME_MINUS_DEADLINE t1, a1
   bltz t1, 2b
   li a0, -0x80000000
   j 4f
@@ -187,6 +190,11 @@ extern "C" {
 /// interrupt suite and the UART levels of the interrupt-depth suites.
 extern UW test_spin_with_registers(volatile UW *flag, UW deadline,
                                    volatile UB *reg, UB value);
+
+/// The same for the registers that the spin above leaves out: bits 0 to 4 are
+/// ra, t0, t1, a0 and a1.
+extern UW test_spin_with_temporaries(volatile UW *flag, UW deadline,
+                                     volatile UB *reg, UB value);
 
 #ifdef __cplusplus
 } /* extern "C" */

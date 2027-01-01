@@ -772,7 +772,7 @@ static void isr_depth_rises_by_one_per_trap_and_drops_back(void) {
 enum {
   HIGH_WATER_MIN = 8,
   HIGH_WATER_MAX = 768 * TEST_STACK_SCALE,
-  NESTED_HIGH_WATER_MIN = 160,
+  NESTED_HIGH_WATER_MIN = 32 * sizeof(tkm_ureg) + 32,
   NESTED_HIGH_WATER_MAX = 1024 * TEST_STACK_SCALE
 };
 
@@ -1660,8 +1660,8 @@ static void interrupt_stack_holds_nested_handlers(void) {
   nested_finish(TRUE);
   TEST_ASSERT_TRUE_MESSAGE(done, "the handlers did not run");
   assert_the_trap_nested();
-  // Two levels: the nested trap's frame of 128 bytes is on this stack as well
-  // as what the handlers call. The lower bound is that frame and a little
+  // Two levels: the nested trap's frame of 32 registers is on this stack as
+  // well as what the handlers call. The lower bound is that frame and a little
   // more, so that a run that never nested is not taken for one that did; the
   // upper one is half of the stack.
   TEST_ASSERT_GREATER_OR_EQUAL_UINT_MESSAGE(
@@ -1790,17 +1790,29 @@ static void run_asm_irq_exit(BOOL direct, UINT manual_eoi_calls) {
       &s_flag, test_mtime() + WAIT_MS * TEST_MTIME_PER_MS,
       (volatile UB *)UART_IER, IER_THRE);
   UW mie_after_again = test_read_mie();
+
+  // And a third one, for the registers that the spins above leave out. The
+  // frame that the handler saw last stays that of the second.
+  const UW seen_s0 = asm_irq_seen_s0;
+  const UW seen_s2 = asm_irq_seen_s2;
+  EnableInt(UART_IRQ, PLIC_LOWEST_LEVEL);
+  s_flag = 0;
+  UW changed_temporaries = test_spin_with_temporaries(
+      &s_flag, test_mtime() + WAIT_MS * TEST_MTIME_PER_MS,
+      (volatile UB *)UART_IER, IER_THRE);
   clean_up();
   ER deleted = tk_del_sem(s_sem);
 
   TEST_ASSERT_EQUAL(E_OK, defined);
   TEST_ASSERT_EQUAL(E_OK, deleted);
-  TEST_ASSERT_EQUAL_UINT(2, s_asm_irq_hits);
-  TEST_ASSERT_EQUAL_UINT(2 * manual_eoi_calls, s_asm_irq_eoi_api_calls);
+  TEST_ASSERT_EQUAL_UINT(3, s_asm_irq_hits);
+  TEST_ASSERT_EQUAL_UINT(3 * manual_eoi_calls, s_asm_irq_eoi_api_calls);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(0, changed,
                                  "the interrupted task's registers changed");
   TEST_ASSERT_EQUAL_UINT_MESSAGE(
       0, changed_again, "the second interrupted task's registers changed");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, changed_temporaries,
+                                 "ra, t0, t1, a0 or a1 changed");
   TEST_ASSERT_EQUAL_UINT(UART_IRQ, asm_irq_seen_intno);
   TEST_ASSERT_EQUAL_UINT(0, asm_irq_seen_pending);
   TEST_ASSERT_NOT_EQUAL(0, asm_irq_seen_frame);
@@ -1810,8 +1822,8 @@ static void run_asm_irq_exit(BOOL direct, UINT manual_eoi_calls) {
       asm_irq_seen_sp >= (UW)_isr_stack_start &&
           asm_irq_seen_sp + TKMC_IRQCTX_SIZE <= (UW)_isr_stack_end,
       "the raw entry context was outside the interrupt stack");
-  TEST_ASSERT_EQUAL_HEX32(TEST_SPIN_PATTERN(11), asm_irq_seen_s0);
-  TEST_ASSERT_EQUAL_HEX32(TEST_SPIN_PATTERN(13), asm_irq_seen_s2);
+  TEST_ASSERT_EQUAL_HEX32(TEST_SPIN_PATTERN(11), seen_s0);
+  TEST_ASSERT_EQUAL_HEX32(TEST_SPIN_PATTERN(13), seen_s2);
   TEST_ASSERT_EQUAL_HEX32(mie_before, mie_after);
   TEST_ASSERT_EQUAL_HEX32(mie_before_again, mie_after_again);
   TEST_ASSERT_EQUAL_UINT(0, tkmc_isr_depth);
