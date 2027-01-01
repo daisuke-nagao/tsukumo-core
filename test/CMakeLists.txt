@@ -355,6 +355,8 @@ if(TKERNEL_CHECK_ISR_STACK)
     OUTPUT_REGEX
     "PANIC OK")
   add_completion_trace(qemu-panic-isr-stack-asm-trace panic-isr-stack-asm)
+  add_test_suite(panic-isr-stack-nested SOURCES suites/panic_isr_stack_nested.c
+                 panic_hook.c OUTPUT_REGEX "PANIC OK")
 endif()
 
 # The floating-point instructions of an application run, each TA_FPU task has

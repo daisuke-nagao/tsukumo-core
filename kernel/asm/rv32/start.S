@@ -11,9 +11,10 @@
  * The frame that a trap pushes on the stack of the task it interrupts: room
  * for 32 registers (128 bytes on RV32, 256 on RV64), which are the registers in
  * the order below, the resume address (mepc) as number 28, and the rest unused
- * except number 29: the outermost external trap keeps the mie it masked there
- * while it runs. A task is switched out as this frame and resumed from it, so
- * every trap entry that can switch must build and unwind the same one.
+ * except number 29, where the outermost external trap keeps the mie it masked
+ * while it runs, and on RV64 number 31 (see external_interrupt). A task is
+ * switched out as this frame and resumed from it, so every trap entry that can
+ * switch must build and unwind the same one.
  * It is the layout of StashedRegisters in kernel/task.h, which kernel/task.c
  * also uses to build the first frame of a task; __launch_task, below, resumes
  * one without a trap.
@@ -372,6 +373,13 @@ external_interrupt:
   addi t1, t1, 1
   sw t1, 0(t0)
   mv s0, sp
+#if defined(TKERNEL_CHECK_ISR_STACK) && __riscv_xlen == 64
+  /* The frame of a nested trap may be the first thing below the interrupt
+   * stack. Its registers 29 to 31, which nothing else writes, would then hide
+   * the 16 bytes of the guard. On RV32 they have 12 bytes, and mepc reaches the
+   * guard. */
+  sd zero, 31*TKMC_REGBYTES(s0)
+#endif
   li t0, 1
   bne t1, t0, 1f
   la sp, _isr_stack_end
