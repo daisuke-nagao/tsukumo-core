@@ -9,7 +9,8 @@
 # PLIC left out of tsukumo_board.h, so it has no interrupt controller that the
 # kernel supports, and the tests run app.elf there (no-plic-*). With
 # XH3IRQ_ON_QEMU the board is QEMU virt with a model of the Pico's Xh3irq, and
-# the project builds the suite xh3irq only (qemu-xh3irq).
+# the project builds the suites xh3irq and xh3irq-depth only (qemu-xh3irq and
+# qemu-xh3irq-depth).
 cmake_minimum_required(VERSION 3.22)
 project(tsukumo-pico2w-kernel LANGUAGES C ASM)
 
@@ -106,21 +107,19 @@ function(add_regression)
 endfunction()
 
 if(XH3IRQ_ON_QEMU)
-  add_suite(
-    xh3irq
-    xh3irq.c
-    xh3irq_entries.S
-    xh3irq_qemu.c
-    xh3irq_trap.S
-    ../spin_with_registers.S
-    ../xh3irq_model.c)
-  target_compile_definitions(xh3irq.elf PRIVATE XH3IRQ_ON_QEMU)
+  add_suite(xh3irq xh3irq.c ../spin_with_registers.S)
+  add_suite(xh3irq-depth xh3irq_depth.c)
   # Every CSR instruction of the kernel runs the model. Without optimization an
   # interrupt then takes longer than the limit of 1 ms of the suite.
   set_source_files_properties(xh3irq_qemu.c ../xh3irq_model.c
                               PROPERTIES COMPILE_OPTIONS -O2)
-  target_link_options(xh3irq.elf PRIVATE LINKER:-T,${linker_script}
-                      LINKER:--wrap=tkmc_init_tcb)
+  foreach(suite xh3irq xh3irq-depth)
+    target_sources(${suite}.elf PRIVATE xh3irq_entries.S xh3irq_qemu.c
+                                        xh3irq_trap.S ../xh3irq_model.c)
+    target_compile_definitions(${suite}.elf PRIVATE XH3IRQ_ON_QEMU)
+    target_link_options(${suite}.elf PRIVATE LINKER:-T,${linker_script}
+                        LINKER:--wrap=tkmc_init_tcb)
+  endforeach()
   return()
 endif()
 

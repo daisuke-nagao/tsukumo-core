@@ -1268,21 +1268,25 @@ if(QEMU_EXECUTABLE)
   # access to the model costs guest time, and from a shift of 7 on it costs more
   # than the limits allow in a debug build.
   if(QEMU_ICOUNT_SHIFT MATCHES "^[0-6]$")
-    add_test(NAME qemu-xh3irq
-             COMMAND ${QEMU_EXECUTABLE} -rtc clock=vm ${QEMU_RUN_ARGS}
-                     ${CMAKE_CURRENT_BINARY_DIR}/xh3irq-model/xh3irq.elf)
-    set_tests_properties(
-      qemu-xh3irq
-      PROPERTIES ${QEMU_TEST_PROPERTIES}
-                 FIXTURES_REQUIRED
-                 xh3irq-model-built
-                 PASS_REGULAR_EXPRESSION
-                 "33 Tests 0 Failures 0 Ignored"
-                 FAIL_REGULAR_EXPRESSION
-                 ":FAIL:")
+    foreach(suite_and_count "xh3irq;33" "xh3irq-depth;5")
+      list(GET suite_and_count 0 suite)
+      list(GET suite_and_count 1 count)
+      add_test(NAME qemu-${suite}
+               COMMAND ${QEMU_EXECUTABLE} -rtc clock=vm ${QEMU_RUN_ARGS}
+                       ${CMAKE_CURRENT_BINARY_DIR}/xh3irq-model/${suite}.elf)
+      set_tests_properties(
+        qemu-${suite}
+        PROPERTIES ${QEMU_TEST_PROPERTIES}
+                   FIXTURES_REQUIRED
+                   xh3irq-model-built
+                   PASS_REGULAR_EXPRESSION
+                   "${count} Tests 0 Failures 0 Ignored"
+                   FAIL_REGULAR_EXPRESSION
+                   ":FAIL:")
+    endforeach()
   else()
-    message(STATUS "qemu-xh3irq: not run, it needs QEMU_ICOUNT_SHIFT to be "
-                   "from 0 to 6")
+    message(STATUS "qemu-xh3irq and qemu-xh3irq-depth: not run, they need "
+                   "QEMU_ICOUNT_SHIFT to be from 0 to 6")
   endif()
   # The program for the Pico 2 W (examples/pico2w-tasks) on this board: the log
   # that a run on the hardware is judged by. The disturbed program must count a
