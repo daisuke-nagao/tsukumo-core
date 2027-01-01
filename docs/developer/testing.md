@@ -193,10 +193,11 @@ are built with the options of the preset.
   its Xh3irq instructions raise an illegal instruction exception on QEMU, and
   the test carries them out on the model (`xh3irq_qemu.c`). The model raises the
   real external interrupt of the hart, so the test covers the trap entry, the
-  return from it and the task switch on the way out. The model can raise and
-  lower the priority in `MEICONTEXT` as the hart does, and the PC tests check
-  that, but `qemu-xh3irq` does not use it: the priority stays the same in a
-  handler there.
+  return from it and the task switch on the way out. The test takes the
+  place of the vector table and of each `mret` in the trap code of the kernel,
+  so that the model raises the priority in `MEICONTEXT` at a trap and lowers it
+  at the return, as the hart does. The model does not have the timing of the
+  hardware or the fields `MTIESAVE`, `MSIESAVE` and `CLEARTS`.
 - `qemu-xh3irq` has no `-hostclock` test, because the timers of QEMU can be
   milliseconds late on the host clock and the suite has limits of 1 ms and 2 ms.
   CMake registers it only if `QEMU_ICOUNT_SHIFT` is from 0 to 6: each access to

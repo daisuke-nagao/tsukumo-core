@@ -582,6 +582,35 @@ static void a_trap_without_a_source_returns_and_changes_nothing(void) {
 }
 #endif
 
+#ifdef XH3IRQ_ON_QEMU
+static volatile UW s_context_in_handler;
+
+static UW read_context(void) {
+  UW context;
+  __asm__ volatile("csrr %0, 0xbe5" : "=r"(context));
+  return context;
+}
+
+static void context_handler(UINT intno) {
+  s_context_in_handler = read_context();
+  note_call(intno);
+}
+
+// The model moves the priority with the real traps of the hart: up when the
+// handler of IRQ 51 is entered, and down at the mret behind it.
+static void the_model_moves_the_priority_like_the_hart(void) {
+  enum { PREEMPT = 0x1f << 16, MRETEIRQ = 1 };
+  begin();
+  define(SPARE_IRQ, context_handler);
+  EnableInt(SPARE_IRQ, MIDDLE_LEVEL);
+  force_spare();
+  expect_calls(1);
+  TEST_ASSERT_EQUAL_HEX32((MIDDLE_LEVEL + 1) << 16 | MRETEIRQ,
+                          s_context_in_handler & (PREEMPT | MRETEIRQ));
+  TEST_ASSERT_EQUAL_HEX32(0, read_context() & (PREEMPT | MRETEIRQ));
+}
+#endif
+
 static const test_case_t cases[] = {
 #ifdef XH3IRQ_ON_QEMU
     CASE(the_kernel_starts_with_every_source_off),
@@ -604,6 +633,7 @@ static const test_case_t cases[] = {
     CASE(a_source_keeps_its_state_when_its_neighbour_changes),
 #ifdef XH3IRQ_ON_QEMU
     CASE(a_trap_without_a_source_returns_and_changes_nothing),
+    CASE(the_model_moves_the_priority_like_the_hart),
 #endif
 };
 
