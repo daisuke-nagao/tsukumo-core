@@ -118,8 +118,8 @@
       "displayName": "Debug Build for RV64, warnings as errors",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-rv64.cmake",
-        "CMAKE_COMPILE_WARNING_AS_ERROR": "ON",
-        "TSUKUMO_CORE_BUILD_TESTS": "OFF"
+        "TSUKUMO_BOARD_DIR": "${sourceDir}/boards/qemu-virt-rv64",
+        "CMAKE_COMPILE_WARNING_AS_ERROR": "ON"
       }
     },
     {
@@ -128,7 +128,7 @@
       "displayName": "Release Build with LTO for RV64",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-rv64.cmake",
-        "TSUKUMO_CORE_BUILD_TESTS": "OFF"
+        "TSUKUMO_BOARD_DIR": "${sourceDir}/boards/qemu-virt-rv64"
       }
     },
     {

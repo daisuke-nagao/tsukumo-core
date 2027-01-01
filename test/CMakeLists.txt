@@ -23,6 +23,35 @@ if(NOT CMAKE_CROSSCOMPILING)
   return()
 endif()
 
+# The suites that an RV64 build has. add_test_suite() and add_completion_trace()
+# leave out every other one there.
+set(RV64_SUITES
+    bss-clear
+    minimal-app
+    panic-bad-stack
+    panic-illegal
+    panic-load-fault
+    selftest-child-fail
+    selftest-fail
+    selftest-hang
+    selftest-hang-child
+    selftest-nocheck
+    selftest-orphan
+    selftest-pass
+    startup-idle-create
+    startup-idle-start
+    startup-idle-start-mie
+    startup-initial-create
+    startup-initial-start
+    startup-success)
+
+# The suites keep addresses in a UW to compare and print them. The RAM of the
+# board ends below 4 GiB, so the cast loses nothing on RV64. The kernel is built
+# without these options.
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
+  set(TEST_CAST_FLAGS -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast)
+endif()
+
 # add_bare_metal_executable(<name> SOURCES <files>...) adds a bare-metal
 # executable that links the kernel library.
 function(add_bare_metal_executable exec_name)
@@ -30,7 +59,8 @@ function(add_bare_metal_executable exec_name)
   add_executable(${exec_name} ${BARE_SOURCES})
   target_link_libraries(${exec_name} PRIVATE tsukumo-core-kernel)
   target_compile_options(
-    ${exec_name} PRIVATE $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS} -fstack-usage>)
+    ${exec_name} PRIVATE $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS} -fstack-usage
+                         ${TEST_CAST_FLAGS}>)
   target_compile_features(${exec_name} PRIVATE c_std_11)
   target_link_options(${exec_name} PRIVATE
                       LINKER:-T,${TSUKUMO_BOARD_DIR}/linker.ld)
@@ -44,7 +74,8 @@ target_include_directories(test-runner BEFORE
 target_include_directories(test-runner PRIVATE ${PROJECT_SOURCE_DIR}/kernel)
 target_link_libraries(test-runner PUBLIC tsukumo-core-kernel unity::framework)
 target_compile_options(
-  test-runner PRIVATE $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS} -fstack-usage>)
+  test-runner PRIVATE $<$<COMPILE_LANGUAGE:C>:${COMMON_FLAGS} -fstack-usage
+                      ${TEST_CAST_FLAGS}>)
 target_compile_features(test-runner PRIVATE c_std_11)
 
 # add_test_suite(<name> SOURCES <files>... [WRAP <symbols>...] [NEEDS
@@ -91,6 +122,9 @@ target_compile_features(test-runner PRIVATE c_std_11)
 #   the summary. It is one regex because PASS_REGULAR_EXPRESSION entries are
 #   alternatives, not a conjunction; chain the expected lines with ".*".
 function(add_test_suite name)
+  if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64" AND NOT name IN_LIST RV64_SUITES)
+    return()
+  endif()
   cmake_parse_arguments(
     SUITE "EXPECT_FAIL;ICOUNT_ONLY;RTC_ON_GUEST_CLOCK;NO_RUNNER"
     "OUTPUT_REGEX;FAIL_REGEX" "SOURCES;WRAP;NEEDS" ${ARGN})
@@ -183,8 +217,15 @@ endfunction()
 # Files/qemu".
 find_program(
   QEMU_EXECUTABLE
-  NAMES qemu-system-riscv32.exe qemu-system-riscv32
+  NAMES qemu-system-${CMAKE_SYSTEM_PROCESSOR}.exe
+        qemu-system-${CMAKE_SYSTEM_PROCESSOR}
   HINTS "C:/Program Files/qemu" ENV ProgramFiles)
+if(NOT QEMU_EXECUTABLE)
+  message(
+    WARNING
+      "qemu-system-${CMAKE_SYSTEM_PROCESSOR} not found. Please check PATH, CMAKE_PREFIX_PATH, or install QEMU."
+  )
+endif()
 add_subdirectory(public_declarations)
 
 # How ctest runs an ELF on QEMU. test_exit() in test/finish.h makes QEMU exit,
@@ -243,7 +284,7 @@ if(QEMU_EXECUTABLE)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
 function(add_completion_trace test_name suite)
-  if(NOT QEMU_EXECUTABLE)
+  if(NOT QEMU_EXECUTABLE OR NOT TARGET ${PROJECT_NAME}-test-${suite}.elf)
     return()
   endif()
   add_test(
@@ -396,10 +437,12 @@ foreach(
     __launch_task
     OUTPUT_REGEX
     "${startup_marker}")
-  target_compile_definitions(
-    ${PROJECT_NAME}-test-startup-${startup_case}.elf
-    PRIVATE STARTUP_FAIL_STAGE=${startup_stage}
-            STARTUP_ENABLE_MIE=${startup_mie})
+  if(TARGET ${PROJECT_NAME}-test-startup-${startup_case}.elf)
+    target_compile_definitions(
+      ${PROJECT_NAME}-test-startup-${startup_case}.elf
+      PRIVATE STARTUP_FAIL_STAGE=${startup_stage}
+              STARTUP_ENABLE_MIE=${startup_mie})
+  endif()
 endforeach()
 
 # Actual timer/dispatch entry and prelaunch/termination failures, not simulated
@@ -446,9 +489,11 @@ foreach(
     schedule
     OUTPUT_REGEX
     "${context_marker}")
-  target_compile_definitions(
-    ${PROJECT_NAME}-test-task-context-${context_case}.elf
-    PRIVATE CONTEXT_TEST_MODE=${context_mode})
+  if(TARGET ${PROJECT_NAME}-test-task-context-${context_case}.elf)
+    target_compile_definitions(
+      ${PROJECT_NAME}-test-task-context-${context_case}.elf
+      PRIVATE CONTEXT_TEST_MODE=${context_mode})
+  endif()
 endforeach()
 
 # tkmc_memset() is tested with the shift check on, trapping: an undefined shift
@@ -596,8 +641,10 @@ foreach(depth RANGE 3 7)
     spin_with_registers.S
     WRAP
     schedule)
-  target_compile_definitions(${PROJECT_NAME}-test-${suite}.elf
-                             PRIVATE NEST_DEPTH=${depth})
+  if(TARGET ${PROJECT_NAME}-test-${suite}.elf)
+    target_compile_definitions(${PROJECT_NAME}-test-${suite}.elf
+                               PRIVATE NEST_DEPTH=${depth})
+  endif()
   add_completion_trace(qemu-${suite}-trace ${suite})
 endforeach()
 add_test_suite(idle-halt ICOUNT_ONLY SOURCES suites/idle_halt.c)
@@ -695,6 +742,13 @@ add_test_suite(
   "MINIMAL APP OK")
 target_link_options(${PROJECT_NAME}-test-minimal-app.elf PRIVATE
                     LINKER:--entry=minimal_boot)
+
+# What follows reads the symbols of an RV32 ELF or builds other projects, which
+# are for RV32.
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
+  return()
+endif()
+
 if(QEMU_EXECUTABLE)
   get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
   find_program(
@@ -1587,11 +1641,4 @@ if(QEMU_EXECUTABLE AND LWIP_DIR)
                host-clock
                FAIL_REGULAR_EXPRESSION
                ":FAIL:")
-endif()
-
-if(NOT QEMU_EXECUTABLE)
-  message(
-    WARNING
-      "qemu-system-riscv32 not found. Please check PATH, CMAKE_PREFIX_PATH, or install QEMU."
-  )
 endif()

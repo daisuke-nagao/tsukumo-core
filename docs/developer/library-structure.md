@@ -84,7 +84,8 @@ When tsukumo-core is not the top-level project, its tests are off. Set
 A board directory provides `tsukumo_board.h` and a default `linker.ld`.
 `TSUKUMO_BOARD_DIR` names it, and its default is
 [boards/qemu-virt](../../boards/qemu-virt), the QEMU `virt` machine with one
-RV32 hart.
+RV32 hart. For RV64 use [boards/qemu-virt-rv64](../../boards/qemu-virt-rv64), the
+same machine with one RV64 hart and larger stacks.
 
 The library puts the directory on its include path, so the kernel and the
 application both find `<tsukumo_board.h>`. The path must be absolute, as the
@@ -132,7 +133,7 @@ provides. Support for another controller may set the service profile macros to
 true only under [these
 conditions](../kernel/interrupts.md#when-a-profile-macro-may-become-true).
 
-The repository has two boards: `boards/qemu-virt`, and
+The repository has three boards: `boards/qemu-virt`, `boards/qemu-virt-rv64` and
 [boards/pico2w](../../boards/pico2w), the Raspberry Pi Pico 2 W, which has
 Xh3irq. No automatic test runs the kernel on the Pico 2 W:
 [Kernel on the Pico 2 W](notes/pico2w-bringup.md) says how to run it by hand.
@@ -172,7 +173,9 @@ tables.
 That script gives the interrupt stack 2048 bytes, sized for the seven nesting
 levels of the priorities 1 to 7. A board whose `TKM_BOARD_PLIC_MAX_PRIORITY` is
 above 7 needs a larger stack. The scripts of `boards/pico2w` give it 5120 bytes
-for the 15 priorities of Xh3irq. Each script also defines `_isr_stack_start`, which
+for the 15 priorities of Xh3irq. The one of `boards/qemu-virt-rv64` gives it 4096
+bytes for the same seven levels, because an RV64 register takes twice the room.
+Each script also defines `_isr_stack_start`, which
 the tests use. [Interrupts](../kernel/interrupts.md#interrupt-stack) gives the
 size of the interrupt stack and the reason for its layout.
 

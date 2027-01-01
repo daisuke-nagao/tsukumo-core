@@ -53,9 +53,10 @@ clock shift 5 and host-clock runs, interrupt-completion traces, the
 errors, checked by `test/check_const_off_build.py`), the
 `debug-isr-stack-check-off` preset (`debug` with `TKERNEL_CHECK_ISR_STACK` off;
 the CTest registration check makes sure the interrupt-stack guard suites are
-absent there and present in every other RISC-V preset), the `debug-fpu` and
-`release-lto-fpu` presets (with `TKERNEL_SUPPORT_FPU` on), and pre-commit hooks
-across all files. See
+absent there and present in every other RV32 preset), the `debug-fpu` and
+`release-lto-fpu` presets (with `TKERNEL_SUPPORT_FPU` on), the `debug-rv64` and
+`release-lto-rv64` presets (the kernel for RV64), and pre-commit hooks across all
+files. See
 [Building and running the tests](docs/developer/testing.md) for test details and
 local build commands.
 
@@ -64,7 +65,7 @@ To inspect a failure, open the pull request's **Checks** (or the repository's
 expand the failed step. Build output and CTest's `--output-on-failure` output
 show the command and failing test. Reproduce locally with the matching command
 from the testing guide: use `ctest --preset host` for host failures; for an
-RV32 failure, configure and build the named preset with
+RV32 or RV64 failure, configure and build the named preset with
 `-DQEMU_ICOUNT_SHIFT=5`, then run CTest in `build/<preset>` with
 `--output-on-failure --no-tests=error`. This runs the shift-5 tests, host-clock
 tests and registered completion traces. For formatting or lint failures,

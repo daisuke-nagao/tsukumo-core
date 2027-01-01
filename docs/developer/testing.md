@@ -446,6 +446,22 @@ FPU.
 `rv32,d=false`: the default CPU also has double precision (the D extension), and
 without it an instruction that the kernel does not support traps.
 
+### Building for RV64
+
+The `debug-rv64` and `release-lto-rv64` presets build `debug` and `release-lto`
+for RV64, with the toolchain file `cmake/toolchain-rv64.cmake` and the board
+`boards/qemu-virt-rv64`. `debug-rv64` also treats every compiler warning as an
+error. CMake looks for `qemu-system-riscv64` in these builds.
+
+```shell
+cmake --preset debug-rv64
+cmake --build --preset debug-rv64
+ctest --test-dir build/debug-rv64 --output-on-failure --no-tests=error
+```
+
+They run a part of the suites only, which
+[Suites on RV64](notes/run-qemu.md#suites-on-rv64) names.
+
 ### Guest clock and host-clock runs
 
 By default each test runs QEMU on an instruction-count clock:
@@ -547,7 +563,9 @@ Also run the tests in these two presets:
   [Building with TKERNEL_CHECK_ISR_STACK off](#building-with-tkernel_check_isr_stack-off)).
 
 And in the two presets with the FPU, `debug-fpu` and `release-lto-fpu` (see
-[Building with TKERNEL_SUPPORT_FPU on](#building-with-tkernel_support_fpu-on)).
+[Building with TKERNEL_SUPPORT_FPU on](#building-with-tkernel_support_fpu-on)),
+and in the two for RV64, `debug-rv64` and `release-lto-rv64` (see
+[Building for RV64](#building-for-rv64)).
 
 Every new build directory downloads Unity when it is configured. To reuse a
 copy without network access, see

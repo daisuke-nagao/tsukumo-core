@@ -24,7 +24,8 @@
 
 enum {
   APP_TASK_PRIORITY = 2,
-  APP_TASK_STACK_WORDS = 256,
+  // 1024 bytes on RV32 and 2048 on RV64, where a register takes twice the room.
+  APP_TASK_STACK_WORDS = 256 * (sizeof(tkm_ureg) / sizeof(UINT)),
   // The enable bits of mie: machine software, timer and external interrupts.
   MIE_MSIE = 1 << 3,
   MIE_MTIE = 1 << 7,

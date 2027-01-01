@@ -22,9 +22,13 @@ typedef struct {
   ATR tskatr;
 } test_case_t;
 
-enum { TEST_STACK_WORDS = 512 };
+/// How many UW one CPU register takes: 1 on RV32, 2 on RV64. The suites count
+/// a stack in UW, and a saved frame is as wide as the registers.
+enum { TEST_STACK_SCALE = sizeof(tkm_ureg) / sizeof(UW) };
 
-/// Starts the runner task. Called from usermain, which runs on a 512 byte
+enum { TEST_STACK_WORDS = 512 * TEST_STACK_SCALE };
+
+/// Starts the runner task. Called from usermain, which runs on a small
 /// stack and must not assert. limit_ms is the time one case may take before it
 /// is reported as a timeout and the suite is aborted.
 extern void test_start_runner(const char *suite, const test_case_t *cases,
