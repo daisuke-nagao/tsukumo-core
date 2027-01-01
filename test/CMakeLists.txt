@@ -23,64 +23,6 @@ if(NOT CMAKE_CROSSCOMPILING)
   return()
 endif()
 
-# The suites that an RV64 build has. add_test_suite() and add_completion_trace()
-# leave out every other one there.
-set(RV64_SUITES
-    asm-task
-    bss-clear
-    idle-halt
-    int-level
-    interrupt
-    interrupt-depth-3
-    interrupt-depth-4
-    interrupt-depth-5
-    interrupt-depth-6
-    interrupt-depth-7
-    interrupt-state
-    minimal-app
-    panic-bad-stack
-    panic-illegal
-    panic-isr-stack-asm
-    panic-isr-stack-software
-    panic-isr-stack-timer
-    panic-load-fault
-    regops
-    selftest-child-fail
-    selftest-fail
-    selftest-hang
-    selftest-hang-child
-    selftest-nocheck
-    selftest-orphan
-    selftest-pass
-    startup-idle-create
-    startup-idle-start
-    startup-idle-start-mie
-    startup-initial-create
-    startup-initial-start
-    startup-success
-    task-context-di-exd
-    task-context-di-ext
-    task-context-isr
-    task-context-isr-exd
-    task-context-isr-ext
-    task-context-no-current-exd
-    task-context-no-current-ext
-    task-context-no-current-wait
-    task-context-ret-asm-task-di
-    task-context-ret-hlng
-    task-context-ret-no-current
-    task-context-ret-software
-    task-context-ret-task
-    task-context-ret-task-di
-    task-context-ret-timer
-    task-exception
-    task-priority
-    task-restart
-    task-timer
-    timer-switch
-    wait-context
-    wakeup-context)
-
 # The suites keep addresses in a UW to compare and print them. The RAM of the
 # board ends below 4 GiB, so the cast loses nothing on RV64. The kernel is built
 # without these options.
@@ -158,9 +100,6 @@ target_compile_features(test-runner PRIVATE c_std_11)
 #   the summary. It is one regex because PASS_REGULAR_EXPRESSION entries are
 #   alternatives, not a conjunction; chain the expected lines with ".*".
 function(add_test_suite name)
-  if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64" AND NOT name IN_LIST RV64_SUITES)
-    return()
-  endif()
   cmake_parse_arguments(
     SUITE "EXPECT_FAIL;ICOUNT_ONLY;RTC_ON_GUEST_CLOCK;NO_RUNNER"
     "OUTPUT_REGEX;FAIL_REGEX" "SOURCES;WRAP;NEEDS" ${ARGN})
@@ -320,7 +259,7 @@ if(QEMU_EXECUTABLE)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
 function(add_completion_trace test_name suite)
-  if(NOT QEMU_EXECUTABLE OR NOT TARGET ${PROJECT_NAME}-test-${suite}.elf)
+  if(NOT QEMU_EXECUTABLE)
     return()
   endif()
   add_test(
@@ -473,12 +412,10 @@ foreach(
     __launch_task
     OUTPUT_REGEX
     "${startup_marker}")
-  if(TARGET ${PROJECT_NAME}-test-startup-${startup_case}.elf)
-    target_compile_definitions(
-      ${PROJECT_NAME}-test-startup-${startup_case}.elf
-      PRIVATE STARTUP_FAIL_STAGE=${startup_stage}
-              STARTUP_ENABLE_MIE=${startup_mie})
-  endif()
+  target_compile_definitions(
+    ${PROJECT_NAME}-test-startup-${startup_case}.elf
+    PRIVATE STARTUP_FAIL_STAGE=${startup_stage}
+            STARTUP_ENABLE_MIE=${startup_mie})
 endforeach()
 
 # Actual timer/dispatch entry and prelaunch/termination failures, not simulated
@@ -525,11 +462,9 @@ foreach(
     schedule
     OUTPUT_REGEX
     "${context_marker}")
-  if(TARGET ${PROJECT_NAME}-test-task-context-${context_case}.elf)
-    target_compile_definitions(
-      ${PROJECT_NAME}-test-task-context-${context_case}.elf
-      PRIVATE CONTEXT_TEST_MODE=${context_mode})
-  endif()
+  target_compile_definitions(
+    ${PROJECT_NAME}-test-task-context-${context_case}.elf
+    PRIVATE CONTEXT_TEST_MODE=${context_mode})
 endforeach()
 
 # tkmc_memset() is tested with the shift check on, trapping: an undefined shift
@@ -677,10 +612,8 @@ foreach(depth RANGE 3 7)
     spin_with_registers.S
     WRAP
     schedule)
-  if(TARGET ${PROJECT_NAME}-test-${suite}.elf)
-    target_compile_definitions(${PROJECT_NAME}-test-${suite}.elf
-                               PRIVATE NEST_DEPTH=${depth})
-  endif()
+  target_compile_definitions(${PROJECT_NAME}-test-${suite}.elf
+                             PRIVATE NEST_DEPTH=${depth})
   add_completion_trace(qemu-${suite}-trace ${suite})
 endforeach()
 add_test_suite(idle-halt ICOUNT_ONLY SOURCES suites/idle_halt.c)
@@ -778,12 +711,6 @@ add_test_suite(
   "MINIMAL APP OK")
 target_link_options(${PROJECT_NAME}-test-minimal-app.elf PRIVATE
                     LINKER:--entry=minimal_boot)
-
-# What follows reads the symbols of an RV32 ELF or builds other projects, which
-# are for RV32.
-if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
-  return()
-endif()
 
 if(QEMU_EXECUTABLE)
   get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
@@ -1325,6 +1252,15 @@ endif()
 # The tests below configure projects of their own, which do not differ with the
 # FPU: the presets without it run them.
 if(TKERNEL_SUPPORT_FPU)
+  return()
+endif()
+
+# An RV64 build leaves them out too:
+#
+# * xh3irq-model and pico2w-*: Xh3irq and the RP2350 exist with RV32 cores only.
+# * no-plic: the only board without a PLIC is the Pico 2 W.
+# * taskballs, hoshifuri and lwip: the example programs are for RV32.
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
   return()
 endif()
 
