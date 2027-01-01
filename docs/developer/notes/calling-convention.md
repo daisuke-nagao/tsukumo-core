@@ -8,7 +8,10 @@ The tables come from the
 
 The kernel is built for RV32 (`rv32imac` with the `ilp32` ABI, set in
 `cmake/toolchain.cmake`). That target has no floating-point extension, so the
-`f` registers below do not exist on it.
+`f` registers below do not exist on it. An application built with
+`cmake/toolchain-fpu.cmake` (`rv32imafc`) has them, but its ABI is `ilp32` too:
+it passes `float` arguments and results in the `a` registers, and no function
+has to keep the value of an `f` register for its caller.
 
 ## C data types and alignment
 
