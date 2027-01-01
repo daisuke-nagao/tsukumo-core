@@ -27,8 +27,8 @@
 #include "xh3irq_board.h"
 
 enum { ALARM_IRQ = 0, SPARE_IRQ = 51, BEYOND = 52 };
-// Another spare IRQ, in the enable and the priority window of SPARE_IRQ.
-enum { NEIGHBOUR_IRQ = 50 };
+// Other spare IRQs, in the enable and the priority window of SPARE_IRQ.
+enum { THIRD_IRQ = 49, NEIGHBOUR_IRQ = 50 };
 enum { LOWEST_LEVEL = 1, MIDDLE_LEVEL = 5, HIGHEST_LEVEL = 15 };
 // An alarm must be set before its time comes, or it waits until the counter of
 // 32 bits comes round again, 71 minutes later.
@@ -75,10 +75,9 @@ static void force(UINT irq) {
 
 static void force_spare(void) { force(SPARE_IRQ); }
 
-static void take_spare_back(void) {
-  __asm__ volatile(
-      "csrc 0xbe2, %0" ::"r"((1u << (16 + SPARE_IRQ % 16)) | SPARE_IRQ / 16)
-      : "memory");
+static void take_back(UINT irq) {
+  __asm__ volatile("csrc 0xbe2, %0" ::"r"((1u << (16 + irq % 16)) | irq / 16)
+                   : "memory");
 }
 
 static void spin_us(UW us) {
@@ -118,15 +117,15 @@ static void define(UINT intno, void (*handler)(UINT)) {
 
 // Takes back what the case before left, also when it failed half way.
 static void begin(void) {
-  static const UINT irqs[] = {ALARM_IRQ, SPARE_IRQ, NEIGHBOUR_IRQ};
+  static const UINT irqs[] = {ALARM_IRQ, THIRD_IRQ, NEIGHBOUR_IRQ, SPARE_IRQ};
   for (UINT i = 0; i < sizeof(irqs) / sizeof(irqs[0]); ++i) {
     DisableInt(irqs[i]);
     TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_def_int(irqs[i], NULL), "tk_def_int");
+    take_back(irqs[i]);
   }
   TEST_ASSERT_EQUAL(E_OK, td_hok_int(NULL));
   stop_alarm();
   clear_alarm();
-  take_spare_back();
   s_calls = 0;
   s_intno = BEYOND;
   s_was_pending = FALSE;
@@ -375,9 +374,10 @@ static void progress_noting_handler(UINT intno) {
   waking_handler(intno);
 }
 
+// arg is the number of handlers that have ended by then.
 static void woken_task(void *arg) {
-  (void)arg;
   TEST_ASSERT_EQUAL(E_OK, tk_slp_tsk(WAIT_MS));
+  TEST_ASSERT_EQUAL_UINT((UINT)arg, s_calls);
   TEST_ASSERT_EQUAL_UINT(s_progress_at_interrupt, s_progress);
   test_checkpoint();
 }
@@ -385,7 +385,7 @@ static void woken_task(void *arg) {
 static void the_woken_task_runs_before_the_interrupted_one(void) {
   begin();
   s_progress = 0;
-  s_task = test_spawn(woken_task, WOKEN_PRIORITY, NULL);
+  s_task = test_spawn(woken_task, WOKEN_PRIORITY, (void *)1);
   define(ALARM_IRQ, progress_noting_handler);
   EnableInt(ALARM_IRQ, LOWEST_LEVEL);
   set_alarm(ALARM_US);
@@ -492,6 +492,121 @@ static void a_higher_level_nests_in_a_handler(void) {
   expect_calls(3);
 }
 
+static void the_same_and_a_lower_level_wait_for_the_handler(void) {
+  for (INT spare_level = MIDDLE_LEVEL - 1; spare_level <= MIDDLE_LEVEL;
+       ++spare_level) {
+    start_interruptible_handler(MIDDLE_LEVEL, spare_level);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_spare_calls_in_handler, "nested");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "IRQ 51 comes second");
+  }
+}
+
+static volatile UINT s_first;
+
+static void first_noting_handler(UINT intno) {
+  if (s_calls == 0) {
+    s_first = intno;
+  }
+  note_call(intno);
+}
+
+// Both orders of the levels, because the lower number goes first among equals.
+static void the_higher_of_two_waiting_levels_is_served_first(void) {
+  enum { LOW = 3, HIGH = 9 };
+  for (UINT i = 0; i < 2; ++i) {
+    const UINT higher = i == 0 ? SPARE_IRQ : NEIGHBOUR_IRQ;
+    const UINT lower = i == 0 ? NEIGHBOUR_IRQ : SPARE_IRQ;
+    begin();
+    define(higher, first_noting_handler);
+    define(lower, first_noting_handler);
+    UINT intsts;
+    DI(intsts);
+    EnableInt(higher, HIGH);
+    EnableInt(lower, LOW);
+    force(lower);
+    force(higher);
+    spin_us(SETTLE_US);
+    EI(intsts);
+    expect_calls(2);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(higher, s_first, "first");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(lower, s_intno, "second");
+  }
+}
+
+// IRQs 49, 50 and 51 nest. The innermost handler wakes the task, and a handler
+// notes its call at its end, so that IRQ 49 is the last to note one.
+static void nesting_handler(UINT intno) {
+  if (intno == THIRD_IRQ) {
+    s_progress_at_interrupt = s_progress;
+  }
+  EI(0);
+  if (intno == SPARE_IRQ) {
+    tk_wup_tsk(s_task);
+  } else {
+    force(intno + 1);
+  }
+  spin_us(SETTLE_US);
+  note_call(intno);
+}
+
+static void three_levels_nest_and_the_switch_waits_for_the_outermost(void) {
+  begin();
+  s_progress = 0;
+  s_task = test_spawn(woken_task, WOKEN_PRIORITY, (void *)3);
+  for (UINT i = 0; i < 3; ++i) {
+    static const INT levels[] = {3, 7, 12};
+    define(THIRD_IRQ + i, nesting_handler);
+    EnableInt(THIRD_IRQ + i, levels[i]);
+  }
+  force(THIRD_IRQ);
+  const UW start = test_mtime();
+  while ((UW)(test_mtime() - start) < 2 * TEST_MTIME_PER_MS) {
+    ++s_progress;
+  }
+  TEST_ASSERT_EQUAL_UINT(3, s_calls);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(THIRD_IRQ, s_intno, "the last to end");
+  test_join_expect(1);
+}
+
+static volatile UW s_context_in_handler;
+
+static UW read_context(void) {
+  UW context;
+  __asm__ volatile("csrr %0, 0xbe5" : "=r"(context));
+  return context;
+}
+
+static void context_handler(UINT intno) {
+  s_context_in_handler = read_context();
+  clearing_handler(intno);
+}
+
+static void check_the_priority_is_up_in_the_handler_only(UINT irq) {
+  enum { PREEMPT = 0x1f << 16, MRETEIRQ = 1 };
+  expect_calls(1);
+  TEST_ASSERT_EQUAL_UINT(irq, s_intno);
+  TEST_ASSERT_EQUAL_HEX32((MIDDLE_LEVEL + 1) << 16 | MRETEIRQ,
+                          s_context_in_handler & (PREEMPT | MRETEIRQ));
+  TEST_ASSERT_EQUAL_HEX32(0, read_context() & (PREEMPT | MRETEIRQ));
+}
+
+// The request of IRQ 51 is up before the trap, and that of the alarm comes up
+// with it.
+static void
+the_hart_raises_the_priority_in_a_handler_and_lowers_it_after(void) {
+  begin();
+  define(SPARE_IRQ, context_handler);
+  EnableInt(SPARE_IRQ, MIDDLE_LEVEL);
+  force_spare();
+  check_the_priority_is_up_in_the_handler_only(SPARE_IRQ);
+
+  begin();
+  define(ALARM_IRQ, context_handler);
+  EnableInt(ALARM_IRQ, MIDDLE_LEVEL);
+  set_alarm(ALARM_US);
+  check_the_priority_is_up_in_the_handler_only(ALARM_IRQ);
+}
+
 enum { ENTER = 100, HANDLER = 200, LEAVE = 300 };
 static volatile UINT s_steps[4];
 static volatile UINT s_step_count;
@@ -586,47 +701,31 @@ static void a_trap_without_a_source_returns_and_changes_nothing(void) {
   expect_calls(1);
 }
 
-static volatile UW s_context_in_handler;
+static volatile UINT s_empty_traps;
 
-static UW read_context(void) {
-  UW context;
-  __asm__ volatile("csrr %0, 0xbe5" : "=r"(context));
-  return context;
+static void outranking_handler(UINT intno) {
+  const UINT before = reads_without_a_source();
+  set_alarm(ALARM_US);
+  EI(0);
+  spin_us(ALARM_MISSED_US);
+  s_empty_traps = reads_without_a_source() - before;
+  note_call(intno);
+}
+
+static void a_due_alarm_of_a_lower_level_does_not_trap_in_a_handler(void) {
+  begin();
+  define(ALARM_IRQ, clearing_handler);
+  define(SPARE_IRQ, outranking_handler);
+  EnableInt(ALARM_IRQ, LOWEST_LEVEL);
+  EnableInt(SPARE_IRQ, MIDDLE_LEVEL);
+  force_spare();
+  expect_calls(2);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_empty_traps, "traps without a source");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(ALARM_IRQ, s_intno, "the alarm comes second");
 }
 
 static void write_context(UW context) {
   __asm__ volatile("csrw 0xbe5, %0" : : "r"(context));
-}
-
-static void context_handler(UINT intno) {
-  s_context_in_handler = read_context();
-  clearing_handler(intno);
-}
-
-static void check_the_priority_is_up_in_the_handler_only(UINT irq) {
-  enum { PREEMPT = 0x1f << 16, MRETEIRQ = 1 };
-  expect_calls(1);
-  TEST_ASSERT_EQUAL_UINT(irq, s_intno);
-  TEST_ASSERT_EQUAL_HEX32((MIDDLE_LEVEL + 1) << 16 | MRETEIRQ,
-                          s_context_in_handler & (PREEMPT | MRETEIRQ));
-  TEST_ASSERT_EQUAL_HEX32(0, read_context() & (PREEMPT | MRETEIRQ));
-}
-
-// The model moves the priority with the real traps of the hart: up when a
-// handler is entered, and down at the mret behind it. The request of IRQ 51 is
-// up before the trap, and that of the alarm comes up with it.
-static void the_model_moves_the_priority_like_the_hart(void) {
-  begin();
-  define(SPARE_IRQ, context_handler);
-  EnableInt(SPARE_IRQ, MIDDLE_LEVEL);
-  force_spare();
-  check_the_priority_is_up_in_the_handler_only(SPARE_IRQ);
-
-  begin();
-  define(ALARM_IRQ, context_handler);
-  EnableInt(ALARM_IRQ, MIDDLE_LEVEL);
-  set_alarm(ALARM_US);
-  check_the_priority_is_up_in_the_handler_only(ALARM_IRQ);
 }
 
 // Any other trap clears MRETEIRQ and leaves the three priorities alone, and so
@@ -665,12 +764,16 @@ static const test_case_t cases[] = {
     CASE(a_source_without_a_handler_is_switched_off),
     CASE(a_source_whose_handler_was_removed_is_switched_off),
     CASE(a_higher_level_nests_in_a_handler),
+    CASE(the_same_and_a_lower_level_wait_for_the_handler),
+    CASE(the_higher_of_two_waiting_levels_is_served_first),
+    CASE(three_levels_nest_and_the_switch_waits_for_the_outermost),
+    CASE(the_hart_raises_the_priority_in_a_handler_and_lowers_it_after),
     CASE(the_interrupt_hook_runs_around_the_handler_of_irq_0),
     CASE(bad_numbers_attributes_and_levels_are_refused),
     CASE(a_source_keeps_its_state_when_its_neighbour_changes),
 #ifdef XH3IRQ_ON_QEMU
     CASE(a_trap_without_a_source_returns_and_changes_nothing),
-    CASE(the_model_moves_the_priority_like_the_hart),
+    CASE(a_due_alarm_of_a_lower_level_does_not_trap_in_a_handler),
     CASE(the_timer_and_a_dispatch_leave_the_priorities_alone),
 #endif
 };

@@ -66,7 +66,7 @@ static void update(void) {
   }
   if (xh3irq_raises() || s_raised_without_a_source) {
     raise_after(0);
-  } else if (s_armed && xh3irq.enabled[ALARM_IRQ]) {
+  } else if (s_armed && xh3irq_admits(ALARM_IRQ)) {
     raise_after(s_due - now);
   }
 }
