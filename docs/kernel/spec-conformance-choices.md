@@ -275,6 +275,27 @@ Basis:
 
 See [kernel behavior](behavior/task-registers.md).
 
+### `tk_get_cpr` and `tk_set_cpr`
+
+These calls exist in a kernel built with `TKERNEL_SUPPORT_FPU`, where the FPU is
+the coprocessor 0.
+
+- `T_COP0REG` holds the bits of f0 to f31 and `fcsr`. `T_COPREGS` has no member
+  for the coprocessors 1 to 3, which do not exist.
+- A task without `TA_FPU` has no such registers and gets `E_PAR`, the error of a
+  coprocessor that does not exist. So does a NULL packet.
+- `tk_set_cpr` refuses with `E_PAR` an `fcsr` whose rounding mode is above 4 or
+  that has a bit above bit 7. After the refusal, no register is changed.
+- A dormant task and the calling task get `E_OBJ`, as from `tk_get_reg`.
+
+Basis: the
+[Task-management chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html)
+leaves the contents of `T_COPnREG` to the implementation, gives `E_PAR` for a
+coprocessor that does not exist, and allows it for a value that cannot be set
+(implementation-dependent).
+
+See [kernel behavior](behavior/task-registers.md#floating-point-registers).
+
 ## Synchronization and communication
 
 ### `tk_wai_sem` with a count above the maximum

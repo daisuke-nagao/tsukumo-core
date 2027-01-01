@@ -12,17 +12,17 @@ memory allocation and device management).
 
 | Part                             | Provided | Listed | Not provided                                                                                                       |
 | -------------------------------- | -------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| [μT-Kernel/OS](#μt-kernelos-api) | 111      | 113    | `tk_get_cpr`, `tk_set_cpr`                                                                                         |
+| [μT-Kernel/OS](#μt-kernelos-api) | 113      | 113    | None                                                                                                               |
 | [μT-Kernel/DS](#μt-kernelds-api) | 48       | 48     | None                                                                                                               |
 | [μT-Kernel/SM](#μt-kernelsm-api) | 66       | 75     | `SetCpuIntLevel`, `GetCpuIntLevel`, `SetIntMode`; `openfn`, `closefn`, `execfn`, `waitfn`, `abortfn` and `eventfn` |
-| Total                            | 225      | 236    | 11                                                                                                                 |
+| Total                            | 227      | 236    | 9                                                                                                                  |
 
 Before you use an API from the list, check its
 [limits and conditions](#limits-and-conditions) and, if you pass task ID 0, the
 rules on [TSK_SELF](#tsk_self). [Kernel behavior](behavior.md) describes what
 each call does.
 
-The [specification review](spec-conformance-review.md) checks all 225 provided
+The [specification review](spec-conformance-review.md) checks all 227 provided
 APIs against the official
 [μT-Kernel 3.0 specification Ver.3.00.01](https://tron-forum.github.io/mtk3_spec_jp/index.html)
 and records the differences, the implementation choices and the gaps in the
@@ -70,7 +70,8 @@ evidence.
 * [x] `tk_exd_tsk` - Exit and delete self-task
 * [x] `tk_ext_tsk` - Exit self-task
 * [x] `tk_frsm_tsk` - Force resume task in forced wait state
-* [ ] `tk_get_cpr` - Get coprocessor register
+* [x] `tk_get_cpr` - Get coprocessor register (only in a kernel built with
+  `TKERNEL_SUPPORT_FPU`)
 * [x] `tk_get_mpf` - Acquire fixed-size memory block
 * [x] `tk_get_mpf_u` - Acquire fixed-size memory block (microsecond unit)
 * [x] `tk_get_mpl` - Acquire variable-size memory block
@@ -112,7 +113,8 @@ evidence.
 * [x] `tk_ret_int` - Return from interrupt handler
 * [x] `tk_rot_rdq` - Rotate task priority
 * [x] `tk_rsm_tsk` - Resume task in forced wait state
-* [ ] `tk_set_cpr` - Set coprocessor register
+* [x] `tk_set_cpr` - Set coprocessor register (only in a kernel built with
+  `TKERNEL_SUPPORT_FPU`)
 * [x] `tk_set_flg` - Set event flag
 * [x] `tk_set_pow` - Set power-saving mode
 * [x] `tk_set_reg` - Set task register
@@ -366,7 +368,7 @@ These APIs do not accept it. A refusal changes nothing:
 | API                                                                                                             | 0 from a task                                | 0 from an ISR                                       | 0 before the first task |
 | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------- | ----------------------- |
 | `tk_sta_tsk`, `tk_wup_tsk`, `tk_rel_wai`, `tk_del_tsk`, `tk_ter_tsk`, `tk_sus_tsk`, `tk_rsm_tsk`, `tk_frsm_tsk` | `E_OBJ`, with interrupts enabled or disabled | `E_ID`                                              | `E_ID`                  |
-| `tk_get_reg`, `tk_set_reg`                                                                                      | `E_OBJ`                                      | `E_CTX`, whatever the ID                            | `E_ID`                  |
+| `tk_get_reg`, `tk_set_reg`, `tk_get_cpr`, `tk_set_cpr`                                                          | `E_OBJ`                                      | `E_CTX`, whatever the ID                            | `E_ID`                  |
 | `td_get_reg`, `td_set_reg`                                                                                      | `E_OBJ`                                      | `E_ID`; these calls do not return `E_CTX` to an ISR | `E_ID`                  |
 
 The specification does not define `TSK_SELF` for the calls of the first two

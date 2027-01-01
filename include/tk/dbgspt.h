@@ -283,7 +283,9 @@ enum {
   TFN_WAI_TEV_U = -129,
   TFN_WRI_DEV = -130,
   TFN_WRI_DEV_DU = -131,
-  TFN_WUP_TSK = -132
+  TFN_WUP_TSK = -132,
+  TFN_GET_CPR = -133,
+  TFN_SET_CPR = -134
 };
 
 // The trace hooks: the routines that run before and after OS system calls

@@ -21,9 +21,9 @@ and tp.
 `sp` is the end of the stack for a task that was started and has not run. A task
 that has run gives the stack pointer it had when it stopped.
 
-`tk_get_cpr()` and `tk_set_cpr()` are not provided, as the target has no
-coprocessor (see the
-[conformance review](../spec-conformance-review.md#task-registers)).
+The floating-point registers are in no packet of these calls. A kernel built with
+`TKERNEL_SUPPORT_FPU` has [`tk_get_cpr()` and
+`tk_set_cpr()`](#floating-point-registers) for them.
 
 ## Tasks that have not run
 
@@ -88,9 +88,37 @@ The checks run in this order:
 A call that fails changes nothing: `tk_get_reg()` writes none of the packets and
 `tk_set_reg()` none of the registers.
 
+## Floating-point registers
+
+`tk_get_cpr()` reads and `tk_set_cpr()` writes the floating-point registers that a
+task has saved when it stopped running. Only a kernel built with
+`TKERNEL_SUPPORT_FPU` has the two calls, and `TK_SUPPORT_COP0` is true there and
+false in every other build. The FPU is the coprocessor 0, so `copno` is 0, and
+there is no other coprocessor.
+
+`T_COPREGS` has one member, `cop0`, with the bits of f0 to f31 in `f` and with
+`fcsr`, which holds the rounding mode and the exception flags. Both calls copy
+all of them.
+
+A task that was started and has not run has 0 in each of them. For a task in a
+task exception handler they are the registers of the handler, and the task gets
+its own back when the handler returns.
+
+The checks run in this order, and a call that fails changes nothing:
+
+| Order | Check                                 | Errors                                                                       |
+| ----- | ------------------------------------- | ---------------------------------------------------------------------------- |
+| 1     | Context and ID, as for `tk_get_reg()` | `E_CTX`, `E_OBJ` for 0 from a task, `E_ID`                                   |
+| 2     | Coprocessor and packet                | `E_PAR` for a `copno` other than 0 and for a NULL packet                     |
+| 3     | Task, as for `tk_get_reg()`           | `E_NOEXS`; `E_OBJ` for the calling task and for a dormant task               |
+| 4     | Attribute of the task                 | `E_PAR` for a task without `TA_FPU`                                          |
+| 5     | Values, `tk_set_cpr()` only           | `E_PAR` for an `fcsr` with a rounding mode above 4 or with a bit above bit 7 |
+
 ## Tests
 
 | Test                      | What it checks                                                                                                                                                                  |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_regops.c` | The registers of the start of a task, that what is set is what is read in each state, the NULL packets, every refusal in order with nothing changed, and the values of `E_PAR`. |
 | `regops` QEMU suite       | Starts a task at another pc with other arguments, wakes a task with a register that `tk_set_reg()` changed, and checks the refusal in an alarm handler.                         |
+| `test/host/test_fpu.c`    | `tk_get_cpr()` and `tk_set_cpr()`: what is read and written, every refusal in order with nothing changed, and the values of `fcsr`.                                             |
+| `fpu-switch` QEMU suite   | Wakes a task with a floating-point register and an `fcsr` that `tk_set_cpr()` changed.                                                                                          |

@@ -412,6 +412,17 @@ TKMC_SVC_WRAP(ER, tk_set_reg, TFN_SET_REG,
               tskid, pk_regs, pk_eit, pk_cregs)
 #endif
 
+#ifdef TKMC_SVC_WRAP_FPU_REGOPS
+#undef tk_get_cpr
+#undef tk_set_cpr
+TKMC_SVC_WRAP(ER, tk_get_cpr, TFN_GET_CPR,
+              (ID tskid, INT copno, T_COPREGS *pk_copregs), tskid, copno,
+              pk_copregs)
+TKMC_SVC_WRAP(ER, tk_set_cpr, TFN_SET_CPR,
+              (ID tskid, INT copno, CONST T_COPREGS *pk_copregs), tskid, copno,
+              pk_copregs)
+#endif
+
 #ifdef TKMC_SVC_WRAP_POWER
 #undef tk_set_pow
 TKMC_SVC_WRAP(ER, tk_set_pow, TFN_SET_POW, (UINT powmode), powmode)

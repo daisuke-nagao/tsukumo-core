@@ -939,6 +939,12 @@ if(QEMU_EXECUTABLE)
   # kernel/regops.c
   list(APPEND unused_module_symbols tk_get_reg tk_set_reg td_get_reg td_set_reg)
 
+  # kernel/fpu_regops.c
+  if(TKERNEL_SUPPORT_FPU)
+    list(APPEND unused_module_symbols tk_get_cpr tk_set_cpr)
+    set(fpu_control "fpu-switch|tk_get_cpr\\;tk_set_cpr")
+  endif()
+
   # The ID lists of the debugger support, td_lst_*(), each in the file of the
   # objects it lists. td_lst_tsk is not listed: task.c is always linked, and a
   # debug build keeps all of it.
@@ -1115,7 +1121,7 @@ if(QEMU_EXECUTABLE)
       "fixed-memory-pool|tk_cre_mpf;tkmc_mpfcbs"
       "variable-memory-pool|tk_cre_mpl;tkmc_mplcbs"
       "interrupt|tk_def_int;tkmc_prepare_external_interrupt;tkmc_active_interrupt_context"
-  )
+      ${fpu_control})
     string(REPLACE "|" ";" control "${control}")
     list(GET control 0 control_suite)
     list(REMOVE_AT control 0)
