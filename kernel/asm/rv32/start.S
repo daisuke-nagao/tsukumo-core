@@ -188,8 +188,7 @@ __launch_task:
   RESTORE_FRAME
   mret
 
-  /* Called with MIE off: at boot by tkmc_init_intctl(), and with Xh3irq after
-     each handler too. */
+  /* Called with MIE off, at boot by tkmc_init_intctl(). */
   .global tkmc_enable_external_interrupt, @function
   .balign 4
 tkmc_enable_external_interrupt:
@@ -320,12 +319,12 @@ timer_interrupt:
 
   /*
    * External interrupts may nest only when a handler enables mstatus.MIE; the
-   * PLIC threshold admits only sources above the active source's priority, and
-   * with Xh3irq none nests (see kernel/intctl_xh3irq.h). The
-   * outer trap masks MTIE/MSIE and saves those mie bits in frame word 29. They
-   * remain masked until the outermost exit, where an MSIP request is dispatched
-   * once. Nested traps stay on the ISR stack and leave scheduling to the outer
-   * exit. Timer/software nesting is unsupported.
+   * PLIC threshold, or the priority that Xh3irq keeps for the hart, admits only
+   * sources above the active source's priority. The outer trap masks
+   * MTIE/MSIE and saves those mie bits in frame word 29. They remain masked
+   * until the outermost exit, where an MSIP request is dispatched once. Nested traps
+   * stay on the ISR stack and leave scheduling to the outer exit. Timer/software
+   * nesting is unsupported.
    *
    * Each trap gets a 32-byte context record below its saved frame (or below the
    * ISR stack top for the outer trap). C prepare returns before a raw ASM entry

@@ -280,7 +280,7 @@ static void clearing_itself_handler(UINT intno) {
   TEST_ASSERT_FALSE_MESSAGE(host_interrupts_enabled(), "MIE in a handler");
   EI(intsts);
   TEST_ASSERT_EQUAL_HEX32(context, host_xh3irq_context());
-  TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
+  TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
   noting_handler(intno);
 }
 
@@ -351,7 +351,7 @@ static void ending_handler(UINT intno) {
   EI(intsts);
   TEST_ASSERT_EQUAL_PTR(active, tkmc_active_interrupt_context);
   TEST_ASSERT_EQUAL_HEX32(context, host_xh3irq_context());
-  TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
+  TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
 }
 
 static void test_end_of_int_changes_nothing_for_any_number(void) {
@@ -465,12 +465,15 @@ static void test_a_trap_that_finds_no_source_changes_nothing(void) {
   EnableInt(FIRST, LOWEST_LEVEL);
   _Alignas(16) UW frame[32] = {0};
   tkmc_interrupt_context context;
+  enum { CONTEXT_IN_A_TRAP = 0x02048001 };
+  host_xh3irq_set_context(CONTEXT_IN_A_TRAP);
   tkmc_isr_depth = 1;
   tkmc_prepare_external_interrupt(&context, frame);
   TEST_ASSERT_EQUAL_HEX32(HOST_NO_INTERRUPT, context.intno);
   TEST_ASSERT_NULL(tkmc_active_interrupt_context);
   tkmc_finish_external_interrupt(&context);
   tkmc_isr_depth = 0;
+  TEST_ASSERT_EQUAL_HEX32(CONTEXT_IN_A_TRAP, host_xh3irq_context());
   TEST_ASSERT_EQUAL_UINT(0, host_handler_calls);
   TEST_ASSERT_TRUE(host_xh3irq_is_enabled(FIRST));
   TEST_ASSERT_TRUE(host_xh3irq_meie());
@@ -499,40 +502,115 @@ static void test_a_source_switched_off_in_its_handler_comes_back_later(void) {
   TEST_ASSERT_EQUAL_UINT(2, host_handler_calls);
 }
 
-// A handler that turns interrupts on is not interrupted by another source, not
-// by one of a higher level either: MEIE is off until it returns. The source
-// waits, and is served afterwards.
-static UINT s_running;
-static UINT s_nested;
+// PREEMPT of MEICONTEXT: the lowest level that gets in.
+static UINT preempt(void) { return (host_xh3irq_context() >> 16) & 0x1f; }
 
-static void nesting_probe(UINT intno) {
-  s_nested += s_running;
-  ++s_running;
+// The sources whose handlers nest, each with a higher level than the one before
+// it. A handler turns interrupts on and asks for the next source.
+static const UINT *s_chain;
+static UINT s_chain_length;
+static UINT s_depth;
+static UINT s_deepest;
+
+static void chained_handler(UINT intno) {
+  const UINT depth = ++s_depth;
+  const UINT above = host_xh3irq_priority(intno) + 1;
+  TEST_ASSERT_LESS_OR_EQUAL_UINT(s_chain_length, depth);
+  TEST_ASSERT_EQUAL_UINT(s_chain[depth - 1], intno);
+  s_deepest = depth;
   EI(0);
-  TEST_ASSERT_TRUE_MESSAGE(host_interrupts_enabled(), "EI() in a handler");
-  TEST_ASSERT_FALSE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
-  if (intno == FIRST) {
-    host_xh3irq_set_forced(LAST, TRUE);
+  TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_meie(), "MEIE in a handler");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(above, preempt(), "in a handler");
+  if (depth < s_chain_length) {
+    host_xh3irq_set_forced(s_chain[depth], TRUE);
     host_external_interrupt();
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(above, preempt(), "after the nested one");
   }
-  noting_handler(intno);
-  --s_running;
+  s_depth = depth - 1;
 }
 
-static void
-test_a_handler_with_interrupts_on_is_not_nested_and_loses_nothing(void) {
-  s_order_count = s_running = s_nested = 0;
-  define(FIRST, nesting_probe);
-  define(LAST, nesting_probe);
-  EnableInt(FIRST, LOWEST_LEVEL);
-  EnableInt(LAST, HIGHEST_LEVEL);
-  host_xh3irq_set_forced(FIRST, TRUE);
-  TEST_ASSERT_EQUAL_UINT(2, take_interrupts());
-  TEST_ASSERT_EQUAL_UINT(0, s_nested);
-  TEST_ASSERT_EQUAL_UINT(2, s_order_count);
-  TEST_ASSERT_EQUAL_UINT(FIRST, s_order[0]);
-  TEST_ASSERT_EQUAL_UINT(LAST, s_order[1]);
+static void check_chain(const UINT *irqs, const INT *levels, UINT length) {
+  s_chain = irqs;
+  s_chain_length = length;
+  s_depth = s_deepest = 0;
+  for (UINT i = 0; i < length; ++i) {
+    define(irqs[i], chained_handler);
+    EnableInt(irqs[i], levels[i]);
+  }
+  host_xh3irq_set_forced(irqs[0], TRUE);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, take_interrupts(), "traps of a task");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(length, s_deepest, "depth");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, preempt(), "after the handlers");
   TEST_ASSERT_TRUE_MESSAGE(host_xh3irq_meie(), "MEIE after the handlers");
+}
+
+static void test_a_source_of_a_higher_level_nests_in_a_handler(void) {
+  static const UINT irqs[] = {FIRST, LAST};
+  static const INT levels[] = {3, 7};
+  check_chain(irqs, levels, HOST_COUNT(irqs));
+}
+
+static void test_15_levels_nest_and_every_level_comes_back(void) {
+  UINT irqs[HIGHEST_LEVEL];
+  INT levels[HIGHEST_LEVEL];
+  for (UINT i = 0; i < HIGHEST_LEVEL; ++i) {
+    irqs[i] = FIRST + i;
+    levels[i] = (INT)(LOWEST_LEVEL + i);
+  }
+  check_chain(irqs, levels, HIGHEST_LEVEL);
+}
+
+static void interruptible_handler(UINT intno) {
+  (void)intno;
+  EI(0);
+  host_xh3irq_set_forced(LAST, TRUE);
+  host_external_interrupt();
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, host_handler_calls, "nested");
+}
+
+static void test_the_same_and_a_lower_level_wait_for_the_handler(void) {
+  static const struct {
+    INT running;
+    INT waiting;
+  } levels[] = {{3, 3}, {3, 2}, {HIGHEST_LEVEL, HIGHEST_LEVEL}};
+  for (UINT i = 0; i < HOST_COUNT(levels); ++i) {
+    host_reset();
+    define(FIRST, interruptible_handler);
+    define(LAST, host_counting_handler);
+    EnableInt(FIRST, levels[i].running);
+    EnableInt(LAST, levels[i].waiting);
+    host_xh3irq_set_forced(FIRST, TRUE);
+    TEST_ASSERT_EQUAL_UINT(2, take_interrupts());
+    TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
+  }
+}
+
+// The hart sets the priority at the trap, for the source that it saw then. The
+// kernel reads the source later, and serves a higher one that came in between.
+static void test_a_source_that_comes_after_the_entry_sets_the_priority(void) {
+  enum { LOW = 2, HIGH = 9 };
+  define(FIRST, host_counting_handler);
+  define(LAST, host_counting_handler);
+  EnableInt(FIRST, LOW);
+  EnableInt(LAST, HIGH);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  host_controller_enter();
+  host_xh3irq_set_forced(LAST, TRUE);
+
+  _Alignas(16) UW frame[32] = {0};
+  tkmc_interrupt_context context;
+  tkmc_isr_depth = 1;
+  tkmc_prepare_external_interrupt(&context, frame);
+  TEST_ASSERT_EQUAL_UINT(LAST, context.intno);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(HIGH + 1, preempt(), "in the handler");
+  tkmc_finish_external_interrupt(&context);
+  tkmc_isr_depth = 0;
+  host_controller_leave();
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, preempt(), "after the handler");
+
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(1, host_handler_calls);
+  TEST_ASSERT_EQUAL_UINT(FIRST, host_handler_intno);
 }
 
 static UINT s_steps[4];
@@ -672,14 +750,10 @@ static void test_the_model_lets_nothing_in_at_a_priority_of_16(void) {
   TEST_ASSERT_TRUE(xh3irq_raises());
 }
 
-static UINT preempt_of_the_hart(void) {
-  return (host_xh3irq_context() >> 16) & 0x1f;
-}
-
 static UINT s_preempt_in_handler;
 static void noting_preempt_handler(UINT intno) {
   (void)intno;
-  s_preempt_in_handler = preempt_of_the_hart();
+  s_preempt_in_handler = preempt();
 }
 
 static void test_the_priority_is_back_after_a_handler(void) {
@@ -690,7 +764,7 @@ static void test_the_priority_is_back_after_a_handler(void) {
   host_xh3irq_set_forced(FIRST, TRUE);
   TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
   TEST_ASSERT_EQUAL_UINT(LEVEL + 1, s_preempt_in_handler);
-  TEST_ASSERT_EQUAL_UINT(0, preempt_of_the_hart());
+  TEST_ASSERT_EQUAL_UINT(0, preempt());
 }
 
 void run_xh3irq_tests(void) {
@@ -728,6 +802,9 @@ void run_xh3irq_tests(void) {
       test_a_source_whose_handler_was_removed_is_switched_off_until_redefined);
   RUN_TEST(test_a_trap_that_finds_no_source_changes_nothing);
   RUN_TEST(test_a_source_switched_off_in_its_handler_comes_back_later);
-  RUN_TEST(test_a_handler_with_interrupts_on_is_not_nested_and_loses_nothing);
+  RUN_TEST(test_a_source_of_a_higher_level_nests_in_a_handler);
+  RUN_TEST(test_the_same_and_a_lower_level_wait_for_the_handler);
+  RUN_TEST(test_15_levels_nest_and_every_level_comes_back);
+  RUN_TEST(test_a_source_that_comes_after_the_entry_sets_the_priority);
   RUN_TEST(test_the_interrupt_hook_runs_around_the_handler_of_irq_0);
 }

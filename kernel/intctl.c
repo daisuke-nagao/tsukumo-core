@@ -121,8 +121,8 @@ void tkmc_prepare_external_interrupt(tkmc_interrupt_context *ctx, void *frame) {
   ctx->entry_sp = ctx;
   ctx->handler = NULL;
   ctx->depth = tkmc_isr_depth;
-  ctx->intno = take_interrupt();
   ctx->saved_threshold = 0;
+  ctx->intno = take_interrupt(ctx);
   ctx->kind = TKMC_INTERRUPT_KIND_NONE;
   if (ctx->intno != NO_INTERRUPT) {
     if (is_intno(ctx->intno)) {

@@ -108,6 +108,10 @@ endfunction()
 if(XH3IRQ_ON_QEMU)
   add_suite(xh3irq xh3irq.c xh3irq_qemu.c xh3irq_trap.S ../xh3irq_model.c)
   target_compile_definitions(xh3irq.elf PRIVATE XH3IRQ_ON_QEMU)
+  # Every CSR instruction of the kernel runs the model. Without optimization an
+  # interrupt then takes longer than the limit of 1 ms of the suite.
+  set_source_files_properties(xh3irq_qemu.c ../xh3irq_model.c
+                              PROPERTIES COMPILE_OPTIONS -O2)
   target_link_options(xh3irq.elf PRIVATE LINKER:-T,${linker_script}
                       LINKER:--wrap=tkmc_init_tcb)
   return()

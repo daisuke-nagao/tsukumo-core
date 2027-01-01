@@ -234,15 +234,16 @@ silicon revision was not recorded.
 
 `test/pico2w-kernel/xh3irq.c` checks external interrupts through Xh3irq, the
 interrupt controller of Hazard3 (see
-[Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). It has
-passed on the board (see [Result on the board](#result-on-the-board)). On QEMU
+[Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). An
+earlier image of it, from before handlers could nest, has passed on the board
+(see [Result on the board](#result-on-the-board)). On QEMU
 `virt` it runs with a model of Xh3irq as the test `qemu-xh3irq` (see
 [Tests of boards without a PLIC](../testing.md#tests-of-boards-without-a-plic)).
 That run shows how the kernel enters and leaves a handler, but not that the
 hardware behaves like the model, and it does not use TIMER0.
 
-The suite uses alarm 0 of TIMER0 (IRQ 0) and the spare IRQ 51, and needs no
-wiring besides UART0. Each RISC-V preset builds it in the test
+The suite uses alarm 0 of TIMER0 (IRQ 0) and the spare IRQs 49 to 51, and needs
+no wiring besides UART0. Each RISC-V preset builds it in the test
 `pico2w-kernel-build`. To build it from the preset `minsizerel`, run the tests
 whose names start with `pico2w-`:
 
@@ -257,18 +258,18 @@ These tests need QEMU, and `uv` for the UF2 file. The file is
 [as above](#write-the-program-to-the-board).
 
 A run that passes prints these lines, with a `RUN` line and a `PASS` line for
-each of the 16 cases:
+each of the 20 cases:
 
 ```text
 RUN irq_0_runs_its_handler_once_with_number_0
 xh3irq:<line>:irq_0_runs_its_handler_once_with_number_0:PASS
 ...
 -----------------------
-16 Tests 0 Failures 0 Ignored
+20 Tests 0 Failures 0 Ignored
 OK
 ```
 
-A run without the line `16 Tests 0 Failures 0 Ignored` has failed. An interrupt
+A run without the line `20 Tests 0 Failures 0 Ignored` has failed. An interrupt
 that comes again and again stops every task, and the output then ends in the
 middle. After a fatal error the last line contains `:FAIL:` and the cause.
 
@@ -283,17 +284,18 @@ wake, without an external interrupt: 83 reports with `bad=0`.
 
 ### Result on the board
 
-The suite ran once on the board, built as this section says
-(MinSizeRel, Clang 20.1.7). All 16 cases passed:
+An image from before handlers could nest ran once on the board, built as this
+section says (MinSizeRel, Clang 20.1.7). The cases that check nesting, the order
+of the levels and the priority of the hart in a handler have not run there. All
+16 cases that the suite had then passed:
 `16 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
 
 - in each of 1000 rounds IRQ 0 called its handler exactly once and woke the task
   that clears the cause;
 - a source without a handler, or whose handler was removed, is switched off and
   does not stop the tasks or IRQ 51;
-- a handler that calls `EI()` is not interrupted by a source of a higher level,
-  which is served afterwards, and a source of the lowest level is still served
-  after that;
+- a source of the lowest level is still served after a handler that called `EI()`
+  (the kernel of that image kept sources of a higher level out of a handler);
 - `CheckInt` shows the request of TIMER0 in its handler until the cause is
   cleared, and a request of `MEIFA` only until the handler starts, and takes
   neither away;
@@ -480,18 +482,18 @@ when it has run 10^9 instructions. The image has printed `END` before that.
 
 ### Size and memory
 
-For the SRAM image, MinSizeRel, Clang 21.1.8, from the link map
+For the SRAM image, MinSizeRel, Clang 20.1.7, from the link map
 `build/minsizerel/test/pico2w-kernel/regression.map`:
 
 | Part                                                  | Address range           | Bytes   |
 | ----------------------------------------------------- | ----------------------- | ------- |
-| Code, constants and initialized data                  | 0x20000000 - 0x200259a0 | 154,016 |
-| Zero-initialized data, mostly the stacks of the tests | 0x200259a0 - 0x200489a0 | 143,360 |
-| Boot stack                                            | 0x200489a0 - 0x20048da0 | 1,024   |
-| Interrupt stack and its guard                         | 0x20048da0 - 0x200495b0 | 2,064   |
+| Code, constants and initialized data                  | 0x20000000 - 0x20025fa0 | 155,552 |
+| Zero-initialized data, mostly the stacks of the tests | 0x20025fa0 - 0x20048fb0 | 143,376 |
+| Boot stack                                            | 0x20048fb0 - 0x200493b0 | 1,024   |
+| Interrupt stack and its guard                         | 0x200493b0 - 0x2004b3c0 | 8,208   |
 
 All of it is in the 520 KiB of SRAM, which end at 0x20082000. The image uses
-300,464 bytes, 56 % of them. The UF2 file has 308,224 bytes.
+308,160 bytes, 58 % of them. The UF2 file has 311,296 bytes.
 
 ### Results
 
@@ -523,7 +525,7 @@ board. All 24 suites with 231 cases passed. The run took 27.6 seconds by `mtime`
 0.01 % less than by the clock of the PC. It was the first time that `xh3irq` and
 `ptimer` ran after other suites. This record predates the four `xh3irq` cases for
 `CheckInt`, `ClearInt` and `EndOfInt`; they passed on the board only in the image
-of that suite alone. The current 235-case image and the build ID check have not
+of that suite alone. The current 239-case image and the build ID check have not
 been verified on the board.
 
 The tools that made and ran the image had these versions: Clang and LLD 20.1.7,
@@ -602,4 +604,6 @@ check that the vector table is on a 64-byte boundary.
 - An array CSR of Xh3irq takes the number of a window of 16 bits in the low bits
   of the operand and the bits for it in the high 16 bits. The hart raises its
   priority when it takes an external interrupt and puts it back at `mret`, unless
-  another trap came in between.
+  another trap came in between. A read of `MEINEXT` with `UPDATE` sets the
+  priority for the source that it returns, and a write of `MEICONTEXT` puts back
+  what a nested trap has pushed out.

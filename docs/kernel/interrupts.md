@@ -20,7 +20,8 @@ The specification cited here is the official Japanese
 - In the handler, make the device stop asserting the interrupt. Use
   `EndOfInt(intno)` for explicit completion, or let the kernel complete the
   source when the handler exits.
-- Keep the handler short. Every handler shares one 2048-byte interrupt stack.
+- Keep the handler short. Every handler shares one interrupt stack, of 2048
+  bytes on `qemu-virt` and 8192 bytes on `pico2w`.
 - The Raspberry Pi Pico 2 W has a different interrupt controller and provides
   fewer of these calls (see [Interrupts on Xh3irq](#interrupts-on-xh3irq)).
 - The kernel finds a stack overflow only afterwards, and only when it writes
@@ -245,8 +246,8 @@ or assembly exit completes it automatically.
 - A handler must silence its device. Completion permits a new request from a
   source whose device condition is still asserted.
 - A handler should be short and use little stack. The interrupt stack is 2048
-  bytes, shared by every function the trap calls, and nothing stops an overflow
-  as it happens. The kernel can only find one afterwards (see
+  bytes on `qemu-virt`, shared by every function the trap calls, and nothing
+  stops an overflow as it happens. The kernel can only find one afterwards (see
   [Overflow check](#overflow-check)).
 - A handler may call `DisableInt` on its own source to mask it until deferred
   work is done. The kernel still completes the source, which the PLIC would
@@ -494,8 +495,8 @@ a handler calls. There are these exceptions:
   [task stacks](behavior/tasks.md#task-stacks)).
 
 The interrupt stack is the `.isr_stack` section of the board's `linker.ld`
-(`boards/qemu-virt/linker.ld`), 2048 bytes, placed after the boot stack
-(`.stack`, the stack the kernel starts on). Stacks grow down, so an overflow
+(`boards/qemu-virt/linker.ld`), 2048 bytes on that board, placed after the boot
+stack (`.stack`, the stack the kernel starts on). Stacks grow down, so an overflow
 runs into the boot stack, which nothing uses after boot, and not into the
 kernel's tables. The two stacks are also separate because the fatal exception
 entry takes the boot stack anew. `tkmc_start` runs on the boot stack with
@@ -506,8 +507,8 @@ no trap is taken there.
 
 RAM is flat and the kernel uses no PMP (the RISC-V physical memory protection
 unit), so nothing stops an overflow as it happens. The kernel finds one
-afterwards, with a guard: 16 bytes just below the interrupt stack, outside its
-2048, that an overflow writes first.
+afterwards, with a guard: 16 bytes just below the interrupt stack and not part
+of it, that an overflow writes first.
 
 With the CMake option `TKERNEL_CHECK_ISR_STACK` (on by default), the start code
 fills the guard with a fixed word. The outermost return checks it after the
@@ -558,6 +559,11 @@ therefore reach seven levels. Handler call frames also consume this stack.
 The deep nesting record gives the tested handlers' written high-water marks and
 separate bounds on reserved stack space for each build configuration.
 
+On the Pico 2 W the interrupt stack has 8192 bytes, because the 15 priorities of
+Xh3irq can nest. The size is calculated and not measured: 15 levels of 288
+bytes, which is about what a level of the tested handlers takes with a PLIC, are
+4320 bytes, and the rest is for hooks and for handlers that use more.
+
 ### Measured stack use
 
 The `interrupt` QEMU suite (`test/suites/interrupt.c`; QEMU suites are
@@ -598,7 +604,7 @@ These suites set no hook. While `td_hok_int()` has a hook set, each level with a
 `enter()`, the handler and `leave()` one after the other, so the level needs its
 frame and the largest use of the three, not their sum. A `TA_ASM` handler is not
 hooked, so its level needs no more than without the hook. All of this counts
-against the same 2048 bytes.
+against the size of the interrupt stack.
 
 ## Nested interrupts
 
@@ -610,7 +616,9 @@ Before the kernel calls a handler, it raises the PLIC threshold to the priority
 of the source it serves, and it puts the threshold back after the handler
 returns. The PLIC raises only a source whose priority is above the threshold, so
 a source of the same or a lower priority waits until the handler returns.
-Nesting is at most 7 deep, the number of priorities.
+Nesting is at most 7 deep, the number of priorities. With Xh3irq the hart keeps
+the priority and nesting is at most 15 deep (see
+[Interrupts on Xh3irq](#interrupts-on-xh3irq)).
 
 ### Exiting with interrupts on
 
@@ -618,7 +626,8 @@ A `TA_HLNG` handler may return with interrupts on, and needs no `DI()` before it
 returns:
 
 1. As soon as the handler returns, the kernel clears MIE.
-2. It then puts back the PLIC threshold, completes the source, unlinks the
+2. It then puts back the PLIC threshold and completes the source, or with
+   Xh3irq puts back the saved priorities of the hart. It unlinks the
    context and restores the trap frame with interrupts off, so no interrupt
    finds that work half done.
 3. The code that resumes, the interrupted code or the task the exit switches to,
@@ -719,12 +728,13 @@ disabled, and the last point applies to it too.
 
 The PC unit tests and a suite on QEMU check the kernel against a model of the
 controller that follows section 3.8.6.1 of the RP2350 datasheet. On QEMU the
-kernel really enters and leaves the handlers. The suite has also passed on the
-board, in a MinSizeRel build, with IRQ 0 and the spare IRQ 51 as the sources
-(see [Running the kernel on the Raspberry Pi Pico 2
-W](../developer/notes/pico2w-bringup.md#result-on-the-board)). That a source of a
-higher level is served first is checked only on the model. No automatic test runs
-the suite on the board.
+kernel really enters and leaves the handlers. An earlier suite, from
+before handlers could nest, has also passed on the board, in a MinSizeRel build,
+with IRQ 0 and the spare IRQ 51 as the sources (see [Running the kernel on the
+Raspberry Pi Pico 2 W](../developer/notes/pico2w-bringup.md#result-on-the-board)).
+That a source of a higher level is served first and that it nests in a handler
+are checked only on the model, not yet on the board. No automatic test runs the
+suite on the board.
 
 The interrupt number is the IRQ number of the RP2350:
 
@@ -774,13 +784,25 @@ handlers, and with interrupts disabled:
   the cause in the device. Xh3irq keeps no copy of the request, so `ClearInt` has
   nothing to clear there.
 - `EndOfInt` has nothing to tell the controller. A handler that relies on it to
-  let the next request in before it returns has to return first, because nothing
-  interrupts a handler (see below).
+  let the next request of its source in before it returns has to return first,
+  because its own level cannot interrupt it (see below).
 
-A handler may turn interrupts on with `EI()`, but nothing interrupts it: the
-kernel keeps the external interrupt off (`mie.MEIE`) until the handler returns,
-and [masks the timer and software interrupts](#timer-and-software-interrupts) as
-on a PLIC. A source of a higher level is served afterwards.
+A handler may turn interrupts on with `EI()`. Only a source of a higher level can
+then interrupt it, up to 15 deep. A source of the same or a lower level waits
+until the handler returns, and the kernel
+[masks the timer and software interrupts](#timer-and-software-interrupts) as on a
+PLIC.
+
+- The hart does the work of the PLIC threshold: `PREEMPT` in `MEICONTEXT` is the
+  lowest priority that gets in. While a handler runs it is one above the priority
+  of its source. When the handler returns, it is as before the interrupt.
+- If a source of a higher level asks after the trap and before the kernel has
+  read which source to serve, the kernel serves the higher one first, at its
+  level.
+- Do not raise the `level` of a source with `EnableInt` while its handler runs,
+  neither in that handler nor in one that interrupts it. If the source asks
+  again, its handler would run a second time inside the first. The kernel does
+  not check this.
 
 ### When a profile macro may become true
 

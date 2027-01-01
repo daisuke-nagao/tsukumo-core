@@ -1609,7 +1609,8 @@ there than the specification says, because the controller has no such operation:
   it at the end of its handler, as the specification describes, works unchanged.
 
 `test/host/test_xh3irq.c` and `qemu-xh3irq` check the three calls on a model of
-the controller. The suite of `qemu-xh3irq` has also passed on the board. See
+the controller. An earlier suite of `qemu-xh3irq`, from before handlers could
+nest, has also passed on the board with these calls. See
 [Interrupts on Xh3irq](interrupts.md#interrupts-on-xh3irq).
 
 ## Physical timer profile
@@ -1754,10 +1755,6 @@ application whether the two calls are available. The
 An application that uses a call that its board does not have does not link,
 instead of defining a handler that never runs. On the Pico 2 W `tk_def_int`
 returns `E_RSATR` for `TA_ASM`, the error for an attribute that cannot be used.
-
-The specification lets a handler that enables interrupts be interrupted by
-another one. On the Pico 2 W the kernel does not nest handlers: the other
-interrupt is served after the handler has returned.
 
 See [Boards without a PLIC](interrupts.md#boards-without-a-plic) and [the
 interrupt management

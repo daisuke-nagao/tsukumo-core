@@ -63,7 +63,10 @@ static void set_enabled(UINT src, BOOL on) {
 
 // Claims the pending source of the highest priority. A source that is claimed
 // raises no interrupt until it is completed.
-static UINT take_interrupt(void) { return in_w(PLIC_CLAIM); }
+static UINT take_interrupt(tkmc_interrupt_context *ctx) {
+  (void)ctx;
+  return in_w(PLIC_CLAIM);
+}
 
 // Keeps the sources that must not nest in the handler of ctx out while it runs.
 static void enter_handler(tkmc_interrupt_context *ctx) {
