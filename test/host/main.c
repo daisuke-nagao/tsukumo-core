@@ -30,6 +30,7 @@ void run_list_tests(void);
 void run_mailbox_tests(void);
 void run_message_buffer_tests(void);
 void run_micro_wait_tests(void);
+void run_clock_frequency_tests(void);
 void run_cache_tests(void);
 void run_power_tests(void);
 void run_sysconf_tests(void);
@@ -90,6 +91,7 @@ int main(void) {
   run_mailbox_tests();
   run_message_buffer_tests();
   run_micro_wait_tests();
+  run_clock_frequency_tests();
   run_cache_tests();
   run_power_tests();
   run_sysconf_tests();

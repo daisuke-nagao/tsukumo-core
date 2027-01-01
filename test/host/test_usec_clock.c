@@ -326,6 +326,26 @@ static void test_get_calls_take_a_null_ofs(void) {
   TEST_ASSERT_EQUAL_HEX64(2 * TICK_US, now);
 }
 
+// Without an offset the time still has the part of a ms that tk_set_utc_u()
+// set.
+static void test_null_ofs_keeps_the_microseconds_of_the_time(void) {
+  run_a_task();
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_set_utc_u(1234567));
+  tick(1);
+  SYSTIM_U now = s_sentinel;
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_get_utc_u(&now, NULL));
+  TEST_ASSERT_EQUAL_INT64(1244567, now);
+}
+
+// The low word of the machine timer wraps between the two reads of the high
+// word: 2^32 = 42949 * HOST_TICK + 67296.
+static void test_time_is_right_when_the_low_word_wraps_during_the_read(void) {
+  run_a_task();
+  host_mtime = ((UD)1 << 32) - 1;
+  host_mtime_advance_after_low_read = 1;
+  EXPECT_OTM((SYSTIM_U)42949 * TICK_US, 67296 * NS_PER_COUNT);
+}
+
 static void test_get_calls_refuse_null_tim_u_and_write_nothing(void) {
   run_a_task();
   UW ofs = OFS_SENTINEL;
@@ -402,6 +422,8 @@ void run_usec_clock_tests(void) {
   RUN_TEST(test_edge_passed_while_reading_the_machine_time_is_counted);
   RUN_TEST(test_ofs_restarts_after_the_timer_interrupt);
   RUN_TEST(test_get_calls_take_a_null_ofs);
+  RUN_TEST(test_null_ofs_keeps_the_microseconds_of_the_time);
+  RUN_TEST(test_time_is_right_when_the_low_word_wraps_during_the_read);
   RUN_TEST(test_get_calls_refuse_null_tim_u_and_write_nothing);
   RUN_TEST(test_us_calls_refuse_isr_and_no_task_with_e_ctx);
   RUN_TEST(test_us_calls_succeed_with_interrupts_disabled);

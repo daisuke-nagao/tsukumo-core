@@ -91,6 +91,7 @@ add_executable(
   fakes_plic.c
   fakes_goldfish_rtc.c
   test_alarm.c
+  test_clock_frequency.c
   test_cyclic.c
   memset_under_test.c
   noreturn_order.c
@@ -164,9 +165,10 @@ set_source_files_properties(
 add_test(NAME host-tests COMMAND host-tests)
 
 # The interrupt management on Xh3irq, with the board header of the Raspberry Pi
-# Pico 2 W, and the physical timers on its TIMER1. The rest of the kernel does
-# not depend on the board, so host-tests alone tests it. cfn_max_intno.c,
-# ptimer_count_0.c and ptimer_small_intno.c check constants and run nothing.
+# Pico 2 W, the clock conversions at its 1 MHz, and the physical timers on its
+# TIMER1. The rest of the kernel does not depend on the board, so host-tests
+# alone tests it. cfn_max_intno.c, ptimer_count_0.c and ptimer_small_intno.c
+# check constants and run nothing.
 set(xh3irq_board_dir ${PROJECT_SOURCE_DIR}/boards/pico2w)
 add_host_kernel(kernel-host-xh3irq ${xh3irq_board_dir})
 add_executable(
@@ -177,6 +179,7 @@ add_executable(
   fakes_rp2350_timer.c
   ../xh3irq_model.c
   test_xh3irq.c
+  test_clock_frequency.c
   test_ptimer.c
   cfn_max_intno.c
   ptimer_count_0.c
@@ -189,6 +192,21 @@ target_compile_options(host-xh3irq-tests PRIVATE -Wno-macro-redefined
                                                  -Wno-pointer-to-int-cast)
 add_test(NAME host-xh3irq-tests COMMAND host-xh3irq-tests)
 set_tests_properties(host-xh3irq-tests PROPERTIES TIMEOUT 60)
+
+# The clock conversions at a frequency that does not divide 10^9, which no board
+# of the repository has.
+add_host_kernel(kernel-host-clock-general
+                ${CMAKE_CURRENT_SOURCE_DIR}/clock-general)
+add_executable(
+  host-clock-general-tests
+  main_clock_general.c fakes.c fakes_plic.c fakes_goldfish_rtc.c
+  test_clock_frequency.c memset_under_test.c)
+target_link_libraries(host-clock-general-tests PRIVATE kernel-host-clock-general
+                                                       unity::framework)
+target_compile_options(host-clock-general-tests
+                       PRIVATE -Wno-macro-redefined -Wno-pointer-to-int-cast)
+add_test(NAME host-clock-general-tests COMMAND host-clock-general-tests)
+set_tests_properties(host-clock-general-tests PROPERTIES TIMEOUT 60)
 
 # The physical timers with settings of the application.
 add_host_kernel(kernel-host-ptimer-settings ${xh3irq_board_dir})
@@ -356,6 +374,7 @@ if(WIN32)
   set_tests_properties(
     host-tests
     host-xh3irq-tests
+    host-clock-general-tests
     host-ptimer-settings-tests
     host-dsname-tests
     host-fpu-tests
