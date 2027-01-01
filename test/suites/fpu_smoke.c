@@ -12,7 +12,6 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
-#include "fpu.h"
 #include "runner.h"
 
 enum {
@@ -61,14 +60,12 @@ static division_t divide(UW dividend, UW divisor, UW rounding) {
 }
 
 static void division_rounds_to_nearest(void) {
-  test_turn_fpu_on();
   division_t division = divide(ONE, THREE, ROUND_TO_NEAREST);
   TEST_ASSERT_EQUAL_HEX32(THIRD_TO_NEAREST, division.quotient);
   TEST_ASSERT_EQUAL_HEX32(FLAG_INEXACT, division.fcsr);
 }
 
 static void division_rounds_toward_zero(void) {
-  test_turn_fpu_on();
   division_t division = divide(ONE, THREE, ROUND_TOWARD_ZERO);
   TEST_ASSERT_EQUAL_HEX32(THIRD_TOWARD_ZERO, division.quotient);
   TEST_ASSERT_EQUAL_HEX32(
@@ -76,16 +73,15 @@ static void division_rounds_toward_zero(void) {
 }
 
 static void division_by_zero_sets_flag(void) {
-  test_turn_fpu_on();
   division_t division = divide(ONE, ZERO, ROUND_TO_NEAREST);
   TEST_ASSERT_EQUAL_HEX32(INFINITY_WORD, division.quotient);
   TEST_ASSERT_EQUAL_HEX32(FLAG_DIVIDE_BY_ZERO, division.fcsr);
 }
 
 static const test_case_t s_cases[] = {
-    CASE(division_rounds_to_nearest),
-    CASE(division_rounds_toward_zero),
-    CASE(division_by_zero_sets_flag),
+    CASE_FPU(division_rounds_to_nearest),
+    CASE_FPU(division_rounds_toward_zero),
+    CASE_FPU(division_by_zero_sets_flag),
 };
 
 TEST_SUITE_MAIN("fpu-smoke", s_cases, 2000)

@@ -16,6 +16,13 @@
 #include <unity.h>
 
 #include "fakes.h"
+#include "fpu.h"
+#include "task.h"
+
+// The registers of the CPU, in place of kernel/asm/rv32/fpu.S.
+static FpuContext s_cpu;
+void tkmc_fpu_save(FpuContext *context) { *context = s_cpu; }
+void tkmc_fpu_restore(const FpuContext *context) { s_cpu = *context; }
 
 void setUp(void) { host_reset(); }
 void tearDown(void) {}
@@ -117,6 +124,59 @@ static void test_task_without_ta_fpu_keeps_its_stack_layout(void) {
   TEST_ASSERT_EACH_EQUAL_HEX8(FILL, s_stack, STACK_BYTES - FRAME_BYTES);
 }
 
+// The tasks of the switches. Each has its own stack, so that a save into the
+// wrong one shows.
+enum { NO_TASK, PLAIN, FPU, TASKS };
+static _Alignas(16) UB s_stacks[TASKS][STACK_BYTES];
+
+static const TCB *create_on(UINT which) {
+  if (which == NO_TASK) {
+    return NULL;
+  }
+  const ID id = tk_cre_tsk(&(T_CTSK){
+      .tskatr = TA_HLNG | TA_USERBUF | (which == PLAIN ? 0 : (ATR)TA_FPU),
+      .task = (FP)entry,
+      .itskpri = HOST_HIGH_PRIORITY,
+      .stksz = STACK_BYTES,
+      .bufptr = s_stacks[which]});
+  TEST_ASSERT_GREATER_THAN(0, id);
+  return &tkmc_tcbs[id - 1];
+}
+
+// The registers that are in the CPU, and those that the next task had.
+enum { IN_CPU = 0x11, OF_NEXT = 0x22, OLD = 0x33, MSTATUS_FS = 3 << 13 };
+
+static void test_switch_moves_registers_of_ta_fpu_tasks_only(void) {
+  for (UINT from = NO_TASK; from <= FPU; ++from) {
+    for (UINT to = PLAIN; to <= FPU; ++to) {
+      host_reset();
+      const TCB *before = create_on(from);
+      memset(s_stacks, OLD, sizeof s_stacks);
+      // A second stack of the same kind, for a switch from FPU to FPU.
+      memset(s_stack, OF_NEXT, sizeof s_stack);
+      const ID id = create(to == FPU ? TA_FPU : 0, STACK_BYTES);
+      TEST_ASSERT_GREATER_THAN(0, id);
+      memset(&s_cpu, IN_CPU, sizeof s_cpu);
+
+      tkmc_fpu_switch(before, &tkmc_tcbs[id - 1]);
+
+      if (from == FPU) {
+        TEST_ASSERT_EACH_EQUAL_HEX8(IN_CPU,
+                                    s_stacks[FPU] + STACK_BYTES - CONTEXT_BYTES,
+                                    REGISTER_BYTES);
+        TEST_ASSERT_EACH_EQUAL_HEX8(OLD, s_stacks[FPU],
+                                    STACK_BYTES - CONTEXT_BYTES);
+      } else {
+        TEST_ASSERT_EACH_EQUAL_HEX8(OLD, s_stacks, sizeof s_stacks);
+      }
+      TEST_ASSERT_EACH_EQUAL_HEX8(to == FPU ? OF_NEXT : IN_CPU, &s_cpu,
+                                  REGISTER_BYTES);
+      TEST_ASSERT_EACH_EQUAL_HEX8(OF_NEXT, s_stack, STACK_BYTES);
+      TEST_ASSERT_EQUAL_HEX32(to == FPU ? MSTATUS_FS : 0, tkmc_fpu_fs);
+    }
+  }
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   UNITY_BEGIN();
@@ -127,5 +187,6 @@ int main(void) {
   RUN_TEST(test_tk_sta_tsk_clears_fpu_context);
   RUN_TEST(test_restart_clears_fpu_context);
   RUN_TEST(test_task_without_ta_fpu_keeps_its_stack_layout);
+  RUN_TEST(test_switch_moves_registers_of_ta_fpu_tasks_only);
   return UNITY_END();
 }

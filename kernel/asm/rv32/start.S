@@ -95,6 +95,18 @@
   .endm
 
 /*
+ * Turns the FPU off. Every entry of a trap from a task does, so that a
+ * floating-point instruction in a handler stops the system instead of changing
+ * a register of the task. Changes t0.
+ */
+  .macro FPU_OFF
+#ifdef TKERNEL_SUPPORT_FPU
+  li t0, 3<<13
+  csrc mstatus, t0
+#endif
+  .endm
+
+/*
  * The C parts of a trap (the handler and schedule()) run on their own stack,
  * not on the stack of the task the trap interrupted. SAVE_FRAME has already
  * put the task's frame on its own stack, so a task is still switched out as
@@ -126,6 +138,7 @@
   sw t1, 0(t0)
   mv s0, sp
   la sp, _isr_stack_end
+  FPU_OFF
   .endm
 
   .macro LEAVE_ISR
@@ -183,6 +196,9 @@
   .balign 4
 __launch_task:
   lw sp, 0(a0)
+  /* The task that ends may have had the FPU, and the next one may not. */
+  FPU_OFF
+  TKMC_FPU_FOR_TASK
   li t0, (3<<11) | (1<<7)
   csrs mstatus, t0
   RESTORE_FRAME
@@ -200,12 +216,13 @@ tkmc_enable_external_interrupt:
   .balign 4
 tkmc_restore_external_interrupt_frame:
   mv sp, a0
-#ifdef TKERNEL_CHECK_ISR_STACK
+#if defined(TKERNEL_CHECK_ISR_STACK) || defined(TKERNEL_SUPPORT_FPU)
   /* tkmc_ret_int_from_sp() has taken this trap off the count already. */
   la t0, tkmc_isr_depth
   lw t0, 0(t0)
   bnez t0, 1f
   TKMC_CHECK_ISR_STACK
+  TKMC_FPU_FOR_TASK
 1:
 #endif
   andi a1, a1, 0x88
@@ -222,6 +239,7 @@ _start:
   /* Firmware may leave MIE set. Interrupts stay off until the first task
      runs, which turns them on (see tkmc_start() in kernel/start.c). */
   csrci mstatus, 8
+  FPU_OFF
 
   .option norelax
   la gp, __global_pointer$
@@ -275,6 +293,7 @@ mtrap_handler:
 
   TKMC_CHECK_ISR_STACK
   LEAVE_ISR
+  TKMC_FPU_FOR_TASK
   RESTORE_FRAME
   mret
 
@@ -314,6 +333,7 @@ timer_interrupt:
 2:
   TKMC_CHECK_ISR_STACK
   LEAVE_ISR
+  TKMC_FPU_FOR_TASK
   RESTORE_FRAME
   mret
 
@@ -357,6 +377,7 @@ external_interrupt:
   li t1, (1<<3) | (1<<7)
   csrrc t1, mie, t1
   sw t1, 29*4(s0)
+  FPU_OFF
 1:
   addi sp, sp, -TKMC_IRQCTX_SIZE
   mv a0, sp
@@ -425,6 +446,7 @@ external_interrupt:
   li t0, 3<<11
   csrs mstatus, t0
   LEAVE_ISR
+  TKMC_FPU_FOR_TASK
   RESTORE_FRAME
   mret
 4:

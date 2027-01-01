@@ -60,6 +60,17 @@
 #endif
 .endm
 
+/* Turns the FPU on if the task that is about to resume may use it. Every exit to
+ * a task has this after its last C call, and no exit to an interrupt handler
+ * has it: the FPU is off in handlers. Changes t1 only. */
+.macro TKMC_FPU_FOR_TASK
+#ifdef TKERNEL_SUPPORT_FPU
+  la t1, tkmc_fpu_fs
+  lw t1, 0(t1)
+  csrs mstatus, t1
+#endif
+.endm
+
 #if defined(TKM_BOARD_PLIC_BASE_ADDRESS) ||                                    \
     defined(TKM_BOARD_XH3IRQ_SOURCE_COUNT)
 /* The valid path returns inline without a C exit call or dispatch. */
@@ -149,6 +160,7 @@
   lw t2, 29*4(sp)
   andi t2, t2, 0x88
   csrs mie, t2
+  TKMC_FPU_FOR_TASK
 7:
   li t1, 3<<11
   csrs mstatus, t1

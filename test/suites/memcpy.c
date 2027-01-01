@@ -22,7 +22,6 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
-#include "fpu.h"
 #include "memcpy.h"
 #include "memset.h"
 #include "runner.h"
@@ -181,7 +180,6 @@ static void read_record(record_t *observed, const record_t *target) {
 }
 
 static void tkmc_memcpy_reaches_objects_of_every_type(void) {
-  test_turn_fpu_on(); // The compiler may use it for the array of float.
   COPY_ARRAY(UW, 8);
   COPY_ARRAY(float, 8);
   COPY_ARRAY(double, 4);
@@ -196,7 +194,6 @@ static void tkmc_memcpy_reaches_objects_of_every_type(void) {
 }
 
 static void tkmc_memset_reaches_objects_of_every_type(void) {
-  test_turn_fpu_on();
   FILL_ARRAY(UW, 8);
   FILL_ARRAY(float, 8);
   FILL_ARRAY(double, 4);
@@ -211,8 +208,8 @@ static void tkmc_memset_reaches_objects_of_every_type(void) {
 
 static const test_case_t s_cases[] = {
     CASE(tkmc_memcpy_copies_exactly_requested_range),
-    CASE(tkmc_memcpy_reaches_objects_of_every_type),
-    CASE(tkmc_memset_reaches_objects_of_every_type),
+    CASE_FPU(tkmc_memcpy_reaches_objects_of_every_type),
+    CASE_FPU(tkmc_memset_reaches_objects_of_every_type),
 };
 
 TEST_SUITE_MAIN("memcpy", s_cases, 5000)
