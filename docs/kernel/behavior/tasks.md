@@ -47,8 +47,8 @@ Keep the buffer allocated and writable until the task is deleted.
 4. A field breaks one of these rules: `E_PAR`.
    - `task` and `bufptr` are not NULL.
    - `itskpri` is 1 to `CFN_MAX_PRI`.
-   - `stksz`, the size in bytes, is greater than 128, the size of the initial
-     register frame on RV32, or than 272 with `TA_FPU` (see
+   - `stksz`, the size in bytes, is greater than the size of the initial
+     register frame, 128 on RV32 and 256 on RV64, or than 272 with `TA_FPU` (see
      [Stack size](#stack-size)).
    - The end of the buffer, `bufptr` plus `stksz`, does not wrap the address
      space and is 16-byte aligned. The start needs no alignment.
@@ -62,7 +62,7 @@ environment of the [implementation choices](../spec-conformance-choices.md#prote
 so a task can write anywhere in RAM.
 
 The end must be aligned because the
-[RISC-V ILP32 psABI integer calling convention](https://riscv-non-isa.github.io/riscv-elf-psabi-doc/#integer-cc)
+[RISC-V psABI integer calling convention](https://riscv-non-isa.github.io/riscv-elf-psabi-doc/#integer-cc)
 requires a 16-byte aligned stack pointer at procedure entry. The kernel uses the
 end of the buffer as the upper end of the stack and does not round it down.
 
@@ -85,33 +85,34 @@ The size check leaves room for the initial frame and some stack space only, and
 the 2048 bytes of the example are not a recommendation. Add up:
 
 - The deepest use of the task, including call frames.
-- 128 bytes below that point, for the frame saved when an interrupt preempts the
-  task.
+- 128 bytes on RV32, or 256 on RV64, below that point, for the frame saved when
+  an interrupt preempts the task.
 
-`tk_cre_tsk` also reserves the top 128 bytes of the buffer for the task's initial
-register frame, which `tk_sta_tsk` writes there each time it starts the task.
+`tk_cre_tsk` also reserves the same number of bytes at the top of the buffer for
+the task's initial register frame, which `tk_sta_tsk` writes there each time it
+starts the task.
 
-For a task created with `TA_FPU`, it reserves the top 144 bytes for the
+For a task created with `TA_FPU`, which only RV32 has, it reserves the top 144 bytes for the
 floating-point registers `f0` to `f31` and `fcsr`, and the 128 bytes of the frame
 lie below them. Each start sets these registers to 0. The size check counts both
 parts: a stack of 272 bytes or less is `E_PAR`.
 
 A task that has a [task exception handler](task-exceptions.md) needs more, since
 the handler can start wherever an interrupt can preempt the task. Below the
-128-byte frame of that interrupt, which the sum above already has, add from top
-to bottom:
+frame of that interrupt, which the sum above already has, add from top to
+bottom:
 
-| Item                                         | Bytes                                                                                                                    |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Record that the kernel keeps for the handler | 48                                                                                                                       |
-| Floating-point registers, in a `TA_FPU` task | 144                                                                                                                      |
-| Frame of the entry routine `tkmc_tex_run`    | 32 in `debug`, `debug-lto`, `debug-const-off`, `debug-isr-stack-check-off` and `debug-fpu`; 16 in the other RV32 presets |
-| Deepest use of the handler                   | Depends on the handler                                                                                                   |
-| Frame of an interrupt inside the handler     | 128                                                                                                                      |
+| Item                                         | Bytes on RV32                                                                                                            | Bytes on RV64                                |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| Record that the kernel keeps for the handler | 48                                                                                                                       | 80                                           |
+| Floating-point registers, in a `TA_FPU` task | 144                                                                                                                      | No `TA_FPU` tasks                            |
+| Frame of the entry routine `tkmc_tex_run`    | 32 in `debug`, `debug-lto`, `debug-const-off`, `debug-isr-stack-check-off` and `debug-fpu`; 16 in the other RV32 presets | 64 in `debug-rv64`; 16 in `release-lto-rv64` |
+| Deepest use of the handler                   | Depends on the handler                                                                                                   | Depends on the handler                       |
+| Frame of an interrupt inside the handler     | 128                                                                                                                      | 256                                          |
 
 A handler that has started and not returned stays on the stack, and the kernel
-sets no limit on how many do. Each of these adds the frame of an interrupt (128
-bytes) and the first four rows again:
+sets no limit on how many do. Each of these adds the frame of an interrupt and
+the first four rows again:
 
 - The handler of code 0 over another handler.
 - The handler that `tk_end_tex(TRUE)` starts with codes pending.

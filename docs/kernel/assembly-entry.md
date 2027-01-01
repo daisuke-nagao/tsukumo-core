@@ -1,13 +1,13 @@
 # Assembly task and external-interrupt entries
 
-How do you write a task or an external-interrupt handler in assembly? This RV32
-`rv32imac`/`ilp32`, single-hart port provides `TA_ASM` task and
-external-interrupt entries, and `TK_SUPPORT_ASM` advertises them. The
-external-interrupt entries need an interrupt controller: a PLIC (platform-level
-interrupt controller), or the Xh3irq of the Raspberry Pi Pico 2 W. A [board
-without one](interrupts.md#boards-without-a-plic) does not have them, although
-`TK_SUPPORT_ASM` is true there too. The entry conventions below are the
-implementation-defined part of the
+How do you write a task or an external-interrupt handler in assembly? This
+single-hart port, for RV32 (`rv32imac`, `ilp32`) and RV64 (`rv64imac`, `lp64`),
+provides `TA_ASM` task and external-interrupt entries, and `TK_SUPPORT_ASM`
+advertises them. The external-interrupt entries need an interrupt controller: a
+PLIC (platform-level interrupt controller), or the Xh3irq of the Raspberry Pi
+Pico 2 W. A [board without one](interrupts.md#boards-without-a-plic) does not
+have them, although `TK_SUPPORT_ASM` is true there too. The entry conventions
+below are the implementation-defined part of the
 [task](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) and
 [interrupt](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_os.html)
 contracts in μT-Kernel 3.0 Ver.3.00.01.
@@ -27,13 +27,13 @@ Pass the address of an assembly routine in `T_CTSK.task` and select
 See [Task stacks](behavior/tasks.md#task-stacks) for the buffer constraints and
 stack-sizing requirements.
 
-Follow the RV32 ILP32 calling convention when calling C or kernel APIs.
-Keep `gp` and `tp` unchanged. The other initial general-register values are
-unspecified.
+Follow the calling convention of the ABI (application binary interface), ILP32
+on RV32 and LP64 on RV64, when calling C or kernel APIs. Keep `gp` and `tp`
+unchanged. The other initial general-register values are unspecified.
 
-Reserve stack space for the 128-byte trap frame as well as the
-task's own call frames. A task that has a task exception handler needs more
-(see [Task stacks](behavior/tasks.md#task-stacks)).
+Reserve stack space for the trap frame, 128 bytes on RV32 and 256 on RV64, as
+well as the task's own call frames. A task that has a task exception handler
+needs more (see [Task stacks](behavior/tasks.md#task-stacks)).
 
 The routine may finish in one of these ways:
 
@@ -62,25 +62,26 @@ jumps to the assembly entry after its preparation calls have returned.
 On the Pico 2 W the entry and both exits are checked with a model of Xh3irq on
 QEMU. They have not been verified on the board.
 
-| Entry state            | Value                                                 |
-| ---------------------- | ----------------------------------------------------- |
-| `a0`                   | Interrupt number of the source                        |
-| `a1`                   | Read-only pointer to this trap's 128-byte saved frame |
-| `sp`                   | 16-byte-aligned interrupt-stack entry pointer         |
-| `mstatus.MIE`          | Disabled                                              |
-| `mie.MSIE`, `mie.MTIE` | Masked until the outermost external trap ends         |
-| `ra`                   | Fatal-return guard                                    |
+| Entry state            | Value                                         |
+| ---------------------- | --------------------------------------------- |
+| `a0`                   | Interrupt number of the source                |
+| `a1`                   | Read-only pointer to this trap's saved frame  |
+| `sp`                   | 16-byte-aligned interrupt-stack entry pointer |
+| `mstatus.MIE`          | Disabled                                      |
+| `mie.MSIE`, `mie.MTIE` | Masked until the outermost external trap ends |
+| `ra`                   | Fatal-return guard                            |
 
 ### Stack and registers
 
-The handler owns its downward-growing stack below entry `sp`. A 32-byte kernel
-context record begins at entry `sp`.
+The handler owns its downward-growing stack below entry `sp`. A kernel context
+record of `TKMC_IRQCTX_SIZE` bytes, 32 on RV32 and 48 on RV64, begins at entry
+`sp`.
 
 - Leave that record and the saved frame unchanged.
 - Restore the exact entry `sp` before either interrupt exit. If the handler
   calls C, save the entry `sp` in a normal stack frame or a callee-saved
   register.
-- Follow the ILP32 calling convention for each call.
+- Follow the calling convention of the ABI for each call.
 - Keep `gp` and `tp` unchanged. Other entry register values are unspecified,
   and the saved frame provides the interrupted values.
 
@@ -112,10 +113,10 @@ fatal-context path.
 
 ### Saved frame
 
-Offsets are RV32 word indices, each four bytes. The interrupted `sp` is the
-frame address plus 128 bytes.
+The frame is an array of 32 registers, each four bytes on RV32 and eight on RV64.
+The interrupted `sp` is the frame address plus 128 bytes on RV32 and 256 on RV64.
 
-| Word     | Saved value                                   |
+| Register | Saved value                                   |
 | -------- | --------------------------------------------- |
 | 0        | `ra`                                          |
 | 1 to 3   | `t0` to `t2`                                  |
@@ -180,8 +181,8 @@ Use the matching header and kernel build together.
 can interrupt an active handler, so up to 7 handlers nest on the PLIC of
 `qemu-virt` and up to 15 with Xh3irq. Each external entry keeps a separate
 context record on the shared interrupt stack, which has 2048 bytes on
-`qemu-virt` and 5120 bytes on `pico2w`. A nested entry also needs its 128-byte
-saved frame and handler call frames.
+`qemu-virt` and 5120 bytes on `pico2w`. A nested entry also needs its saved
+frame and handler call frames.
 
 The kernel finds an overflow only afterwards, by the guard below the interrupt
 stack (see [Interrupt stack](interrupts.md#interrupt-stack)). With
@@ -206,7 +207,7 @@ handler changes. Hardware-device behavior requires platform-specific validation.
 | Tests                                | Checks                                                              |
 | ------------------------------------ | ------------------------------------------------------------------- |
 | `asm-task` QEMU suite                | Runs assembly tasks: entry, the ways to end, restart and TCB reuse. |
-| `interrupt` QEMU suite               | Uses assembly interrupt fixtures through the real RV32 trap paths.  |
+| `interrupt` QEMU suite               | Uses assembly interrupt fixtures through the real trap paths.       |
 | `qemu-xh3irq`                        | Compares both exits with the return of a C handler on Xh3irq.       |
 | Host tests                           | Exercise registration and controller bookkeeping.                   |
 | Dedicated invalid-context QEMU tests | Observe fatal records.                                              |
