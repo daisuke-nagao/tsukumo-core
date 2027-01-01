@@ -21,8 +21,8 @@ enum {
   WAKER_PRIORITY = TEST_CASE_PRIORITY + 2,
   SLEEPER_PRIORITY = TEST_CASE_PRIORITY + 1,
   SAMPLES = 10,
-  // f0 to f31 and fcsr, each stored once and loaded once.
-  SAVE_AND_RESTORE_INSTRUCTIONS = 2 * 33,
+  // f0 to f31 and fcsr: the stores of a save, or the loads of a restore.
+  REGISTERS = 33,
 };
 
 static volatile UW s_start;
@@ -86,9 +86,10 @@ static void switch_cost_stays_within_budget(void) {
 
 static void integer_switch_does_not_save_or_restore(void) {
   const UW integer = measure("II", test_spawn, test_spawn);
-  const UW fpu = measure("FF", test_spawn_fpu, test_spawn_fpu);
-  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(integer + SAVE_AND_RESTORE_INSTRUCTIONS,
-                                      fpu);
+  const UW with_save = measure("FI", test_spawn_fpu, test_spawn);
+  const UW with_restore = measure("IF", test_spawn, test_spawn_fpu);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(integer + REGISTERS, with_save);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(integer + REGISTERS, with_restore);
 }
 
 static const test_case_t s_cases[] = {

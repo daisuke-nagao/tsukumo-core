@@ -1043,8 +1043,9 @@ task, which has a higher priority, goes on. That section has one task switch.
 - It measures the four pairs of a task with and one without `TA_FPU`. The largest
   of 10 samples of each pair must be within `BUDGET_INSTRUCTIONS` of
   `test/cost.h`.
-- A switch between two tasks without `TA_FPU` must take at least 66 instructions
-  fewer than one between two `TA_FPU` tasks, which stores and loads 33 registers.
+- A switch between two tasks without `TA_FPU` must take at least 33 instructions
+  fewer than one from a `TA_FPU` task, which stores 33 registers, and than one to
+  a `TA_FPU` task, which loads 33.
 
 See [fpu-switch-cost.md](fpu-switch-cost.md) for the measurements.
 

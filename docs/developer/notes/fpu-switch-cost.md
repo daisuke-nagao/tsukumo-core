@@ -40,8 +40,8 @@ are inside this section. So when all of it is within the budget, they are too.
 Each sample starts right after a tick, so that no timer interrupt falls into it.
 The suite takes 10 samples of each pair of tasks and prints the largest. It fails
 when one is over `BUDGET_INSTRUCTIONS` of `test/cost.h`, or when the switch
-between two tasks without `TA_FPU` is not at least 66 instructions cheaper than
-the one between two `TA_FPU` tasks: 33 stores and 33 loads.
+between two tasks without `TA_FPU` is not at least 33 instructions cheaper than
+one that only saves (33 stores), and than one that only restores (33 loads).
 
 ## Instructions
 
