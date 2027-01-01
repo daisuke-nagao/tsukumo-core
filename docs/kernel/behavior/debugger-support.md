@@ -334,13 +334,16 @@ refuse `TA_DSNAME` with `E_RSATR`. The calls exist so that a debugger links.
 With `TKM_USE_DSNAME` set to 1, these objects can have a name. The other types
 of the specification return `E_NOSPT`.
 
-| Object     | `type`   |
-| ---------- | -------- |
-| Task       | `TN_TSK` |
-| Semaphore  | `TN_SEM` |
-| Event flag | `TN_FLG` |
-| Mailbox    | `TN_MBX` |
-| Mutex      | `TN_MTX` |
+| Object                    | `type`   |
+| ------------------------- | -------- |
+| Task                      | `TN_TSK` |
+| Semaphore                 | `TN_SEM` |
+| Event flag                | `TN_FLG` |
+| Mailbox                   | `TN_MBX` |
+| Mutex                     | `TN_MTX` |
+| Message buffer            | `TN_MBF` |
+| Fixed-size memory pool    | `TN_MPF` |
+| Variable-size memory pool | `TN_MPL` |
 
 An object has a name if it was created with `TA_DSNAME`. The create call copies
 the name from `dsname` of the packet. The kernel accepts any character and any
