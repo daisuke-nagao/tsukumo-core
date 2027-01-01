@@ -349,6 +349,7 @@ if(TKERNEL_SUPPORT_FPU)
   add_test_suite(fpu-exception SOURCES suites/fpu_exception.c spin_with_fpu.S)
   add_test_suite(fpu-interrupt SOURCES suites/fpu_interrupt.c spin_with_fpu.S
                  asm_interrupt_entries.S)
+  add_completion_trace(qemu-fpu-interrupt-trace fpu-interrupt)
   add_test_suite(fpu-restart SOURCES suites/fpu_restart.c spin_with_fpu.S)
   add_test_suite(fpu-cost ICOUNT_ONLY SOURCES suites/fpu_cost.c)
   foreach(entry "task|0" "isr|1")

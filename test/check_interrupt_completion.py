@@ -141,6 +141,15 @@ EXPECTED_SETS = {
         "every_call_is_refused_in_a_handler": [11],
         "the_kernel_time_and_waits_go_on_beside_a_timer": [11] * 200,
     },
+    # The UART interrupts a task that uses the FPU, once for each run of a case.
+    # In the last one the RTC interrupts the handler of the UART.
+    "fpu-interrupt": {
+        "c_handler_without_switch": [10],
+        "c_handler_with_switch": [10],
+        "asm_handler_leaves_through_tk_ret_int": [10, 10],
+        "asm_handler_leaves_directly": [10, 10],
+        "nested_interrupt_keeps_registers": [11, 10] * 3,
+    },
     "panic-isr-stack-asm": {
         "public_asm_return_with_broken_guard_stops": [10],
     },
