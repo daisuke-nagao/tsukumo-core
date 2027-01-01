@@ -771,9 +771,9 @@ static void isr_depth_rises_by_one_per_trap_and_drops_back(void) {
 // the words that are still painted afterwards were never used.
 enum {
   HIGH_WATER_MIN = 8,
-  HIGH_WATER_MAX = 768,
+  HIGH_WATER_MAX = 768 * TEST_STACK_SCALE,
   NESTED_HIGH_WATER_MIN = 160,
-  NESTED_HIGH_WATER_MAX = 1024
+  NESTED_HIGH_WATER_MAX = 1024 * TEST_STACK_SCALE
 };
 
 static ID s_mbx;
@@ -1701,9 +1701,9 @@ void asm_irq_callback(UINT intno, void *frame) {
 
   out_b(UART_IER, 0);
   asm_irq_seen_pending = CheckInt(intno);
-  const UW *saved_frame = frame;
-  asm_irq_seen_s0 = saved_frame[FRAME_S0];
-  asm_irq_seen_s2 = saved_frame[FRAME_S2];
+  const tkm_ureg *saved_frame = frame;
+  asm_irq_seen_s0 = (UW)saved_frame[FRAME_S0];
+  asm_irq_seen_s2 = (UW)saved_frame[FRAME_S2];
   if (s_asm_nested_outer) {
     s_last_mcause = 0;
     s_mixed_external_start = s_schedule_calls[TRAP_EXTERNAL];
@@ -2280,8 +2280,8 @@ enum {
   DUMMY_PRIORITY = 3,
   EXIT_RESTART_CODE = 7,
   EXIT_CLEANUP_CODE = -1,
-  EXIT_STACK_WORDS = 256,
-  DUMMY_STACK_WORDS = 128,
+  EXIT_STACK_WORDS = 256 * TEST_STACK_SCALE,
+  DUMMY_STACK_WORDS = 128 * TEST_STACK_SCALE,
   // What the exiting run reports instead of exiting.
   EXIT_NO_PENDING_INTERRUPT = 1,
   EXIT_SHALLOW_STACK,
@@ -2311,11 +2311,11 @@ static __attribute__((noinline, __noreturn__)) void
 exit_with_an_external_interrupt_pending(void) {
   // The pad's address escapes into the asm, so the whole of it is on the stack
   // at every optimization level (a volatile array that is never read is not).
-  UW pad[64];
+  UW pad[64 * TEST_STACK_SCALE];
   __asm__ volatile("" ::"r"(pad) : "memory");
   UW sp;
   __asm__ volatile("mv %0, sp" : "=r"(sp));
-  if (sp > (UW)&s_exit_stack[EXIT_STACK_WORDS] - 128) {
+  if (sp > (UW)&s_exit_stack[EXIT_STACK_WORDS] - sizeof(StashedRegisters)) {
     s_exit_failure = EXIT_SHALLOW_STACK;
     tk_exd_tsk();
   }

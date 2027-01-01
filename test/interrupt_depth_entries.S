@@ -28,7 +28,12 @@ depth_paint_task_stack:
   addi a0, a0, 4
   j .Ldepth_paint_loop
 .Ldepth_paint_done:
+#if __riscv_xlen == 64
+  /* The ABI returns a UW sign-extended. */
+  sext.w a0, t0
+#else
   mv a0, t0
+#endif
   ret
 
 /*

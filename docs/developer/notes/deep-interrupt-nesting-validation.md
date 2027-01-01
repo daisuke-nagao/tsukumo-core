@@ -10,6 +10,8 @@ interrupt stack. The highest use measured was 1988 bytes, at seven levels in the
 
 ## Scope
 
+This page is about RV32, except the section [RV64](#rv64).
+
 The tests cover a single hart on QEMU `virt`, PLIC context 0, priorities 1
 to 7, the 32-byte external-entry record and the 2048-byte interrupt stack.
 
@@ -207,7 +209,7 @@ A case fails if any of these holds:
 
 - a level's stack pointer falls outside the interrupt stack;
 - any boot-stack word changed;
-- the painted high-water mark reaches 2048 bytes.
+- the painted high-water mark reaches 2048 bytes (4096 on RV64).
 
 The scan of the painted words finds only writes. The painted boot stack detects
 writes below the interrupt stack. Each level also checks its stack pointer at
@@ -341,6 +343,23 @@ bounds above include the caller's already-live frames as well.
 The fixture keeps one C handler frame on each level, including ASM callbacks.
 The measured margin belongs to this fixture. Additional handler frames
 require a new reservation calculation.
+
+### RV64
+
+`debug-rv64` and `release-lto-rv64` run the same suites on the board
+`boards/qemu-virt-rv64`, whose interrupt stack has 4096 bytes and whose boot
+stack has 2048. The record of an external entry has 48 bytes there and the trap
+frame 256. The figures were measured with the same tools (`rv64imac`, `lp64`) on
+the instruction-count clock, and the host-clock runs gave the same. The table
+gives the largest high-water mark of all cases in bytes.
+
+| Preset             | Depth 3 | Depth 4 | Depth 5 | Depth 6 | Depth 7 | Least left at depth 7 |
+| ------------------ | ------- | ------- | ------- | ------- | ------- | --------------------- |
+| `debug-rv64`       | 1496    | 2024    | 2552    | 3080    | 3608    | 488                   |
+| `release-lto-rv64` | 1176    | 1672    | 2168    | 2664    | 3160    | 936                   |
+
+Each level adds 528 bytes in `debug-rv64` and 496 in `release-lto-rv64`. The
+reserved stack space was not calculated for RV64.
 
 ## Fault detection
 

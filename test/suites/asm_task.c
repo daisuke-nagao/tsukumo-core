@@ -32,7 +32,7 @@ volatile UW asm_task_entry_count;
 
 enum {
   ASM_TASK_PRIORITY = 2,
-  ASM_TASK_STACK_WORDS = 128,
+  ASM_TASK_STACK_WORDS = 128 * TEST_STACK_SCALE,
   ASM_TASK_CLEANUP_STACD = 0x41534d
 };
 
