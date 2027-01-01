@@ -7,6 +7,7 @@
 #include "mailbox.h"
 #include "context.h"
 #include "dispatch.h"
+#include "dsname.h"
 #include "list.h"
 #include "object_id.h"
 #include "task.h"
@@ -151,10 +152,8 @@ ID tk_cre_mbx(CONST T_CMBX *pk_cmbx) {
   }
 
   const ATR mbxatr = pk_cmbx->mbxatr;
-  // TA_DSNAME is left out: the kernel has no object names (TK_SUPPORT_DSNAME),
-  // and the other objects refuse it too.
   static const ATR VALID_MBXATR =
-      TA_TFIFO | TA_TPRI | TA_MFIFO | TA_MPRI | TA_NODISWAI;
+      TA_TFIFO | TA_TPRI | TA_MFIFO | TA_MPRI | TA_NODISWAI | TKMC_DSNAME_ATR;
 
   if ((mbxatr & ~VALID_MBXATR) != 0) {
     return E_RSATR; // Return error for invalid attributes.
@@ -186,6 +185,7 @@ ID tk_cre_mbx(CONST T_CMBX *pk_cmbx) {
     new_mbxcb->mbxid = new_mbxid;
     new_mbxcb->exinf = pk_cmbx->exinf;
     new_mbxcb->mbxatr = mbxatr; // The checked value, not a second read.
+    TKMC_KEEP_DSNAME(new_mbxcb, mbxatr, pk_cmbx);
   } else {
     // No available MBXCBs in the free list.
     new_mbxid = (ID)E_LIMIT; // Return error for resource limit.
@@ -470,6 +470,14 @@ INT td_lst_mbx(ID list[], INT nent) {
 // Refers to the state of the object as tk_ref_mbx() does. See
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_mbx(ID mbxid, TD_RMBX *pk_rmbx) { return tk_ref_mbx(mbxid, pk_rmbx); }
+
+#if TKM_USE_DSNAME
+ER tkmc_mbx_dsname(ID mbxid, UB **name) {
+  MBXCB *const mbxcb = &tkmc_mbxcbs[mbxid - 1];
+  return tkmc_find_dsname((mbxcb->mbxid & TKMC_NOEXS_MASK) == 0, mbxcb->mbxatr,
+                          mbxcb->dsname, name);
+}
+#endif
 
 // Refers to the tasks that wait to receive from the mailbox, from the head of
 // the wait queue. See docs/kernel/behavior.md#debugger-support.

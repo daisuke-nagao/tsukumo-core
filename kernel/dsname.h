@@ -29,13 +29,41 @@ static inline void tkmc_copy_dsname(UB dst[8], CONST UB *src) {
   }
 }
 
-// Gives the place of the name of an object, whose ID the caller has found in
+// Copies the name of the packet of a create call to the control block, if the
+// attribute asks for one.
+#define TKMC_KEEP_DSNAME(cb, atr, packet)                                      \
+  do {                                                                         \
+    if (((atr) & TA_DSNAME) != 0) {                                            \
+      tkmc_copy_dsname((cb)->dsname, (packet)->dsname);                        \
+    }                                                                          \
+  } while (0)
+
+// The result of a tkmc_xxx_dsname() call for an object with these fields in its
+// control block. A deleted object may keep its attribute, so whether it exists
+// is checked first.
+static inline ER tkmc_find_dsname(BOOL exists, ATR atr, UB *dsname, UB **name) {
+  if (!exists) {
+    return E_NOEXS;
+  }
+  if ((atr & TA_DSNAME) == 0) {
+    return E_OBJ;
+  }
+  *name = dsname;
+  return E_OK;
+}
+
+// Give the place of the name of an object, whose ID the caller has found in
 // range. E_NOEXS if the object does not exist, and E_OBJ if it was created
-// without TA_DSNAME. Call it with interrupts disabled: the place is good until
-// they are enabled.
+// without TA_DSNAME. Call them with interrupts disabled: the place is good
+// until they are enabled.
 extern ER tkmc_tsk_dsname(ID tskid, UB **name);
+extern ER tkmc_sem_dsname(ID semid, UB **name);
+extern ER tkmc_flg_dsname(ID flgid, UB **name);
+extern ER tkmc_mbx_dsname(ID mbxid, UB **name);
+extern ER tkmc_mtx_dsname(ID mtxid, UB **name);
 #else
 #define TKMC_DSNAME_ATR 0UL
+#define TKMC_KEEP_DSNAME(cb, atr, packet) ((void)0)
 #endif
 
 #ifdef __cplusplus

@@ -179,15 +179,8 @@ ER tkmc_check_tskid_or_self(ID tskid) {
 #if TKM_USE_DSNAME
 ER tkmc_tsk_dsname(ID tskid, UB **name) {
   TCB *const tcb = &tkmc_tcbs[tskid - 1];
-  // A deleted task keeps its attribute.
-  if (tcb->tskstat == TTS_NOEXS) {
-    return E_NOEXS;
-  }
-  if ((tcb->tskatr & TA_DSNAME) == 0) {
-    return E_OBJ;
-  }
-  *name = tcb->dsname;
-  return E_OK;
+  return tkmc_find_dsname(tcb->tskstat != TTS_NOEXS, tcb->tskatr, tcb->dsname,
+                          name);
 }
 #endif
 
@@ -340,11 +333,7 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     new_tcb->bpri = itskpri;
     new_tcb->itskpri = itskpri;
     new_tcb->exinf = exinf; // Store user-defined extended information
-#if TKM_USE_DSNAME
-    if ((tskatr & TA_DSNAME) != 0) {
-      tkmc_copy_dsname(new_tcb->dsname, pk_ctsk->dsname);
-    }
-#endif
+    TKMC_KEEP_DSNAME(new_tcb, tskatr, pk_ctsk);
   }
 
   /* Re-enable interrupts */

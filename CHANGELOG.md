@@ -58,7 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add alarm and cyclic handlers, UTC clock setting and reading, uptime queries, microsecond timeouts,
   and microsecond and nanosecond busy waits.
 - Add device registration, enumeration, and I/O, including 64-bit device offsets and microsecond request timeouts.
-- Add DS object names for tasks: `TA_DSNAME`, `td_ref_dsname` and `td_set_dsname` work when `TKM_USE_DSNAME` is 1
+- Add DS object names (`TA_DSNAME`, `td_ref_dsname` and `td_set_dsname`) for tasks, semaphores, event flags,
+  mailboxes and mutexes, when `TKM_USE_DSNAME` is 1
   (see [docs/kernel/behavior/debugger-support.md](docs/kernel/behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname))
 - Add debugger support for task registers, object and queue inspection, clock reads, and task, interrupt, and
   system-call hooks.

@@ -30,6 +30,9 @@ typedef struct MTXCB {
   // The tasks waiting to lock it, in the order they began, or under every
   // protocol but TA_TFIFO by priority and then in the order they began.
   tkmc_list_head wait_queue;
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in mtxatr.
+#endif
 } MTXCB;
 
 extern MTXCB tkmc_mtxcbs[CFN_MAX_MTXID];

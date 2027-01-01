@@ -9,6 +9,7 @@
 
 #include "context.h"
 #include "dispatch.h"
+#include "dsname.h"
 #include "object_id.h"
 #include "task.h"
 #include "timer.h"
@@ -80,7 +81,7 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
 
   // Define valid attribute mask (combination of supported attributes)
   static const ATR VALID_SEMATR =
-      TA_TFIFO | TA_TPRI | TA_CNT | TA_FIRST | TA_NODISWAI;
+      TA_TFIFO | TA_TPRI | TA_CNT | TA_FIRST | TA_NODISWAI | TKMC_DSNAME_ATR;
 
   // Check for invalid attribute bits
   if ((sematr & ~VALID_SEMATR) != 0) {
@@ -113,6 +114,7 @@ ID tk_cre_sem(CONST T_CSEM *pk_csem) {
     // Initialize semaphore control block with parameters provided.
     new_semcb->exinf = pk_csem->exinf;
     new_semcb->sematr = sematr;
+    TKMC_KEEP_DSNAME(new_semcb, sematr, pk_csem);
     new_semcb->semcnt = isemcnt;
     new_semcb->maxsem = maxsem;
   } else {
@@ -486,6 +488,14 @@ INT td_lst_sem(ID list[], INT nent) {
 // Refers to the state of the object as tk_ref_sem() does. See
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_sem(ID semid, TD_RSEM *pk_rsem) { return tk_ref_sem(semid, pk_rsem); }
+
+#if TKM_USE_DSNAME
+ER tkmc_sem_dsname(ID semid, UB **name) {
+  SEMCB *const semcb = &tkmc_semcbs[semid - 1];
+  return tkmc_find_dsname((semcb->semid & TKMC_NOEXS_MASK) == 0, semcb->sematr,
+                          semcb->dsname, name);
+}
+#endif
 
 // Refers to the tasks that wait to get units of the semaphore, from the head of
 // the wait queue. See docs/kernel/behavior.md#debugger-support.

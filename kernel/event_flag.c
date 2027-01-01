@@ -9,6 +9,7 @@
 
 #include "context.h"
 #include "dispatch.h"
+#include "dsname.h"
 #include "event_flag.h"
 #include "object_id.h"
 #include "task.h"
@@ -61,7 +62,7 @@ ID tk_cre_flg(CONST T_CFLG *pk_cflg) {
   }
   const ATR flgatr = pk_cflg->flgatr;
   static const ATR VALID_FLGATR =
-      TA_TFIFO | TA_TPRI | TA_WSGL | TA_WMUL | TA_NODISWAI;
+      TA_TFIFO | TA_TPRI | TA_WSGL | TA_WMUL | TA_NODISWAI | TKMC_DSNAME_ATR;
 
   // Check if attribute contains any invalid bits
   if ((flgatr & ~VALID_FLGATR) != 0) {
@@ -85,6 +86,7 @@ ID tk_cre_flg(CONST T_CFLG *pk_cflg) {
     new_flgcb->flgid = new_flgid;
     new_flgcb->exinf = pk_cflg->exinf;
     new_flgcb->flgatr = flgatr; // The checked value, not a second read.
+    TKMC_KEEP_DSNAME(new_flgcb, flgatr, pk_cflg);
     new_flgcb->flgptn = pk_cflg->iflgptn;
   } else {
     // No available FLGCBs
@@ -450,6 +452,14 @@ INT td_lst_flg(ID list[], INT nent) {
 // Refers to the state of the object as tk_ref_flg() does. See
 // docs/kernel/behavior.md#debugger-support.
 ER td_ref_flg(ID flgid, TD_RFLG *pk_rflg) { return tk_ref_flg(flgid, pk_rflg); }
+
+#if TKM_USE_DSNAME
+ER tkmc_flg_dsname(ID flgid, UB **name) {
+  FLGCB *const flgcb = &tkmc_flgcbs[flgid - 1];
+  return tkmc_find_dsname((flgcb->flgid & TKMC_NOEXS_MASK) == 0, flgcb->flgatr,
+                          flgcb->dsname, name);
+}
+#endif
 
 // Refers to the tasks that wait for the event flag, from the head of the
 // wait queue. See docs/kernel/behavior.md#debugger-support.
