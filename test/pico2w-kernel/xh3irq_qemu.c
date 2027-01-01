@@ -121,7 +121,8 @@ UINT reads_without_a_source(void) { return s_reads_without_a_source; }
 
 // Called by xh3irq_trap (xh3irq_trap.S) with the registers of the interrupted
 // code. QEMU puts the instruction into mtval.
-void xh3irq_emulate(UW *registers, UW mcause, UW mepc, UW mtval) {
+void xh3irq_emulate(UW *registers, tkm_ureg mcause, tkm_ureg mepc,
+                    tkm_ureg mtval) {
   enum { ILLEGAL_INSTRUCTION = 2, SYSTEM = 0x73 };
   enum { FUNCT3_IMMEDIATE = 4, FUNCT3_RW = 1, FUNCT3_RS = 2, FUNCT3_RC = 3 };
   const UINT funct3 = (mtval >> 12) & 7;
