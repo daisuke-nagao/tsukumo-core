@@ -11,10 +11,10 @@
 // A run without the summary line of Unity at the end has failed: an interrupt
 // that comes back forever stops every task.
 //
-// Two sources raise the interrupts. The alarm is IRQ 0 and keeps its request up
-// until the cause is cleared, as a device does. IRQ 51 is a spare one that
-// MEIFA raises; reading MEINEXT takes that request back, so IRQ 51 cannot show
-// that a source is switched off to stop it from coming again.
+// The alarm is IRQ 0 and keeps its request up until the cause is cleared, as a
+// device does. IRQs 49 to 51 are spare ones that MEIFA raises; reading MEINEXT
+// takes such a request back, so they cannot show that a source is switched off
+// to stop it from coming again.
 //
 // Whether a handler runs is judged after a wait with a limit, because a request
 // takes a few cycles to reach the hart.

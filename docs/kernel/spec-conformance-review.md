@@ -1609,7 +1609,8 @@ there than the specification says, because the controller has no such operation:
   it at the end of its handler, as the specification describes, works unchanged.
 
 `test/host/test_xh3irq.c` and `qemu-xh3irq` check the three calls on a model of
-the controller. The suite of `qemu-xh3irq` has also passed on the board. See
+the controller. An earlier suite of `qemu-xh3irq`, from before handlers could
+nest, has also passed on the board with these calls. See
 [Interrupts on Xh3irq](interrupts.md#interrupts-on-xh3irq).
 
 ## Physical timer profile

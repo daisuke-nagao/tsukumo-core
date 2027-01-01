@@ -246,8 +246,8 @@ or assembly exit completes it automatically.
 - A handler must silence its device. Completion permits a new request from a
   source whose device condition is still asserted.
 - A handler should be short and use little stack. The interrupt stack is 2048
-  bytes, shared by every function the trap calls, and nothing stops an overflow
-  as it happens. The kernel can only find one afterwards (see
+  bytes on `qemu-virt`, shared by every function the trap calls, and nothing
+  stops an overflow as it happens. The kernel can only find one afterwards (see
   [Overflow check](#overflow-check)).
 - A handler may call `DisableInt` on its own source to mask it until deferred
   work is done. The kernel still completes the source, which the PLIC would
@@ -604,7 +604,7 @@ These suites set no hook. While `td_hok_int()` has a hook set, each level with a
 `enter()`, the handler and `leave()` one after the other, so the level needs its
 frame and the largest use of the three, not their sum. A `TA_ASM` handler is not
 hooked, so its level needs no more than without the hook. All of this counts
-against the same 2048 bytes.
+against the size of the interrupt stack.
 
 ## Nested interrupts
 

@@ -234,15 +234,16 @@ silicon revision was not recorded.
 
 `test/pico2w-kernel/xh3irq.c` checks external interrupts through Xh3irq, the
 interrupt controller of Hazard3 (see
-[Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). It has
-passed on the board (see [Result on the board](#result-on-the-board)). On QEMU
+[Interrupts on Xh3irq](../../kernel/interrupts.md#interrupts-on-xh3irq)). An
+earlier image of it, from before handlers could nest, has passed on the board
+(see [Result on the board](#result-on-the-board)). On QEMU
 `virt` it runs with a model of Xh3irq as the test `qemu-xh3irq` (see
 [Tests of boards without a PLIC](../testing.md#tests-of-boards-without-a-plic)).
 That run shows how the kernel enters and leaves a handler, but not that the
 hardware behaves like the model, and it does not use TIMER0.
 
-The suite uses alarm 0 of TIMER0 (IRQ 0) and the spare IRQ 51, and needs no
-wiring besides UART0. Each RISC-V preset builds it in the test
+The suite uses alarm 0 of TIMER0 (IRQ 0) and the spare IRQs 49 to 51, and needs
+no wiring besides UART0. Each RISC-V preset builds it in the test
 `pico2w-kernel-build`. To build it from the preset `minsizerel`, run the tests
 whose names start with `pico2w-`:
 
@@ -481,18 +482,18 @@ when it has run 10^9 instructions. The image has printed `END` before that.
 
 ### Size and memory
 
-For the SRAM image, MinSizeRel, Clang 21.1.8, from the link map
+For the SRAM image, MinSizeRel, Clang 20.1.7, from the link map
 `build/minsizerel/test/pico2w-kernel/regression.map`:
 
 | Part                                                  | Address range           | Bytes   |
 | ----------------------------------------------------- | ----------------------- | ------- |
-| Code, constants and initialized data                  | 0x20000000 - 0x200259a0 | 154,016 |
-| Zero-initialized data, mostly the stacks of the tests | 0x200259a0 - 0x200489a0 | 143,360 |
-| Boot stack                                            | 0x200489a0 - 0x20048da0 | 1,024   |
-| Interrupt stack and its guard                         | 0x20048da0 - 0x200495b0 | 2,064   |
+| Code, constants and initialized data                  | 0x20000000 - 0x20025fa0 | 155,552 |
+| Zero-initialized data, mostly the stacks of the tests | 0x20025fa0 - 0x20048fb0 | 143,376 |
+| Boot stack                                            | 0x20048fb0 - 0x200493b0 | 1,024   |
+| Interrupt stack and its guard                         | 0x200493b0 - 0x2004b3c0 | 8,208   |
 
 All of it is in the 520 KiB of SRAM, which end at 0x20082000. The image uses
-300,464 bytes, 56 % of them. The UF2 file has 308,224 bytes.
+308,160 bytes, 58 % of them. The UF2 file has 311,296 bytes.
 
 ### Results
 
