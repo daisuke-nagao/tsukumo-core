@@ -320,7 +320,7 @@ the time plus `*ofs` does not go back at the end of a clock.
 A DS object name has up to 8 characters and tells a debugger which object it
 sees. `TKM_USE_DSNAME` in the
 [configuration](../../developer/library-structure.md#ds-object-names) turns the
-names on. It is 0 by default. `TK_SUPPORT_DSNAME` is false with both values.
+names on. It is 0 by default. `TK_SUPPORT_DSNAME` is true when it is 1.
 
 ### Without object names
 
@@ -377,6 +377,11 @@ Both calls work from a task, from an ISR and with interrupts disabled.
 empty, a short and a full name, each context, and for every type in the table a
 changed name, each error and the order of the checks, and an ID that is used
 again. A cyclic handler that `tk_cre_cyc()` calls reads its own name.
+
+`test/consumer` runs on QEMU with object names. It reads the name of a cyclic
+handler, gets `E_OBJ` for the initial task, which has no name, and `E_NOEXS` for
+a mutex. `consumer-symbols` checks that its ELF has no mutexes, message buffers
+and variable-size memory pools.
 
 `test/host/test_dbgspt_name.c` runs without object names and calls both in each
 context:

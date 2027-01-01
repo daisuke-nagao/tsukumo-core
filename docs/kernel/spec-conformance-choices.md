@@ -958,9 +958,9 @@ See [kernel behavior](behavior/system-memory-allocation.md).
   in the variable, and the macro reads no byte past the end of the string.
 - A name of more than four characters gives its first four, as in the reference
   implementation.
-- The macro does not depend on `TK_SUPPORT_DSNAME` (false) or on `TA_DSNAME`
-  (refused with `E_RSATR`). Those belong to the object names of μT-Kernel/DS,
-  which the kernel does not keep.
+- The macro does not depend on `TK_SUPPORT_DSNAME` or on `TA_DSNAME`. Those
+  belong to the object names of μT-Kernel/DS, which the kernel keeps apart from
+  `exinf` and only with `TKM_USE_DSNAME` set to 1.
 
 Basis:
 
@@ -1287,9 +1287,9 @@ Basis:
 
 ### `TK_SUPPORT_DBGSPT`
 
-The profile item is true, and all 48 calls exist. Two of them only report that
-there is nothing to use: `td_ref_dsname` and `td_set_dsname` return `E_NOSPT`
-because the kernel has no DS object names.
+The profile item is true, and all 48 calls exist. Without DS object names, which
+is the default, two of them only report that there is nothing to use:
+`td_ref_dsname` and `td_set_dsname` return `E_NOSPT`.
 
 The specification supports each call only when the item is true, and a true item
 says that the interface is there. So a debugger that tests the item can link,
@@ -1399,9 +1399,17 @@ See
 
 ### `td_ref_dsname` and `td_set_dsname`
 
-The calls return `E_NOSPT` for every argument, because the kernel has no DS
-object names (`TK_SUPPORT_DSNAME` is false and the create calls refuse
-`TA_DSNAME`). `E_NOSPT` tells a debugger that no object has a name to ask for.
+The names are off by default, because they take 8 bytes of RAM for each object.
+`TKM_USE_DSNAME` turns them on, and `TK_SUPPORT_DSNAME` follows it.
+
+- Without names the calls return `E_NOSPT` for every argument, and the create
+  calls refuse `TA_DSNAME`. `E_NOSPT` tells a debugger that no object has a name
+  to ask for.
+- With names, `td_ref_dsname` writes 9 bytes, and `td_set_dsname` reads up to 8
+  characters or to a `'\0'`. The characters are not checked.
+- An ID out of range is `E_ID`, and a NULL name is `E_PAR`. The checks are in
+  the order type, ID, NULL name, existence and `TA_DSNAME`.
+- `TN_POR`, which the specification reserves, is `E_PAR` like an unknown type.
 
 Basis:
 
@@ -1409,8 +1417,10 @@ Basis:
   [μT-Kernel/DS functions chapter](https://tron-forum.github.io/mtk3_spec_jp/utk_ds_functions.html)
   lists `TK_SUPPORT_DSNAME` as the service profile of both calls, and says that
   a name is valid for an object made with `TA_DSNAME`.
-- It lists `E_OBJ` for an object without `TA_DSNAME`, which would be every
-  object.
+- It limits a name to 8 bytes without the `'\0'`, says that the kernel does not
+  check the characters, and asks for an area of 9 bytes to read a name into.
+- It lists `E_PAR`, `E_NOEXS` and `E_OBJ` (no `TA_DSNAME`) in no order, and does
+  not say what a NULL name or an ID out of range gives.
 - The reference implementation answers `E_NOSPT` without object names.
 
 See

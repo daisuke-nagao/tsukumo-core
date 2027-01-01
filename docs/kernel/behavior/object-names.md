@@ -36,10 +36,9 @@ one is overrun, and the macro does not check the size.
 ## Relation to DS object names
 
 The name goes in the `exinf` of the object and nowhere else. It does not depend
-on `TK_SUPPORT_DSNAME` (false) or on `TA_DSNAME`, which the create calls refuse
-with `E_RSATR`. Both belong to the object names of μT-Kernel/DS
-(`td_ref_dsname`), which are separate from `exinf` and which the kernel does not
-have (see [td_ref_dsname and
+on `TK_SUPPORT_DSNAME` or on `TA_DSNAME`. Both belong to the object names of
+μT-Kernel/DS (`td_ref_dsname`), which are separate from `exinf` and which the
+kernel has only with `TKM_USE_DSNAME` set to 1 (see [td_ref_dsname and
 td_set_dsname](debugger-support.md#td_ref_dsname-and-td_set_dsname)).
 
 ## Tests

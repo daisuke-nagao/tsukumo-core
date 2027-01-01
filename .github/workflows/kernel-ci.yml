@@ -155,6 +155,7 @@ jobs:
               "consumer-configure",
               "consumer-build",
               "qemu-consumer",
+              "consumer-symbols",
               "pico2w-kernel-configure",
               "pico2w-kernel-build",
               "no-plic-configure",

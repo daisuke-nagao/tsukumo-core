@@ -289,8 +289,9 @@ caller owns the storage and must keep it valid until the object is deleted.
 
 `TA_NODISWAI`, which exempts an object from `tk_dis_wai`, is accepted by
 `tk_cre_sem`, `tk_cre_flg`, `tk_cre_mbx`, `tk_cre_mtx`, `tk_cre_mbf`,
-`tk_cre_mpf` and `tk_cre_mpl`. The create calls refuse `TA_DSNAME` with
-`E_RSATR`.
+`tk_cre_mpf` and `tk_cre_mpl`. The create calls of tasks, of these objects and
+of cyclic and alarm handlers accept `TA_DSNAME` when `TKM_USE_DSNAME` is 1. With
+the default of 0 they refuse it with `E_RSATR`.
 
 The list and the counts on this page are for a board with an interrupt
 controller. The Raspberry Pi Pico 2 W (`boards/pico2w`) provides all nine
@@ -314,6 +315,7 @@ PLIC](interrupts.md#boards-without-a-plic).
 | [Task exceptions](behavior/task-exceptions.md)                                                                       | `TK_SUPPORT_TASKEXCEPTION` is true                                                                                                                                                      | A task made with `TA_RNG0` cannot have a handler (`E_OBJ`). A task with a handler needs [more stack](behavior/tasks.md#task-stacks) than one without.                                                                           |
 | [Subsystems](behavior/subsystems.md)                                                                                 | `TK_SUPPORT_SUBSYSTEM` and `TK_SUPPORT_SSYEVENT` are false; `CFN_MAX_SSYID` (16), `CFN_MAX_SSYPRI` (16)                                                                                 | The kernel provides `tk_def_ssy`, `tk_ref_ssy` and `tk_evt_ssy` outside the service profile. It keeps the `svchdr` and `breakfn` of a definition and never calls them.                                                          |
 | [Physical timers](behavior/physical-timers.md)                                                                       | `TK_SUPPORT_PTIMER` is true and `TK_MAX_PTIMER` is 1 on `qemu-virt` and 4 on `pico2w`; without an interrupt controller they are false and 0; `TKM_PTIMER_COUNT`, `TKM_PTIMER_LEVEL` (1) | The application prepares the timer hardware of the Pico 2 W.                                                                                                                                                                    |
+| [DS object names](behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname)                                      | `TK_SUPPORT_DSNAME` is the value of `TKM_USE_DSNAME` (0)                                                                                                                                | With `TKM_USE_DSNAME` set to 0, `td_ref_dsname` and `td_set_dsname` return `E_NOSPT`.                                                                                                                                           |
 | [Microsecond calls](#microsecond-calls)                                                                              | `TK_SUPPORT_USEC` is true                                                                                                                                                               | The tick stays 10 ms.                                                                                                                                                                                                           |
 
 ## Microsecond calls

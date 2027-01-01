@@ -7,8 +7,8 @@
 // Mailboxes: the attributes tk_cre_mbx() accepts, the order of the tasks that
 // wait for a message, and the time limit of a wait that ends early.
 //
-// TA_DSNAME belongs to a feature the kernel does not have (TK_SUPPORT_DSNAME
-// is FALSE); like the other objects, a mailbox refuses it with E_RSATR.
+// TA_DSNAME belongs to a feature that is off in this kernel (TKM_USE_DSNAME is
+// 0); like the other objects, a mailbox refuses it with E_RSATR.
 // tk_cre_mbx() used to accept and ignore it. TA_NODISWAI is accepted (see
 // test_wait_disable.c).
 //

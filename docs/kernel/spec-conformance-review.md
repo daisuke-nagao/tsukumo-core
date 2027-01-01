@@ -627,7 +627,7 @@ The microsecond form `tk_loc_mtx_u` is listed under
 
 | Entry                      | Assessment               | Source and tests                                                                                                   | Checked evidence                                                                                                                                                                                  |
 | -------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tk_cre_mtx`               | Checked                  | `kernel/mutex.c`, `test/host/test_mutex.c`, `test/host/test_wait_disable.c`, `mutex`                               | The four protocols, `E_RSATR` for `TA_DSNAME`, `TA_NODISWAI` accepted, the ceiling range (`E_PAR`), the order of the checks, allocation, exhaustion and ID reuse.                                 |
+| `tk_cre_mtx`               | Checked                  | `kernel/mutex.c`, `test/host/test_mutex.c`, `test/host/test_wait_disable.c`, `mutex`                               | The four protocols, `E_RSATR` for `TA_DSNAME` without object names, `TA_NODISWAI` accepted, the ceiling range (`E_PAR`), the order of the checks, allocation, exhaustion and ID reuse.            |
 | `tk_del_mtx`               | Checked                  | `kernel/mutex.c`, `test/host/test_mutex.c`, `mutex`                                                                | Order of checks: `E_ID`, `E_CTX`, `E_NOEXS`. The release of the waiters with `E_DLT`, the holder's loss of the mutex and its new priority, and the switch to a task that now outranks the caller. |
 | `tk_loc_mtx`               | Checked / Defined choice | `kernel/mutex.c`, `test/host/test_mutex.c`, `test/host/test_wait_disable.c`, `mutex`, `mutex-cost`, `wait-disable` | See [`tk_loc_mtx` checks](#tk_loc_mtx-checks).                                                                                                                                                    |
 | `tk_unl_mtx`               | Checked                  | `kernel/mutex.c`, `test/host/test_mutex.c`, `mutex`, `mutex-cost`                                                  | See [`tk_unl_mtx` checks](#tk_unl_mtx-checks).                                                                                                                                                    |
@@ -694,7 +694,7 @@ The microsecond forms `tk_get_mpf_u` and `tk_get_mpl_u` are listed under
   the fields, `E_CTX`, `E_LIMIT`. Each is checked with the later failures
   present. A refusal changes nothing.
 - `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` and `TA_RNG0` to `TA_RNG3` are accepted,
-  and `TA_DSNAME` is refused.
+  and `TA_DSNAME` is refused without object names.
 - The sizes and addresses at their limits, on the PC and with 32-bit pointers on
   QEMU.
 - Creation leaves the buffer alone.
@@ -765,7 +765,7 @@ it is an invalid `blf` (see the
   the fields, `E_CTX`, `E_LIMIT`. Each is checked with the later failures
   present. A refusal changes nothing, the buffer included.
 - `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` and `TA_RNG0` to `TA_RNG3` are accepted,
-  and `TA_DSNAME` is refused.
+  and `TA_DSNAME` is refused without object names.
 - The sizes and addresses at their limits, on the PC and with 32-bit pointers on
   QEMU.
 - Creation writes only the first 8 bytes of the buffer.
@@ -940,7 +940,7 @@ Order of checks, with nothing changed by a refusal:
 
 1. `E_PAR` for a NULL packet.
 2. `E_RSATR` for an attribute other than `TA_HLNG`, `TA_STA` and `TA_PHS`
-   (`TA_DSNAME` included).
+   (`TA_DSNAME` included without object names).
 3. `E_PAR` for a NULL handler or a cycle of 0.
 4. `E_CTX` in an ISR.
 5. `E_LIMIT`.
@@ -980,7 +980,8 @@ The calls of the handler:
 Order of checks, with nothing changed by a refusal:
 
 1. `E_PAR` for a NULL packet.
-2. `E_RSATR` for an attribute other than `TA_HLNG` (`TA_DSNAME` included).
+2. `E_RSATR` for an attribute other than `TA_HLNG` (`TA_DSNAME` included without
+   object names).
 3. `E_PAR` for a NULL handler.
 4. `E_CTX` in an ISR.
 5. `E_LIMIT`.
@@ -1505,11 +1506,20 @@ Source and tests: `kernel/timer.c`, `include/tk/dbgspt.h`,
 
 #### `td_ref_dsname` and `td_set_dsname` checks
 
-Source and tests: `kernel/system.c`, `include/tk/dbgspt.h`,
-`test/host/test_dbgspt_name.c`, `test/public_declarations/consumer.c`.
+Source and tests: `kernel/dsname.c`, `kernel/dsname.h`, the source file of each
+kind of object, `include/tk/dbgspt.h`, `test/host/test_dsname.c`,
+`test/host/test_dbgspt_name.c`, `test/consumer/main.c`,
+`test/public_declarations/consumer.c`.
 
-Both calls return `E_NOSPT` for every object type, ID and name, write nothing
-and change nothing, in each context. See the
+- With `TKM_USE_DSNAME` set to 1: a name that is empty, short or 8 characters
+  long, from each create call and from `td_set_dsname`, the 9 bytes that
+  `td_ref_dsname` writes, the errors and their order for every type, a deleted
+  object and its ID used again, and each context. The `dsname` field is at the
+  place of the specification in each create packet.
+- Without it: both calls return `E_NOSPT` for every object type, ID and name,
+  write nothing and change nothing, in each context.
+
+See the
 [defined choice](spec-conformance-choices.md#td_ref_dsname-and-td_set_dsname).
 
 #### Trace hook checks
