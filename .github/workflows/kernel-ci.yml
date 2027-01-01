@@ -338,6 +338,101 @@ jobs:
           PRESET: ${{ matrix.preset }}
         run: ctest --test-dir "build/$PRESET" --output-on-failure --no-tests=error
 
+  # The kernel for RV64, with the suites that run there.
+  rv64:
+    name: RV64 (${{ matrix.preset }})
+    runs-on: ubuntu-26.04
+    container:
+      image: ghcr.io/daisuke-nagao/tsukumo-core/ci@sha256:439e444fecfaa2132f3e17bd29480521f1402ceb96318e0a6b10f6d50e43d19d
+    strategy:
+      fail-fast: false
+      matrix:
+        preset:
+          - debug-rv64
+          - release-lto-rv64
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Show tool versions
+        run: |
+          clang --version
+          ld.lld --version
+          llvm-ar --version
+          llvm-objcopy --version
+          cmake --version
+          ninja --version
+          python3 --version
+          qemu-system-riscv64 --version
+      - name: Configure and build
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: |
+          qemu=$(command -v qemu-system-riscv64)
+          test -x "$qemu"
+          cmake --preset "$PRESET" -DQEMU_EXECUTABLE="$qemu" -DQEMU_ICOUNT_SHIFT=5
+          cmake --build --preset "$PRESET"
+      - name: Verify QEMU test registration
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: |
+          ctest --test-dir "build/$PRESET" --show-only=json-v1 > "$RUNNER_TEMP/ctest-tests.json"
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "ctest-tests.json"), encoding="utf-8") as stream:
+              names = {test["name"] for test in json.load(stream)["tests"]}
+
+          required = {
+              "qemu-bss-clear",
+              "qemu-bss-clear-hostclock",
+              "qemu-minimal-app",
+              "qemu-minimal-app-hostclock",
+              "qemu-panic-bad-stack",
+              "qemu-panic-bad-stack-hostclock",
+              "qemu-panic-illegal",
+              "qemu-panic-illegal-hostclock",
+              "qemu-panic-load-fault",
+              "qemu-panic-load-fault-hostclock",
+              "qemu-selftest-child-fail-expectfail",
+              "qemu-selftest-child-fail-output",
+              "qemu-selftest-fail-expectfail",
+              "qemu-selftest-fail-output",
+              "qemu-selftest-hang-child-expectfail",
+              "qemu-selftest-hang-child-output",
+              "qemu-selftest-hang-expectfail",
+              "qemu-selftest-hang-output",
+              "qemu-selftest-nocheck-expectfail",
+              "qemu-selftest-nocheck-output",
+              "qemu-selftest-orphan-expectfail",
+              "qemu-selftest-orphan-output",
+              "qemu-selftest-pass",
+              "qemu-selftest-pass-hostclock",
+              "qemu-startup-idle-create",
+              "qemu-startup-idle-create-hostclock",
+              "qemu-startup-idle-start",
+              "qemu-startup-idle-start-hostclock",
+              "qemu-startup-idle-start-mie",
+              "qemu-startup-idle-start-mie-hostclock",
+              "qemu-startup-initial-create",
+              "qemu-startup-initial-create-hostclock",
+              "qemu-startup-initial-start",
+              "qemu-startup-initial-start-hostclock",
+              "qemu-startup-success",
+              "qemu-startup-success-hostclock",
+          }
+          missing = required - names
+          if missing:
+              sys.exit(f"Missing required QEMU CTest registrations: {', '.join(sorted(missing))}")
+          print(f"Registered {len(names)} tests including: {', '.join(sorted(required))}")
+          PY
+      - name: Run RV64 tests
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: ctest --test-dir "build/$PRESET" --output-on-failure --no-tests=error
+
   pre-commit:
     name: Pre-commit (all tracked files)
     runs-on: ubuntu-26.04
