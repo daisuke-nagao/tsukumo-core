@@ -415,9 +415,10 @@ save. The two device trials were not measured with another
 ### Bitmap of the priorities with a ready task
 
 `tkmc_get_highest_priority_task()` looks through the ready queues from priority
-1 down for the first one that is not empty. The trial keeps one bit for each
-priority whose queue is not empty, and takes the lowest set one. It has no
-result yet; these are the values before the change.
+1 down for the first one that is not empty. The trial kept one bit for each
+priority whose queue is not empty, and took the lowest set one with
+`__builtin_ctz()`. Every place that puts a task in a ready queue set the bit,
+and every place that takes one off cleared it when the queue was empty.
 
 The measured task has priority 3 in the `-high` rows, 9 in `-middle` and 14 in
 `-low`, of 16. A `choose` row is `tk_rot_rdq()` on a queue below it. A `wake`
@@ -425,16 +426,61 @@ row wakes a task one priority higher, which sleeps again, and ends when the
 measured task runs again. `ready-suspend-resume` suspends and resumes the only
 ready task of priority 14.
 
-| Row                    | `debug` avg | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
-| ---------------------- | ----------- | -------------------- | ----------------------- | ---------------- | ------------------- |
-| `ready-choose-high`    | 306         | 98                   | 48                      | 102              | 52                  |
-| `ready-choose-low`     | 625         | 131                  | 81                      | 157              | 107                 |
-| `ready-wake-high`      | 1364        | 501                  | 57                      | 588              | 114                 |
-| `ready-wake-middle`    | 1712        | 537                  | 75                      | 648              | 144                 |
-| `ready-wake-low`       | 2002        | 567                  | 90                      | 698              | 169                 |
-| `ready-suspend-resume` | 716         | 218                  | 53                      | 228              | 58                  |
+The main row is `ready-wake-low`. The other `ready-` rows are guard rows. Two
+conditions were set for this trial: the `bss` of `task.c.obj` grows by at most 4
+bytes in `minsizerel`, in place of the condition for the RAM, and the largest
+count of the `timer-cost-max` and `mutex-cost` suites grows by at most 2 % in
+`debug` and `minsizerel`.
 
-| Size in bytes         | `relwithdebinfo` | `minsizerel` |
-| --------------------- | ---------------- | ------------ |
-| ROM (`text` + `data`) | 93389            | 66299        |
-| RAM (`data` + `bss`)  | 119352           | 119348       |
+| Row                               | `debug` avg | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| --------------------------------- | ----------- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `ready-choose-high`               | 306 → 268   | 98 → 104             | 48 → 54                 | 102 → 104        | 52 → 54             |
+| `ready-choose-low`                | 625 → 268   | 131 → 104            | 81 → 54                 | 157 → 104        | 107 → 54            |
+| `ready-wake-high`                 | 1364 → 1392 | 501 → 546            | 57 → 84                 | 588 → 629        | 114 → 131           |
+| `ready-wake-middle`               | 1712 → 1392 | 537 → 546            | 75 → 84                 | 648 → 629        | 144 → 131           |
+| `ready-wake-low`                  | 2002 → 1392 | 567 → 546            | 90 → 84                 | 698 → 629        | 169 → 131           |
+| `ready-suspend-resume`            | 716 → 715   | 218 → 255            | 53 → 75                 | 228 → 255        | 58 → 75             |
+| `mtx-lock-ceiling`                | 806 → 882   | 217 → 243            | 144 → 170               | 224 → 250        | 147 → 173           |
+| `mtx-unlock-ceiling`              | 798 → 807   | 219 → 248            | 156 → 185               | 225 → 248        | 163 → 186           |
+| `timer-wait-longest-of-29`        | 1606 → 1576 | 561 → 598            | 105 → 127               | 659 → 687        | 135 → 151           |
+| `timer-wait-release-middle-of-29` | 1425 → 1395 | 582 → 624            | 122 → 140               | 610 → 641        | 126 → 138           |
+
+| Size in bytes         | `relwithdebinfo` | `minsizerel`  |
+| --------------------- | ---------------- | ------------- |
+| ROM (`text` + `data`) | 93389 → 92779    | 66299 → 67049 |
+| RAM (`data` + `bss`)  | 119352           | 119348        |
+
+| Largest count    | `debug`       | `minsizerel` |
+| ---------------- | ------------- | ------------ |
+| `timer-cost-max` | 12516 → 13342 | 4361 → 4714  |
+| `mutex-cost`     | 24843 → 25421 | 6325 → 6558  |
+
+Most of the other rows that wait, wake a task or change a priority grew too.
+
+The change was rejected, and `kernel/` is without it. These conditions failed:
+
+- 1: the main row fell by 4 % in `relwithdebinfo` and by 9.9 % in `minsizerel`.
+- 2: `ready-wake-high` grew by 45 and 41 instructions, and
+  `ready-suspend-resume` by 37 and 27. The choice at a high priority looked at
+  few queues before, and the bits cost the same at every priority.
+- 3: the longest section with interrupts disabled grew by up to 29 instructions
+  in the calls that wait, wake a task or change a priority.
+- 4: the ROM of `minsizerel` grew by more than 128 bytes.
+- The largest counts of both suites grew by more than 2 %. Each wait that ends
+  in the handler sets a bit.
+
+The `bss` of `task.c.obj` met its condition: it grew by 4 bytes, from 5536 to
+5540. The PC tests passed with the change. The QEMU tests of all presets were
+not run, because the change was already rejected.
+
+More priorities make the bitmap better. With `CFN_MAX_PRI` set to 33 and 64, in
+`minsizerel`:
+
+| `CFN_MAX_PRI` | `ready-choose-low` | `ready-wake-middle` | `ready-wake-low` |
+| ------------- | ------------------ | ------------------- | ---------------- |
+| 16            | 157 → 104          | 648 → 629           | 698 → 629        |
+| 33            | 242 → 110          | 728 → 639           | 868 → 639        |
+| 64            | 397 → 118          | 888 → 647           | 1178 → 655       |
+
+The decision is for the default of 16. `ready-wake-high` and
+`ready-suspend-resume` stay slower with any number of priorities.
