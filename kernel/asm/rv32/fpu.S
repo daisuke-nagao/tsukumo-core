@@ -8,9 +8,8 @@
  * The only floating-point instructions of the kernel. The rest of it is
  * compiled without the F and D extensions (see RISCV_KERNEL_MARCH in
  * CMakeLists.txt), so this file turns on the one it needs. TKERNEL_FPU_FLEN is
- * the width of an f register. A CPU with the D extension needs its stores and
- * loads for a float too: fsw leaves out the upper half, and flw then fills it
- * with ones.
+ * the width of an f register. With 64 bits, fsw would leave out the upper half
+ * of a double, and flw would fill it with ones.
  */
 #if TKERNEL_FPU_FLEN == 64
   .option arch, +d
