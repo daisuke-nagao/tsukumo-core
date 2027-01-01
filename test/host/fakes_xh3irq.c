@@ -63,8 +63,8 @@ void csr_set(UINT csr, UW bits) { access_csr(csr, CSR_SET, bits); }
 void csr_clear(UINT csr, UW bits) { access_csr(csr, CSR_CLEAR, bits); }
 
 UW csr_read(UINT csr) {
-  TEST_ASSERT_EQUAL_HEX_MESSAGE(XH3IRQ_MEINEXT, csr,
-                                "only MEINEXT is read by the kernel");
+  TEST_ASSERT_EQUAL_HEX_MESSAGE(XH3IRQ_MEICONTEXT, csr,
+                                "only MEICONTEXT is read without a set");
   ++s_accesses;
   ++s_accesses_since_meie;
   UW value = 0;
@@ -72,12 +72,12 @@ UW csr_read(UINT csr) {
   return value;
 }
 
-UW csr_read_window(UINT csr, UW window) {
-  TEST_ASSERT_LESS_THAN_UINT_MESSAGE(32, window, "more than a window number");
+UW csr_read_set(UINT csr, UW bits) {
+  TEST_ASSERT_LESS_THAN_UINT_MESSAGE(32, bits, "more than a window number");
   ++s_accesses;
   ++s_accesses_since_meie;
   UW value = 0;
-  TEST_ASSERT_TRUE_MESSAGE(xh3irq_access(csr, CSR_SET, window, &value),
+  TEST_ASSERT_TRUE_MESSAGE(xh3irq_access(csr, CSR_SET, bits, &value),
                            "a read of a CSR that the kernel does not use");
   return value;
 }

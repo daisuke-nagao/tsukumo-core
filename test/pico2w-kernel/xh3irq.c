@@ -68,11 +68,12 @@ static UINT priority_of(UINT irq) {
   return (window >> (16 + 4 * (irq % 4))) & 0xf;
 }
 
-static void force_spare(void) {
-  __asm__ volatile(
-      "csrs 0xbe2, %0" ::"r"((1u << (16 + SPARE_IRQ % 16)) | SPARE_IRQ / 16)
-      : "memory");
+static void force(UINT irq) {
+  __asm__ volatile("csrs 0xbe2, %0" ::"r"((1u << (16 + irq % 16)) | irq / 16)
+                   : "memory");
 }
+
+static void force_spare(void) { force(SPARE_IRQ); }
 
 static void take_spare_back(void) {
   __asm__ volatile(
@@ -450,10 +451,8 @@ static void a_source_whose_handler_was_removed_is_switched_off(void) {
   check_the_alarm_is_switched_off_until_it_is_defined();
 }
 
-// A handler that turns interrupts on is not interrupted by a source of a higher
-// level. It runs on past a tick, because a trap of another kind inside the
-// handler would keep the hart at the priority of the handler afterwards
-// (MRETEIRQ of MEICONTEXT), and IRQ 51 would not come at a lower level.
+// A handler that turns interrupts on is interrupted by a source of a higher
+// level only. It runs on past a tick, which waits for the end of the handler.
 static volatile BOOL s_interrupts_were_on;
 static volatile UINT s_spare_calls_in_handler;
 
@@ -467,19 +466,25 @@ static void interruptible_handler(UINT intno) {
   clearing_handler(intno);
 }
 
-static void a_handler_with_interrupts_on_is_not_nested(void) {
+static void start_interruptible_handler(INT alarm_level, INT spare_level) {
   begin();
   s_interrupts_were_on = FALSE;
   s_spare_calls_in_handler = BEYOND;
   define(ALARM_IRQ, interruptible_handler);
   define(SPARE_IRQ, note_call);
-  EnableInt(ALARM_IRQ, MIDDLE_LEVEL);
-  EnableInt(SPARE_IRQ, HIGHEST_LEVEL);
+  EnableInt(ALARM_IRQ, alarm_level);
+  EnableInt(SPARE_IRQ, spare_level);
   set_alarm(ALARM_US);
   expect_calls(2);
   TEST_ASSERT_TRUE_MESSAGE(s_interrupts_were_on, "EI() in the handler");
-  TEST_ASSERT_EQUAL_UINT_MESSAGE(0, s_spare_calls_in_handler, "nested");
-  TEST_ASSERT_EQUAL_UINT_MESSAGE(SPARE_IRQ, s_intno, "IRQ 51 comes second");
+}
+
+// The last request shows that the hart is back at no priority: IRQ 51 has the
+// lowest level then.
+static void a_higher_level_nests_in_a_handler(void) {
+  start_interruptible_handler(MIDDLE_LEVEL, HIGHEST_LEVEL);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(1, s_spare_calls_in_handler, "nested");
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(ALARM_IRQ, s_intno, "IRQ 0 ends second");
 
   EnableInt(SPARE_IRQ, LOWEST_LEVEL);
   TEST_ASSERT_EQUAL_UINT(LOWEST_LEVEL, priority_of(SPARE_IRQ));
@@ -659,7 +664,7 @@ static const test_case_t cases[] = {
     CASE(an_interrupt_ends_the_idle_wait_at_once),
     CASE(a_source_without_a_handler_is_switched_off),
     CASE(a_source_whose_handler_was_removed_is_switched_off),
-    CASE(a_handler_with_interrupts_on_is_not_nested),
+    CASE(a_higher_level_nests_in_a_handler),
     CASE(the_interrupt_hook_runs_around_the_handler_of_irq_0),
     CASE(bad_numbers_attributes_and_levels_are_refused),
     CASE(a_source_keeps_its_state_when_its_neighbour_changes),
