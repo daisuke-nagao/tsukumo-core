@@ -51,6 +51,11 @@ static BOOL inherits(const MTXCB *mtxcb) {
   return (mtxcb->mtxatr & TA_CEILING) == TA_INHERIT;
 }
 
+// Whether the mutex can change the priority of its holder.
+static BOOL affects_priority(const MTXCB *mtxcb) {
+  return inherits(mtxcb) || has_ceiling(mtxcb);
+}
+
 PRI tkmc_mtx_priority(TCB *tcb) {
   PRI tskpri = tcb->bpri;
   MTXCB *mtxcb;
@@ -124,22 +129,27 @@ void tkmc_mtx_wait_left(MTXCB *mtxcb) {
 }
 
 // Makes tcb the holder of a mutex that has none. Interrupts must be disabled.
+// The priority of a task always is the one that its mutexes call for, and a
+// mutex without a protocol calls for none, so it leaves the priority right.
 static void lock(MTXCB *mtxcb, TCB *tcb) {
   mtxcb->holder = tcb;
   tkmc_list_add_tail(&mtxcb->held_link, &tcb->held_mtx);
-  update_priority(tcb);
+  if (affects_priority(mtxcb)) {
+    update_priority(tcb);
+  }
 }
 
 // Takes the mutex from its holder, and gives it to the first waiter, if any,
 // whose wait ends (it is ready, or suspended if it is also suspended).
 // Interrupts must be disabled. The caller schedules. The holder gets the
-// priority of the mutexes it still holds, unless it is ending (reprice FALSE).
+// priority of the mutexes it still holds, unless it is ending (reprice FALSE)
+// or the mutex does not affect it.
 static void unlock(MTXCB *mtxcb, BOOL reprice) {
   TCB *const holder = mtxcb->holder;
   tkmc_list_del(&mtxcb->held_link);
   tkmc_init_list_head(&mtxcb->held_link);
   mtxcb->holder = NULL;
-  if (reprice) {
+  if (reprice && affects_priority(mtxcb)) {
     update_priority(holder);
   }
   if (!tkmc_list_empty(&mtxcb->wait_queue)) {
