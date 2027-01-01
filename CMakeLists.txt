@@ -192,12 +192,13 @@ if(CMAKE_CROSSCOMPILING)
   # bits with the D extension, which "g" stands for too, and 32 without it. The
   # kernel cannot ask the compiler, as it is compiled without both. An
   # application can: include/sys/profile.h compares the two, for the extensions
-  # that include D under another name.
+  # that include D under another name. The patterns stop at "s", "x" and "z",
+  # which begin the long names: the "f" of rv32imaczifencei is not F.
   option(TKERNEL_SUPPORT_FPU "Let tasks created with TA_FPU use the FPU" OFF)
   if(TKERNEL_SUPPORT_FPU)
-    if("${RISCV_MARCH}" MATCHES "^rv(32|64)[a-z]*[dg]")
+    if("${RISCV_MARCH}" MATCHES "^rv(32|64)[a-rt-wy]*[dg]")
       set(fpu_flen 64)
-    elseif("${RISCV_MARCH}" MATCHES "^rv(32|64)[a-z]*f")
+    elseif("${RISCV_MARCH}" MATCHES "^rv(32|64)[a-rt-wy]*f")
       set(fpu_flen 32)
     else()
       message(
