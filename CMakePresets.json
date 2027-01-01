@@ -130,6 +130,24 @@
       }
     },
     {
+      "name": "debug-rv64-fpu",
+      "inherits": "debug-rv64",
+      "displayName": "Debug Build for RV64 with TKERNEL_SUPPORT_FPU on, warnings as errors",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-rv64-fpu.cmake",
+        "TKERNEL_SUPPORT_FPU": "ON"
+      }
+    },
+    {
+      "name": "release-lto-rv64-fpu",
+      "inherits": "release-lto-rv64",
+      "displayName": "Release Build with LTO for RV64 and TKERNEL_SUPPORT_FPU on",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-rv64-fpu.cmake",
+        "TKERNEL_SUPPORT_FPU": "ON"
+      }
+    },
+    {
       "name": "host",
       "displayName": "PC unit tests (host clang, no RISC-V toolchain)",
       "generator": "Ninja",
@@ -197,6 +215,14 @@
     {
       "name": "release-lto-rv64",
       "configurePreset": "release-lto-rv64"
+    },
+    {
+      "name": "debug-rv64-fpu",
+      "configurePreset": "debug-rv64-fpu"
+    },
+    {
+      "name": "release-lto-rv64-fpu",
+      "configurePreset": "release-lto-rv64-fpu"
     },
     {
       "name": "host",

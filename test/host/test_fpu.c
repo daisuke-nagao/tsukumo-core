@@ -9,6 +9,7 @@
 // of a task and what it puts there. host-tests checks the kernel without the
 // option.
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -34,8 +35,8 @@ void tearDown(void) {}
 // registers f0 to f31 and fcsr with the padding to 16 bytes, and the first
 // frame.
 enum {
-  REGISTER_BYTES = 33 * 4,
-  CONTEXT_BYTES = 144,
+  REGISTER_BYTES = 32 * sizeof(tkm_freg) + sizeof(UW),
+  CONTEXT_BYTES = sizeof(FpuContext),
   FRAME_BYTES = 128,
   STACK_BYTES = 1024,
   FILL = 0xa5,
@@ -184,14 +185,17 @@ static void test_switch_moves_registers_of_ta_fpu_tasks_only(void) {
 // host_call_in_context() can make the calls.
 _Static_assert(TK_SUPPORT_FPU == TRUE && TK_SUPPORT_COP0 == TRUE,
                "the kernel has the FPU, as coprocessor 0");
-_Static_assert(sizeof(T_COPREGS) == REGISTER_BYTES, "f0 to f31 and fcsr");
+_Static_assert(sizeof(tkm_freg) == TKERNEL_FPU_FLEN / 8 &&
+                   offsetof(T_COPREGS, cop0.fcsr) == 32 * sizeof(tkm_freg),
+               "f0 to f31 and fcsr");
 
 enum { TOWARD_ZERO_INEXACT = 0x21 };
 
+// The upper halves, which only registers of 64 bits have, differ too.
 static T_COPREGS distinct_registers(UW base) {
   T_COPREGS registers;
   for (UINT i = 0; i < HOST_COUNT(registers.cop0.f); ++i) {
-    registers.cop0.f[i] = base + i;
+    registers.cop0.f[i] = (tkm_freg)((UD)(0x40080000 + i) << 32 | (base + i));
   }
   registers.cop0.fcsr = TOWARD_ZERO_INEXACT;
   return registers;
@@ -206,7 +210,7 @@ static T_COPREGS saved_registers(void) {
 
 static void check_registers(const T_COPREGS *expected, const T_COPREGS *actual,
                             const char *where) {
-  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(expected, actual, sizeof *expected, where);
+  TEST_ASSERT_EQUAL_MEMORY_MESSAGE(expected, actual, REGISTER_BYTES, where);
 }
 
 static ID start_task(ATR attribute) {

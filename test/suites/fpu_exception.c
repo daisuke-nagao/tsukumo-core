@@ -39,14 +39,7 @@ static volatile UINT s_raised_codes;
 static volatile BOOL s_raiser_waits;
 static volatile UB s_spins;
 static ID s_case;
-static UW s_seen[TEST_FPU_WORDS];
-
-static void check_seen(UW pattern, UW fcsr) {
-  for (UINT i = 0; i < 32; ++i) {
-    TEST_ASSERT_EQUAL_HEX32(pattern + i, s_seen[i]);
-  }
-  TEST_ASSERT_EQUAL_HEX32(fcsr, s_seen[32]);
-}
+static T_COP0REG s_seen;
 
 // Waits until the case spins, and raises the codes on it. Then it ends, or
 // waits first: the kernel resumes the case in another way after each.
@@ -86,7 +79,7 @@ static void spin_over_handlers(void (*handler)(INT), UINT codes) {
 
 static void changing_handler(INT texcd) {
   (void)texcd;
-  test_read_fpu(s_seen);
+  test_read_fpu(&s_seen);
   ++s_handlers;
   test_change_fpu(HANDLER_PATTERN, ALL_FLAGS_UPWARD);
   s_done = 1;
@@ -98,7 +91,7 @@ static void spin_over_changing_handler(BOOL raiser_waits) {
   spin_over_handlers(changing_handler, CODE_2);
   s_raiser_waits = FALSE;
   TEST_ASSERT_EQUAL_UINT(1, s_handlers);
-  check_seen(TASK_PATTERN, TOWARD_ZERO_INEXACT);
+  test_assert_fpu(TASK_PATTERN, TOWARD_ZERO_INEXACT, &s_seen);
   test_join_expect(1);
 }
 
@@ -149,7 +142,7 @@ static void ending_handler(INT texcd) {
   }
   test_change_fpu(HANDLER_PATTERN, ALL_FLAGS_UPWARD);
   const INT next_code = tk_end_tex(TRUE);
-  test_read_fpu(s_seen);
+  test_read_fpu(&s_seen);
   s_next_code = next_code;
   s_done = 1;
 }
@@ -159,11 +152,11 @@ static void end_tex_starts_next_handler(void) {
   spin_over_handlers(ending_handler, CODE_2 | CODE_3);
   TEST_ASSERT_EQUAL_INT(3, s_next_code);
   TEST_ASSERT_EQUAL_UINT(2, s_handlers);
-  check_seen(HANDLER_PATTERN, ALL_FLAGS_UPWARD);
+  test_assert_fpu(HANDLER_PATTERN, ALL_FLAGS_UPWARD, &s_seen);
   test_join_expect(1);
 }
 
-static _Alignas(16) UW s_stack[512];
+static _Alignas(16) UW s_stack[512 * TEST_STACK_SCALE];
 
 // The handler of code 0 starts over that of code 2, and ends the task.
 static void nesting_handler(INT texcd) {
@@ -177,7 +170,7 @@ static void nesting_handler(INT texcd) {
 
 static void raise_on_first_start(INT stacd, void *exinf) {
   (void)exinf;
-  test_read_fpu(s_seen);
+  test_read_fpu(&s_seen);
   if (stacd == 0) {
     (void)tk_def_tex(
         TSK_SELF, &(T_DTEX){.texatr = TA_HLNG, .texhdr = (FP)nesting_handler});
@@ -199,9 +192,9 @@ static void task_ended_in_nested_handler_restarts_from_zero(void) {
   // The task runs above the case, so it has ended when each call returns.
   TEST_ASSERT_EQUAL_INT(E_OK, tk_sta_tsk(id, 0));
   TEST_ASSERT_EQUAL_UINT(2, s_handlers);
-  s_seen[0] = 1;
+  s_seen.fcsr = 1;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_sta_tsk(id, 1));
-  TEST_ASSERT_EACH_EQUAL_HEX32(0, s_seen, TEST_FPU_WORDS);
+  test_assert_fpu_is_zero(&s_seen);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_tsk(id));
 }
 

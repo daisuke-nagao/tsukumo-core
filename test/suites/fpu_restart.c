@@ -22,8 +22,8 @@ enum {
   FILL = 0xa5a5a5a5,
 };
 
-static _Alignas(16) UW s_stack[512];
-static UW s_seen[TEST_FPU_WORDS];
+static _Alignas(16) UW s_stack[512 * TEST_STACK_SCALE];
+static T_COP0REG s_seen;
 static volatile UW s_fs;
 static volatile UINT s_runs;
 
@@ -34,7 +34,7 @@ static UW read_fs(void) {
 }
 
 static void read_and_change(void) {
-  test_read_fpu(s_seen);
+  test_read_fpu(&s_seen);
   ++s_runs;
   test_change_fpu(0x41000000, ALL_FLAGS_UPWARD);
 }
@@ -75,14 +75,15 @@ static ID create(void (*entry)(INT, void *), ATR attribute) {
 }
 
 static void check_start(ID id) {
-  for (UINT i = 0; i < TEST_FPU_WORDS; ++i) {
-    s_seen[i] = FILL;
+  for (UINT i = 0; i < 32; ++i) {
+    s_seen.f[i] = FILL;
   }
+  s_seen.fcsr = FILL;
   s_runs = 0;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_sta_tsk(id, 0));
   TEST_ASSERT_EQUAL_HEX32(0, read_fs());
   TEST_ASSERT_EQUAL_UINT(1, s_runs);
-  TEST_ASSERT_EACH_EQUAL_HEX32(0, s_seen, TEST_FPU_WORDS);
+  test_assert_fpu_is_zero(&s_seen);
 }
 
 static void restarted_task_starts_from_zero(void) {

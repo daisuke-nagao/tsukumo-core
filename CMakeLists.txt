@@ -188,20 +188,27 @@ if(CMAKE_CROSSCOMPILING)
 
   # The applications need the F extension for it, so a toolchain file without F
   # is refused here and not by an assembler message in the middle of the build.
-  # So is one with the D extension, which "g" and "q" stand for too: the kernel
-  # saves 32 bits of a register, and a switch would cut a double in half. No
-  # test runs the FPU support on RV64, so that is refused too.
+  # TKERNEL_FPU_FLEN is the width of an f register, which the kernel saves: 64
+  # bits with the D extension, which "g" stands for too, and 32 without it. The
+  # kernel cannot ask the compiler, as it is compiled without both. An
+  # application can: include/sys/profile.h compares the two, for the extensions
+  # that include D under another name.
   option(TKERNEL_SUPPORT_FPU "Let tasks created with TA_FPU use the FPU" OFF)
   if(TKERNEL_SUPPORT_FPU)
-    if(NOT "${RISCV_MARCH}" MATCHES "^rv32[a-z]*f" OR "${RISCV_MARCH}" MATCHES
-                                                      "^rv32[a-z]*[dgq]")
+    if("${RISCV_MARCH}" MATCHES "^rv(32|64)[a-z]*[dg]")
+      set(fpu_flen 64)
+    elseif("${RISCV_MARCH}" MATCHES "^rv(32|64)[a-z]*f")
+      set(fpu_flen 32)
+    else()
       message(
         FATAL_ERROR
-          "TKERNEL_SUPPORT_FPU needs RV32 with the F extension and without the D "
-          "extension in RISCV_MARCH (${RISCV_MARCH}). Use cmake/toolchain-fpu.cmake."
-      )
+          "TKERNEL_SUPPORT_FPU needs the F extension in RISCV_MARCH "
+          "(${RISCV_MARCH}). Use cmake/toolchain-fpu.cmake or "
+          "cmake/toolchain-rv64-fpu.cmake.")
     endif()
-    target_compile_definitions(tsukumo-core-kernel PUBLIC TKERNEL_SUPPORT_FPU)
+    target_compile_definitions(
+      tsukumo-core-kernel PUBLIC TKERNEL_SUPPORT_FPU
+                                 TKERNEL_FPU_FLEN=${fpu_flen})
     target_sources(tsukumo-core-kernel PRIVATE kernel/asm/rv32/fpu.S
                                                kernel/fpu.c kernel/fpu_regops.c)
   endif()

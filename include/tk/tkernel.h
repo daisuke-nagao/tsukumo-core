@@ -192,11 +192,19 @@ extern ER tk_set_reg(ID tskid, CONST T_REGS *pk_regs, CONST T_EIT *pk_eit,
                      CONST T_CREGS *pk_cregs);
 
 #if TK_SUPPORT_COP0
-// The floating-point registers of a TA_FPU task that is not running, as bits.
-// The FPU is the coprocessor 0, and the kernel knows no other.
+// One floating-point register of the CPU, as bits: 64 with the D extension, and
+// 32 without it. With 64, a float is in the lower half, below 32 bits of 1.
+#if TKERNEL_FPU_FLEN == 64
+typedef UD tkm_freg;
+#else
+typedef UW tkm_freg;
+#endif
+
+// The floating-point registers of a TA_FPU task that is not running. The FPU is
+// the coprocessor 0, and the kernel knows no other.
 typedef struct T_COP0REG {
-  UW f[32]; /* f0 - f31 */
-  UW fcsr;  /* Rounding mode and exception flags */
+  tkm_freg f[32]; /* f0 - f31 */
+  UW fcsr;        /* Rounding mode and exception flags */
 } T_COP0REG;
 typedef struct T_COPREGS {
   T_COP0REG cop0;

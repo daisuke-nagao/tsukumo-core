@@ -130,14 +130,14 @@ static void rounding_mode_changes_the_result(void) {
   test_join_expect(2);
 }
 
-static UW s_found[TEST_FPU_WORDS];
+static T_COP0REG s_found;
 
 // Sleeps with its own values, and reads what it has when it wakes.
 static void task_that_sleeps_once(void *arg) {
   (void)arg;
   test_change_fpu(s_low.pattern, s_low.fcsr);
   const ER slept = tk_slp_tsk(TMO_FEVR);
-  test_read_fpu(s_found);
+  test_read_fpu(&s_found);
   TEST_ASSERT_EQUAL_INT(E_OK, slept);
   test_checkpoint();
 }
@@ -147,18 +147,16 @@ static void set_cpr_changes_a_waiting_task(void) {
   TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(id) == TTS_WAI, LIMIT_MS));
   T_COPREGS registers;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_get_cpr(id, 0, &registers));
-  TEST_ASSERT_EQUAL_HEX32(s_low.pattern + 8, registers.cop0.f[8]);
-  TEST_ASSERT_EQUAL_HEX32(s_low.fcsr, registers.cop0.fcsr);
-  registers.cop0.f[8] = 0x3f800000;
-  registers.cop0.fcsr = UPWARD_DIVIDE_BY_ZERO;
+  test_assert_fpu(s_low.pattern, s_low.fcsr, &registers.cop0);
+  const tkm_freg f8 = test_fpu_value(s_high.pattern, 8);
+  registers.cop0.f[8] = f8;
+  registers.cop0.fcsr = s_high.fcsr;
   TEST_ASSERT_EQUAL_INT(E_OK, tk_set_cpr(id, 0, &registers));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_wup_tsk(id));
   test_join_expect(1);
-  for (UINT i = 0; i < 32; ++i) {
-    TEST_ASSERT_EQUAL_HEX32(i == 8 ? 0x3f800000 : s_low.pattern + i,
-                            s_found[i]);
-  }
-  TEST_ASSERT_EQUAL_HEX32(UPWARD_DIVIDE_BY_ZERO, s_found[32]);
+  TEST_ASSERT_EQUAL_HEX32_ARRAY(&f8, &s_found.f[8], TEST_FPU_REGISTER_WORDS);
+  s_found.f[8] = test_fpu_value(s_low.pattern, 8);
+  test_assert_fpu(s_low.pattern, s_high.fcsr, &s_found);
 }
 
 static ID s_inner;
@@ -196,27 +194,24 @@ static void handler_called_by_a_task_has_no_fpu(void) {
   const ID outer = create_alarm(handler_that_calls_another);
   s_handler_runs = 0;
   s_handler_fs = 0;
-  UW after_alarm[TEST_FPU_WORDS];
-  UW after_cyclic[TEST_FPU_WORDS];
+  T_COP0REG after_alarm;
+  T_COP0REG after_cyclic;
 
   test_change_fpu(s_low.pattern, s_low.fcsr);
   const ER started = tk_sta_alm(outer, 0);
-  test_read_fpu(after_alarm);
+  test_read_fpu(&after_alarm);
   const ID cyclic = tk_cre_cyc(&(T_CCYC){.cycatr = TA_HLNG | TA_STA | TA_PHS,
                                          .cychdr = (FP)handler,
                                          .cyctim = LIMIT_MS,
                                          .cycphs = 0});
-  test_read_fpu(after_cyclic);
+  test_read_fpu(&after_cyclic);
 
   TEST_ASSERT_EQUAL_INT(E_OK, started);
   TEST_ASSERT_GREATER_THAN(0, cyclic);
   TEST_ASSERT_EQUAL_UINT(4, s_handler_runs);
   TEST_ASSERT_EQUAL_HEX32(0, s_handler_fs);
-  for (UINT i = 0; i < 32; ++i) {
-    TEST_ASSERT_EQUAL_HEX32(s_low.pattern + i, after_alarm[i]);
-  }
-  TEST_ASSERT_EQUAL_HEX32(s_low.fcsr, after_alarm[32]);
-  TEST_ASSERT_EQUAL_HEX32_ARRAY(after_alarm, after_cyclic, TEST_FPU_WORDS);
+  test_assert_fpu(s_low.pattern, s_low.fcsr, &after_alarm);
+  test_assert_fpu(s_low.pattern, s_low.fcsr, &after_cyclic);
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_cyc(cyclic));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_alm(outer));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_del_alm(s_inner));
