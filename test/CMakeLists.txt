@@ -26,12 +26,21 @@ endif()
 # The suites that an RV64 build has. add_test_suite() and add_completion_trace()
 # leave out every other one there.
 set(RV64_SUITES
+    asm-task
     bss-clear
     idle-halt
+    int-level
+    interrupt
+    interrupt-depth-3
+    interrupt-depth-4
+    interrupt-depth-5
+    interrupt-depth-6
+    interrupt-depth-7
     interrupt-state
     minimal-app
     panic-bad-stack
     panic-illegal
+    panic-isr-stack-asm
     panic-isr-stack-software
     panic-isr-stack-timer
     panic-load-fault
