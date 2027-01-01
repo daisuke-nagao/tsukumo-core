@@ -106,8 +106,12 @@
 #define TK_SUPPORT_TRONTIME TRUE /* Support of TRON time */
 
 /* Debugger Support Functions */
-#define TK_SUPPORT_DSNAME FALSE /* Support of DS object name */
-#define TK_SUPPORT_DBGSPT TRUE  /* Support of uT-Kernel/DS */
+#if TKM_USE_DSNAME
+#define TK_SUPPORT_DSNAME TRUE /* Support of DS object name */
+#else
+#define TK_SUPPORT_DSNAME FALSE
+#endif
+#define TK_SUPPORT_DBGSPT TRUE /* Support of uT-Kernel/DS */
 
 /* Service Profile Items that Represent Values */
 #define TK_SPECVER_MAGIC 6

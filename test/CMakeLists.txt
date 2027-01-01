@@ -1152,9 +1152,9 @@ endif()
 # An application outside this build that takes the kernel in with
 # add_subdirectory() and gives it a board of its own (test/consumer). It is a
 # CMake project of its own, configured and built by these tests with the
-# toolchain of this build, and run on QEMU like a suite. The three tests depend
-# on one another through a fixture, so a failed configure shows as one failed
-# test and the rest are not run.
+# toolchain of this build, and run on QEMU like a suite. The tests depend on one
+# another through a fixture, so a failed configure shows as one failed test and
+# the rest are not run.
 if(QEMU_EXECUTABLE)
   set(consumer_dir ${CMAKE_CURRENT_BINARY_DIR}/consumer)
   add_test(
@@ -1181,6 +1181,18 @@ if(QEMU_EXECUTABLE)
                "CONSUMER OK"
                FAIL_REGULAR_EXPRESSION
                ":FAIL:")
+  # The application calls td_ref_dsname(), which asks every kind of object for
+  # its name. That must not link the tables of the kinds that the application
+  # does not use.
+  add_test(
+    NAME consumer-symbols
+    COMMAND
+      ${CMAKE_COMMAND} -DELF=${consumer_dir}/consumer.elf -DNM=${LLVM_NM}
+      -DMODE=absent "-DSYMBOLS=tkmc_mtxcbs;tkmc_mbfcbs;tkmc_mplcbs"
+      "-DREQUIRED=td_ref_dsname;tkmc_cyccbs" -P
+      ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
+  set_tests_properties(consumer-symbols PROPERTIES FIXTURES_REQUIRED
+                                                   consumer-built)
 endif()
 
 # The kernel on the two kinds of board without a PLIC (test/pico2w-kernel),

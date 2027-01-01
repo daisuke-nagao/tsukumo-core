@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The DS object name calls: the kernel has no object names
-// (TK_SUPPORT_DSNAME is false, and the create calls refuse TA_DSNAME), so
+// The DS object name calls without object names (TKM_USE_DSNAME is 0, and the
+// create calls refuse TA_DSNAME). test_dsname.c has the calls with them. Here
 // td_ref_dsname() and td_set_dsname() answer E_NOSPT for every object, as the
 // reference implementation does without object names, and change nothing.
 
