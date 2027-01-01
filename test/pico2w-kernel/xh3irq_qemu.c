@@ -15,6 +15,7 @@
 
 #include <tk/tkernel.h>
 
+#include "intctl.h"
 #include "panic.h"
 #include "qemu_virt.h"
 #include "runner.h"
@@ -157,6 +158,7 @@ extern void software_entry_exit(void);
 extern void timer_entry_exit(void);
 extern void external_entry_exit(void);
 extern void xh3irq_mret_stub(void);
+extern void xh3irq_asm_entry(void);
 
 // Called by external_entry. The alarm that raised the trap may have come due
 // since the last access: the priority has to come from it then.
@@ -195,6 +197,13 @@ static UINT redirect_mrets(UW from, UW to) {
   return count;
 }
 
+// Sends the first mret at or after the address to xh3irq_mret_stub.
+static void redirect_first_mret(UW at) {
+  while (redirect_mrets(at, at + 2) == 0) {
+    at += 2;
+  }
+}
+
 // Leaves the controller as a run of the kernel before this one could have.
 static void leave_a_used_controller(void) {
   enum { HIGHEST_PRIORITY = 15, USED_CONTEXT = 0x12345678 };
@@ -230,6 +239,9 @@ void __wrap_tkmc_init_tcb(void) {
   if (mrets != KERNEL_MRETS) {
     tkmc_fatal_trap(0, vectors, mrets);
   }
+  // The ways out of a TA_ASM handler: tk_ret_int() and TKMC_RET_INT_ASM.
+  redirect_first_mret((UW)tkmc_restore_external_interrupt_frame);
+  redirect_first_mret((UW)xh3irq_asm_entry);
   __asm__ volatile(".word 0x0000100f" ::: "memory"); // fence.i
   __asm__ volatile("csrw mtvec, %0" : : "r"((UW)xh3irq_vectors | 1u));
 

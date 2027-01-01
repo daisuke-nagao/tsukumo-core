@@ -106,7 +106,14 @@ function(add_regression)
 endfunction()
 
 if(XH3IRQ_ON_QEMU)
-  add_suite(xh3irq xh3irq.c xh3irq_qemu.c xh3irq_trap.S ../xh3irq_model.c)
+  add_suite(
+    xh3irq
+    xh3irq.c
+    xh3irq_entries.S
+    xh3irq_qemu.c
+    xh3irq_trap.S
+    ../spin_with_registers.S
+    ../xh3irq_model.c)
   target_compile_definitions(xh3irq.elf PRIVATE XH3IRQ_ON_QEMU)
   # Every CSR instruction of the kernel runs the model. Without optimization an
   # interrupt then takes longer than the limit of 1 ms of the suite.
@@ -197,12 +204,13 @@ endif()
 # regression.elf leaves the two out there.
 include(
   ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/tools/pico2w_image.cmake)
-add_suite(xh3irq xh3irq.c xh3irq_rp2350.c)
+add_suite(xh3irq xh3irq.c xh3irq_entries.S xh3irq_rp2350.c
+          ../spin_with_registers.S)
 add_suite(ptimer ../suites/ptimer.c ptimer_rp2350.c)
 if(PICO2W_BOOT STREQUAL "flash")
   add_regression()
 else()
-  add_regression(xh3irq_rp2350.c ptimer_rp2350.c)
+  add_regression(xh3irq_entries.S xh3irq_rp2350.c ptimer_rp2350.c)
   add_regression_suite(xh3irq.c)
   add_regression_suite(../suites/ptimer.c)
   target_compile_definitions(regression.elf
