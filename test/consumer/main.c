@@ -72,7 +72,7 @@ static void check_object_names(ID cycid) {
 
 void usermain(INT stacd) {
   (void)stacd;
-  if ((UW)consumer_board_marker != 0x600d) {
+  if ((tkm_ureg)consumer_board_marker != 0x600d) {
     test_fail(":FAIL:",
               "the linker script of the consumer's board is not used");
   }

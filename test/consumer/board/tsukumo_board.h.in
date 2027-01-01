@@ -9,6 +9,6 @@
  * shows through EnableInt(). The test fails if the application or the kernel
  * read another tsukumo_board.h. */
 #define CONSUMER_BOARD_MARKER 1
-#include "@TSUKUMO_CORE_SOURCE_DIR@/boards/qemu-virt/tsukumo_board.h"
+#include "@TSUKUMO_CORE_SOURCE_DIR@/boards/@CONSUMER_BASE_BOARD@/tsukumo_board.h"
 #undef TKM_BOARD_PLIC_MAX_PRIORITY
 #define TKM_BOARD_PLIC_MAX_PRIORITY 6
