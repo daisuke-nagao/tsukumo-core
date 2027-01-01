@@ -324,6 +324,13 @@ and product ID that `tk_ref_ver` reports (16 bits each). Their defaults, 0 and
 0, are the identity of the TRON Forum reference code, so a product sets the
 maker code that TRON Forum assigned to it.
 
+### DS object names
+
+`TKM_USE_DSNAME` is 0 by default. Set to 1, it gives the objects a [DS object
+name](../kernel/behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname)
+and adds the `dsname` field of the specification to the packets of their create
+calls. Only 0 and 1 compile.
+
 ### Size of the memory allocation area
 
 `TKM_KMALLOC_SIZE` (8192 by default) is the size in bytes of the area of the
