@@ -60,6 +60,14 @@ extern void tkmc_fpu_restore(const FpuContext *context);
 /// task turns it on (TKMC_FPU_FOR_TASK).
 extern void tkmc_fpu_switch(const TCB *from, const TCB *to);
 
+/// Puts the registers of the running TA_FPU task below record, and returns the
+/// address that the next item goes below: record itself for any other task.
+/// The registers must be in the CPU, and interrupts disabled.
+extern void *tkmc_fpu_push(const TCB *tcb, void *record);
+
+/// Gives the running task back what tkmc_fpu_push() put below record.
+extern void tkmc_fpu_pop(const TCB *tcb, const void *record);
+
 /// What the exit to the current task sets in mstatus: the FS field if the task
 /// has TA_FPU, or 0.
 extern UW tkmc_fpu_fs;
@@ -76,6 +84,14 @@ static inline void tkmc_fpu_init_context(const TCB *tcb) { (void)tcb; }
 static inline void tkmc_fpu_switch(const TCB *from, const TCB *to) {
   (void)from;
   (void)to;
+}
+static inline void *tkmc_fpu_push(const TCB *tcb, void *record) {
+  (void)tcb;
+  return record;
+}
+static inline void tkmc_fpu_pop(const TCB *tcb, const void *record) {
+  (void)tcb;
+  (void)record;
 }
 
 #endif

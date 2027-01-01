@@ -9,6 +9,7 @@
 
 #include "context.h"
 #include "dispatch.h"
+#include "fpu.h"
 #include "memset.h"
 #include "task.h"
 #include "task_exception.h"
@@ -361,9 +362,10 @@ INT tk_end_tex(BOOL enatex) {
  * Starts the handler of the lowest startable code in the task that is about to
  * run, and returns the frame that runs it; sp if no code may start. sp is the
  * frame the task stopped at, and stays as it is. Below it go a record of what
- * the handler may overwrite (TexSavedWait), and the frame that the trap exit
- * pops to enter tkmc_tex_run(). The task needs that much stack besides the
- * frame of tkmc_tex_run() and what its handler uses.
+ * the handler may overwrite (TexSavedWait, and the floating-point registers of
+ * a TA_FPU task), and the frame that the trap exit pops to enter
+ * tkmc_tex_run(). The task needs that much stack besides the frame of
+ * tkmc_tex_run() and what its handler uses.
  *
  * Everything else is as the task left it: the handler is a call that the task
  * makes between two of its instructions, and when it returns the task goes on
@@ -381,7 +383,7 @@ void *tkmc_resume_frame(TCB *tcb, void *sp) {
   TexSavedWait *saved = (TexSavedWait *)sp - 1;
   saved->wupcause = tcb->wupcause;
   saved->winfo = tcb->winfo;
-  StashedRegisters *entry = (StashedRegisters *)saved - 1;
+  StashedRegisters *entry = (StashedRegisters *)tkmc_fpu_push(tcb, saved) - 1;
   tkmc_memset(entry, 0, sizeof(*entry));
   entry->registers.mepc = (UINT)tkmc_tex_run;
   entry->registers.a0 = (UINT)texcd;
@@ -402,6 +404,7 @@ void tkmc_tex_run(INT texcd, FP texhdr, TexSavedWait *saved) {
   DI(intsts);
   (void)intsts;
   tkmc_tex_restore(saved);
+  tkmc_fpu_pop(current, saved);
   __launch_task(&current->sp);
 }
 
