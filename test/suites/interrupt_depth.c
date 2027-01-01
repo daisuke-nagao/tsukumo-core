@@ -57,12 +57,12 @@ extern UW depth_spin_arm_word(volatile UW *flag, UW deadline, volatile UW *reg,
 enum {
   WAIT_MS = 400,
   CHILD_PRIORITY = 2,
-  ISR_STACK_SIZE = 2048,
+  ISR_STACK_SIZE = 2048 * TEST_STACK_SCALE,
   // shortcut: keep 256 bytes below the live task SP unpainted; increase it if
   // the task's pre-interrupt frames grow.
   TASK_STACK_GUARD = 256,
   TASK_STACK_CANARY = 0x54a5c0de,
-  TASK_INITIAL_FRAME_SIZE = 32 * sizeof(UW),
+  TASK_INITIAL_FRAME_SIZE = sizeof(StashedRegisters),
   TASK_STACK_SIZE = TEST_STACK_WORDS * sizeof(UW),
   SPIN_TIMED_OUT = 0x80000000u,
   // The level between the outermost and the deepest one that wakes the task.
@@ -412,7 +412,8 @@ typedef struct {
 } task_view_t;
 
 static BOOL paint_task_stack_prefix(task_view_t *view) {
-  // tk_cre_tsk leaves initial_sp at the 32-word frame base below stack top.
+  // tk_cre_tsk leaves initial_sp at the base of its frame of 32 registers below
+  // stack top.
   view->task_top = (UW)current->initial_sp + TASK_INITIAL_FRAME_SIZE;
   if (view->task_top <= TASK_STACK_SIZE) {
     return FALSE;
@@ -647,11 +648,13 @@ static void assert_the_chain(const task_view_t *view) {
     if (k == 1) {
       // The trap frame goes just below where the task's wait had the stack.
       TEST_ASSERT_TRUE_MESSAGE((UW)level->ctx_frame < view->task_sp &&
-                                   view->task_sp - (UW)level->ctx_frame <= 256,
+                                   view->task_sp - (UW)level->ctx_frame <=
+                                       2 * sizeof(StashedRegisters),
                                "the outer frame is not on the task stack");
     } else {
-      TEST_ASSERT_TRUE_MESSAGE(in_isr_stack((UW)level->ctx_frame, 128),
-                               "a nested frame is outside the stack");
+      TEST_ASSERT_TRUE_MESSAGE(
+          in_isr_stack((UW)level->ctx_frame, sizeof(StashedRegisters)),
+          "a nested frame is outside the stack");
       TEST_ASSERT_TRUE(level->ctx_frame < (const void *)s_levels[k - 1].ctx);
     }
     TEST_ASSERT_EQUAL_UINT_MESSAGE(k, level->threshold_entry,
