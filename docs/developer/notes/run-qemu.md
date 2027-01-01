@@ -1083,7 +1083,24 @@ number for the usual case.
   ctest --test-dir build/minsizerel -V -R '^qemu-api-cost$'
   ```
 
+- `di-max` is the longest single section of the call with interrupts disabled,
+  from `DI()` to `EI()`, in instructions. A normal build prints `-`, because
+  measuring it adds instructions to the kernel. The CMake option
+  `TSUKUMO_TEST_MEASURE_DI` turns it on. Use a build directory of its own, and
+  take `avg` and `max` from the normal build:
+
+  ```sh
+  cmake --preset minsizerel -B build/minsizerel-di -DTSUKUMO_TEST_MEASURE_DI=ON
+  cmake --build build/minsizerel-di --target tsukumo-core-test-api-cost.elf
+  ctest --test-dir build/minsizerel-di -V -R '^qemu-api-cost$'
+  ```
+
+  With the option, the case `di_probe_counts_only_while_interrupts_are_off`
+  checks the probe of `test/di_probe.h` itself.
+
 To add a row, follow the comment at the top of `test/suites/api_cost.c`.
+[optimization-trials.md](optimization-trials.md) records what changes of the
+kernel gained.
 
 ### The fpu-cost suite
 
