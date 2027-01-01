@@ -881,7 +881,7 @@ calls already work. No macro announces `tk_def_int`.
 ## How the interrupt behavior is tested
 
 Two kinds of test check these rules. QEMU suites run on the emulated RV32
-machine (see [Running the test suites on QEMU](../developer/notes/run-qemu.md)).
+and RV64 machines (see [Running the test suites on QEMU](../developer/notes/run-qemu.md)).
 PC unit tests compile the kernel sources for the development PC and run them on a
 fake machine, without QEMU (see
 [Building and running the tests](../developer/testing.md)).

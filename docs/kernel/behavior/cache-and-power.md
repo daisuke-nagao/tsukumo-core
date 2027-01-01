@@ -27,8 +27,8 @@ Both calls return the size of the area, which is `len`, when they succeed. The
 one exception is `SetCacheMode` with [`CM_CONT`](#cm_cont).
 
 The area is checked first: a `len` below 1, or an area that ends past the last
-byte of the 32-bit address space, is `E_PAR`. The address is not checked against
-a memory map, except for `CM_CONT`.
+byte of the first 4 GiB, is `E_PAR`. The limit is the same on RV32 and RV64. The
+address is not checked against a memory map, except for `CM_CONT`.
 
 ### `CM_CONT`
 
@@ -142,7 +142,8 @@ with a real low-power or suspend mode defines its own.
   directly, or in a library linked with `--whole-archive`. The linker keeps the
   weak definitions of the kernel library when the board's strong definitions are
   only in a later library.
-- `low_pow()` runs on the 512 byte stack of the idle task.
+- `low_pow()` runs on the stack of the idle task, which has 512 bytes on RV32 and
+  1024 on RV64.
 
 ### Errors
 

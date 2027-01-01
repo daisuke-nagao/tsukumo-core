@@ -412,7 +412,8 @@ and before the check of the size and the address.
 It returns `E_PAR` for:
 
 - an `mpfcnt` or `blfsz` below 1
-- a `blfsz` or a `bufptr` that is no multiple of the size of a pointer (4 bytes)
+- a `blfsz` or a `bufptr` that is no multiple of the size of a pointer (4 bytes
+  on RV32, 8 on RV64)
 - a NULL `bufptr`
 - a pool of more than `INT_MAX` bytes
 - a pool whose end is above the highest address

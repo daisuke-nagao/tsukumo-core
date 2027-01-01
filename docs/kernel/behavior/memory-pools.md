@@ -28,12 +28,12 @@ The call returns `E_PAR` unless the pool meets all of these rules:
 
 - `mpfcnt` and `blfsz` are at least 1.
 - `bufptr` is not NULL.
-- `bufptr` and `blfsz` are multiples of the size of a pointer (4 bytes on the
-  target), because the pool keeps the link of its list of free blocks in the
-  first word of each free block.
+- `bufptr` and `blfsz` are multiples of the size of a pointer (4 bytes on RV32, 8
+  on RV64), because the pool keeps the link of its list of free blocks at the
+  start of each free block.
 - The pool is at most `INT_MAX` bytes long.
 - Its end, `bufptr + mpfcnt * blfsz`, is not above the highest address
-  (0xFFFFFFFF on the target).
+  (0xFFFFFFFF on RV32, 0xFFFFFFFFFFFFFFFF on RV64).
 
 Creation does not touch the buffer.
 
@@ -89,7 +89,7 @@ message buffers and mutexes.
 | Tests                                     | What they cover                                                                                                                                                                                |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_fixed_memory_pool.c` (PC) | The order of the checks of each call in each context, the attributes, the sizes and addresses that the pool takes or refuses, the control blocks and their IDs, and what `tk_ref_mpf` reports. |
-| `fixed-memory-pool` QEMU suite            | The sizes and addresses in 32 bits, and the calls of a task with interrupts disabled.                                                                                                          |
+| `fixed-memory-pool` QEMU suite            | The sizes and addresses on the target, and the calls of a task with interrupts disabled.                                                                                                       |
 
 ## Getting and releasing fixed-size memory blocks
 
@@ -211,7 +211,7 @@ The call returns `E_PAR` unless the pool meets all of these rules:
 - `mplsz` is at least 16 and a multiple of 8.
 - `bufptr` is not NULL and is a multiple of 8.
 - Its end, `bufptr + mplsz`, is not above the highest address (0xFFFFFFFF on
-  the target).
+  RV32, 0xFFFFFFFFFFFFFFFF on RV64).
 
 ### Layout of the buffer
 
@@ -283,7 +283,7 @@ the fixed-size pool, message buffer and mutex calls.
 | Tests                                        | What they cover                                                                                                                                                                                |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_variable_memory_pool.c` (PC) | The order of the checks of each call in each context, the attributes, the sizes and addresses that the pool takes or refuses, the control blocks and their IDs, and what `tk_ref_mpl` reports. |
-| `variable-memory-pool` QEMU suite            | The sizes and addresses in 32 bits, and the calls of a task with interrupts disabled.                                                                                                          |
+| `variable-memory-pool` QEMU suite            | The sizes and addresses on the target, and the calls of a task with interrupts disabled.                                                                                                       |
 
 ## Getting and releasing variable-size memory blocks
 

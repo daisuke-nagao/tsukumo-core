@@ -7,7 +7,7 @@
 // tk_wup_tsk() called from a real timer interrupt: the ISR that interrupted a
 // task may queue a wake-up request for that task, while the task itself may not
 // (see test/suites/task_timer.c, tk_wup_tsk_refuses_task_waking_itself). The
-// kernel tells the two apart by the ISR state of the RV32 trap entries, not by
+// kernel tells the two apart by the ISR state of the trap entries, not by
 // MIE.
 //
 // The timer trap is the real one. Its C handler is wrapped at link time

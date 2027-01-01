@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The interrupt stack that the RV32 trap entries switch to (linker.ld), for
+// The interrupt stack that the trap entries switch to (linker.ld), for
 // the QEMU suites that measure how much of it a trap uses: paint it, let the
 // trap run, and count the words that are no longer painted.
 

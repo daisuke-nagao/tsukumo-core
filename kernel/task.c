@@ -920,7 +920,7 @@ ER tk_rel_wai(ID tskid) {
  * - E_NOEXS if the task does not exist.
  * - E_OBJ for TSK_SELF from a task, and if the task is dormant, or is the
  *   running task and the caller is not an ISR. Nothing changes. The caller is
- *   an ISR when the RV32 trap entries say so (tkmc_in_isr()), whatever MIE is:
+ *   an ISR when the trap entries say so (tkmc_in_isr()), whatever MIE is:
  *   a task that called DI() is still a task and cannot queue a request for
  *   itself. An ISR has interrupted the running task, so it may queue a request
  *   for it, also a handler that has turned interrupts on (see
