@@ -5,11 +5,11 @@
  */
 
 // The part of intctl.c that is about the PLIC: the operations that intctl.c
-// calls, and the APIs that a PLIC does in its own way or that only a PLIC
-// provides. It defines functions, so intctl.c alone includes it. It is not a
-// source file of its own, because the interrupt management must stay one object
-// file: start.S has weak defaults of its functions, and an archive member is
-// linked only for a symbol that is undefined.
+// calls, and the APIs that a PLIC does in its own way. It defines functions, so
+// intctl.c alone includes it. It is not a source file of its own, because the
+// interrupt management must stay one object file: start.S has weak defaults of
+// its functions, and an archive member is linked only for a symbol that is
+// undefined.
 
 #ifndef UUID_01A2BAF3_C716_7A20_AAF8_0BBCDE282E8F
 #define UUID_01A2BAF3_C716_7A20_AAF8_0BBCDE282E8F

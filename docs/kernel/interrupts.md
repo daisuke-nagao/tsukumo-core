@@ -22,8 +22,9 @@ The specification cited here is the official Japanese
   source when the handler exits.
 - Keep the handler short. Every handler shares one interrupt stack, of 2048
   bytes on `qemu-virt` and 8192 bytes on `pico2w`.
-- The Raspberry Pi Pico 2 W has a different interrupt controller and provides
-  fewer of these calls (see [Interrupts on Xh3irq](#interrupts-on-xh3irq)).
+- The Raspberry Pi Pico 2 W has a different interrupt controller, and some of
+  these calls behave differently there (see [Interrupts on
+  Xh3irq](#interrupts-on-xh3irq)).
 - The kernel finds a stack overflow only afterwards, and only when it writes
   into the guard below the stack (see [Interrupt stack](#interrupt-stack)).
 - A `TA_HLNG` handler may turn interrupts on and return with them on. The
