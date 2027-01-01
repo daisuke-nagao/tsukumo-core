@@ -72,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
 - Skip the conversion of the time limit to milliseconds when a device driver takes it in microseconds (`TDA_TMO_U`)
   (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
+- Skip the recalculation of the holder priority when a mutex without `TA_INHERIT` or `TA_CEILING` is locked or unlocked
+  (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
 
 ## [0.1.0] - 2026-12-22
 

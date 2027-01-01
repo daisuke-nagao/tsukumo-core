@@ -15,7 +15,9 @@ wait queue moves in [tkmc_change_priority()](../../../kernel/task.c).
   move in a wait queue and the delete.
 - `tk_unl_mtx()` costs the same with 1 and with 29 waiters, within 9
   instructions: it hands the mutex to the first waiter and walks only the
-  mutexes the old holder keeps (at most `CFN_MAX_MTXID`).
+  mutexes the old holder keeps (at most `CFN_MAX_MTXID`). A mutex with neither
+  `TA_INHERIT` nor `TA_CEILING` changes no priority, so its lock and unlock walk
+  no mutexes.
 - The budget is 31250 instructions for one call, as for the timer handler in
   [timer-delay-budget.md](timer-delay-budget.md), the mailbox send in
   [mailbox-di-budget.md](mailbox-di-budget.md) and the message buffer calls in
@@ -25,11 +27,11 @@ wait queue moves in [tkmc_change_priority()](../../../kernel/task.c).
 - The timer handler runs the same walk for each mutex waiter whose time limit
   passes. The measured tick ends the limits of 14 waiters, each at a level of
   its own, for the mutex of the top hop of a 4-hop chain. It costs the handler
-  27635 instructions in `debug` (88% of the budget), its own work included.
+  27642 instructions in `debug` (88% of the budget), its own work included.
 - When every task but idle waits with a time limit, the handler scans a longer
   timer queue for each wait it ends. The same 14 time-outs then cost the handler
-  34655 instructions in `debug` (111%), over the budget by 3405 instructions,
-  and 10083 (32%) in `minsizerel`. The suite holds this case to the budget in
+  34662 instructions in `debug` (111%), over the budget by 3412 instructions,
+  and 10086 (32%) in `minsizerel`. The suite holds this case to the budget in
   optimized builds only, so no test guards the budget for it in `debug`.
 - These are QEMU instruction counts. Hardware latency requires
   target-specific measurement.
@@ -173,14 +175,14 @@ after such a change.
 
 | Preset               | Timer handler, 1 time-out | 14 time-outs | 14 time-outs, every task timed |
 | -------------------- | ------------------------- | ------------ | ------------------------------ |
-| `debug`              | 2792                      | 27635        | 34655                          |
-| `debug-lto`          | 2738                      | 26918        | 33172                          |
+| `debug`              | 2799                      | 27642        | 34662                          |
+| `debug-lto`          | 2745                      | 26925        | 33179                          |
 | `release`            | 665                       | 6957         | 9921                           |
 | `release-lto`        | 660                       | 6952         | 9915                           |
 | `relwithdebinfo`     | 666                       | 6958         | 9922                           |
 | `relwithdebinfo-lto` | 661                       | 6953         | 9916                           |
-| `minsizerel`         | 756                       | 7360         | 10083                          |
-| `minsizerel-lto`     | 750                       | 7354         | 10076                          |
+| `minsizerel`         | 759                       | 7363         | 10086                          |
+| `minsizerel-lto`     | 753                       | 7357         | 10079                          |
 
 ## How to reproduce the counts
 

@@ -221,3 +221,40 @@ so the division is gone.
 
 Adopted: the main rows fell by 61 % to 65 %. The PC tests whose names contain
 `gets_the_limit` check that every kind of driver still gets the right limit.
+
+### No priority walk for a mutex without a protocol
+
+Every lock and unlock of a mutex computed the priority of the holder again, from
+all mutexes it holds. Only a mutex with `TA_INHERIT` or `TA_CEILING` can change
+that priority. `lock()` and `unlock()` now skip the walk for other mutexes.
+`tk_del_mtx()` still does it, because a deletion is rare and ends all waits
+anyway.
+
+A row `-3` has three other mutexes without a protocol in hand, and `-mixed` has
+one with `TA_INHERIT`, one with `TA_CEILING` and one without. In a `handover` row
+a child waits for the mutex and gets it.
+
+| Row                    | Kind  | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| ---------------------- | ----- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `mtx-lock-0`           | guard | 152 → 120            | 79 → 47                 | 160 → 123        | 83 → 46             |
+| `mtx-unlock-0`         | guard | 164 → 135            | 101 → 72                | 166 → 136        | 104 → 74            |
+| `mtx-lock-3`           | main  | 170 → 120            | 97 → 47                 | 178 → 123        | 101 → 46            |
+| `mtx-unlock-3`         | main  | 182 → 135            | 119 → 72                | 187 → 136        | 125 → 74            |
+| `mtx-lock-mixed`       | main  | 176 → 120            | 103 → 47                | 183 → 123        | 106 → 46            |
+| `mtx-lock-inherit`     | guard | 172 → 178            | 99 → 105                | 180 → 185        | 103 → 108           |
+| `mtx-unlock-inherit`   | guard | 182 → 185            | 119 → 122               | 187 → 190        | 125 → 128           |
+| `mtx-lock-ceiling`     | guard | 211 → 217            | 138 → 144               | 219 → 224        | 142 → 147           |
+| `mtx-unlock-ceiling`   | guard | 216 → 219            | 153 → 156               | 222 → 225        | 160 → 163           |
+| `mtx-handover-3`       | main  | 288 → 226            | 225 → 163               | 318 → 228        | 256 → 166           |
+| `mtx-handover-inherit` | guard | 290 → 296            | 227 → 233               | 320 → 326        | 258 → 264           |
+
+| Size in bytes         | `relwithdebinfo` | `minsizerel`  |
+| --------------------- | ---------------- | ------------- |
+| ROM (`text` + `data`) | 89167 → 89211    | 62971 → 62989 |
+| RAM (`data` + `bss`)  | 119076           | 119072        |
+
+To lock and then unlock four mutexes without a protocol, the walk visited 16
+mutexes before the change and visits none now.
+
+Adopted: the main rows fell by 22 % to 33 %. The mutexes with a protocol pay at
+most 6 instructions for the check of the attribute.
