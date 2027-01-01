@@ -150,7 +150,8 @@ extern void host_assert_unchanged(const host_snapshot_t *s, const char *what);
 // Fails the running test unless the kernel's queues are consistent: every queue
 // (ready, timer, the wait queue of every existing semaphore, event flag and
 // mailbox, and the receive queue of every existing message buffer) is a well
-// formed ring, a task is on at most one of the ready and timer queues, a READY
+// formed ring, the timer queue lists the waits in the order of their deadlines,
+// a task is on at most one of the ready and timer queues, a READY
 // or RUNNING task is on the ready queue of its priority, waits for nothing,
 // is on no wait queue and has no time limit, a waiting task is on no ready
 // queue and is on the timer queue exactly when it has a time limit, every task
