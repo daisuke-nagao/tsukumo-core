@@ -55,10 +55,13 @@ extension, [cmake/toolchain-fpu.cmake](../../cmake/toolchain-fpu.cmake) sets
 `rv32imafc` instead. The kernel itself is still compiled for `rv32imac`
 (`RISCV_KERNEL_MARCH`), so that it never changes a floating-point register on
 its own. The ABI of both is `ilp32`, without which they would not link.
+[cmake/toolchain-rv64-fpu.cmake](../../cmake/toolchain-rv64-fpu.cmake) is the one
+for an RV64 CPU with the F and D extensions, for single and double precision:
+`rv64imafdc` for the application, `rv64imac` for the kernel, and `lp64` for both.
 
 A toolchain file of your own for such a CPU must set both variables as
-`cmake/toolchain-fpu.cmake` does, also without `TKERNEL_SUPPORT_FPU`. The kernel
-does not compile with the F extension.
+these two do, also without `TKERNEL_SUPPORT_FPU`. The kernel does not compile
+with the F extension.
 
 ### What the application must do
 
@@ -75,9 +78,9 @@ does not compile with the F extension.
 
 The options `TKERNEL_CHECK_CONST` and `TKERNEL_CHECK_ISR_STACK` are CMake
 options of the library, both on by default. `TKERNEL_SUPPORT_FPU`, off by
-default, needs a toolchain file whose `RISCV_MARCH` has the F extension and not
-the D extension: configuring or compiling with another one fails. Set the options
-before `add_subdirectory()`, or with `-D`.
+default, needs a toolchain file whose `RISCV_MARCH` has the F extension:
+configuring with another one fails. Set the options before `add_subdirectory()`,
+or with `-D`.
 
 When tsukumo-core is not the top-level project, its tests are off. Set
 `TSUKUMO_CORE_BUILD_TESTS` to turn them on.

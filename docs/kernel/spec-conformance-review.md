@@ -484,15 +484,15 @@ The contents of the packets and the refusals of `tk_set_reg` are
 [defined choices](spec-conformance-choices.md#tk_get_reg-and-tk_set_reg).
 
 The specification offers `tk_get_cpr` and `tk_set_cpr` only where a coprocessor
-exists. The default target (`rv32imac`) has none: `TK_SUPPORT_FPU` and
+exists. The default targets (`rv32imac` and `rv64imac`) have none: `TK_SUPPORT_FPU` and
 `TK_SUPPORT_COP0` to `TK_SUPPORT_COP3` are FALSE and the calls are not declared.
 In a build with `TKERNEL_SUPPORT_FPU` the FPU is the coprocessor 0,
 `TK_SUPPORT_FPU` and `TK_SUPPORT_COP0` are TRUE, and both calls are there.
 
 Checked evidence for `tk_get_cpr` and `tk_set_cpr`:
 
-- The 33 words of a task that is not running, read and written, with the rest of
-  its stack unchanged.
+- The 33 registers of a task that is not running, read and written, with the rest
+  of its stack unchanged.
 - Order of checks: `E_CTX`, `E_OBJ` for `TSK_SELF`, `E_ID`, `E_PAR` for the
   coprocessor and the packet, `E_NOEXS`, `E_OBJ`, `E_PAR` for a task without
   `TA_FPU`, `E_PAR` for `fcsr`. A refusal changes nothing.

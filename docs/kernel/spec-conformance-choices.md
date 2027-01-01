@@ -280,8 +280,9 @@ See [kernel behavior](behavior/task-registers.md).
 These calls exist in a kernel built with `TKERNEL_SUPPORT_FPU`, where the FPU is
 the coprocessor 0.
 
-- `T_COP0REG` holds the bits of f0 to f31 and `fcsr`. `T_COPREGS` has no member
-  for the coprocessors 1 to 3, which do not exist.
+- `T_COP0REG` holds the bits of f0 to f31, as wide as the registers of the CPU,
+  and `fcsr`. `T_COPREGS` has no member for the coprocessors 1 to 3, which do not
+  exist.
 - A task without `TA_FPU` has no such registers and gets `E_PAR`, the error of a
   coprocessor that does not exist. So does a NULL packet.
 - `tk_set_cpr` refuses with `E_PAR` an `fcsr` whose rounding mode is above 4 or

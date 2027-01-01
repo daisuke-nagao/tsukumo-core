@@ -17,12 +17,12 @@ contracts in μT-Kernel 3.0 Ver.3.00.01.
 Pass the address of an assembly routine in `T_CTSK.task` and select
 `TA_ASM | TA_USERBUF`. The task starts with the following state.
 
-| Register | Value                                                                                                          |
-| -------- | -------------------------------------------------------------------------------------------------------------- |
-| `a0`     | Signed `stacd` passed to `tk_sta_tsk`                                                                          |
-| `a1`     | `exinf` from task creation                                                                                     |
-| `sp`     | Validated upper end (`bufptr + stksz`) of the user stack, 144 bytes lower for a `TA_FPU` task; 16-byte aligned |
-| `ra`     | `tk_ext_tsk`                                                                                                   |
+| Register | Value                                                                                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `a0`     | Signed `stacd` passed to `tk_sta_tsk`                                                                                                                                                |
+| `a1`     | `exinf` from task creation                                                                                                                                                           |
+| `sp`     | Validated upper end (`bufptr + stksz`) of the user stack, lower for a `TA_FPU` task by the size of its [floating-point registers](behavior/floating-point.md#stack); 16-byte aligned |
+| `ra`     | `tk_ext_tsk`                                                                                                                                                                         |
 
 See [Task stacks](behavior/tasks.md#task-stacks) for the buffer constraints and
 stack-sizing requirements.

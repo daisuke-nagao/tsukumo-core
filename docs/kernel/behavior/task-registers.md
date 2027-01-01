@@ -21,9 +21,10 @@ bits on RV32 and 64 on RV64.
 `T_REGS` does not hold the zero register, gp or tp. The kernel never changes gp
 and tp.
 
-For a task that was started and has not run, `sp` is the end of the stack, or 144
-bytes below it for a `TA_FPU` task, which has its floating-point registers there.
-A task that has run gives the stack pointer it had when it stopped.
+For a task that was started and has not run, `sp` is the end of the stack. For a
+`TA_FPU` task it is [144 or 272 bytes](floating-point.md#stack) below the end, as
+the floating-point registers are there. A task that has run gives the stack
+pointer it had when it stopped.
 
 The floating-point registers are in no packet of these calls. A kernel built with
 `TKERNEL_SUPPORT_FPU` has [`tk_get_cpr()` and
@@ -103,6 +104,12 @@ there is no other coprocessor.
 `T_COPREGS` has one member, `cop0`, with the bits of f0 to f31 in `f` and with
 `fcsr`, which holds the rounding mode and the exception flags. Both calls copy
 all of them.
+
+An element of `f` has the type `tkm_freg`, which is as wide as a floating-point
+register of the CPU: 64 bits with the D extension, and 32 without it. In a
+register of 64 bits, a `float` is in the lower half, and the upper half is all
+ones. The CPU takes a `float` with another upper half for a NaN, so set all 64
+bits.
 
 A task that was started and has not run has 0 in each of them. For a task in a
 task exception handler they are the registers of the handler, and the task gets
