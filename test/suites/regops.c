@@ -99,21 +99,23 @@ a_task_that_has_not_run_starts_where_and_with_what_it_was_given(void) {
 // ---- A task that waits
 // -------------------------------------------------------------
 
-static volatile UW s_seen;
+static volatile tkm_ureg s_seen;
 static volatile UW s_woke;
 static volatile UW s_sleeper_sp;
 
 // s2 is a register that a task switch has to keep: the task puts a value in it,
 // sleeps, and reads it back. The clobber makes the compiler keep its own use of
 // s2 out of the way, and nothing of the task lives in s2 across the call.
-#define SLEEPER_VALUE 0x2468ace0u
+// On RV64 the upper half of the values differs from a sign-extended lower half.
+#define SLEEPER_VALUE ((tkm_ureg)0x5ca100012468ace0u)
+#define WOKEN_VALUE ((tkm_ureg)0x5ca1000213579bdfu)
 
 static void sleeper(INT stacd, void *exinf) {
   (void)stacd;
   (void)exinf;
-  UW seen;
+  tkm_ureg seen;
   s_sleeper_sp = test_read_sp();
-  __asm__ volatile("li s2, %0" ::"i"(SLEEPER_VALUE) : "s2");
+  __asm__ volatile("mv s2, %0" ::"r"(SLEEPER_VALUE) : "s2");
   (void)tk_slp_tsk(TMO_FEVR);
   __asm__ volatile("mv %0, s2" : "=r"(seen));
   s_seen = seen;
@@ -137,20 +139,20 @@ a_task_that_sleeps_has_and_wakes_with_the_registers_it_is_given(void) {
   T_EIT eit;
   T_CREGS cregs;
   TEST_ASSERT_EQUAL(E_OK, tk_get_reg(id, &regs, &eit, &cregs));
-  TEST_ASSERT_EQUAL_HEX32(SLEEPER_VALUE, regs.s2);
+  TEST_ASSERT_TRUE(regs.s2 == SLEEPER_VALUE);
   TEST_ASSERT_NOT_EQUAL((UW)sleeper, eit.pc);
   TEST_ASSERT_TRUE_MESSAGE(cregs.sp <= s_sleeper_sp &&
                                cregs.sp + 512 > s_sleeper_sp,
                            "the sp is that of the sleep, in the stack");
 
-  regs.s2 = 0x13579bdf;
+  regs.s2 = WOKEN_VALUE;
   TEST_ASSERT_EQUAL(E_OK, tk_set_reg(id, &regs, &eit, &cregs));
   TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
 
   // The task outranks the case: it has run on and ended.
   const ER deleted = tk_del_tsk(id);
   TEST_ASSERT_EQUAL_UINT(1, s_woke);
-  TEST_ASSERT_EQUAL_HEX32(0x13579bdf, s_seen);
+  TEST_ASSERT_TRUE(s_seen == WOKEN_VALUE);
   TEST_ASSERT_EQUAL(E_OK, deleted);
 }
 
@@ -190,7 +192,7 @@ static volatile ER s_td_get;
 static volatile ER s_td_set;
 static volatile ER s_td_self;
 static volatile ER s_td_interrupted;
-static volatile UW s_td_read_s2;
+static volatile tkm_ureg s_td_read_s2;
 
 enum { TD_SET_VALUE = 0x0badf00d };
 
@@ -229,7 +231,7 @@ a_handler_of_the_task_independent_portion_can_use_the_td_calls(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(id));
   const ER deleted = tk_del_tsk(id);
   TEST_ASSERT_EQUAL_INT(E_OK, s_td_get);
-  TEST_ASSERT_EQUAL_HEX32(SLEEPER_VALUE, s_td_read_s2);
+  TEST_ASSERT_TRUE(s_td_read_s2 == SLEEPER_VALUE);
   TEST_ASSERT_EQUAL_INT(E_OK, s_td_set);
   TEST_ASSERT_EQUAL_INT(E_ID, s_td_self);
   TEST_ASSERT_EQUAL_INT(E_OBJ, s_td_interrupted);

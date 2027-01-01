@@ -7,13 +7,13 @@
 /*
  * The register-pattern spin of the interrupt suites, for C and for assembly.
  *
- * A spin puts a different value, TEST_SPIN_PATTERN(n), in every register that
- * a trap entry could change and that the wait does not need itself (t2-t6,
- * a2-a7 and s0-s11, n counting from 0 in that order), arms the interrupt by
- * storing value at *reg, waits for *flag to become nonzero or for the machine
- * timer to reach deadline, and returns which registers no longer hold their
- * value: bit n is the n-th register, and bit 31 means that the wait ran out. 0
- * means that every register survived and the flag was set.
+ * A spin puts a different value, whose lower 32 bits are TEST_SPIN_PATTERN(n),
+ * in every register that a trap entry could change and that the wait does not
+ * need itself (t2-t6, a2-a7 and s0-s11, n counting from 0 in that order), arms
+ * the interrupt by storing value at *reg, waits for *flag to become nonzero or
+ * for the machine timer to reach deadline, and returns which registers no
+ * longer hold their value: bit n is the n-th register, and bit 31 means that
+ * the wait ran out. 0 means that every register survived and the flag was set.
  *
  * It is written in assembly because C cannot do this: the compiler does not
  * allow s0 as a clobber, and a call in the wait would change the registers it
@@ -44,14 +44,23 @@
 // clang-format off
 
 #include "asm/rv32/address.h"
+#include "tk/asm/rv32/interrupt.h"
+
+/* What a register holds. On RV64 the upper half has a value of its own too, so
+ * that a trap that keeps only 32 bits of a register shows. */
+#if __riscv_xlen == 64
+#define TEST_SPIN_REG(n) (((0x5ca10000 + (n)) << 32) | TEST_SPIN_PATTERN(n))
+#else
+#define TEST_SPIN_REG(n) TEST_SPIN_PATTERN(n)
+#endif
 
   .macro PATTERN reg, n
-  li \reg, TEST_SPIN_PATTERN(\n)
+  li \reg, TEST_SPIN_REG(\n)
   .endm
 
   /* Sets bit \bit of a0 if \reg does not hold its pattern. */
   .macro CHECK reg, n, bit
-  li t0, TEST_SPIN_PATTERN(\n)
+  li t0, TEST_SPIN_REG(\n)
   beq \reg, t0, 1f
   li t1, 1 << \bit
   or a0, a0, t1
@@ -63,20 +72,20 @@
   .global \name, @function
   .balign 4
 \name:
-  addi sp, sp, -16*4
-  sw ra, 0*4(sp)
-  sw s0, 1*4(sp)
-  sw s1, 2*4(sp)
-  sw s2, 3*4(sp)
-  sw s3, 4*4(sp)
-  sw s4, 5*4(sp)
-  sw s5, 6*4(sp)
-  sw s6, 7*4(sp)
-  sw s7, 8*4(sp)
-  sw s8, 9*4(sp)
-  sw s9, 10*4(sp)
-  sw s10, 11*4(sp)
-  sw s11, 12*4(sp)
+  addi sp, sp, -16*TKMC_REGBYTES
+  TKMC_REG_S ra, 0*TKMC_REGBYTES(sp)
+  TKMC_REG_S s0, 1*TKMC_REGBYTES(sp)
+  TKMC_REG_S s1, 2*TKMC_REGBYTES(sp)
+  TKMC_REG_S s2, 3*TKMC_REGBYTES(sp)
+  TKMC_REG_S s3, 4*TKMC_REGBYTES(sp)
+  TKMC_REG_S s4, 5*TKMC_REGBYTES(sp)
+  TKMC_REG_S s5, 6*TKMC_REGBYTES(sp)
+  TKMC_REG_S s6, 7*TKMC_REGBYTES(sp)
+  TKMC_REG_S s7, 8*TKMC_REGBYTES(sp)
+  TKMC_REG_S s8, 9*TKMC_REGBYTES(sp)
+  TKMC_REG_S s9, 10*TKMC_REGBYTES(sp)
+  TKMC_REG_S s10, 11*TKMC_REGBYTES(sp)
+  TKMC_REG_S s11, 12*TKMC_REGBYTES(sp)
 
   /* The arming store below uses t0 and t1, which no pattern touches. */
   mv t0, a2
@@ -112,9 +121,14 @@
   lw t1, 0(a0)
   bnez t1, 3f
   lw t1, 0(t0)
+#if __riscv_xlen == 64
+  /* The time and the deadline have 32 bits, and so has their difference. */
+  subw t1, t1, a1
+#else
   sub t1, t1, a1
+#endif
   bltz t1, 2b
-  li a0, 0x80000000
+  li a0, -0x80000000
   j 4f
 3:
   li a0, 0
@@ -143,20 +157,20 @@
   CHECK s10, 21, 21
   CHECK s11, 22, 22
 
-  lw ra, 0*4(sp)
-  lw s0, 1*4(sp)
-  lw s1, 2*4(sp)
-  lw s2, 3*4(sp)
-  lw s3, 4*4(sp)
-  lw s4, 5*4(sp)
-  lw s5, 6*4(sp)
-  lw s6, 7*4(sp)
-  lw s7, 8*4(sp)
-  lw s8, 9*4(sp)
-  lw s9, 10*4(sp)
-  lw s10, 11*4(sp)
-  lw s11, 12*4(sp)
-  addi sp, sp, 16*4
+  TKMC_REG_L ra, 0*TKMC_REGBYTES(sp)
+  TKMC_REG_L s0, 1*TKMC_REGBYTES(sp)
+  TKMC_REG_L s1, 2*TKMC_REGBYTES(sp)
+  TKMC_REG_L s2, 3*TKMC_REGBYTES(sp)
+  TKMC_REG_L s3, 4*TKMC_REGBYTES(sp)
+  TKMC_REG_L s4, 5*TKMC_REGBYTES(sp)
+  TKMC_REG_L s5, 6*TKMC_REGBYTES(sp)
+  TKMC_REG_L s6, 7*TKMC_REGBYTES(sp)
+  TKMC_REG_L s7, 8*TKMC_REGBYTES(sp)
+  TKMC_REG_L s8, 9*TKMC_REGBYTES(sp)
+  TKMC_REG_L s9, 10*TKMC_REGBYTES(sp)
+  TKMC_REG_L s10, 11*TKMC_REGBYTES(sp)
+  TKMC_REG_L s11, 12*TKMC_REGBYTES(sp)
+  addi sp, sp, 16*TKMC_REGBYTES
   ret
   .endm
 

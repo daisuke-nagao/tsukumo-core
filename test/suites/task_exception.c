@@ -54,10 +54,10 @@ static CONST T_DTEX s_dtex = {.texatr = TA_HLNG, .texhdr = (FP)handler};
 // A handler that starts takes a record and a frame of its task's stack, besides
 // the frames of its own calls, and a handler that waits takes the frame of a
 // trap too.
-static _Alignas(16) UW s_stack[512];
+static _Alignas(16) UW s_stack[512 * TEST_STACK_SCALE];
 
 // The stack of the task that spins, which is in use while the child's is.
-static _Alignas(16) UW s_spinner_stack[512];
+static _Alignas(16) UW s_spinner_stack[512 * TEST_STACK_SCALE];
 
 static ID create_task_on(void (*entry)(INT, void *), ATR ring, PRI priority,
                          void *stack, SZ size) {

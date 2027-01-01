@@ -13,7 +13,7 @@ enum { CHILD_PRIORITY = 2, CHANGED_PRIORITY = 3, CLEANUP = -1 };
 _Static_assert(CHANGED_PRIORITY < TEST_CASE_PRIORITY,
                "the child must run before its parent resumes");
 
-static _Alignas(16) UW s_stack[256];
+static _Alignas(16) UW s_stack[256 * TEST_STACK_SCALE];
 static ID s_gate;
 
 // Waits at the gate, so that the case can look at the task waiting, and ends
