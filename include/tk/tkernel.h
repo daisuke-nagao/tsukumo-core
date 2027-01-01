@@ -795,10 +795,13 @@ typedef struct T_RMTX {
 extern ER tk_ref_mtx(ID mtxid, T_RMTX *pk_rmtx);
 
 typedef struct T_CMBF {
-  void *exinf;  // Extended information
-  ATR mbfatr;   // Message buffer attributes
-  SZ bufsz;     // Buffer size in bytes
-  INT maxmsz;   // Maximum message size in bytes
+  void *exinf; // Extended information
+  ATR mbfatr;  // Message buffer attributes
+  SZ bufsz;    // Buffer size in bytes
+  INT maxmsz;  // Maximum message size in bytes
+#if TKM_USE_DSNAME
+  UB dsname[8]; // DS object name (TA_DSNAME)
+#endif
   void *bufptr; // User buffer pointer
 } T_CMBF;
 
@@ -820,18 +823,21 @@ extern INT tk_rcv_mbf_u(ID mbfid, void *msg, TMO_U tmout_u);
 extern ER tk_ref_mbf(ID mbfid, T_RMBF *pk_rmbf);
 
 // The pool is the caller's buffer, which TA_USERBUF in mpfatr says (without it
-// E_NOSPT; TA_DSNAME is refused with E_RSATR, and TA_RNG0 to TA_RNG3 are
-// accepted): mpfcnt blocks of blfsz bytes at bufptr. The caller leaves it to
-// the pool until tk_del_mpf(), apart from the blocks it holds, as the kernel
-// writes the link of a free block in its first word. For that, blfsz and bufptr
-// must be multiples of the size of a pointer. E_PAR also for an mpfcnt or blfsz
-// below 1, a pool of more than INT_MAX bytes, a NULL bufptr, and a pool that
-// runs past the end of the address space; an ISR gets E_CTX.
+// E_NOSPT; without TKM_USE_DSNAME, TA_DSNAME is refused with E_RSATR; TA_RNG0
+// to TA_RNG3 are accepted): mpfcnt blocks of blfsz bytes at bufptr. The caller
+// leaves it to the pool until tk_del_mpf(), apart from the blocks it holds, as
+// the kernel writes the link of a free block in its first word. For that, blfsz
+// and bufptr must be multiples of the size of a pointer. E_PAR also for an
+// mpfcnt or blfsz below 1, a pool of more than INT_MAX bytes, a NULL bufptr,
+// and a pool that runs past the end of the address space; an ISR gets E_CTX.
 typedef struct T_CMPF {
-  void *exinf;  // Extended information
-  ATR mpfatr;   // Memory pool attributes
-  SZ mpfcnt;    // Number of blocks in the pool
-  SZ blfsz;     // Size of a block in bytes
+  void *exinf; // Extended information
+  ATR mpfatr;  // Memory pool attributes
+  SZ mpfcnt;   // Number of blocks in the pool
+  SZ blfsz;    // Size of a block in bytes
+#if TKM_USE_DSNAME
+  UB dsname[8]; // DS object name (TA_DSNAME)
+#endif
   void *bufptr; // User buffer pointer: the pool
 } T_CMPF;
 
@@ -849,17 +855,20 @@ extern ER tk_rel_mpf(ID mpfid, void *blf);
 extern ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf);
 
 // The pool is the caller's buffer, which TA_USERBUF in mplatr says (without it
-// E_NOSPT; TA_DSNAME is refused with E_RSATR, and TA_RNG0 to TA_RNG3 are
-// accepted): mplsz bytes at bufptr. The caller leaves it to the pool until
-// tk_del_mpl(), apart from the blocks it holds, as the kernel keeps a header of
-// 8 bytes in front of every block and every free area. For that, mplsz and
-// bufptr must be multiples of 8, and mplsz at least 16. E_PAR also for a NULL
-// bufptr and a pool that runs past the end of the address space; an ISR gets
-// E_CTX.
+// E_NOSPT; without TKM_USE_DSNAME, TA_DSNAME is refused with E_RSATR; TA_RNG0
+// to TA_RNG3 are accepted): mplsz bytes at bufptr. The caller leaves it to the
+// pool until tk_del_mpl(), apart from the blocks it holds, as the kernel keeps
+// a header of 8 bytes in front of every block and every free area. For that,
+// mplsz and bufptr must be multiples of 8, and mplsz at least 16. E_PAR also
+// for a NULL bufptr and a pool that runs past the end of the address space; an
+// ISR gets E_CTX.
 typedef struct T_CMPL {
-  void *exinf;  // Extended information
-  ATR mplatr;   // Memory pool attributes
-  SZ mplsz;     // Size of the pool in bytes
+  void *exinf; // Extended information
+  ATR mplatr;  // Memory pool attributes
+  SZ mplsz;    // Size of the pool in bytes
+#if TKM_USE_DSNAME
+  UB dsname[8]; // DS object name (TA_DSNAME)
+#endif
   void *bufptr; // User buffer pointer: the pool
 } T_CMPL;
 

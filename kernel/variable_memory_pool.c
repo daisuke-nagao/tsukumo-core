@@ -9,6 +9,7 @@
 
 #include "context.h"
 #include "dispatch.h"
+#include "dsname.h"
 #include "object_id.h"
 #include "task.h"
 #include "timer.h"
@@ -67,12 +68,12 @@ static tkmc_area *next_area(const MPLCB *mplcb, tkmc_area *area) {
  *
  * @return The pool ID on success, or an error code in this order: E_PAR for a
  * NULL packet; E_RSATR for an attribute bit the kernel does not support,
- * TA_DSNAME included (TA_RNG0 to TA_RNG3 are accepted, as the kernel has one
- * protection level); E_NOSPT without TA_USERBUF, as the kernel cannot allocate
- * the buffer; E_PAR for an mplsz below 16 or that is no multiple of 8, a bufptr
- * that is NULL or no multiple of 8, or a pool that runs past the end of the
- * address space; E_CTX in an ISR; E_LIMIT when no pool is left. A refusal
- * changes nothing, the buffer included.
+ * TA_DSNAME included without TKM_USE_DSNAME (TA_RNG0 to TA_RNG3 are accepted,
+ * as the kernel has one protection level); E_NOSPT without TA_USERBUF, as the
+ * kernel cannot allocate the buffer; E_PAR for an mplsz below 16 or that is no
+ * multiple of 8, a bufptr that is NULL or no multiple of 8, or a pool that runs
+ * past the end of the address space; E_CTX in an ISR; E_LIMIT when no pool is
+ * left. A refusal changes nothing, the buffer included.
  */
 ID tk_cre_mpl(CONST T_CMPL *pk_cmpl) {
   if (pk_cmpl == NULL) {
@@ -86,7 +87,7 @@ ID tk_cre_mpl(CONST T_CMPL *pk_cmpl) {
   void *const bufptr = pk_cmpl->bufptr;
 
   static const ATR VALID_MPLATR = TA_TPRI | TA_USERBUF | TA_NODISWAI | TA_RNG0 |
-                                  TA_RNG1 | TA_RNG2 | TA_RNG3;
+                                  TA_RNG1 | TA_RNG2 | TA_RNG3 | TKMC_DSNAME_ATR;
   if ((mplatr & ~VALID_MPLATR) != 0) {
     return E_RSATR;
   }
@@ -113,6 +114,7 @@ ID tk_cre_mpl(CONST T_CMPL *pk_cmpl) {
     mplcb->mplid = mplid;
     mplcb->exinf = exinf;
     mplcb->mplatr = mplatr;
+    TKMC_KEEP_DSNAME(mplcb, mplatr, pk_cmpl);
     mplcb->mplsz = mplsz;
     mplcb->bufptr = bufptr;
     *(tkmc_area *)bufptr = (tkmc_area){.size = (UW)mplsz, .used = 0};
@@ -541,6 +543,14 @@ ER tkmc_mpl_shrink(ID mplid, void *blk, SZ blksz) {
 ER tk_get_mpl_u(ID mplid, SZ blksz, void **p_blk, TMO_U tmout_u) {
   return get_mpl_ticks(mplid, blksz, p_blk, tkmc_timeout_ticks_u(tmout_u));
 }
+
+#if TKM_USE_DSNAME
+ER tkmc_mpl_dsname(ID mplid, UB **name) {
+  MPLCB *const mplcb = &tkmc_mplcbs[mplid - 1];
+  return tkmc_find_dsname((mplcb->mplid & TKMC_NOEXS_MASK) == 0, mplcb->mplatr,
+                          mplcb->dsname, name);
+}
+#endif
 
 // Refers to the variable-size memory pool IDs in use, in ascending order. See
 // docs/kernel/behavior.md#debugger-support.

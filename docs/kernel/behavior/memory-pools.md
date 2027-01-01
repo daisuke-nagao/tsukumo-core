@@ -21,7 +21,8 @@ The call needs `TA_USERBUF`, because the kernel cannot allocate a buffer. It
 accepts `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` (see
 [disabling waits](tasks.md#disabling-waits-with-tk_dis_wai)) and `TA_RNG0` to
 `TA_RNG3`, which it treats alike because the kernel has one protection level.
-`TA_DSNAME` is `E_RSATR`, since the service profile does not support it.
+`TA_DSNAME` is `E_RSATR` without
+[object names](debugger-support.md#td_ref_dsname-and-td_set_dsname).
 
 The call returns `E_PAR` unless the pool meets all of these rules:
 
@@ -202,7 +203,8 @@ The call needs `TA_USERBUF`, because the kernel cannot allocate a buffer. It
 accepts `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` (see
 [disabling waits](tasks.md#disabling-waits-with-tk_dis_wai)) and `TA_RNG0` to
 `TA_RNG3`, which it treats alike because the kernel has one protection level.
-`TA_DSNAME` is `E_RSATR`, since the service profile does not support it.
+`TA_DSNAME` is `E_RSATR` without
+[object names](debugger-support.md#td_ref_dsname-and-td_set_dsname).
 
 The call returns `E_PAR` unless the pool meets all of these rules:
 

@@ -9,6 +9,7 @@
 
 #include "context.h"
 #include "dispatch.h"
+#include "dsname.h"
 #include "object_id.h"
 #include "task.h"
 #include "timer.h"
@@ -62,13 +63,13 @@ static BOOL can_hold_pool(SZ mpfcnt, SZ blfsz, const void *bufptr) {
  *
  * @return The pool ID on success, or an error code in this order: E_PAR for a
  * NULL packet; E_RSATR for an attribute bit the kernel does not support,
- * TA_DSNAME included (TA_RNG0 to TA_RNG3 are accepted, as the kernel has one
- * protection level); E_NOSPT without TA_USERBUF, as the kernel cannot allocate
- * the buffer; E_PAR for a count or a size below 1, a size that is no multiple
- * of the size of a pointer, a pool of more than INT_MAX bytes, a bufptr that is
- * NULL or no multiple of the size of a pointer, or a pool that runs past the
- * end of the address space; E_CTX in an ISR; E_LIMIT when no pool is left. A
- * refusal changes nothing.
+ * TA_DSNAME included without TKM_USE_DSNAME (TA_RNG0 to TA_RNG3 are accepted,
+ * as the kernel has one protection level); E_NOSPT without TA_USERBUF, as the
+ * kernel cannot allocate the buffer; E_PAR for a count or a size below 1, a
+ * size that is no multiple of the size of a pointer, a pool of more than
+ * INT_MAX bytes, a bufptr that is NULL or no multiple of the size of a pointer,
+ * or a pool that runs past the end of the address space; E_CTX in an ISR;
+ * E_LIMIT when no pool is left. A refusal changes nothing.
  */
 ID tk_cre_mpf(CONST T_CMPF *pk_cmpf) {
   if (pk_cmpf == NULL) {
@@ -83,7 +84,7 @@ ID tk_cre_mpf(CONST T_CMPF *pk_cmpf) {
   void *const bufptr = pk_cmpf->bufptr;
 
   static const ATR VALID_MPFATR = TA_TPRI | TA_USERBUF | TA_NODISWAI | TA_RNG0 |
-                                  TA_RNG1 | TA_RNG2 | TA_RNG3;
+                                  TA_RNG1 | TA_RNG2 | TA_RNG3 | TKMC_DSNAME_ATR;
   if ((mpfatr & ~VALID_MPFATR) != 0) {
     return E_RSATR;
   }
@@ -110,6 +111,7 @@ ID tk_cre_mpf(CONST T_CMPF *pk_cmpf) {
     mpfcb->mpfid = mpfid;
     mpfcb->exinf = exinf;
     mpfcb->mpfatr = mpfatr;
+    TKMC_KEEP_DSNAME(mpfcb, mpfatr, pk_cmpf);
     mpfcb->mpfcnt = mpfcnt;
     mpfcb->blfsz = blfsz;
     mpfcb->bufptr = bufptr;
@@ -373,6 +375,14 @@ ER tk_rel_mpf(ID mpfid, void *blf) {
 ER tk_get_mpf_u(ID mpfid, void **p_blf, TMO_U tmout_u) {
   return get_mpf_ticks(mpfid, p_blf, tkmc_timeout_ticks_u(tmout_u));
 }
+
+#if TKM_USE_DSNAME
+ER tkmc_mpf_dsname(ID mpfid, UB **name) {
+  MPFCB *const mpfcb = &tkmc_mpfcbs[mpfid - 1];
+  return tkmc_find_dsname((mpfcb->mpfid & TKMC_NOEXS_MASK) == 0, mpfcb->mpfatr,
+                          mpfcb->dsname, name);
+}
+#endif
 
 // Refers to the fixed-size memory pool IDs in use, in ascending order. See
 // docs/kernel/behavior.md#debugger-support.

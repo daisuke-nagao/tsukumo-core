@@ -7,6 +7,7 @@
 #include "message_buffer.h"
 #include "context.h"
 #include "dispatch.h"
+#include "dsname.h"
 #include "list.h"
 #include "object_id.h"
 #include "task.h"
@@ -43,7 +44,8 @@ ID tk_cre_mbf(CONST T_CMBF *pk_cmbf) {
   }
 
   const ATR mbfatr = pk_cmbf->mbfatr;
-  static const ATR VALID_MBFATR = TA_TPRI | TA_USERBUF | TA_NODISWAI;
+  static const ATR VALID_MBFATR =
+      TA_TPRI | TA_USERBUF | TA_NODISWAI | TKMC_DSNAME_ATR;
   if ((mbfatr & ~VALID_MBFATR) != 0) {
     return E_RSATR;
   }
@@ -74,6 +76,7 @@ ID tk_cre_mbf(CONST T_CMBF *pk_cmbf) {
     mbfcb->mbfid = mbfid;
     mbfcb->exinf = pk_cmbf->exinf;
     mbfcb->mbfatr = mbfatr;
+    TKMC_KEEP_DSNAME(mbfcb, mbfatr, pk_cmbf);
     mbfcb->bufsz = bufsz;
     mbfcb->maxmsz = maxmsz;
     mbfcb->bufptr = bufptr;
@@ -521,6 +524,14 @@ ER tk_snd_mbf_u(ID mbfid, CONST void *msg, INT msgsz, TMO_U tmout_u) {
 INT tk_rcv_mbf_u(ID mbfid, void *msg, TMO_U tmout_u) {
   return rcv_mbf_ticks(mbfid, msg, tkmc_timeout_ticks_u(tmout_u));
 }
+
+#if TKM_USE_DSNAME
+ER tkmc_mbf_dsname(ID mbfid, UB **name) {
+  MBFCB *const mbfcb = &tkmc_mbfcbs[mbfid - 1];
+  return tkmc_find_dsname((mbfcb->mbfid & TKMC_NOEXS_MASK) == 0, mbfcb->mbfatr,
+                          mbfcb->dsname, name);
+}
+#endif
 
 // Refers to the message buffer IDs in use, in ascending order. See
 // docs/kernel/behavior.md#debugger-support.
