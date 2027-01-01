@@ -156,10 +156,10 @@ static inline UW test_read_mie(void) {
 /// One entry of a case table, named after the case function.
 #define CASE(fn) {#fn, fn, 0}
 
-/// The same for a case that uses float. In a build with the F extension the
-/// compiler makes floating-point instructions of it, which only a TA_FPU task
-/// may run. Without the extension it makes none, and the kernel refuses the
-/// attribute.
+/// The same for a case that uses float or double. In a build with the F
+/// extension the compiler makes floating-point instructions of it, which only a
+/// TA_FPU task may run. Without the extension it makes none, and the kernel
+/// refuses the attribute.
 #ifdef TKERNEL_SUPPORT_FPU
 #define CASE_FPU(fn) {#fn, fn, TA_FPU}
 #else

@@ -55,10 +55,6 @@ static inline void test_change_fpu(UW pattern, UW fcsr) {
 /// sees what it starts with.
 extern void test_read_fpu(T_COP0REG *registers);
 
-/// How many words a register takes: the checks compare words, as Unity has no
-/// 64-bit asserts on RV32.
-enum { TEST_FPU_REGISTER_WORDS = TKERNEL_FPU_FLEN / 32 };
-
 /// The value of fn.
 static inline tkm_freg test_fpu_value(UW pattern, UINT n) {
   return (tkm_freg)((UD)(TEST_FPU_UPPER_HALF + n) << 32 | (pattern + n));
@@ -69,15 +65,15 @@ static inline void test_assert_fpu(UW pattern, UW fcsr,
                                    const T_COP0REG *registers) {
   for (UINT n = 0; n < 32; ++n) {
     const tkm_freg expected = test_fpu_value(pattern, n);
-    TEST_ASSERT_EQUAL_HEX32_ARRAY(&expected, &registers->f[n],
-                                  TEST_FPU_REGISTER_WORDS);
+    TEST_ASSERT_EQUAL_MEMORY(&expected, &registers->f[n], sizeof expected);
   }
   TEST_ASSERT_EQUAL_HEX32(fcsr, registers->fcsr);
 }
 
 /// Checks registers for 0 in all of them.
 static inline void test_assert_fpu_is_zero(const T_COP0REG *registers) {
-  TEST_ASSERT_EACH_EQUAL_HEX32(0, registers->f, 32 * TEST_FPU_REGISTER_WORDS);
+  static const tkm_freg zeros[32];
+  TEST_ASSERT_EQUAL_MEMORY(zeros, registers->f, sizeof zeros);
   TEST_ASSERT_EQUAL_HEX32(0, registers->fcsr);
 }
 

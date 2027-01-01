@@ -209,7 +209,7 @@ static void set_cpr_changes_a_waiting_task(void) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_set_cpr(id, 0, &registers));
   TEST_ASSERT_EQUAL_INT(E_OK, tk_wup_tsk(id));
   test_join_expect(1);
-  TEST_ASSERT_EQUAL_HEX32_ARRAY(&f8, &s_found.f[8], TEST_FPU_REGISTER_WORDS);
+  TEST_ASSERT_EQUAL_MEMORY(&f8, &s_found.f[8], sizeof f8);
   s_found.f[8] = test_fpu_value(s_low.pattern, 8);
   test_assert_fpu(s_low.pattern, s_high.fcsr, &s_found);
 }

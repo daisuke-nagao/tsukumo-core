@@ -76,7 +76,7 @@ static ID create(void (*entry)(INT, void *), ATR attribute) {
 
 static void check_start(ID id) {
   for (UINT i = 0; i < 32; ++i) {
-    s_seen.f[i] = FILL;
+    s_seen.f[i] = test_fpu_value(FILL, i);
   }
   s_seen.fcsr = FILL;
   s_runs = 0;
