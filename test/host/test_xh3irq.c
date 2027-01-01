@@ -712,6 +712,8 @@ static void test_a_source_that_comes_after_the_entry_sets_the_priority(void) {
   tkmc_prepare_external_interrupt(&context, frame);
   TEST_ASSERT_EQUAL_UINT(LAST, context.intno);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(HIGH + 1, preempt(), "in the handler");
+  SetCtrlIntLevel(INTLEVEL_EI);
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(HIGH + 1, preempt(), "the lowest level");
   tkmc_finish_external_interrupt(&context);
   tkmc_isr_depth = 0;
   host_controller_leave();
@@ -811,13 +813,16 @@ static void test_a_level_set_in_a_handler_lasts_until_it_returns(void) {
 }
 
 // Xh3irq has no claim: the source of a handler asks until its cause is gone. A
-// level at or below its priority would run the handler inside itself.
+// level at or below its priority would run the handler inside itself. A second
+// call ends the request at once, so that a wrong kernel does not nest without
+// an end.
 static void lowering_handler(UINT intno) {
-  ++host_handler_calls;
-  EI(0);
-  SetCtrlIntLevel(INTLEVEL_EI);
-  s_level_seen = GetCtrlIntLevel();
-  host_external_interrupt();
+  if (++host_handler_calls == 1) {
+    EI(0);
+    SetCtrlIntLevel(INTLEVEL_EI);
+    s_level_seen = GetCtrlIntLevel();
+    host_external_interrupt();
+  }
   host_xh3irq_set_line(intno, FALSE);
 }
 
