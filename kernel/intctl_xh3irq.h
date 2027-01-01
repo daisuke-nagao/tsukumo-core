@@ -23,14 +23,12 @@ _Static_assert(CFN_MAX_INTNO <= TKM_BOARD_XH3IRQ_SOURCE_COUNT,
                "CFN_MAX_INTNO must not exceed the IRQs of the board");
 
 enum {
-  CSR_MIE = 0x304,
   CSR_MEIEA = 0xbe0,      // Enable, an array of a bit for each IRQ.
   CSR_MEIPA = 0xbe1,      // Pending, a read-only array of a bit for each IRQ.
   CSR_MEIFA = 0xbe2,      // Force, an array of a bit for each IRQ.
   CSR_MEIPRA = 0xbe3,     // Priority, an array of 4 bits for each IRQ.
   CSR_MEINEXT = 0xbe4,    // The IRQ to serve, shifted left by 2.
   CSR_MEICONTEXT = 0xbe5, // The priorities that the hart is at.
-  MIE_MEIE = 1 << 11,
   MEICONTEXT_AT_RESET = 1 << 15,
   MEICONTEXT_PREEMPT = 0x1f << 16, // The lowest priority that gets in.
   MEINEXT_UPDATE = 1,

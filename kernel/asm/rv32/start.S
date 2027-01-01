@@ -322,8 +322,9 @@ timer_interrupt:
    * PLIC threshold, or the priority that Xh3irq keeps for the hart, admits only
    * sources above the active source's priority. The outer trap masks
    * MTIE/MSIE and saves those mie bits in frame word 29. They remain masked
-   * until the outermost exit, where an MSIP request is dispatched once. Nested traps stay on the ISR stack and leave scheduling to the outer
-   * exit. Timer/software nesting is unsupported.
+   * until the outermost exit, where an MSIP request is dispatched once. Nested traps
+   * stay on the ISR stack and leave scheduling to the outer exit. Timer/software
+   * nesting is unsupported.
    *
    * Each trap gets a 32-byte context record below its saved frame (or below the
    * ISR stack top for the outer trap). C prepare returns before a raw ASM entry
