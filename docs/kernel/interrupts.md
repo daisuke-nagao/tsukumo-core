@@ -577,9 +577,9 @@ The deep nesting record gives the tested handlers' written high-water marks and
 separate bounds on reserved stack space for each build configuration.
 
 On the Pico 2 W the interrupt stack has 8192 bytes, because the 15 priorities of
-Xh3irq can nest. The size is calculated and not measured: 15 levels of 288
-bytes, which is about what a level of the tested handlers takes with a PLIC, are
-4320 bytes, and the rest is for hooks and for handlers that use more.
+Xh3irq can nest. The size is provisional. The tested handlers use at most 3484
+bytes of it in 15 levels (see
+[Stack use on the Pico 2 W](#stack-use-on-the-pico-2-w)).
 
 ### Measured stack use
 
@@ -622,6 +622,37 @@ These suites set no hook. While `td_hok_int()` has a hook set, each level with a
 frame and the largest use of the three, not their sum. A `TA_ASM` handler is not
 hooked, so its level needs no more than without the hook. All of this counts
 against the size of the interrupt stack.
+
+#### Stack use on the Pico 2 W
+
+The suite `test/pico2w-kernel/xh3irq_depth.c` nests 1 to 15 handlers, one for
+each priority, and prints how many bytes of the interrupt stack each depth uses.
+These are the counts for 7 and 15 levels on QEMU `virt` with a model of Xh3irq
+(`qemu-xh3irq-depth`), built with Clang 20.1.7:
+
+| Presets                                                              | Levels | C    | C with hooks | `TA_ASM`, `tk_ret_int` | `TA_ASM`, direct return | C and `TA_ASM` in turn |
+| -------------------------------------------------------------------- | ------ | ---- | ------------ | ---------------------- | ----------------------- | ---------------------- |
+| `debug`, `debug-lto`, `debug-const-off`, `debug-isr-stack-check-off` | 7      | 1360 | 1564         | 1456                   | 1456                    | 1408                   |
+|                                                                      | 15     | 3024 | 3484         | 3248                   | 3248                    | 3136                   |
+| `release`, `relwithdebinfo`                                          | 7      | 1208 | 1320         | 1320                   | 1320                    | 1256                   |
+|                                                                      | 15     | 2744 | 2984         | 2984                   | 2984                    | 2856                   |
+| `minsizerel`                                                         | 7      | 1100 | 1212         | 1212                   | 1212                    | 1148                   |
+|                                                                      | 15     | 2508 | 2748         | 2748                   | 2748                    | 2620                   |
+| `release-lto`                                                        | 7      | 992  | 1104         | 1008                   | 992                     | 992                    |
+|                                                                      | 15     | 2272 | 2512         | 2288                   | 2272                    | 2272                   |
+| `relwithdebinfo-lto`                                                 | 7      | 992  | 1104         | 1100                   | 1100                    | 1040                   |
+|                                                                      | 15     | 2272 | 2512         | 2508                   | 2508                    | 2384                   |
+| `minsizerel-lto`                                                     | 7      | 992  | 1104         | 1104                   | 1100                    | 1040                   |
+|                                                                      | 15     | 2272 | 2512         | 2512                   | 2508                    | 2384                   |
+
+- The handlers do only what the suite needs: they note the level, ask for the
+  next interrupt and wait for it. The `TA_ASM` handlers do that in a C function.
+  The hooks of `td_hok_int()` write one byte each.
+- The model adds nothing to the counts, because it runs on a stack of its own.
+- The timer interrupt is masked during each chain and is not in the counts.
+- The suite fails if 15 levels use more than 80 % of the stack.
+- The counts have not been measured on the board. `xh3irq-depth.uf2` prints them
+  there.
 
 ## Nested interrupts
 
@@ -845,14 +876,15 @@ PC unit tests compile the kernel sources for the development PC and run them on 
 fake machine, without QEMU (see
 [Building and running the tests](../developer/testing.md)).
 
-| Test                                                           | Checks                                                                                                                                                     |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `interrupt-state` QEMU suite (`test/suites/interrupt_state.c`) | `DI()` and `EI()`; see the list below.                                                                                                                     |
-| `test/host/test_interrupt_state.c`                             | The PC regression test for `DI()` and `EI()`.                                                                                                              |
-| `interrupt` QEMU suite                                         | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run-qemu.md#the-interrupt-suite) lists what it checks. |
-| `test/host/test_intctl.c` (PC unit tests)                      | What QEMU cannot be made to produce (a claim with no source, a source beyond the table) and the PLIC threshold.                                            |
-| `test/host/test_xh3irq.c` (PC unit tests)                      | [Interrupts on Xh3irq](#interrupts-on-xh3irq), on a model of the controller.                                                                               |
-| `test/pico2w-kernel/xh3irq.c` (on QEMU as `qemu-xh3irq`)       | The same with the trap entry, the return and the task switch, on that model.                                                                               |
+| Test                                                                 | Checks                                                                                                                                                     |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interrupt-state` QEMU suite (`test/suites/interrupt_state.c`)       | `DI()` and `EI()`; see the list below.                                                                                                                     |
+| `test/host/test_interrupt_state.c`                                   | The PC regression test for `DI()` and `EI()`.                                                                                                              |
+| `interrupt` QEMU suite                                               | External interrupts, with the UART and the RTC as sources. [The interrupt suite](../developer/notes/run-qemu.md#the-interrupt-suite) lists what it checks. |
+| `test/host/test_intctl.c` (PC unit tests)                            | What QEMU cannot be made to produce (a claim with no source, a source beyond the table) and the PLIC threshold.                                            |
+| `test/host/test_xh3irq.c` (PC unit tests)                            | [Interrupts on Xh3irq](#interrupts-on-xh3irq), on a model of the controller.                                                                               |
+| `test/pico2w-kernel/xh3irq.c` (on QEMU as `qemu-xh3irq`)             | The same with the trap entry, the return and the task switch, on that model.                                                                               |
+| `test/pico2w-kernel/xh3irq_depth.c` (on QEMU as `qemu-xh3irq-depth`) | 1 to 15 nested handlers and how much of the interrupt stack they use.                                                                                      |
 
 The `interrupt-state` suite:
 
