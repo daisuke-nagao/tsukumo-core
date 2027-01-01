@@ -48,14 +48,14 @@
   X(t6)
 
 #define COUNT_FIELD(field) +1
-_Static_assert(sizeof(T_REGS) == (0 REG_FIELDS(COUNT_FIELD)) * sizeof(UW),
+_Static_assert(sizeof(T_REGS) == (0 REG_FIELDS(COUNT_FIELD)) * sizeof(tkm_ureg),
                "REG_FIELDS must name every member of T_REGS, and only those");
 #undef COUNT_FIELD
 
 // The value of the stack pointer of a task that resumes from its frame: the
 // frame is popped off the stack.
-static UW resumed_sp(const TCB *tcb) {
-  return (UW)tcb->sp + sizeof(StashedRegisters);
+static tkm_ureg resumed_sp(const TCB *tcb) {
+  return (tkm_ureg)tcb->sp + sizeof(StashedRegisters);
 }
 
 static ER get_reg(ID tskid, BOOL isr_ok, T_REGS *pk_regs, T_EIT *pk_eit,

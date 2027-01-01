@@ -14,7 +14,8 @@
 #include "finish.h"
 #include "putstring.h"
 
-__attribute__((__noreturn__)) void tkmc_panic(UW mcause, UW mepc, UW mtval) {
+__attribute__((__noreturn__)) void tkmc_panic(tkm_ureg mcause, tkm_ureg mepc,
+                                              tkm_ureg mtval) {
   putstring(":FAIL: unexpected CPU exception mcause=");
   puthex(mcause);
   putstring(" mepc=");

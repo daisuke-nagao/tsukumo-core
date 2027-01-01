@@ -385,10 +385,10 @@ void *tkmc_resume_frame(TCB *tcb, void *sp) {
   saved->winfo = tcb->winfo;
   StashedRegisters *entry = (StashedRegisters *)tkmc_fpu_push(tcb, saved) - 1;
   tkmc_memset(entry, 0, sizeof(*entry));
-  entry->registers.mepc = (UINT)tkmc_tex_run;
-  entry->registers.a0 = (UINT)texcd;
-  entry->registers.a1 = (UINT)tcb->texhdr;
-  entry->registers.a2 = (UINT)saved;
+  entry->registers.mepc = (tkm_ureg)tkmc_tex_run;
+  entry->registers.a0 = (tkm_ureg)texcd;
+  entry->registers.a1 = (tkm_ureg)tcb->texhdr;
+  entry->registers.a2 = (tkm_ureg)saved;
   return entry;
 }
 

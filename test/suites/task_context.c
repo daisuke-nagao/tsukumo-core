@@ -118,7 +118,8 @@ __attribute__((__noreturn__)) void tkmc_context_panic(tkmc_context_api api) {
 
 void asm_task_di_ret_capture(void) { isr_probes_capture(); }
 
-__attribute__((__noreturn__)) void tkmc_panic(UW cause, UW epc, UW value) {
+__attribute__((__noreturn__)) void tkmc_panic(tkm_ureg cause, tkm_ureg epc,
+                                              tkm_ureg value) {
   (void)cause;
   (void)epc;
   (void)value;

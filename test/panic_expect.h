@@ -17,9 +17,9 @@ extern "C" {
 /// it traps; panic_hook.c checks it when the kernel stops, and prints "PANIC
 /// OK" only if the kernel reported exactly this.
 typedef struct {
-  UW mcause;
-  UW mepc;
-  UW mtval;
+  tkm_ureg mcause;
+  tkm_ureg mepc;
+  tkm_ureg mtval;
   const char *case_name; // Optional RUN/result markers for a completion trace.
 } panic_expect_t;
 

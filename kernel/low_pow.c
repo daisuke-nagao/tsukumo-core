@@ -21,16 +21,16 @@ __attribute__((weak)) void off_pow(void) { __asm__ volatile("wfi"); }
 enum { MIE_MTIE = 1u << 7 };
 
 BOOL tkmc_mask_timer_interrupt(void) {
-  UW before;
+  tkm_ureg before;
   __asm__ volatile("csrrc %0, mie, %1"
                    : "=r"(before)
-                   : "r"((UW)MIE_MTIE)
+                   : "r"((tkm_ureg)MIE_MTIE)
                    : "memory");
   return (before & MIE_MTIE) != 0;
 }
 
 void tkmc_restore_timer_interrupt(BOOL was_enabled) {
   if (was_enabled) {
-    __asm__ volatile("csrs mie, %0" ::"r"((UW)MIE_MTIE) : "memory");
+    __asm__ volatile("csrs mie, %0" ::"r"((tkm_ureg)MIE_MTIE) : "memory");
   }
 }

@@ -27,10 +27,11 @@ static inline void putstring(const char *str) {
   }
 }
 
-// Prints a word as 8 hex digits, for the tests that report an address or a CSR.
-static inline void puthex(UW value) {
+// Prints a register as 8 hex digits, or 16 on RV64, for the tests that report
+// an address or a CSR.
+static inline void puthex(tkm_ureg value) {
   static const char digits[] = "0123456789abcdef";
-  for (int shift = 28; shift >= 0; shift -= 4) {
+  for (int shift = 8 * (int)sizeof(value) - 4; shift >= 0; shift -= 4) {
     tkmc_putchar(digits[(value >> shift) & 0xf]);
   }
 }

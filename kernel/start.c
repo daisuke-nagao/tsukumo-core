@@ -65,13 +65,13 @@ static void clear_bss(void);
 /*
  * Stack for the initial task (ini_tsk).
  * Aligned to 16 bytes to meet the alignment requirements of the RISC-V
- * architecture. 512 bytes: usermain runs on it, and every interrupt puts its
- * 128 byte frame on top (the handler runs on the interrupt stack), so a
- * usermain that does more than start tasks should run its work in a task of
- * its own.
+ * architecture. 128 registers (512 bytes on RV32, 1024 on RV64): usermain runs
+ * on it, and every interrupt puts its frame of 32 registers on top (the handler
+ * runs on the interrupt stack), so a usermain that does more than start tasks
+ * should run its work in a task of its own.
  */
-static UINT ini_tsk_stack[128] __attribute__((aligned(16)));
-static UINT idl_tsk_stack[128] __attribute__((aligned(16)));
+static tkm_ureg ini_tsk_stack[128] __attribute__((aligned(16)));
+static tkm_ureg idl_tsk_stack[128] __attribute__((aligned(16)));
 
 /*
  * Kernel entry point.

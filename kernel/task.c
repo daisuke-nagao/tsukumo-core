@@ -591,10 +591,12 @@ ER tk_sta_tsk(ID tskid, INT stacd) {
     regs->array[i] = 0xdeadbeef;
   }
   // Returning tasks enter the public wrapper at the saved return address.
-  regs->registers.ra = (UINT)tkmc_svc_public_tk_ext_tsk;
-  regs->registers.mepc = (UINT)tcb->task;
-  regs->registers.a0 = (UINT)stacd;      // Set a0 register
-  regs->registers.a1 = (UINT)tcb->exinf; // Set a1 register
+  regs->registers.ra = (tkm_ureg)tkmc_svc_public_tk_ext_tsk;
+  regs->registers.mepc = (tkm_ureg)tcb->task;
+  // Converted from INT at once, which extends the sign on RV64: its ABI wants
+  // an int argument so.
+  regs->registers.a0 = (tkm_ureg)stacd;
+  regs->registers.a1 = (tkm_ureg)tcb->exinf;
   tkmc_fpu_init_context(tcb);
   tcb->tskstat = TTS_RDY;
   tkmc_init_list_head(&tcb->head);
