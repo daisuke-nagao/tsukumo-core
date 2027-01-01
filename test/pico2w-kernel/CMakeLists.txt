@@ -197,14 +197,17 @@ if(NO_PLIC_ON_QEMU)
 endif()
 
 # regression.uf2 is the file to copy to the board. It holds the suites xh3irq
-# and ptimer too, which also have a file each, to look into one of them. The
-# Flash image is for an emulator that loads no SRAM image and whose Xh3irq is
-# not that of the RP2350 (docs/developer/notes/pico2w-bringup.md), so
-# regression.elf leaves the two out there.
+# and ptimer too, which also have a file each, to look into one of them.
+# xh3irq-depth has a file of its own only, because run_regression.py takes no
+# line of a kind that it does not know. The Flash image is for an emulator that
+# loads no SRAM image and whose Xh3irq is not that of the RP2350
+# (docs/developer/notes/pico2w-bringup.md), so regression.elf leaves the two out
+# there.
 include(
   ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/tools/pico2w_image.cmake)
 add_suite(xh3irq xh3irq.c xh3irq_entries.S xh3irq_rp2350.c
           ../spin_with_registers.S)
+add_suite(xh3irq-depth xh3irq_depth.c xh3irq_entries.S xh3irq_rp2350.c)
 add_suite(ptimer ../suites/ptimer.c ptimer_rp2350.c)
 if(PICO2W_BOOT STREQUAL "flash")
   add_regression()
@@ -215,7 +218,7 @@ else()
   target_compile_definitions(regression.elf
                              PRIVATE REGRESSION_WITH_RP2350_SUITES)
 endif()
-foreach(suite xh3irq ptimer regression)
+foreach(suite xh3irq xh3irq-depth ptimer regression)
   target_sources(
     ${suite}.elf
     PRIVATE suite_board.c

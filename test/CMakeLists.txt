@@ -1384,7 +1384,7 @@ if(UV)
 
   # The images of suites that run on the board (test/pico2w-kernel).
   if(QEMU_EXECUTABLE)
-    foreach(suite IN ITEMS xh3irq ptimer regression)
+    foreach(suite IN ITEMS xh3irq xh3irq-depth ptimer regression)
       set(image ${CMAKE_CURRENT_BINARY_DIR}/pico2w-kernel/${suite})
       add_test(
         NAME pico2w-${suite}-image
