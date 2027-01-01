@@ -17,6 +17,7 @@
 #include "context.h"
 #include "fakes.h"
 #include "intctl.h"
+#include "xh3irq_model.h"
 
 // TIMER0_IRQ_0, the first and the last of the spare IRQs, which only software
 // raises, and the number after the last one.
@@ -568,8 +569,131 @@ static void test_the_interrupt_hook_runs_around_the_handler_of_irq_0(void) {
   TEST_ASSERT_EQUAL_UINT(HANDLER, s_steps[3]);
 }
 
+// The model against section 3.8.6.1 of the datasheet, without the kernel. The
+// values of MEICONTEXT are written out: PPPREEMPT in bits 31 to 28, PPREEMPT in
+// 27 to 24, PREEMPT in 20 to 16, NOIRQ in 15, IRQ in 12 to 4, MRETEIRQ in 0.
+enum { MEINEXT_UPDATE = 1, LAST_LEVEL = 7 };
+
+static void request(UINT irq, UINT priority) {
+  host_xh3irq_set_priority(irq, priority);
+  host_xh3irq_set_enabled(irq, TRUE);
+  host_xh3irq_set_line(irq, TRUE);
+}
+
+static void test_the_model_pushes_the_priorities_when_the_hart_enters(void) {
+  host_xh3irq_set_context(0x32048000);
+  request(LAST, LAST_LEVEL);
+  xh3irq_enter_external();
+  TEST_ASSERT_EQUAL_HEX32(0x24088001, host_xh3irq_context());
+}
+
+// A request can go away between the trap and the entry. The datasheet does not
+// give PREEMPT for it: the model takes the value that lets nothing in.
+static void
+test_the_model_masks_all_when_the_hart_enters_without_a_source(void) {
+  host_xh3irq_set_context(0x32048000);
+  xh3irq_enter_external();
+  TEST_ASSERT_EQUAL_HEX32(0x24108001, host_xh3irq_context());
+}
+
+static void test_the_model_pops_the_priorities_at_mret(void) {
+  host_xh3irq_set_context(0x24088001);
+  xh3irq_mret();
+  TEST_ASSERT_EQUAL_HEX32(0x02048000, host_xh3irq_context());
+}
+
+static void
+test_the_model_keeps_the_priorities_at_an_mret_without_mreteirq(void) {
+  host_xh3irq_set_context(0x24088000);
+  xh3irq_mret();
+  TEST_ASSERT_EQUAL_HEX32(0x24088000, host_xh3irq_context());
+}
+
+static void test_another_trap_takes_the_return_of_the_priorities_away(void) {
+  host_xh3irq_set_context(0x24088001);
+  xh3irq_enter_other();
+  TEST_ASSERT_EQUAL_HEX32(0x24088000, host_xh3irq_context());
+  xh3irq_mret();
+  TEST_ASSERT_EQUAL_HEX32(0x24088000, host_xh3irq_context());
+}
+
+static void test_a_read_of_meinext_with_update_moves_the_priority(void) {
+  request(LAST, LAST_LEVEL);
+  UW old = 0;
+  TEST_ASSERT_TRUE(
+      xh3irq_access(XH3IRQ_MEINEXT, CSR_SET, MEINEXT_UPDATE, &old));
+  TEST_ASSERT_EQUAL_HEX32(LAST << 2, old);
+  TEST_ASSERT_EQUAL_HEX32(0x00080330, host_xh3irq_context());
+}
+
+static void test_a_read_of_meinext_with_update_and_no_source_masks_all(void) {
+  UW old = 0;
+  TEST_ASSERT_TRUE(
+      xh3irq_access(XH3IRQ_MEINEXT, CSR_SET, MEINEXT_UPDATE, &old));
+  TEST_ASSERT_BITS_HIGH(0x80000000u, old);
+  TEST_ASSERT_EQUAL_HEX32(0x00108000, host_xh3irq_context());
+}
+
+static void test_the_model_refuses_other_writes_to_meinext(void) {
+  static const struct {
+    csr_op_t op;
+    UW operand;
+  } writes[] = {{CSR_WRITE, 1}, {CSR_SET, 2}, {CSR_CLEAR, 1}, {CSR_CLEAR, 0}};
+  request(LAST, LAST_LEVEL);
+  for (UINT i = 0; i < HOST_COUNT(writes); ++i) {
+    UW old;
+    TEST_ASSERT_FALSE(
+        xh3irq_access(XH3IRQ_MEINEXT, writes[i].op, writes[i].operand, &old));
+    TEST_ASSERT_EQUAL_HEX32(CONTEXT_AT_RESET, host_xh3irq_context());
+  }
+}
+
+static void test_the_model_admits_an_enabled_source_from_the_priority_on(void) {
+  host_xh3irq_set_context(0x00048000);
+  host_xh3irq_set_enabled(LAST, TRUE);
+  host_xh3irq_set_priority(LAST, 3);
+  TEST_ASSERT_FALSE(xh3irq_admits(LAST));
+  host_xh3irq_set_priority(LAST, 4);
+  TEST_ASSERT_TRUE(xh3irq_admits(LAST));
+  host_xh3irq_set_priority(LAST, 5);
+  TEST_ASSERT_TRUE(xh3irq_admits(LAST));
+  host_xh3irq_set_enabled(LAST, FALSE);
+  TEST_ASSERT_FALSE(xh3irq_admits(LAST));
+}
+
+static UINT preempt_of_the_hart(void) {
+  return (host_xh3irq_context() >> 16) & 0x1f;
+}
+
+static UINT s_preempt_in_handler;
+static void noting_preempt_handler(UINT intno) {
+  (void)intno;
+  s_preempt_in_handler = preempt_of_the_hart();
+}
+
+static void test_the_priority_is_back_after_a_handler(void) {
+  enum { LEVEL = 3 };
+  s_preempt_in_handler = 0;
+  define(FIRST, noting_preempt_handler);
+  EnableInt(FIRST, LEVEL);
+  host_xh3irq_set_forced(FIRST, TRUE);
+  TEST_ASSERT_EQUAL_UINT(1, take_interrupts());
+  TEST_ASSERT_EQUAL_UINT(LEVEL + 1, s_preempt_in_handler);
+  TEST_ASSERT_EQUAL_UINT(0, preempt_of_the_hart());
+}
+
 void run_xh3irq_tests(void) {
   UnitySetTestFile(__FILE__);
+  RUN_TEST(test_the_priority_is_back_after_a_handler);
+  RUN_TEST(test_the_model_pushes_the_priorities_when_the_hart_enters);
+  RUN_TEST(test_the_model_masks_all_when_the_hart_enters_without_a_source);
+  RUN_TEST(test_the_model_pops_the_priorities_at_mret);
+  RUN_TEST(test_the_model_keeps_the_priorities_at_an_mret_without_mreteirq);
+  RUN_TEST(test_another_trap_takes_the_return_of_the_priorities_away);
+  RUN_TEST(test_a_read_of_meinext_with_update_moves_the_priority);
+  RUN_TEST(test_a_read_of_meinext_with_update_and_no_source_masks_all);
+  RUN_TEST(test_the_model_refuses_other_writes_to_meinext);
+  RUN_TEST(test_the_model_admits_an_enabled_source_from_the_priority_on);
   RUN_TEST(test_init_intctl_resets_every_array_and_then_sets_meie);
   RUN_TEST(
       test_a_handler_runs_once_with_the_irq_number_as_its_interrupt_number);

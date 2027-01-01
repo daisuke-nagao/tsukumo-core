@@ -587,8 +587,8 @@ Hazard3 below come from the RP2350 datasheet and from the pico-sdk and Hazard3
 sources. No automatic test checks them, because QEMU
 has no RP2350: the runs under [Hardware results](#hardware-results) do, except
 for the last fact below. That one is about Xh3irq and comes from the datasheet.
-`qemu-xh3irq` cannot confirm it: its model assumes the same windows and leaves
-out the change of the priority. The [run on the board](#result-on-the-board)
+`qemu-xh3irq` cannot confirm it: its model assumes the same windows, and the
+run leaves out the change of the priority. The [run on the board](#result-on-the-board)
 agrees with the windows for IRQs 0, 50 and 51, and with a priority that is back
 after `mret`. It does not show that the hart raises the priority. The tests do
 check that the vector table is on a 64-byte boundary.

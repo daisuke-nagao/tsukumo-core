@@ -20,8 +20,9 @@ extern "C" {
 // CSRs are written out here and not taken from the kernel, so that a wrong one
 // in the kernel fails the tests.
 //
-// The hart is left out: it raises the priority in MEICONTEXT when it takes an
-// interrupt and lowers it at mret, and the model does neither.
+// The model has no hart. Whoever runs it reports each trap and each mret, which
+// change the priorities in MEICONTEXT. MTIESAVE, MSIESAVE and CLEARTS of that
+// register do nothing here, because the kernel does not use them.
 
 enum {
   XH3IRQ_MEIEA = 0xbe0,
@@ -48,10 +49,24 @@ typedef enum { CSR_WRITE, CSR_SET, CSR_CLEAR } csr_op_t;
 extern BOOL xh3irq_raises(void);
 
 /// Carries out a CSR instruction and stores the value read in *old. FALSE, with
-/// nothing done, for a CSR that is not one of the above and for a write to
-/// MEINEXT, which the kernel only reads. MEIPA takes the number of a window,
-/// and the other bits written to it do nothing.
+/// nothing done, for a CSR that is not one of the above and for an access to
+/// MEINEXT other than CSR_SET with 0, a plain read, or with 1, a read that also
+/// puts the source and its priority into MEICONTEXT. MEIPA takes the number of
+/// a window, and the other bits written to it do nothing.
 extern BOOL xh3irq_access(UINT csr, csr_op_t op, UW operand, UW *old);
+
+/// The hart takes the external interrupt: the priorities move up one place in
+/// MEICONTEXT, and PREEMPT goes above the source that it takes.
+extern void xh3irq_enter_external(void);
+/// The hart takes any other trap, whose mret leaves the priorities alone.
+extern void xh3irq_enter_other(void);
+/// The hart executes mret: it takes back the priorities that
+/// xh3irq_enter_external() moved.
+extern void xh3irq_mret(void);
+
+/// Whether the source is enabled and of a priority that interrupts the hart
+/// while its request is up.
+extern BOOL xh3irq_admits(UINT irq);
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -26,8 +26,31 @@ static UINT next_irq(UINT least_priority) {
   return next;
 }
 
-static UINT preempt(void) { return (xh3irq.context >> 16) & 0x1f; }
-static UINT ppreempt(void) { return (xh3irq.context >> 24) & 0xf; }
+// The fields of MEICONTEXT. PREEMPT has one bit more than the priorities below
+// it: 16 lets no source in.
+enum {
+  MRETEIRQ = 1 << 0,
+  NOIRQ = 1 << 15,
+  PREEMPT_SHIFT = 16,
+  PPREEMPT_SHIFT = 24,
+  PPPREEMPT_SHIFT = 28,
+  PREEMPT_ALL = 16,
+};
+
+static UINT preempt(void) { return (xh3irq.context >> PREEMPT_SHIFT) & 0x1f; }
+static UINT ppreempt(void) { return (xh3irq.context >> PPREEMPT_SHIFT) & 0xf; }
+static UINT pppreempt(void) { return xh3irq.context >> PPPREEMPT_SHIFT; }
+
+static void set_priorities(UINT preempt, UINT ppreempt, UINT pppreempt) {
+  xh3irq.context = (xh3irq.context & 0xffff) | (UW)preempt << PREEMPT_SHIFT |
+                   (UW)(ppreempt & 0xf) << PPREEMPT_SHIFT |
+                   (UW)(pppreempt & 0xf) << PPPREEMPT_SHIFT;
+}
+
+// PREEMPT while the source is served: only a higher priority gets in.
+static UINT preempt_above(UINT irq) {
+  return irq == XH3IRQ_COUNT ? PREEMPT_ALL : xh3irq.priority[irq] + 1;
+}
 
 BOOL xh3irq_raises(void) { return next_irq(preempt()) != XH3IRQ_COUNT; }
 
@@ -78,9 +101,16 @@ static UW access_array(UINT csr, csr_op_t op, UW operand) {
   return window;
 }
 
-// Reading MEINEXT takes back the force bit of the source that it shows.
-static UW read_next(void) {
+// Reading MEINEXT takes back the force bit of the source that it shows. With
+// update, MEICONTEXT also gets that source and its priority.
+static UW read_next(BOOL update) {
   const UINT irq = next_irq(ppreempt());
+  if (update) {
+    set_priorities(preempt_above(irq), ppreempt(), pppreempt());
+    // IRQ is undefined without a source: here it is 0.
+    xh3irq.context = (xh3irq.context & 0xffff000f & ~(UW)NOIRQ) |
+                     (irq == XH3IRQ_COUNT ? (UW)NOIRQ : irq << 4);
+  }
   if (irq == XH3IRQ_COUNT) {
     // The bits below the top one are undefined then: here they are those of a
     // source in the handler table of the kernel.
@@ -99,10 +129,10 @@ BOOL xh3irq_access(UINT csr, csr_op_t op, UW operand, UW *old) {
     *old = access_array(csr, op, operand);
     return TRUE;
   case XH3IRQ_MEINEXT:
-    if (op == CSR_WRITE || operand != 0) {
+    if (op != CSR_SET || operand > 1) {
       return FALSE;
     }
-    *old = read_next();
+    *old = read_next(operand == 1);
     return TRUE;
   case XH3IRQ_MEICONTEXT:
     *old = xh3irq.context;
@@ -111,4 +141,22 @@ BOOL xh3irq_access(UINT csr, csr_op_t op, UW operand, UW *old) {
   default:
     return FALSE;
   }
+}
+
+void xh3irq_enter_external(void) {
+  set_priorities(preempt_above(next_irq(preempt())), preempt(), ppreempt());
+  xh3irq.context |= MRETEIRQ;
+}
+
+void xh3irq_enter_other(void) { xh3irq.context &= ~(UW)MRETEIRQ; }
+
+void xh3irq_mret(void) {
+  if (xh3irq.context & MRETEIRQ) {
+    set_priorities(ppreempt(), pppreempt(), 0);
+    xh3irq.context &= ~(UW)MRETEIRQ;
+  }
+}
+
+BOOL xh3irq_admits(UINT irq) {
+  return xh3irq.enabled[irq] && xh3irq.priority[irq] >= preempt();
 }

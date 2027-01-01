@@ -48,8 +48,10 @@ void host_external_interrupt(void) {
     return;
   }
   tkmc_interrupt_context ctx;
+  host_controller_enter();
   tkmc_prepare_external_interrupt(&ctx, NULL);
   if (ctx.intno == HOST_NO_INTERRUPT) {
+    host_controller_leave();
     return;
   }
   if ((ctx.kind & TKMC_INTERRUPT_KIND_MASK) == TKMC_INTERRUPT_KIND_ASM) {
@@ -59,6 +61,7 @@ void host_external_interrupt(void) {
     ((void (*)(UINT))ctx.handler)(ctx.intno);
   }
   tkmc_finish_external_interrupt(&ctx);
+  host_controller_leave();
 }
 
 static jmp_buf s_wait_jmp;
