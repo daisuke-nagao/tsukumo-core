@@ -151,7 +151,49 @@ void xh3irq_emulate(UW *registers, UW mcause, UW mepc, UW mtval) {
   }
 }
 
-extern void xh3irq_trap(void);
+extern void _start(void);
+extern void xh3irq_vectors(void);
+extern void software_entry_exit(void);
+extern void timer_entry_exit(void);
+extern void external_entry_exit(void);
+extern void xh3irq_mret_stub(void);
+
+// Called by external_entry. The alarm that raised the trap may have come due
+// since the last access: the priority has to come from it then.
+void xh3irq_on_external(void) {
+  update();
+  xh3irq_enter_external();
+}
+
+// Called by xh3irq_mret_stub.
+void xh3irq_on_mret(void) {
+  xh3irq_mret();
+  update();
+}
+
+// Writes "j target" at the address. An mret can be at an address that is not a
+// multiple of 4, so the 4 bytes are written as two halfwords.
+static void write_jump(UW at, UW target) {
+  const UW offset = target - at;
+  const UW jump = 0x6fu | (offset & 0x000ff000u) | (offset & 0x800u) << 9 |
+                  (offset & 0x7feu) << 20 | (offset & 0x100000u) << 11;
+  out_h((INT)at, (UH)jump);
+  out_h((INT)(at + 2), (UH)(jump >> 16));
+}
+
+// Sends every mret between the two addresses to xh3irq_mret_stub and returns
+// how many there were.
+static UINT redirect_mrets(UW from, UW to) {
+  enum { MRET_LOW = 0x0073, MRET_HIGH = 0x3020 };
+  UINT count = 0;
+  for (UW at = from; at < to; at += 2) {
+    if (in_h((INT)at) == MRET_LOW && in_h((INT)(at + 2)) == MRET_HIGH) {
+      write_jump(at, (UW)xh3irq_mret_stub);
+      ++count;
+    }
+  }
+  return count;
+}
 
 // Leaves the controller as a run of the kernel before this one could have.
 static void leave_a_used_controller(void) {
@@ -164,21 +206,32 @@ static void leave_a_used_controller(void) {
   xh3irq.context = USED_CONTEXT;
 }
 
+static UB s_model_stack[2048] __attribute__((aligned(16)));
+
 // Linked in for the call of tkmc_init_tcb() in tkmc_start(), which is between
 // the clearing of .bss, where the model is, and the first access of the kernel
-// to the controller. The first entry of the vector table that _start has set
-// becomes a jump to xh3irq_trap; the entries of the interrupts stay those of
-// the kernel.
+// to the controller. The vector table of xh3irq_trap.S takes the place of the
+// one that _start has set, and the mrets behind that one go through
+// xh3irq_mret_stub.
 extern void __real_tkmc_init_tcb(void);
 void __wrap_tkmc_init_tcb(void) {
+  // Before the first CSR instruction of the kernel, which SAVE_ALL serves.
+  __asm__ volatile("csrw mscratch, %0"
+                   :
+                   : "r"(s_model_stack + sizeof(s_model_stack)));
   UW vectors;
   __asm__ volatile("csrr %0, mtvec" : "=r"(vectors));
   vectors &= ~3u;
-  const UW offset = (UW)xh3irq_trap - vectors;
-  const UW jump = 0x6fu | (offset & 0x000ff000u) | (offset & 0x800u) << 9 |
-                  (offset & 0x7feu) << 20 | (offset & 0x100000u) << 11;
-  out_w((INT)vectors, jump);
+  enum { SOFTWARE = 3, TIMER = 7, EXTERNAL = 11, KERNEL_MRETS = 5 };
+  write_jump((UW)software_entry_exit, vectors + 4 * SOFTWARE);
+  write_jump((UW)timer_entry_exit, vectors + 4 * TIMER);
+  write_jump((UW)external_entry_exit, vectors + 4 * EXTERNAL);
+  const UINT mrets = redirect_mrets((UW)_start, vectors);
+  if (mrets != KERNEL_MRETS) {
+    tkmc_fatal_trap(0, vectors, mrets);
+  }
   __asm__ volatile(".word 0x0000100f" ::: "memory"); // fence.i
+  __asm__ volatile("csrw mtvec, %0" : : "r"((UW)xh3irq_vectors | 1u));
 
   out_w(PLIC_RTC_PRIORITY, 1);
   out_w(PLIC_ENABLE_WORD_0, 1u << RTC_IRQ);

@@ -661,6 +661,17 @@ static void test_the_model_admits_an_enabled_source_from_the_priority_on(void) {
   TEST_ASSERT_FALSE(xh3irq_admits(LAST));
 }
 
+// PREEMPT has 5 bits, so that it can be above the highest priority.
+static void test_the_model_lets_nothing_in_at_a_priority_of_16(void) {
+  host_xh3irq_set_context(0x00108000);
+  request(LAST, HIGHEST_LEVEL);
+  TEST_ASSERT_FALSE(xh3irq_admits(LAST));
+  TEST_ASSERT_FALSE(xh3irq_raises());
+  host_xh3irq_set_context(0x000f8000);
+  TEST_ASSERT_TRUE(xh3irq_admits(LAST));
+  TEST_ASSERT_TRUE(xh3irq_raises());
+}
+
 static UINT preempt_of_the_hart(void) {
   return (host_xh3irq_context() >> 16) & 0x1f;
 }
@@ -694,6 +705,7 @@ void run_xh3irq_tests(void) {
   RUN_TEST(test_a_read_of_meinext_with_update_and_no_source_masks_all);
   RUN_TEST(test_the_model_refuses_other_writes_to_meinext);
   RUN_TEST(test_the_model_admits_an_enabled_source_from_the_priority_on);
+  RUN_TEST(test_the_model_lets_nothing_in_at_a_priority_of_16);
   RUN_TEST(test_init_intctl_resets_every_array_and_then_sets_meie);
   RUN_TEST(
       test_a_handler_runs_once_with_the_irq_number_as_its_interrupt_number);
