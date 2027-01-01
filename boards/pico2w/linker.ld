@@ -61,8 +61,10 @@ SECTIONS
     PROVIDE(_bss_end = .);
   } >ram
 
-  /* The boot stack and the interrupt stack of the kernel, with the order, the
-   * sizes and the guard of boards/qemu-virt/linker.ld, which explains them. */
+  /* The boot stack and the interrupt stack of the kernel, with the order and the
+   * guard of boards/qemu-virt/linker.ld, which explains them. The interrupt
+   * stack is larger than there, because Xh3irq has 15 priorities that can nest
+   * and the PLIC has 7. */
   .stack (NOLOAD) : {
     . = ALIGN(16);
     PROVIDE(_stack_start = .);
@@ -75,11 +77,11 @@ SECTIONS
     PROVIDE(_isr_stack_guard = .);
     . = . + 16;
     PROVIDE(_isr_stack_start = .);
-    . = . + 2048;
+    . = . + 8192;
     PROVIDE(_isr_stack_end = .);
   } >ram
-  ASSERT(_isr_stack_end - _isr_stack_start == 2048,
-         "the interrupt stack is not 2048 bytes")
+  ASSERT(_isr_stack_end - _isr_stack_start == 8192,
+         "the interrupt stack is not 8192 bytes")
   ASSERT(_isr_stack_start - _isr_stack_guard == 16,
          "the guard below the interrupt stack is not 16 bytes")
   ASSERT(_isr_stack_guard >= _stack_end,
