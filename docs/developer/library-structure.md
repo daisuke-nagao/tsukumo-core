@@ -47,6 +47,12 @@ The toolchain is the application's choice.
 repository uses for its own build and tests, and an example of what the kernel
 needs: Clang and LLD for `riscv32-unknown-none-elf` with `rv32imac` and `ilp32`.
 
+For an application that uses single-precision floating point on a CPU with the F
+extension, [cmake/toolchain-fpu.cmake](../../cmake/toolchain-fpu.cmake) sets
+`rv32imafc` instead. The kernel itself is still compiled for `rv32imac`
+(`RISCV_KERNEL_MARCH`), so that it never changes a floating-point register on
+its own. The ABI of both is `ilp32`, without which they would not link.
+
 ### What the application must do
 
 - Define `void usermain(INT stacd)`. The kernel's initial task calls it. There
@@ -61,8 +67,9 @@ needs: Clang and LLD for `riscv32-unknown-none-elf` with `rv32imac` and `ilp32`.
 ### Options
 
 The options `TKERNEL_CHECK_CONST` and `TKERNEL_CHECK_ISR_STACK` are CMake
-options of the library, both on by default. Set them before
-`add_subdirectory()`, or with `-D`.
+options of the library, both on by default. `TKERNEL_SUPPORT_FPU`, off by
+default, needs a toolchain file with the F extension: configuring without one
+fails. Set the options before `add_subdirectory()`, or with `-D`.
 
 When tsukumo-core is not the top-level project, its tests are off. Set
 `TSUKUMO_CORE_BUILD_TESTS` to turn them on.

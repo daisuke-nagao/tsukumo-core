@@ -93,6 +93,26 @@
       }
     },
     {
+      "name": "debug-fpu",
+      "inherits": "debug",
+      "displayName": "Debug Build with TKERNEL_SUPPORT_FPU on",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-fpu.cmake",
+        "TKERNEL_SUPPORT_FPU": "ON",
+        "QEMU_CPU": "rv32,d=false"
+      }
+    },
+    {
+      "name": "release-lto-fpu",
+      "inherits": "release-lto",
+      "displayName": "Release Build with LTO and TKERNEL_SUPPORT_FPU on",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-fpu.cmake",
+        "TKERNEL_SUPPORT_FPU": "ON",
+        "QEMU_CPU": "rv32,d=false"
+      }
+    },
+    {
       "name": "host",
       "displayName": "PC unit tests (host clang, no RISC-V toolchain)",
       "generator": "Ninja",
@@ -144,6 +164,14 @@
     {
       "name": "debug-isr-stack-check-off",
       "configurePreset": "debug-isr-stack-check-off"
+    },
+    {
+      "name": "debug-fpu",
+      "configurePreset": "debug-fpu"
+    },
+    {
+      "name": "release-lto-fpu",
+      "configurePreset": "release-lto-fpu"
     },
     {
       "name": "host",

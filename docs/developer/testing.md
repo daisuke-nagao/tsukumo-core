@@ -422,6 +422,28 @@ To turn the option off in another configuration, add
 its own. The value stays in that directory's `CMakeCache.txt`, and
 configuring with a preset again does not reset it.
 
+### Building with TKERNEL_SUPPORT_FPU on
+
+The `debug-fpu` and `release-lto-fpu` presets build `debug` and `release-lto`
+with the CMake option `TKERNEL_SUPPORT_FPU` on. Their toolchain file,
+`cmake/toolchain-fpu.cmake`, compiles the tests for `rv32imafc`, and the kernel
+for `rv32imac` as before.
+
+```shell
+cmake --preset debug-fpu
+cmake --build --preset debug-fpu
+ctest --test-dir build/debug-fpu --output-on-failure --no-tests=error
+```
+
+They run the same suites as the other RV32 presets and the `fpu-*` suites. They
+leave out the tests that configure a project of their own after the consumer
+test, such as the Pico 2 W builds and the examples, because these do not use the
+FPU.
+
+`QEMU_CPU` is the `-cpu` argument of QEMU. These presets set it to
+`rv32,d=false`: the default CPU also has double precision (the D extension), and
+without it an instruction that the kernel does not support traps.
+
 ### Guest clock and host-clock runs
 
 By default each test runs QEMU on an instruction-count clock:
@@ -520,6 +542,9 @@ Also run the tests in these two presets:
 - `debug-isr-stack-check-off`, which builds `debug` with
   `TKERNEL_CHECK_ISR_STACK` off (see
   [Building with TKERNEL_CHECK_ISR_STACK off](#building-with-tkernel_check_isr_stack-off)).
+
+And in the two presets with the FPU, `debug-fpu` and `release-lto-fpu` (see
+[Building with TKERNEL_SUPPORT_FPU on](#building-with-tkernel_support_fpu-on)).
 
 Every new build directory downloads Unity when it is configured. To reuse a
 copy without network access, see

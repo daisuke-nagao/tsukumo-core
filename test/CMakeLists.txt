@@ -215,8 +215,16 @@ if(NOT QEMU_ICOUNT_SHIFT MATCHES "^([0-9]+|auto)?$")
     FATAL_ERROR
       "QEMU_ICOUNT_SHIFT must be a number, auto, or empty (host clock)")
 endif()
-set(QEMU_HOST_CLOCK_ARGS -machine virt -bios none -nographic -kernel)
+# The CPU of the machine, for a build whose instruction set is not that of the
+# default CPU: an instruction outside the set must trap in a test.
+set(QEMU_CPU
+    ""
+    CACHE STRING "-cpu of the QEMU tests, or empty for the default CPU")
 set(QEMU_RUN_ARGS -machine virt -bios none -nographic)
+if(QEMU_CPU)
+  list(APPEND QEMU_RUN_ARGS -cpu ${QEMU_CPU})
+endif()
+set(QEMU_HOST_CLOCK_ARGS ${QEMU_RUN_ARGS} -kernel)
 if(QEMU_ICOUNT_SHIFT MATCHES "^[0-9]+$")
   list(APPEND QEMU_RUN_ARGS -icount shift=${QEMU_ICOUNT_SHIFT},sleep=off)
   set(QEMU_TEST_PROPERTIES TIMEOUT 30)
@@ -331,6 +339,11 @@ if(TKERNEL_CHECK_ISR_STACK)
     OUTPUT_REGEX
     "PANIC OK")
   add_completion_trace(qemu-panic-isr-stack-asm-trace panic-isr-stack-asm)
+endif()
+
+# The floating-point instructions of an application run.
+if(TKERNEL_SUPPORT_FPU)
+  add_test_suite(fpu-smoke SOURCES suites/fpu_smoke.c)
 endif()
 
 # Each startup failure stops before the runner exists. Wrapping is confined to
@@ -1194,6 +1207,12 @@ if(QEMU_EXECUTABLE)
       ${CMAKE_CURRENT_SOURCE_DIR}/check_linked_symbols.cmake)
   set_tests_properties(consumer-symbols PROPERTIES FIXTURES_REQUIRED
                                                    consumer-built)
+endif()
+
+# The tests below configure projects of their own, which do not differ with the
+# FPU: the presets without it run them.
+if(TKERNEL_SUPPORT_FPU)
+  return()
 endif()
 
 # The kernel on the two kinds of board without a PLIC (test/pico2w-kernel),
