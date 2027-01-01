@@ -35,3 +35,18 @@ void tkmc_fpu_switch(const TCB *from, const TCB *to) {
   }
   tkmc_fpu_fs = uses_fpu(to) ? MSTATUS_FS_DIRTY : 0;
 }
+
+void *tkmc_fpu_push(const TCB *tcb, void *record) {
+  if (!uses_fpu(tcb)) {
+    return record;
+  }
+  FpuContext *context = (FpuContext *)record - 1;
+  tkmc_fpu_save(context);
+  return context;
+}
+
+void tkmc_fpu_pop(const TCB *tcb, const void *record) {
+  if (uses_fpu(tcb)) {
+    tkmc_fpu_restore((const FpuContext *)record - 1);
+  }
+}

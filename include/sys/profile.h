@@ -80,7 +80,11 @@
 #define TK_SUPPORT_WTCACHE FALSE     /* Support of write-through cache */
 
 /* FPU(COP) Support Functions */
-#define TK_SUPPORT_FPU FALSE  /* Support of FPU */
+#ifdef TKERNEL_SUPPORT_FPU
+#define TK_SUPPORT_FPU TRUE /* Support of FPU */
+#else
+#define TK_SUPPORT_FPU FALSE /* Support of FPU */
+#endif
 #define TK_SUPPORT_COP0 FALSE /* Support of co-processor number 0 */
 #define TK_SUPPORT_COP1 FALSE /* Support of co-processor number 1 */
 #define TK_SUPPORT_COP2 FALSE /* Support of co-processor number 2 */

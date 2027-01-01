@@ -15,6 +15,8 @@
 #include "runner.h"
 #include "spin_with_fpu.h"
 
+_Static_assert(TK_SUPPORT_FPU == TRUE, "the kernel has the FPU");
+
 enum {
   LOW_PRIORITY = TEST_CASE_PRIORITY + 2,
   HIGH_PRIORITY = TEST_CASE_PRIORITY + 1,
@@ -40,7 +42,7 @@ static void spinning_task(void *arg) {
   const registers_t *r = arg;
   const UW deadline = test_mtime() + LIMIT_MS * TEST_MTIME_PER_MS;
   TEST_ASSERT_EQUAL_HEX32(
-      0, test_spin_with_fpu(&s_done, deadline, r->pattern, r->fcsr));
+      0, test_spin_with_fpu(&s_done, deadline, r->pattern, r->fcsr, NULL, 0));
   test_checkpoint();
 }
 

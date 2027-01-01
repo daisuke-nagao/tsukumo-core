@@ -47,6 +47,9 @@
   .balign 4
 test_spin_with_fpu:
   LOAD_FPU a2, a3
+  beqz a4, 1f
+  sb a5, 0(a4)
+1:
   li t0, TKM_BOARD_MTIME_ADDRESS
 2:
   lw t1, 0(a0)
@@ -80,4 +83,17 @@ test_delay_with_fpu:
   lw s0, 4(sp)
   lw s1, 8(sp)
   addi sp, sp, 16
+  ret
+
+  .macro STORE_ONE n, values
+  fmv.x.w t0, f\n
+  sw t0, \n*4(\values)
+  .endm
+
+  .global test_read_fpu, @function
+  .balign 4
+test_read_fpu:
+  csrr t0, fcsr
+  sw t0, 32*4(a0)
+  EACH_REGISTER STORE_ONE, a0
   ret

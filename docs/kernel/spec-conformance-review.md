@@ -482,12 +482,12 @@ Checked evidence for both calls:
 The contents of the packets and the refusals of `tk_set_reg` are
 [defined choices](spec-conformance-choices.md#tk_get_reg-and-tk_set_reg).
 
-`tk_get_cpr` and `tk_set_cpr` are not provided. The specification offers them
-only where a coprocessor exists (`TK_SUPPORT_COP0` to `TK_SUPPORT_COP3`), and
-the target (`rv32imac`) has none and no FPU. So `TK_SUPPORT_FPU` and
-`TK_SUPPORT_COP0` to `TK_SUPPORT_COP3` stay FALSE and no floating-point
-registers are in `T_REGS`. The reference implementation does not build the two
-calls either when its number of coprocessors is 0.
+`tk_get_cpr` and `tk_set_cpr` are not provided, and `TK_SUPPORT_COP0` to
+`TK_SUPPORT_COP3` are FALSE. The specification offers the two calls only where a
+coprocessor exists, and the default target (`rv32imac`) has none. The reference
+implementation does not build them either when its number of coprocessors is 0.
+`TK_SUPPORT_FPU` is TRUE in a build with `TKERNEL_SUPPORT_FPU` and FALSE in every
+other. No floating-point registers are in `T_REGS`.
 
 ### Synchronization and communication
 

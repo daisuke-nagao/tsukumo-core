@@ -73,6 +73,15 @@ After the handler, the wait call still returns what its wait produced (the error
 code, and the flag pattern, message or block). The kernel keeps that result while
 the handler runs, so a wait inside the handler does not change it.
 
+### Floating-point registers in a handler
+
+The handler of a `TA_FPU` task may use the FPU. It starts with the registers,
+the rounding mode and the exception flags that the task had at that moment, and
+none of them is set to 0. When the handler returns, the task has its own values
+back: a flag that the handler raised or a rounding mode that it set does not
+reach the task. A handler that leaves with `longjmp` gives back nothing, so the
+task goes on with the values of the handler.
+
 ### Handlers inside a system call
 
 The specification starts a handler only while the task runs in the task portion,
