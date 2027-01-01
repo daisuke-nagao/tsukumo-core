@@ -112,7 +112,7 @@ these tests:
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `qemu-interrupt-completion-trace`, `qemu-asm-task-trace`, `qemu-ptimer-trace`, `qemu-interrupt-depth-<n>-trace`                                                                                                   | Runs the suite's program on QEMU with a trace of memory writes. `test/check_interrupt_completion.py` checks the completions that each case writes to the PLIC (the [interrupt controller](../kernel/behavior.md#terms-used-on-these-pages)) against the set it keeps for the suite. |
 | `interrupt-completion-trace-self-test`                                                                                                                                                                            | The self-test of that script. It runs no QEMU.                                                                                                                                                                                                                                      |
-| `consumer-configure`, `consumer-build`, `qemu-consumer`                                                                                                                                                           | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
+| `consumer-configure`, `consumer-build`, `qemu-consumer`, `consumer-symbols`                                                                                                                                       | An application outside the kernel builds against it and runs on QEMU. See [Consumer tests](#consumer-tests).                                                                                                                                                                        |
 | `pico2w-kernel-configure`, `pico2w-kernel-build`, `no-plic-configure`, `no-plic-build`, `no-plic-unavailable`, `qemu-no-plic`, `xh3irq-model-configure`, `xh3irq-model-build`, `qemu-xh3irq`, `qemu-xh3irq-depth` | Applications build against the kernel for a board without a PLIC. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                            |
 | `qemu-pico2w-regression`, `pico2w-regression-image`, `pico2w-run_regression-self-test`                                                                                                                            | The kernel suites in one image for the Raspberry Pi Pico 2 W. See [Pico 2 W tests](#pico-2-w-tests).                                                                                                                                                                                |
 | `qemu-pico2w-tasks`, `qemu-pico2w-tasks-disturbed`                                                                                                                                                                | The tasks and the log of the program for the Raspberry Pi Pico 2 W, on QEMU. See [Tests of boards without a PLIC](#tests-of-boards-without-a-plic).                                                                                                                                 |
@@ -152,8 +152,14 @@ and runs on QEMU. See
 - It fails to link without its `linker.ld`.
 - It fails at run time unless the kernel uses its configuration.
 
-The three tests depend on one another, so a failed configure shows as one
-failed test.
+Its configuration turns on the [DS object
+names](../kernel/behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname),
+which the kernel of the other QEMU tests does not have. The application reads
+the name of a cyclic handler. `consumer-symbols` checks that `td_ref_dsname()`
+does not link the kinds of objects that the application does not use.
+
+The four tests depend on one another, so a failed configure shows as one failed
+test.
 
 #### Tests of boards without a PLIC
 

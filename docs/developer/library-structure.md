@@ -32,7 +32,8 @@ target_link_options(my-app.elf PRIVATE LINKER:-T,${TSUKUMO_BOARD_DIR}/linker.ld)
 `FetchContent_MakeAvailable()` calls `add_subdirectory()`, so the same
 variables work with it. [test/consumer](../../test/consumer) is a complete
 example that the tests build and run on QEMU (`consumer-configure`,
-`consumer-build` and `qemu-consumer`), with `add_subdirectory()`.
+`consumer-build`, `qemu-consumer` and `consumer-symbols`), with
+`add_subdirectory()`.
 [examples/lwip](../../examples/lwip) is a larger one: the lwIP network stack on
 the kernel, which answers a UDP echo on QEMU's user-mode network.
 
@@ -331,7 +332,13 @@ maker code that TRON Forum assigned to it.
 `TKM_USE_DSNAME` is 0 by default. Set to 1, it gives the objects a [DS object
 name](../kernel/behavior/debugger-support.md#td_ref_dsname-and-td_set_dsname)
 and adds the `dsname` field of the specification to the packets of their create
-calls. Only 0 and 1 compile.
+calls. Only 0 and 1 compile. `TK_SUPPORT_DSNAME` follows the value.
+
+A name takes 8 bytes of RAM in the control block of every object that the limits
+allow, whether the object has a name or not. That is 864 bytes for the default
+limits, and less when an application does not link every kind of object.
+`test/consumer` has 32 tasks and one cyclic handler, and its `.bss` grows from
+10208 to 10464 bytes.
 
 ### Size of the memory allocation area
 
