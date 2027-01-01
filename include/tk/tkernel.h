@@ -121,10 +121,11 @@ extern "C" {
 // TA_USERBUF yields E_NOSPT. Attribute checks precede field validation.
 // The caller supplies writable storage and keeps it valid until task deletion.
 // stksz is in bytes and must exceed the initial frame, which has 128 bytes on
-// RV32 and 256 on RV64. The numerical end address (bufptr address plus stksz)
+// RV32 and 256 on RV64, plus the 144 or 272 bytes of the floating-point
+// registers with TA_FPU. The numerical end address (bufptr address plus stksz)
 // must not wrap and must be 16-byte aligned; bufptr itself need not be 16-byte
 // aligned. After checking attributes, tk_cre_tsk returns E_PAR for a NULL
-// bufptr, a size of the initial frame or less, or a wrapping or misaligned end.
+// bufptr, a size of that sum or less, or a wrapping or misaligned end.
 // See docs/kernel/behavior.md.
 typedef struct T_CTSK {
   void *exinf; /* Extended Information */

@@ -59,9 +59,9 @@ its own. The ABI of both is `ilp32`, without which they would not link.
 for an RV64 CPU with the F and D extensions, for single and double precision:
 `rv64imafdc` for the application, `rv64imac` for the kernel, and `lp64` for both.
 
-A toolchain file of your own for such a CPU must set both variables as
-these two do, also without `TKERNEL_SUPPORT_FPU`. The kernel does not compile
-with the F extension.
+A toolchain file of your own for such a CPU must set `RISCV_MARCH` and
+`RISCV_KERNEL_MARCH` as these two do, also without `TKERNEL_SUPPORT_FPU`. The
+kernel does not compile with the F extension.
 
 ### What the application must do
 

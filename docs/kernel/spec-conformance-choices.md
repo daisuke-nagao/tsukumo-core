@@ -36,7 +36,8 @@ Basis:
   specification gives for a coprocessor that does not exist. `TA_COP1` to
   `TA_COP3` return `E_RSATR` in every build.
 - The kernel never returns `E_NOCOP`. A kernel built with `TKERNEL_SUPPORT_FPU`
-  runs only on a CPU with the F extension, and does not look for it.
+  runs only on a CPU with the F extension, and with the D extension too if it is
+  built for that, and does not look for them.
 - Each `TA_FPU` task has floating-point registers, a rounding mode and exception
   flags of its own, which the kernel saves and restores at every switch. The FPU
   is off in all other code: a floating-point instruction in a task without

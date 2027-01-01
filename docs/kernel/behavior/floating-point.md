@@ -13,8 +13,9 @@ and neither the kernel nor its toolchain files provide one.
 
 Check three things:
 
-- The CPU has the F extension. The kernel does not look for it: on a CPU without
-  it, the first switch to a task with `TA_FPU` stops the system.
+- The CPU has the F extension, and the D extension too if the kernel is built for
+  it. The kernel does not look for them: on a CPU without them, the first switch
+  to a task with `TA_FPU` stops the system.
 - The kernel is built with the CMake option `TKERNEL_SUPPORT_FPU`, for an
   instruction set that has the F extension.
 - Every task that runs floating-point instructions is created with `TA_FPU`.
