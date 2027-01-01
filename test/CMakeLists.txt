@@ -341,6 +341,11 @@ if(TKERNEL_CHECK_ISR_STACK)
   add_completion_trace(qemu-panic-isr-stack-asm-trace panic-isr-stack-asm)
 endif()
 
+# The floating-point instructions of an application run.
+if(TKERNEL_SUPPORT_FPU)
+  add_test_suite(fpu-smoke SOURCES suites/fpu_smoke.c)
+endif()
+
 # Each startup failure stops before the runner exists. Wrapping is confined to
 # these ELFs; successful earlier calls still use the real task APIs.
 foreach(
