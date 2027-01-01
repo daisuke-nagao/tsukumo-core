@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 
+#include <tk/dbgspt.h>
 #include <tk/tkernel.h>
 #include <unity.h>
 
@@ -294,12 +295,82 @@ static void test_ofs_is_ns_since_the_last_tick_edge(void) {
   }
 }
 
+static ER get_otm(void) {
+  SYSTIM tim;
+  return tk_get_otm(&tim);
+}
+static ER get_td_otm(void) {
+  SYSTIM tim;
+  return td_get_otm(&tim, NULL);
+}
+static ER get_td_otm_ofs(void) {
+  SYSTIM tim;
+  UW ofs;
+  return td_get_otm(&tim, &ofs);
+}
+static ER get_otm_u(void) {
+  SYSTIM_U tim_u;
+  return tk_get_otm_u(&tim_u, NULL);
+}
+static ER get_otm_u_ofs(void) {
+  SYSTIM_U tim_u;
+  UW ofs;
+  return tk_get_otm_u(&tim_u, &ofs);
+}
+static ER get_td_otm_u(void) {
+  SYSTIM_U tim_u;
+  return td_get_otm_u(&tim_u, NULL);
+}
+static ER get_td_otm_u_ofs(void) {
+  SYSTIM_U tim_u;
+  UW ofs;
+  return td_get_otm_u(&tim_u, &ofs);
+}
+
+// One sample of the machine timer is a read of its low word between two reads
+// of its high word.
+static void test_a_clock_call_reads_the_machine_time_once(void) {
+  static const struct {
+    const char *name;
+    ER (*get)(void);
+  } calls[] = {
+      {"tk_get_otm", get_otm},
+      {"td_get_otm without ofs", get_td_otm},
+      {"td_get_otm with ofs", get_td_otm_ofs},
+      {"tk_get_otm_u without ofs", get_otm_u},
+      {"tk_get_otm_u with ofs", get_otm_u_ofs},
+      {"td_get_otm_u without ofs", get_td_otm_u},
+      {"td_get_otm_u with ofs", get_td_otm_u_ofs},
+  };
+  run_a_task();
+  for (UINT i = 0; i < HOST_COUNT(calls); ++i) {
+    host_log_count = 0;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(E_OK, calls[i].get(), calls[i].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(1, host_access_count(HOST_MTIME_LOW, FALSE),
+                                   calls[i].name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(2, host_access_count(HOST_MTIME_HIGH, FALSE),
+                                   calls[i].name);
+  }
+}
+
+static void
+test_a_clock_call_reads_again_only_when_the_high_word_changes(void) {
+  run_a_task();
+  host_mtime = ((UD)1 << 32) - 1;
+  host_mtime_advance_after_low_read = 1;
+  host_log_count = 0;
+  TEST_ASSERT_EQUAL_INT(E_OK, get_otm_u_ofs());
+  TEST_ASSERT_EQUAL_UINT(2, host_access_count(HOST_MTIME_LOW, FALSE));
+  TEST_ASSERT_EQUAL_UINT(4, host_access_count(HOST_MTIME_HIGH, FALSE));
+}
+
 // The machine time moves on while the kernel reads it, and can pass the next
-// edge: the time and the offset still belong together.
-static void test_edge_passed_while_reading_the_machine_time_is_counted(void) {
+// edge. The time and the offset belong together, as of the read.
+static void test_edge_that_passes_after_the_read_shows_in_the_next_call(void) {
   run_a_task();
   host_mtime = HOST_TICK - 1;
   host_mtime_advance_after_low_read = 10;
+  EXPECT_OTM(0, (HOST_TICK - 1) * NS_PER_COUNT);
   EXPECT_OTM(TICK_US, 9 * NS_PER_COUNT);
 }
 
@@ -419,7 +490,9 @@ void run_usec_clock_tests(void) {
   RUN_TEST(test_tk_set_tim_u_takes_times_up_to_the_end_of_the_clock);
   RUN_TEST(test_tk_set_tim_u_refuses_what_the_clock_cannot_hold);
   RUN_TEST(test_ofs_is_ns_since_the_last_tick_edge);
-  RUN_TEST(test_edge_passed_while_reading_the_machine_time_is_counted);
+  RUN_TEST(test_edge_that_passes_after_the_read_shows_in_the_next_call);
+  RUN_TEST(test_a_clock_call_reads_the_machine_time_once);
+  RUN_TEST(test_a_clock_call_reads_again_only_when_the_high_word_changes);
   RUN_TEST(test_ofs_restarts_after_the_timer_interrupt);
   RUN_TEST(test_get_calls_take_a_null_ofs);
   RUN_TEST(test_null_ofs_keeps_the_microseconds_of_the_time);

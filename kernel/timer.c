@@ -73,15 +73,26 @@ static void write_mtimecmp(UD value) {
   out_w(TKM_BOARD_MTIMECMP_ADDRESS, (UW)value);
 }
 
-/*
- * Count elapsed tick edges from one machine-time sample and move *mtimecmp
- * to the first edge ahead of it. Time arriving after the sample is handled
- * by the next interrupt.
+/* A compare value and the machine-time sample that it was moved past. One
+ * struct, because a second pointer argument takes 16 bytes of stack in an
+ * unoptimized build, at the deepest point of a timed wait, where the initial
+ * task has few bytes left.
  */
-static UINT pass_elapsed_periods(UD *mtimecmp) {
+typedef struct {
+  UD mtimecmp;
+  UD mtime;
+} timer_sample_t;
+
+/*
+ * Count elapsed tick edges from one machine-time sample, move s->mtimecmp to
+ * the first edge ahead of it, and give the sample in s->mtime, which is always
+ * below s->mtimecmp. Time arriving after the sample is handled by the next
+ * interrupt.
+ */
+static UINT pass_elapsed_periods(timer_sample_t *s) {
   UINT periods = 0;
   UD mtime = tkmc_read_mtime();
-  UD next_mtimecmp = *mtimecmp;
+  UD next_mtimecmp = s->mtimecmp;
   if (mtime > ~(UD)0 - TICK_COUNTS) {
     while (mtime >= next_mtimecmp) {
       next_mtimecmp += TICK_COUNTS;
@@ -98,7 +109,8 @@ static UINT pass_elapsed_periods(UD *mtimecmp) {
       periods += 1;
     }
   }
-  *mtimecmp = next_mtimecmp;
+  s->mtimecmp = next_mtimecmp;
+  s->mtime = mtime;
   return periods;
 }
 
@@ -164,15 +176,16 @@ __attribute__((weak)) void tkmc_run_alarm_handlers(UD now_us) { (void)now_us; }
  *   come when MTIP is cleared late after a compare write.
  */
 void tkmc_timer_handler(void) {
-  UD mtimecmp = s_mtimecmp;
-  UINT periods = pass_elapsed_periods(&mtimecmp);
+  timer_sample_t sample;
+  sample.mtimecmp = s_mtimecmp;
+  UINT periods = pass_elapsed_periods(&sample);
   if (periods == 0) {
     return;
   }
   s_tick += periods;
-  s_mtimecmp = mtimecmp;
+  s_mtimecmp = sample.mtimecmp;
   tkmc_compiler_barrier();
-  write_mtimecmp(mtimecmp);
+  write_mtimecmp(sample.mtimecmp);
 
   /* Complete waits in deadline order before aging the survivors: an earlier
    * timeout can hand semaphore units, the room of a message buffer or the free
@@ -227,12 +240,13 @@ void tkmc_timer_handler(void) {
  */
 void tkmc_schedule_timer(TCB *tcb, UD delay_ticks, UINT tskwait, ID wid,
                          ATR objatr) {
-  UD mtimecmp = s_mtimecmp;
+  timer_sample_t sample;
+  sample.mtimecmp = s_mtimecmp;
   tcb->tskstat = TTS_WAI;
   tcb->tskwait = tskwait;
   tcb->wid = wid;
   tcb->nodiswai = (objatr & TA_NODISWAI) != 0;
-  tcb->delay_ticks = delay_ticks + pass_elapsed_periods(&mtimecmp);
+  tcb->delay_ticks = delay_ticks + pass_elapsed_periods(&sample);
   tkmc_list_del(&tcb->head);
   tkmc_list_add_tail(&tcb->head, &tkmc_timer_queue);
 
@@ -445,8 +459,9 @@ ER tk_slp_tsk_u(TMO_U tmout_u) {
  * again, and consuming them here would make the handler miss them.
  */
 static UD ticks_now(void) {
-  UD mtimecmp = s_mtimecmp;
-  return s_tick + pass_elapsed_periods(&mtimecmp);
+  timer_sample_t sample;
+  sample.mtimecmp = s_mtimecmp;
+  return s_tick + pass_elapsed_periods(&sample);
 }
 
 UD tkmc_now_us(void) { return ticks_now() * TKMC_TICK_US; }
@@ -665,20 +680,14 @@ ER tk_set_tim(CONST SYSTIM *pk_tim) {
 
 /*
  * The tick count as ticks_now() counts it, and the machine time since the last
- * tick edge, in timer counts, in *counts (less than one tick). Interrupts must
- * be disabled.
+ * tick edge, in timer counts, in *counts (less than one tick). Both are of one
+ * sample of the machine time. Interrupts must be disabled.
  */
 static UD ticks_and_phase(UW *counts) {
-  UD mtimecmp = s_mtimecmp;
-  UD ticks = s_tick;
-  UD mtime;
-  // The machine time moves on between the count of the edges and this read, and
-  // can pass one more edge.
-  do {
-    ticks += pass_elapsed_periods(&mtimecmp);
-    mtime = tkmc_read_mtime();
-  } while (mtime >= mtimecmp);
-  *counts = (UW)(mtime - (mtimecmp - TICK_COUNTS));
+  timer_sample_t sample;
+  sample.mtimecmp = s_mtimecmp;
+  const UD ticks = s_tick + pass_elapsed_periods(&sample);
+  *counts = (UW)(sample.mtime - (sample.mtimecmp - TICK_COUNTS));
   return ticks;
 }
 
@@ -701,8 +710,8 @@ static ER read_us_clock(SYSTIM_U *tim_u, UW *ofs, BOOL utc, UD epoch_ms,
     EI(intsts);
     return E_CTX;
   }
-  UW counts;
-  UD elapsed = ticks_and_phase(&counts);
+  UW counts = 0;
+  UD elapsed = ofs != NULL ? ticks_and_phase(&counts) : ticks_now();
   UD base = 0;
   UW base_us = 0;
   if (utc) {
