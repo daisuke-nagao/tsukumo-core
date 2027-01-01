@@ -58,6 +58,7 @@ jobs:
               "host-ptimer-settings-tests",
               "host-dsname-tests",
               "host-fpu-tests",
+              "host-fpu64-tests",
               "xh3irq-and-plic-compile-error",
               "xh3irq-max-intno-compile-error",
               "fpu-d-extension-compile-error",
@@ -255,23 +256,36 @@ jobs:
           PRESET: ${{ matrix.preset }}
         run: ctest --test-dir "build/$PRESET" --output-on-failure --no-tests=error
 
-  # The kernel with TKERNEL_SUPPORT_FPU, on a CPU with the F extension.
-  rv32-fpu:
-    name: RV32 with FPU (${{ matrix.preset }})
+  # The kernel with TKERNEL_SUPPORT_FPU, on an RV32 CPU with the F
+  # extension and on an RV64 CPU with the F and D extensions.
+  fpu:
+    name: ${{ matrix.arch }} with FPU (${{ matrix.preset }})
     runs-on: ubuntu-26.04
     container:
       image: ghcr.io/daisuke-nagao/tsukumo-core/ci@sha256:439e444fecfaa2132f3e17bd29480521f1402ceb96318e0a6b10f6d50e43d19d
     strategy:
       fail-fast: false
       matrix:
-        preset:
-          - debug-fpu
-          - release-lto-fpu
+        include:
+          - arch: RV32
+            qemu: qemu-system-riscv32
+            preset: debug-fpu
+          - arch: RV32
+            qemu: qemu-system-riscv32
+            preset: release-lto-fpu
+          - arch: RV64
+            qemu: qemu-system-riscv64
+            preset: debug-rv64-fpu
+          - arch: RV64
+            qemu: qemu-system-riscv64
+            preset: release-lto-rv64-fpu
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Show tool versions
+        env:
+          QEMU: ${{ matrix.qemu }}
         run: |
           clang --version
           ld.lld --version
@@ -280,12 +294,13 @@ jobs:
           cmake --version
           ninja --version
           python3 --version
-          qemu-system-riscv32 --version
+          "$QEMU" --version
       - name: Configure and build
         env:
           PRESET: ${{ matrix.preset }}
+          QEMU: ${{ matrix.qemu }}
         run: |
-          qemu=$(command -v qemu-system-riscv32)
+          qemu=$(command -v "$QEMU")
           test -x "$qemu"
           cmake --preset "$PRESET" -DQEMU_EXECUTABLE="$qemu" -DQEMU_ICOUNT_SHIFT=5
           cmake --build --preset "$PRESET"
@@ -337,7 +352,7 @@ jobs:
               sys.exit(f"Missing required QEMU CTest registrations: {', '.join(sorted(missing))}")
           print(f"Registered {len(names)} tests including: {', '.join(sorted(required))}")
           PY
-      - name: Run RV32 tests
+      - name: Run tests
         env:
           PRESET: ${{ matrix.preset }}
         run: ctest --test-dir "build/$PRESET" --output-on-failure --no-tests=error
