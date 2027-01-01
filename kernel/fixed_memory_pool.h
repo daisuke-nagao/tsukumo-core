@@ -44,6 +44,9 @@ typedef struct MPFCB {
   // is free, and a release hands its block to the first of them, so a block is
   // free or a task waits, never both.
   tkmc_list_head wait_queue;
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in mpfatr.
+#endif
 } MPFCB;
 
 extern MPFCB tkmc_mpfcbs[CFN_MAX_MPFID];

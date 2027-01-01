@@ -40,6 +40,9 @@ typedef struct MBFCB {
   // priority and then in the order they began. Their messages go on in this
   // order.
   tkmc_list_head send_queue;
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in mbfatr.
+#endif
 } MBFCB;
 
 extern MBFCB tkmc_mbfcbs[CFN_MAX_MBFID];

@@ -40,6 +40,24 @@ __attribute__((weak)) ER tkmc_mtx_dsname(ID mtxid, UB **name) {
   return E_NOEXS;
 }
 
+__attribute__((weak)) ER tkmc_mbf_dsname(ID mbfid, UB **name) {
+  (void)mbfid;
+  (void)name;
+  return E_NOEXS;
+}
+
+__attribute__((weak)) ER tkmc_mpf_dsname(ID mpfid, UB **name) {
+  (void)mpfid;
+  (void)name;
+  return E_NOEXS;
+}
+
+__attribute__((weak)) ER tkmc_mpl_dsname(ID mplid, UB **name) {
+  (void)mplid;
+  (void)name;
+  return E_NOEXS;
+}
+
 // The kinds of objects that can have a name, by their type.
 static const struct {
   ID max;
@@ -50,6 +68,9 @@ static const struct {
     [TN_FLG] = {CFN_MAX_FLGID, tkmc_flg_dsname},
     [TN_MBX] = {CFN_MAX_MBXID, tkmc_mbx_dsname},
     [TN_MTX] = {CFN_MAX_MTXID, tkmc_mtx_dsname},
+    [TN_MBF] = {CFN_MAX_MBFID, tkmc_mbf_dsname},
+    [TN_MPF] = {CFN_MAX_MPFID, tkmc_mpf_dsname},
+    [TN_MPL] = {CFN_MAX_MPLID, tkmc_mpl_dsname},
     [TN_ALM] = {0, NULL},
 };
 

@@ -61,6 +61,9 @@ extern ER tkmc_sem_dsname(ID semid, UB **name);
 extern ER tkmc_flg_dsname(ID flgid, UB **name);
 extern ER tkmc_mbx_dsname(ID mbxid, UB **name);
 extern ER tkmc_mtx_dsname(ID mtxid, UB **name);
+extern ER tkmc_mbf_dsname(ID mbfid, UB **name);
+extern ER tkmc_mpf_dsname(ID mpfid, UB **name);
+extern ER tkmc_mpl_dsname(ID mplid, UB **name);
 #else
 #define TKMC_DSNAME_ATR 0UL
 #define TKMC_KEEP_DSNAME(cb, atr, packet) ((void)0)

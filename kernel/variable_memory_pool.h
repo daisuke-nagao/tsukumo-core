@@ -45,6 +45,9 @@ typedef struct MPLCB {
   // The tasks waiting for a block, in the order they began, or under TA_TPRI by
   // priority and then in the order they began.
   tkmc_list_head wait_queue;
+#if TKM_USE_DSNAME
+  UB dsname[8]; // The DS object name; valid only with TA_DSNAME in mplatr.
+#endif
 } MPLCB;
 
 extern MPLCB tkmc_mplcbs[CFN_MAX_MPLID];

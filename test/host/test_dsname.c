@@ -23,6 +23,13 @@
 _Static_assert(offsetof(T_CTSK, stksz) < offsetof(T_CTSK, dsname) &&
                    offsetof(T_CTSK, dsname) < offsetof(T_CTSK, bufptr),
                "dsname is not between stksz and bufptr");
+_Static_assert(offsetof(T_CMBF, maxmsz) < offsetof(T_CMBF, dsname) &&
+                   offsetof(T_CMBF, dsname) < offsetof(T_CMBF, bufptr) &&
+                   offsetof(T_CMPF, blfsz) < offsetof(T_CMPF, dsname) &&
+                   offsetof(T_CMPF, dsname) < offsetof(T_CMPF, bufptr) &&
+                   offsetof(T_CMPL, mplsz) < offsetof(T_CMPL, dsname) &&
+                   offsetof(T_CMPL, dsname) < offsetof(T_CMPL, bufptr),
+               "dsname is not before bufptr");
 _Static_assert(offsetof(T_CSEM, maxsem) < offsetof(T_CSEM, dsname) &&
                    offsetof(T_CFLG, iflgptn) < offsetof(T_CFLG, dsname) &&
                    offsetof(T_CMBX, mbxatr) < offsetof(T_CMBX, dsname) &&
@@ -98,6 +105,36 @@ static ID create_mutex(ATR attribute, const UB *name) {
   return tk_cre_mtx(&packet);
 }
 
+// No test puts data in these objects at the same time, so they can share the
+// buffer.
+static UB s_buffer[64] __attribute__((aligned(16)));
+
+static ID create_message_buffer(ATR attribute, const UB *name) {
+  T_CMBF packet = {.mbfatr = TA_USERBUF | attribute,
+                   .bufsz = sizeof s_buffer,
+                   .maxmsz = 8,
+                   .bufptr = s_buffer};
+  put_name(packet.dsname, name);
+  return tk_cre_mbf(&packet);
+}
+
+static ID create_fixed_size_pool(ATR attribute, const UB *name) {
+  T_CMPF packet = {.mpfatr = TA_USERBUF | attribute,
+                   .mpfcnt = 2,
+                   .blfsz = sizeof s_buffer / 2,
+                   .bufptr = s_buffer};
+  put_name(packet.dsname, name);
+  return tk_cre_mpf(&packet);
+}
+
+static ID create_variable_size_pool(ATR attribute, const UB *name) {
+  T_CMPL packet = {.mplatr = TA_USERBUF | attribute,
+                   .mplsz = sizeof s_buffer,
+                   .bufptr = s_buffer};
+  put_name(packet.dsname, name);
+  return tk_cre_mpl(&packet);
+}
+
 // Every kind of object that can have a name.
 static const struct {
   UINT type;
@@ -110,6 +147,9 @@ static const struct {
     {TN_FLG, CFN_MAX_FLGID, create_event_flag, tk_del_flg},
     {TN_MBX, CFN_MAX_MBXID, create_mailbox, tk_del_mbx},
     {TN_MTX, CFN_MAX_MTXID, create_mutex, tk_del_mtx},
+    {TN_MBF, CFN_MAX_MBFID, create_message_buffer, tk_del_mbf},
+    {TN_MPF, CFN_MAX_MPFID, create_fixed_size_pool, tk_del_mpf},
+    {TN_MPL, CFN_MAX_MPLID, create_variable_size_pool, tk_del_mpl},
 };
 
 static void check_name(UINT type, ID id, const UB *expected) {
@@ -299,7 +339,7 @@ test_the_name_calls_work_in_an_isr_and_with_interrupts_disabled(void) {
 }
 
 static void test_the_other_kinds_are_not_supported_yet(void) {
-  static const UINT types[] = {TN_MBF, TN_MPL, TN_MPF, TN_CYC, TN_ALM};
+  static const UINT types[] = {TN_CYC, TN_ALM};
   for (UINT t = 0; t < HOST_COUNT(types); ++t) {
     check_refused(E_NOSPT, types[t], 1);
   }
