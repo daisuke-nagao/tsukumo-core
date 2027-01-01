@@ -7,6 +7,7 @@
 #include "task.h"
 #include "context.h"
 #include "dispatch.h"
+#include "dsname.h"
 #include "memset.h"
 #include "message_buffer.h"
 #include "mutex.h"
@@ -175,6 +176,21 @@ ER tkmc_check_tskid_or_self(ID tskid) {
   return tkmc_id_in_range(tskid, CFN_MAX_TSKID) ? E_OK : E_ID;
 }
 
+#if TKM_USE_DSNAME
+ER tkmc_tsk_dsname(ID tskid, UB **name) {
+  TCB *const tcb = &tkmc_tcbs[tskid - 1];
+  // A deleted task keeps its attribute.
+  if (tcb->tskstat == TTS_NOEXS) {
+    return E_NOEXS;
+  }
+  if ((tcb->tskatr & TA_DSNAME) == 0) {
+    return E_OBJ;
+  }
+  *name = tcb->dsname;
+  return E_OK;
+}
+#endif
+
 // The RISC-V ABI keeps sp 16 byte aligned. tk_cre_tsk() refuses a stack whose
 // end is not, and does not round the end down instead: the stack the caller
 // gets would be smaller than the size it asked for, with no word of it.
@@ -262,7 +278,8 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
   // Recognize TA_USERSTACK so it reaches the E_NOSPT check below.
   // TA_SSTKSZ is reserved here and therefore returns E_RSATR.
   static const ATR VALID_TSKATR = TA_ASM | TA_HLNG | TA_USERSTACK | TA_USERBUF |
-                                  TA_RNG0 | TA_RNG1 | TA_RNG2 | TA_RNG3;
+                                  TA_RNG0 | TA_RNG1 | TA_RNG2 | TA_RNG3 |
+                                  TKMC_DSNAME_ATR;
 
   /* Validate task attributes */
   if ((tskatr & ~VALID_TSKATR) != 0) {
@@ -323,6 +340,11 @@ ID tk_cre_tsk(CONST T_CTSK *pk_ctsk) {
     new_tcb->bpri = itskpri;
     new_tcb->itskpri = itskpri;
     new_tcb->exinf = exinf; // Store user-defined extended information
+#if TKM_USE_DSNAME
+    if ((tskatr & TA_DSNAME) != 0) {
+      tkmc_copy_dsname(new_tcb->dsname, pk_ctsk->dsname);
+    }
+#endif
   }
 
   /* Re-enable interrupts */
