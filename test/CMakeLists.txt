@@ -1187,12 +1187,12 @@ endif()
 # built like the consumer, with the options of this build's preset: the
 # Raspberry Pi Pico 2 W, whose interrupt controller is Xh3irq, and QEMU virt
 # with the PLIC left out of the board header, which has none. For both an
-# application that uses what every board supports must link, and one that refers
-# to the APIs of the interrupt management must not, for each API that the board
-# does not support. The first application also runs on the QEMU board. A third
-# build has the suite for Xh3irq, for QEMU virt with a model of it. The tests
-# that run no QEMU are registered only with the QEMU tests, for the reason given
-# at word-access-tbaa.
+# application that uses what every board supports must link. One that refers to
+# every API of the interrupt management must link for the Pico 2 W, and must not
+# for the board without a controller, for each of these APIs. The first
+# application also runs on the QEMU board. A third build has the suite for
+# Xh3irq, for QEMU virt with a model of it. The tests that run no QEMU are
+# registered only with the QEMU tests, for the reason given at word-access-tbaa.
 function(add_no_plic_build name)
   set(build_dir ${CMAKE_CURRENT_BINARY_DIR}/${name})
   add_test(
@@ -1227,8 +1227,7 @@ if(QEMU_EXECUTABLE)
   add_no_plic_build(xh3irq-model -DXH3IRQ_ON_QEMU=ON
                     -DFETCHCONTENT_SOURCE_DIR_UNITY=${unity_SOURCE_DIR})
   # tk_ret_int() is there on every board, but the function it goes to is not.
-  set(pico2w-kernel_unavailable tkmc_ret_int_from_sp)
-  set(no-plic_unavailable
+  set(unavailable
       tkmc_ret_int_from_sp
       SetCtrlIntLevel
       GetCtrlIntLevel
@@ -1243,16 +1242,14 @@ if(QEMU_EXECUTABLE)
       GetPhysicalTimerCount
       DefinePhysicalTimerHandler
       GetPhysicalTimerConfig)
-  foreach(build IN ITEMS pico2w-kernel no-plic)
-    add_test(
-      NAME ${build}-unavailable
-      COMMAND
-        ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}/${build}
-        -DTARGET=unavailable.elf "-DSYMBOLS=${${build}_unavailable}" -P
-        ${CMAKE_CURRENT_SOURCE_DIR}/check_undefined_symbols.cmake)
-    set_tests_properties(${build}-unavailable PROPERTIES FIXTURES_REQUIRED
-                                                         ${build}-built)
-  endforeach()
+  add_test(
+    NAME no-plic-unavailable
+    COMMAND
+      ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-plic
+      -DTARGET=unavailable.elf "-DSYMBOLS=${unavailable}" -P
+      ${CMAKE_CURRENT_SOURCE_DIR}/check_undefined_symbols.cmake)
+  set_tests_properties(no-plic-unavailable PROPERTIES FIXTURES_REQUIRED
+                                                      no-plic-built)
   add_test(NAME qemu-no-plic
            COMMAND ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
                    ${CMAKE_CURRENT_BINARY_DIR}/no-plic/app.elf)
@@ -1280,7 +1277,7 @@ if(QEMU_EXECUTABLE)
                  FIXTURES_REQUIRED
                  xh3irq-model-built
                  PASS_REGULAR_EXPRESSION
-                 "30 Tests 0 Failures 0 Ignored"
+                 "33 Tests 0 Failures 0 Ignored"
                  FAIL_REGULAR_EXPRESSION
                  ":FAIL:")
   else()

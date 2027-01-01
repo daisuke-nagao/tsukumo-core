@@ -106,7 +106,14 @@ function(add_regression)
 endfunction()
 
 if(XH3IRQ_ON_QEMU)
-  add_suite(xh3irq xh3irq.c xh3irq_qemu.c xh3irq_trap.S ../xh3irq_model.c)
+  add_suite(
+    xh3irq
+    xh3irq.c
+    xh3irq_entries.S
+    xh3irq_qemu.c
+    xh3irq_trap.S
+    ../spin_with_registers.S
+    ../xh3irq_model.c)
   target_compile_definitions(xh3irq.elf PRIVATE XH3IRQ_ON_QEMU)
   # Every CSR instruction of the kernel runs the model. Without optimization an
   # interrupt then takes longer than the limit of 1 ms of the suite.
@@ -117,12 +124,19 @@ if(XH3IRQ_ON_QEMU)
   return()
 endif()
 
-# app.elf uses what the board supports and has to link. unavailable.elf refers
-# to every API that the board does not support and must fail to link, so only
-# check_undefined_symbols.cmake builds it.
+# app.elf uses what the board supports and has to link, and so has
+# available.elf, which refers to every API of the interrupt management. Without
+# an interrupt controller the same source must fail to link as unavailable.elf,
+# so only check_undefined_symbols.cmake builds it.
 add_executable(app.elf app.c)
-add_executable(unavailable.elf EXCLUDE_FROM_ALL unavailable.c)
-foreach(target app.elf unavailable.elf)
+if(NO_PLIC_ON_QEMU)
+  set(every_api unavailable.elf)
+  add_executable(${every_api} EXCLUDE_FROM_ALL unavailable.c)
+else()
+  set(every_api available.elf)
+  add_executable(${every_api} unavailable.c)
+endif()
+foreach(target app.elf ${every_api})
   target_link_libraries(${target} PRIVATE tsukumo-core::kernel)
   # The shared headers of the QEMU tests (putstring.h, finish.h), which include
   # a header of the kernel's own directory.
@@ -190,12 +204,13 @@ endif()
 # regression.elf leaves the two out there.
 include(
   ${TSUKUMO_CORE_SOURCE_DIR}/examples/pico2w-tasks/tools/pico2w_image.cmake)
-add_suite(xh3irq xh3irq.c xh3irq_rp2350.c)
+add_suite(xh3irq xh3irq.c xh3irq_entries.S xh3irq_rp2350.c
+          ../spin_with_registers.S)
 add_suite(ptimer ../suites/ptimer.c ptimer_rp2350.c)
 if(PICO2W_BOOT STREQUAL "flash")
   add_regression()
 else()
-  add_regression(xh3irq_rp2350.c ptimer_rp2350.c)
+  add_regression(xh3irq_entries.S xh3irq_rp2350.c ptimer_rp2350.c)
   add_regression_suite(xh3irq.c)
   add_regression_suite(../suites/ptimer.c)
   target_compile_definitions(regression.elf

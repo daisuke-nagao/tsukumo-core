@@ -1,13 +1,13 @@
 # Assembly task and external-interrupt entries
 
 How do you write a task or an external-interrupt handler in assembly? This RV32
-`rv32imac`/`ilp32`, single-hart port provides `TA_ASM` task and PLIC
-(platform-level interrupt controller) external-interrupt entries, and
-`TK_SUPPORT_ASM` advertises them. A
-[board without a PLIC](interrupts.md#boards-without-a-plic) does not have the
-external-interrupt entries, although `TK_SUPPORT_ASM` is true there too: on the
-Pico 2 W `tk_def_int` refuses `TA_ASM` with `E_RSATR`. The entry conventions
-below are the implementation-defined part of the
+`rv32imac`/`ilp32`, single-hart port provides `TA_ASM` task and
+external-interrupt entries, and `TK_SUPPORT_ASM` advertises them. The
+external-interrupt entries need an interrupt controller: a PLIC (platform-level
+interrupt controller), or the Xh3irq of the Raspberry Pi Pico 2 W. A [board
+without one](interrupts.md#boards-without-a-plic) does not have them, although
+`TK_SUPPORT_ASM` is true there too. The entry conventions below are the
+implementation-defined part of the
 [task](https://tron-forum.github.io/mtk3_spec_jp/utk_os_functions.html) and
 [interrupt](https://tron-forum.github.io/mtk3_spec_jp/interrupt_management_functions_os.html)
 contracts in μT-Kernel 3.0 Ver.3.00.01.
@@ -55,13 +55,16 @@ without restoring a previous task's frame.
 
 Register an assembly symbol through `T_DINT.inthdr` with `intatr = TA_ASM`.
 For source numbers, priorities, registration errors and device control, see
-[Interrupts](interrupts.md). The kernel claims the PLIC source and saves the
-interrupted registers. It jumps to the assembly entry after its preparation
-calls have returned.
+[Interrupts](interrupts.md). The kernel saves the interrupted registers and
+reads from the controller which source to serve, which claims it on a PLIC. It
+jumps to the assembly entry after its preparation calls have returned.
+
+On the Pico 2 W the entry and both exits are checked with a model of Xh3irq on
+QEMU. They have not been verified on the board.
 
 | Entry state            | Value                                                 |
 | ---------------------- | ----------------------------------------------------- |
-| `a0`                   | Claimed PLIC source number                            |
+| `a0`                   | Interrupt number of the source                        |
 | `a1`                   | Read-only pointer to this trap's 128-byte saved frame |
 | `sp`                   | 16-byte-aligned interrupt-stack entry pointer         |
 | `mstatus.MIE`          | Disabled                                              |
@@ -100,6 +103,9 @@ completion write) through the C ABI. It returns to the handler with the caller's
 interrupt state and context intact. The exit paths issue the EOI only if the
 handler has not. They also restore the PLIC threshold and update the context
 chain and the ISR (interrupt service routine) depth.
+
+Xh3irq has no EOI: `EndOfInt` does nothing there, and the exits restore
+`MEICONTEXT`, which holds the priorities of the hart, in place of the threshold.
 
 Do not end the handler with a normal `ret`: it stops the kernel through the
 fatal-context path.
@@ -145,9 +151,9 @@ Include `<tk/asm/rv32/interrupt.h>` in a preprocessed `.S` file. After restoring
 entry `sp` and disabling MIE, expand `TKMC_RET_INT_ASM`. On a valid entry the
 macro performs the return inline, without a C exit call or a scheduler call. It:
 
-1. restores the PLIC threshold;
-2. completes the source if EOI is still needed, and preserves a source disabled
-   by the handler;
+1. restores the PLIC threshold, or `MEICONTEXT` with Xh3irq;
+2. on a PLIC, completes the source if EOI is still needed, and preserves a
+   source disabled by the handler;
 3. pops the context;
 4. restores the saved registers and outer interrupt masks;
 5. executes `mret`.
@@ -170,10 +176,12 @@ Use the matching header and kernel build together.
 
 ## Nesting and stack limits
 
-`TA_ASM` and `TA_HLNG` handlers can nest in either order. Only a higher PLIC
-priority can interrupt an active handler. Each external entry keeps a separate
-context record on the shared 2048-byte interrupt stack. A nested entry also
-needs its 128-byte saved frame and handler call frames.
+`TA_ASM` and `TA_HLNG` handlers can nest in either order. Only a higher priority
+can interrupt an active handler, so up to 7 handlers nest on the PLIC of
+`qemu-virt` and up to 15 with Xh3irq. Each external entry keeps a separate
+context record on the shared interrupt stack, which has 2048 bytes on
+`qemu-virt` and 8192 bytes on `pico2w`. A nested entry also needs its 128-byte
+saved frame and handler call frames.
 
 The kernel finds an overflow only afterwards, by the guard below the interrupt
 stack (see [Interrupt stack](interrupts.md#interrupt-stack)). With
@@ -197,6 +205,7 @@ handler changes. Hardware-device behavior requires platform-specific validation.
 | ------------------------------------ | ------------------------------------------------------------------- |
 | `asm-task` QEMU suite                | Runs assembly tasks: entry, the ways to end, restart and TCB reuse. |
 | `interrupt` QEMU suite               | Uses assembly interrupt fixtures through the real RV32 trap paths.  |
+| `qemu-xh3irq`                        | Compares both exits with the return of a C handler on Xh3irq.       |
 | Host tests                           | Exercise registration and controller bookkeeping.                   |
 | Dedicated invalid-context QEMU tests | Observe fatal records.                                              |
 

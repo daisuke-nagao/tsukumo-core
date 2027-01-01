@@ -156,7 +156,6 @@ jobs:
               "qemu-consumer",
               "pico2w-kernel-configure",
               "pico2w-kernel-build",
-              "pico2w-kernel-unavailable",
               "no-plic-configure",
               "no-plic-build",
               "no-plic-unavailable",

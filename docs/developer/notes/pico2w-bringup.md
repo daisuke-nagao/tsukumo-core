@@ -258,18 +258,18 @@ These tests need QEMU, and `uv` for the UF2 file. The file is
 [as above](#write-the-program-to-the-board).
 
 A run that passes prints these lines, with a `RUN` line and a `PASS` line for
-each of the 26 cases:
+each of the 29 cases:
 
 ```text
 RUN irq_0_runs_its_handler_once_with_number_0
 xh3irq:<line>:irq_0_runs_its_handler_once_with_number_0:PASS
 ...
 -----------------------
-20 Tests 0 Failures 0 Ignored
+29 Tests 0 Failures 0 Ignored
 OK
 ```
 
-A run without the line `20 Tests 0 Failures 0 Ignored` has failed. An interrupt
+A run without the line `29 Tests 0 Failures 0 Ignored` has failed. An interrupt
 that comes again and again stops every task, and the output then ends in the
 middle. After a fatal error the last line contains `:FAIL:` and the cause.
 
@@ -286,9 +286,9 @@ wake, without an external interrupt: 83 reports with `bad=0`.
 
 An image from before handlers could nest ran once on the board, built as this
 section says (MinSizeRel, Clang 20.1.7). The cases that check nesting, the order
-of the levels and the priority of the hart in a handler have not run there. All
-16 cases that the suite had then passed:
-`16 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
+of the levels, the priority of the hart in a handler, the mask level and
+`TA_ASM` handlers have not run there. All 16 cases that the suite had then
+passed: `16 Tests 0 Failures 0 Ignored`. Among other things the run showed that:
 
 - in each of 1000 rounds IRQ 0 called its handler exactly once and woke the task
   that clears the cause;
@@ -525,7 +525,7 @@ board. All 24 suites with 231 cases passed. The run took 27.6 seconds by `mtime`
 0.01 % less than by the clock of the PC. It was the first time that `xh3irq` and
 `ptimer` ran after other suites. This record predates the four `xh3irq` cases for
 `CheckInt`, `ClearInt` and `EndOfInt`; they passed on the board only in the image
-of that suite alone. The current 245-case image and the build ID check have not
+of that suite alone. The current 248-case image and the build ID check have not
 been verified on the board.
 
 The tools that made and ran the image had these versions: Clang and LLD 20.1.7,

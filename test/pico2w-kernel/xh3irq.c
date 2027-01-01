@@ -24,6 +24,7 @@
 #include <unity.h>
 
 #include "runner.h"
+#include "spin_with_registers.h"
 #include "xh3irq_board.h"
 
 enum { ALARM_IRQ = 0, SPARE_IRQ = 51, BEYOND = 52 };
@@ -113,6 +114,42 @@ static void waking_handler(UINT intno) {
 static void define(UINT intno, void (*handler)(UINT)) {
   TEST_ASSERT_EQUAL(E_OK, tk_def_int(intno, &(T_DINT){.intatr = TA_HLNG,
                                                       .inthdr = (FP)handler}));
+}
+
+// The ways out of a handler: the return of a TA_HLNG handler, and the two of a
+// TA_ASM handler, tk_ret_int() and TKMC_RET_INT_ASM.
+typedef enum { RETURN, TK_RET_INT, DIRECT_RETURN, WAY_COUNT } way_t;
+static const char *const s_way_names[] = {"return", "tk_ret_int",
+                                          "direct return"};
+
+// The TA_ASM handler of every source (xh3irq_entries.S).
+extern void xh3irq_asm_entry(void);
+extern UINT xh3irq_asm_callback(UINT intno, void *frame);
+
+static struct {
+  void (*handler)(UINT);
+  way_t way;
+} s_asm_handlers[BEYOND];
+
+UINT xh3irq_asm_callback(UINT intno, void *frame) {
+  (void)frame;
+  s_asm_handlers[intno].handler(intno);
+  UINT intsts;
+  DI(intsts); // A TA_ASM handler leaves with interrupts off.
+  (void)intsts;
+  return s_asm_handlers[intno].way == DIRECT_RETURN;
+}
+
+static void define_way(UINT intno, void (*handler)(UINT), way_t way) {
+  if (way == RETURN) {
+    define(intno, handler);
+    return;
+  }
+  s_asm_handlers[intno].handler = handler;
+  s_asm_handlers[intno].way = way;
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_def_int(intno, &(T_DINT){.intatr = TA_ASM,
+                                        .inthdr = (FP)xh3irq_asm_entry}));
 }
 
 // Takes back what the case before left, also when it failed half way.
@@ -550,13 +587,13 @@ static void nesting_handler(UINT intno) {
   note_call(intno);
 }
 
-static void three_levels_nest_and_the_switch_waits_for_the_outermost(void) {
+static void check_three_levels_nest_and_the_switch_waits(way_t way) {
   begin();
   s_progress = 0;
   s_task = test_spawn(woken_task, WOKEN_PRIORITY, (void *)3);
   for (UINT i = 0; i < 3; ++i) {
     static const INT levels[] = {3, 7, 12};
-    define(THIRD_IRQ + i, nesting_handler);
+    define_way(THIRD_IRQ + i, nesting_handler, way);
     EnableInt(THIRD_IRQ + i, levels[i]);
   }
   force(THIRD_IRQ);
@@ -566,7 +603,20 @@ static void three_levels_nest_and_the_switch_waits_for_the_outermost(void) {
   }
   TEST_ASSERT_EQUAL_UINT(3, s_calls);
   TEST_ASSERT_EQUAL_UINT_MESSAGE(THIRD_IRQ, s_intno, "the last to end");
+}
+
+static void three_levels_nest_and_the_switch_waits_for_the_outermost(void) {
+  check_three_levels_nest_and_the_switch_waits(RETURN);
   test_join_expect(1);
+}
+
+// After a direct return the switch is the software interrupt that waits, which
+// comes before the interrupted task goes on.
+static void a_switch_waits_for_the_outermost_asm_exit(void) {
+  check_three_levels_nest_and_the_switch_waits(TK_RET_INT);
+  test_join_expect(1);
+  check_three_levels_nest_and_the_switch_waits(DIRECT_RETURN);
+  test_join_expect(2);
 }
 
 static volatile UW s_context_in_handler;
@@ -607,6 +657,92 @@ the_hart_raises_the_priority_in_a_handler_and_lowers_it_after(void) {
   EnableInt(ALARM_IRQ, MIDDLE_LEVEL);
   set_alarm(ALARM_US);
   check_the_priority_is_up_in_the_handler_only(ALARM_IRQ);
+}
+
+static volatile UW s_flag;
+
+static void flagging_handler(UINT intno) {
+  clearing_handler(intno);
+  s_flag = 1;
+}
+
+// Asks for IRQ 51 from the alarm, so that it interrupts the task in the spin.
+static void forcing_handler(UINT intno) {
+  (void)intno;
+  clear_alarm();
+  force_spare();
+}
+
+static void the_ways_out_of_a_handler_put_everything_back(void) {
+  static const UINT irqs[] = {ALARM_IRQ, SPARE_IRQ};
+  static volatile UB s_nothing_to_arm;
+  for (UINT i = 0; i < sizeof(irqs) / sizeof(irqs[0]); ++i) {
+    for (way_t way = RETURN; way < WAY_COUNT; ++way) {
+      begin();
+      s_flag = 0;
+      define(ALARM_IRQ, forcing_handler);
+      EnableInt(ALARM_IRQ, LOWEST_LEVEL);
+      define_way(irqs[i], flagging_handler, way);
+      EnableInt(irqs[i], MIDDLE_LEVEL);
+      const UW mie = test_read_mie();
+      const UW context = read_context();
+      set_alarm(ALARM_US);
+      const UW changed = test_spin_with_registers(
+          &s_flag, test_mtime() + WAIT_MS * TEST_MTIME_PER_MS,
+          &s_nothing_to_arm, 0);
+      const UW mie_after = test_read_mie();
+      const UW context_after = read_context();
+      const BOOL interrupts_on = test_irq_enabled();
+      TEST_ASSERT_EQUAL_HEX32_MESSAGE(0, changed, s_way_names[way]);
+      TEST_ASSERT_EQUAL_HEX32_MESSAGE(mie, mie_after, s_way_names[way]);
+      TEST_ASSERT_EQUAL_HEX32_MESSAGE(context, context_after, s_way_names[way]);
+      TEST_ASSERT_TRUE_MESSAGE(interrupts_on, s_way_names[way]);
+      expect_calls(1);
+      TEST_ASSERT_EQUAL_UINT(irqs[i], s_intno);
+    }
+  }
+}
+
+static volatile INT s_outer_level;
+static volatile INT s_outer_level_after;
+static volatile INT s_inner_level;
+
+static void inner_level_handler(UINT intno) {
+  s_inner_level = GetCtrlIntLevel();
+  note_call(intno);
+}
+
+static void outer_level_handler(UINT intno) {
+  EI(0);
+  s_outer_level = GetCtrlIntLevel();
+  force_spare();
+  spin_us(SETTLE_US);
+  s_outer_level_after = GetCtrlIntLevel();
+  note_call(intno);
+}
+
+static void asm_handlers_nest_and_every_level_comes_back(void) {
+  enum { OUTER = 3, INNER = 7 };
+  for (way_t outer = RETURN; outer < WAY_COUNT; ++outer) {
+    for (way_t inner = RETURN; inner < WAY_COUNT; ++inner) {
+      begin();
+      s_outer_level = s_outer_level_after = s_inner_level = 0;
+      define_way(THIRD_IRQ, outer_level_handler, outer);
+      define_way(SPARE_IRQ, inner_level_handler, inner);
+      EnableInt(THIRD_IRQ, OUTER);
+      EnableInt(SPARE_IRQ, INNER);
+      const UW context = read_context();
+      force(THIRD_IRQ);
+      expect_calls(2);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(THIRD_IRQ, s_intno, "the last to end");
+      TEST_ASSERT_EQUAL_INT_MESSAGE(OUTER + 1, s_outer_level, "outer");
+      TEST_ASSERT_EQUAL_INT_MESSAGE(INNER + 1, s_inner_level, "inner");
+      TEST_ASSERT_EQUAL_INT_MESSAGE(OUTER + 1, s_outer_level_after,
+                                    s_way_names[inner]);
+      TEST_ASSERT_EQUAL_HEX32_MESSAGE(context, read_context(),
+                                      s_way_names[outer]);
+    }
+  }
 }
 
 // The mask level: a source gets in when its level is at least the mask level.
@@ -690,6 +826,7 @@ static void a_handler_is_not_called_again_when_it_lowers_the_level(void) {
 
 // The alarm comes due around the call, a few cycles later in each round. If the
 // hart took the interrupt with the new level, the return would lose the level.
+// Only the board can fail here: the model takes no interrupt at that moment.
 static void
 the_level_di_is_kept_when_an_interrupt_comes_at_the_same_time(void) {
   enum { ROUNDS = 64, LEAD_US = 4, LATER_US = 100 };
@@ -756,8 +893,9 @@ static void bad_numbers_attributes_and_levels_are_refused(void) {
   TEST_ASSERT_EQUAL(
       E_PAR, tk_def_int(BEYOND,
                         &(T_DINT){.intatr = TA_HLNG, .inthdr = (FP)note_call}));
+  enum { NO_ATTRIBUTE = 2 };
   TEST_ASSERT_EQUAL(E_RSATR,
-                    tk_def_int(ALARM_IRQ, &(T_DINT){.intatr = TA_ASM,
+                    tk_def_int(ALARM_IRQ, &(T_DINT){.intatr = NO_ATTRIBUTE,
                                                     .inthdr = (FP)note_call}));
   define(ALARM_IRQ, clearing_handler);
   const UINT priority = priority_of(ALARM_IRQ);
@@ -874,6 +1012,9 @@ static const test_case_t cases[] = {
     CASE(the_higher_of_two_waiting_levels_is_served_first),
     CASE(three_levels_nest_and_the_switch_waits_for_the_outermost),
     CASE(the_hart_raises_the_priority_in_a_handler_and_lowers_it_after),
+    CASE(the_ways_out_of_a_handler_put_everything_back),
+    CASE(asm_handlers_nest_and_every_level_comes_back),
+    CASE(a_switch_waits_for_the_outermost_asm_exit),
     CASE(a_source_below_the_level_waits_until_the_level_is_lowered),
     CASE(the_level_di_holds_back_every_source_until_ei),
     CASE(the_level_ei_lets_the_lowest_priority_through),

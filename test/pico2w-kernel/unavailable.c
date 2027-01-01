@@ -5,11 +5,11 @@
  */
 
 // Refers to every API of the interrupt management and of the physical timers.
-// The declarations are there on every board, and the link must fail for each
-// API that the board does not support: all of them without an interrupt
-// controller, and tk_ret_int() on the Raspberry Pi Pico 2 W.
-// no-plic-unavailable and pico2w-kernel-unavailable in test/CMakeLists.txt list
-// the symbols that the linker has to report.
+// The declarations are there on every board. For the Raspberry Pi Pico 2 W,
+// which supports them all, the program has to link (available.elf). Without an
+// interrupt controller the link must fail for each of them (unavailable.elf):
+// no-plic-unavailable in test/CMakeLists.txt lists the symbols that the linker
+// has to report.
 
 #include <tk/tkernel.h>
 

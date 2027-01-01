@@ -21,9 +21,10 @@
  * Inside a trap of the kernel this exception overwrites mepc and the MPIE and
  * MPP bits of mstatus. external_interrupt in start.S saves mepc before it calls
  * C, sets MPP before mret, and had MIE on when it was taken, so the MPIE of 1
- * that mret leaves here is right. The timer and software entries do not set
- * MPP: a cyclic or an alarm handler must not touch Xh3irq in a program that
- * uses this.
+ * that mret leaves here is right. tkmc_restore_external_interrupt_frame and
+ * TKMC_RET_INT_ASM set mepc and mstatus after their last access to Xh3irq. The
+ * timer and software entries do not set MPP: a cyclic or an alarm handler must
+ * not touch Xh3irq in a program that uses this.
  */
 
 /* Moves to the stack of the model and saves x1 to x31 there, xN in word N. */

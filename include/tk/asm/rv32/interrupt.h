@@ -16,6 +16,7 @@
 #define TKMC_IRQCTX_HANDLER 12
 #define TKMC_IRQCTX_DEPTH 16
 #define TKMC_IRQCTX_INTNO 20
+/* The priority threshold of a PLIC, or MEICONTEXT of Xh3irq. */
 #define TKMC_IRQCTX_SAVED_THRESHOLD 24
 #define TKMC_IRQCTX_KIND 28
 #define TKMC_IRQCTX_SIZE 32
@@ -29,8 +30,7 @@
 #define TKMC_ISR_STACK_GUARD_WORD 0x15a5c0de
 
 /* The RV32 PLIC. Its base is the board's (tsukumo_board.h); C checks the
- * offsets against address.h. A board without a PLIC has neither these nor
- * TKMC_RET_INT_ASM. */
+ * offsets against address.h. */
 #ifdef TKM_BOARD_PLIC_BASE_ADDRESS
 #define TKMC_PLIC_BASE_ADDRESS TKM_BOARD_PLIC_BASE_ADDRESS
 #define TKMC_PLIC_ENABLE_OFFSET 0x2000
@@ -60,7 +60,8 @@
 #endif
 .endm
 
-#ifdef TKM_BOARD_PLIC_BASE_ADDRESS
+#if defined(TKM_BOARD_PLIC_BASE_ADDRESS) ||                                    \
+    defined(TKM_BOARD_XH3IRQ_SOURCE_COUNT)
 /* The valid path returns inline without a C exit call or dispatch. */
 .macro TKMC_RET_INT_ASM
   la t0, tkmc_active_interrupt_context
@@ -78,7 +79,12 @@
   lw t1, TKMC_IRQCTX_ENTRY_SP(t0)
   bne t1, sp, 9f
   lw t1, TKMC_IRQCTX_INTNO(t0)
+#ifdef TKM_BOARD_XH3IRQ_SOURCE_COUNT
+  /* 0 is an interrupt number there, and "no interrupt" is 0xffffffff. */
+  bltz t1, 9f
+#else
   beqz t1, 9f
+#endif
   lw t1, TKMC_IRQCTX_FRAME(t0)
   beqz t1, 9f
   la t1, current
@@ -88,6 +94,12 @@
   andi t1, t1, 8
   bnez t1, 9f
 
+#ifdef TKM_BOARD_XH3IRQ_SOURCE_COUNT
+  /* mret lowers the priority of the hart by what MEICONTEXT holds. A nested
+   * interrupt has changed it. Xh3irq has no completion. */
+  lw t1, TKMC_IRQCTX_SAVED_THRESHOLD(t0)
+  csrw 0xbe5, t1
+#else
   /* The saved threshold must be restored before PLIC completion. */
   lw t1, TKMC_IRQCTX_SAVED_THRESHOLD(t0)
   li t2, TKMC_PLIC_BASE_ADDRESS + TKMC_PLIC_THRESHOLD_OFFSET
@@ -119,6 +131,7 @@
   and t4, t4, t5
   sw t4, 0(t3)
 8:
+#endif
   lw t1, TKMC_IRQCTX_PREVIOUS(t0)
   la t2, tkmc_active_interrupt_context
   sw t1, 0(t2)
