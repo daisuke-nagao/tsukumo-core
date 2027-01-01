@@ -628,6 +628,20 @@ add_test_suite(mailbox-cost ICOUNT_ONLY SOURCES suites/mailbox_cost.c)
 # and after a change.
 add_test_suite(api-cost ICOUNT_ONLY SOURCES suites/api_cost.c)
 
+option(TSUKUMO_TEST_MEASURE_DI
+       "Measure the interrupt-disabled sections of the kernel in api-cost" OFF)
+if(TSUKUMO_TEST_MEASURE_DI)
+  # SHELL: keeps this -include apart from the one that the kernel already has.
+  # Without it CMake drops the second -include as a duplicate.
+  target_compile_options(
+    tsukumo-core-kernel
+    PRIVATE
+      "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/di_probe.h>"
+  )
+  target_compile_definitions(${PROJECT_NAME}-test-api-cost.elf
+                             PRIVATE TEST_MEASURE_DI)
+endif()
+
 # How long a mutex call keeps interrupts disabled, from the guest's
 # retired-instruction counter: the walk of priority inheritance along a chain of
 # holders, a move in a wait queue, an unlock and a delete with many waiters. The
