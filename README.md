@@ -16,6 +16,9 @@ and the [conformance review](docs/kernel/spec-conformance-review.md) for
 implementation choices and known differences from the specification.
 
 - Target: RV32 (`rv32imac`, `ilp32` ABI), a single hart (hardware thread)
+- FPU: off by default. With the CMake option `TKERNEL_SUPPORT_FPU`, tasks can use
+  the single-precision FPU of an `rv32imafc` CPU (see
+  [Floating point](docs/kernel/behavior/floating-point.md))
 - Emulator: QEMU `virt` machine
 - Build hosts: Windows and Linux, with Clang as the compiler. Linux builds are
   verified by Kernel CI on Ubuntu 26.04.

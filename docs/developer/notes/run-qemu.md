@@ -110,6 +110,7 @@ registers them only when `QEMU_ICOUNT_SHIFT` is a number of 8 or less (see
 
 | Suite            | What it checks                                                                                                         | Notes                                                                 |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `fpu-cost`       | How many instructions a task switch takes with and without `TA_FPU`. Only with `TKERNEL_SUPPORT_FPU`.                  | See [The fpu-cost suite](#the-fpu-cost-suite).                        |
 | `idle-halt`      | The idle task halts the CPU while every task waits, and a ready task of the lowest priority still runs without a tick. | See [The idle-halt suite](#the-idle-halt-suite).                      |
 | `mailbox-cost`   | How long mailbox calls keep interrupts disabled.                                                                       | See [The mailbox-cost suite](#the-mailbox-cost-suite).                |
 | `mutex-cost`     | How long the mutex calls whose work grows keep interrupts disabled.                                                    | See [The mutex-cost suite](#the-mutex-cost-suite).                    |
@@ -1033,6 +1034,19 @@ A link-time wrap of `schedule()` records the `mcause` of the trap it runs in.
   the kernel's own yield, the call that the idle task makes, and not
   `tk_dly_tsk(0)`, which does not yield. Each yield must resume without a timer
   tick, so an idle task that halts despite this ready child times out.
+
+### The fpu-cost suite
+
+`qemu-fpu-cost` reads `minstret` before `tk_wup_tsk()` and again when the woken
+task, which has a higher priority, goes on. That section has one task switch.
+
+- It measures the four pairs of a task with and one without `TA_FPU`. The largest
+  of 10 samples of each pair must be within `BUDGET_INSTRUCTIONS` of
+  `test/cost.h`.
+- A switch between two tasks without `TA_FPU` must take fewer instructions than
+  one between two `TA_FPU` tasks.
+
+See [fpu-switch-cost.md](fpu-switch-cost.md) for the measurements.
 
 ### The mailbox-cost suite
 

@@ -427,7 +427,8 @@ configuring with a preset again does not reset it.
 The `debug-fpu` and `release-lto-fpu` presets build `debug` and `release-lto`
 with the CMake option `TKERNEL_SUPPORT_FPU` on. Their toolchain file,
 `cmake/toolchain-fpu.cmake`, compiles the tests for `rv32imafc`, and the kernel
-for `rv32imac` as before.
+for `rv32imac` as before. [Floating point](../kernel/behavior/floating-point.md)
+tells how to build an application with the option.
 
 ```shell
 cmake --preset debug-fpu
@@ -495,7 +496,8 @@ The cache variable `QEMU_ICOUNT_SHIFT` selects the clock:
 | Empty (`-DQEMU_ICOUNT_SHIFT=`) | The host clock                                              | Yes                      | Not registered     | Not registered                            |
 
 The instruction-count suites are `idle-halt`, `mailbox-cost`, `mbf-cost`,
-`mutex-cost`, `timer-cost` and `timer-cost-max`.
+`mutex-cost`, `timer-cost`, `timer-cost-max` and, with `TKERNEL_SUPPORT_FPU`,
+`fpu-cost`.
 
 - They read `minstret`, the RISC-V counter of retired instructions. QEMU counts
   instructions in `minstret` only under `-icount`; on the host clock the counter
