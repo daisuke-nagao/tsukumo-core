@@ -161,9 +161,9 @@ if(CMAKE_CROSSCOMPILING)
                                                         TKMC_SVC_NO_RENAME)
 
   # With TKERNEL_CHECK_ISR_STACK the start code fills the guard below the
-  # interrupt stack, and every trap exit through the kernel that goes back to a
-  # task checks it and stops the system if an overflow wrote over it. Propagate
-  # the option to assembly handlers that expand the public direct-return macro.
+  # interrupt stack, and every trap exit that goes back to a task checks it and
+  # stops the system if an overflow wrote over it. Propagate the option to
+  # assembly handlers that expand the public direct-return macro.
   option(TKERNEL_CHECK_ISR_STACK
          "Check the guard below the interrupt stack on each trap exit" ON)
   if(TKERNEL_CHECK_ISR_STACK)

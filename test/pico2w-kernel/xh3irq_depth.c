@@ -85,6 +85,7 @@ static void wait_for(volatile UINT *flag) {
 static void level_body(void) {
   const UINT depth = ++s_running;
   if (depth > s_depth) {
+    ++s_order; // The case finds one handler too many.
     --s_running;
     return;
   }

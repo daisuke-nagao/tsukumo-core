@@ -158,7 +158,7 @@ tables.
 
 That script gives the interrupt stack 2048 bytes, sized for the seven nesting
 levels of the priorities 1 to 7. A board whose `TKM_BOARD_PLIC_MAX_PRIORITY` is
-above 7 needs a larger stack. The scripts of `boards/pico2w` give it 8192 bytes
+above 7 needs a larger stack. The scripts of `boards/pico2w` give it 5120 bytes
 for the 15 priorities of Xh3irq. Each script also defines `_isr_stack_start`, which
 the tests use. [Interrupts](../kernel/interrupts.md#interrupt-stack) gives the
 size of the interrupt stack and the reason for its layout.

@@ -21,7 +21,7 @@ The specification cited here is the official Japanese
   `EndOfInt(intno)` for explicit completion, or let the kernel complete the
   source when the handler exits.
 - Keep the handler short. Every handler shares one interrupt stack, of 2048
-  bytes on `qemu-virt` and 8192 bytes on `pico2w`.
+  bytes on `qemu-virt` and 5120 bytes on `pico2w`.
 - The Raspberry Pi Pico 2 W has a different interrupt controller, and some of
   these calls behave differently there (see [Interrupts on
   Xh3irq](#interrupts-on-xh3irq)).
@@ -247,9 +247,9 @@ or assembly exit completes it automatically.
 - A handler must silence its device. Completion permits a new request from a
   source whose device condition is still asserted.
 - A handler should be short and use little stack. The interrupt stack is 2048
-  bytes on `qemu-virt`, shared by every function the trap calls, and nothing
-  stops an overflow as it happens. The kernel can only find one afterwards (see
-  [Overflow check](#overflow-check)).
+  bytes on `qemu-virt` and 5120 bytes on `pico2w`, shared by every function the
+  trap calls, and nothing stops an overflow as it happens. The kernel can only
+  find one afterwards (see [Overflow check](#overflow-check)).
 - A handler may call `DisableInt` on its own source to mask it until deferred
   work is done. The kernel still completes the source, which the PLIC would
   otherwise ignore because the source is disabled, and the source stays
@@ -576,10 +576,17 @@ therefore reach seven levels. Handler call frames also consume this stack.
 The deep nesting record gives the tested handlers' written high-water marks and
 separate bounds on reserved stack space for each build configuration.
 
-On the Pico 2 W the interrupt stack has 8192 bytes, because the 15 priorities of
-Xh3irq can nest. The size is provisional. The tested handlers use at most 3484
-bytes of it in 15 levels (see
-[Stack use on the Pico 2 W](#stack-use-on-the-pico-2-w)).
+On the Pico 2 W the interrupt stack has 5120 bytes, because the 15 priorities of
+Xh3irq can nest. It holds 15 levels of the tested handlers, which use at most
+3484 bytes (see [Stack use on the Pico 2 W](#stack-use-on-the-pico-2-w)). The
+other 1636 bytes are for handlers that need more: 96 bytes more in each of the
+15 levels (109, rounded down to the 16 bytes in which the stack pointer moves).
+A handler of a physical timer and a routine of `td_hok_svc()` need some of that
+for the kernel functions that call them. If yours need more than that, make
+`.isr_stack` larger in the linker script that you use
+(`boards/pico2w/linker.ld`, or `linker_flash.ld` for a Flash image). The size
+follows from the measured use, times 1.25 and rounded up to a multiple of 1024.
+It has not been checked on the board.
 
 ### Measured stack use
 

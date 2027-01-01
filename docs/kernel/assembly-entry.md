@@ -180,7 +180,7 @@ Use the matching header and kernel build together.
 can interrupt an active handler, so up to 7 handlers nest on the PLIC of
 `qemu-virt` and up to 15 with Xh3irq. Each external entry keeps a separate
 context record on the shared interrupt stack, which has 2048 bytes on
-`qemu-virt` and 8192 bytes on `pico2w`. A nested entry also needs its 128-byte
+`qemu-virt` and 5120 bytes on `pico2w`. A nested entry also needs its 128-byte
 saved frame and handler call frames.
 
 The kernel finds an overflow only afterwards, by the guard below the interrupt

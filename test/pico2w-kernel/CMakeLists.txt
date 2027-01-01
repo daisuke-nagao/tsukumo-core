@@ -119,6 +119,7 @@ if(XH3IRQ_ON_QEMU)
     target_compile_definitions(${suite}.elf PRIVATE XH3IRQ_ON_QEMU)
     target_link_options(${suite}.elf PRIVATE LINKER:-T,${linker_script}
                         LINKER:--wrap=tkmc_init_tcb)
+    set_target_properties(${suite}.elf PROPERTIES LINK_DEPENDS ${linker_script})
   endforeach()
   return()
 endif()

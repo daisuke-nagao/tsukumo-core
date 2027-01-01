@@ -1190,7 +1190,7 @@ endif()
 # application that uses what every board supports must link. One that refers to
 # every API of the interrupt management must link for the Pico 2 W, and must not
 # for the board without a controller, for each of these APIs. The first
-# application also runs on the QEMU board. A third build has the suite for
+# application also runs on the QEMU board. A third build has the suites for
 # Xh3irq, for QEMU virt with a model of it. The tests that run no QEMU are
 # registered only with the QEMU tests, for the reason given at word-access-tbaa.
 function(add_no_plic_build name)

@@ -64,13 +64,13 @@ SECTIONS
    *
    * The 16 bytes at _isr_stack_guard, just below _isr_stack_start, are the
    * guard: an overflow writes them first. With TKERNEL_CHECK_ISR_STACK (CMake,
-   * on by default) the start code fills them and each trap exit through the
-   * kernel that goes back to a task checks them (an exit through the
-   * TKMC_RET_INT_ASM macro does not), and stops the system if they changed
-   * (start.S, isr_guard.h). The guard is outside the 2048 bytes, so the stack keeps its
-   * size and a suite that paints the stack leaves the guard alone. It finds an
-   * overflow only after the trap has run, and only one that wrote into these
-   * 16 bytes: a write that skips over them goes unseen. Configure with
+   * on by default) the start code fills them and each trap exit that goes back
+   * to a task checks them, also the one in the TKMC_RET_INT_ASM macro, and
+   * stops the system if they changed (start.S, interrupt.h, isr_guard.h). The
+   * guard is outside the 2048 bytes, so the stack keeps its size and a suite
+   * that paints the stack leaves the guard alone. It finds an overflow only
+   * after the trap has run, and only one that wrote into these 16 bytes: a
+   * write that skips over them goes unseen. Configure with
    * -DTKERNEL_CHECK_ISR_STACK=OFF to build without it. See "Interrupt stack"
    * in docs/kernel/interrupts.md.
    *
