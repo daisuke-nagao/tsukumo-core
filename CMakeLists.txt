@@ -142,6 +142,14 @@ if(CMAKE_CROSSCOMPILING)
       $<$<COMPILE_LANGUAGE:ASM>:-x
       assembler-with-cpp>)
 
+  # With an FPU toolchain file the kernel is compiled for its own instruction
+  # set, without the F extension. Of two -march options clang takes the last
+  # one, so this one goes after the one in CMAKE_C_FLAGS.
+  if(DEFINED RISCV_KERNEL_MARCH)
+    target_compile_options(tsukumo-core-kernel
+                           PRIVATE -march=${RISCV_KERNEL_MARCH})
+  endif()
+
   # Set required language standard for the kernel library
   target_compile_features(tsukumo-core-kernel PRIVATE c_std_11)
 
@@ -170,6 +178,19 @@ if(CMAKE_CROSSCOMPILING)
   if(TKERNEL_CHECK_ISR_STACK)
     target_compile_definitions(tsukumo-core-kernel
                                PUBLIC TKERNEL_CHECK_ISR_STACK)
+  endif()
+
+  # The applications need the F extension for it, so a toolchain file without F
+  # is refused here and not by an assembler message in the middle of the build.
+  # "g" stands for a set that has F.
+  option(TKERNEL_SUPPORT_FPU "Let tasks created with TA_FPU use the FPU" OFF)
+  if(TKERNEL_SUPPORT_FPU)
+    if(NOT "${RISCV_MARCH}" MATCHES "^rv(32|64)[a-z]*[fg]")
+      message(
+        FATAL_ERROR "TKERNEL_SUPPORT_FPU needs the F extension in RISCV_MARCH "
+                    "(${RISCV_MARCH}). Use cmake/toolchain-fpu.cmake.")
+    endif()
+    target_compile_definitions(tsukumo-core-kernel PUBLIC TKERNEL_SUPPORT_FPU)
   endif()
 
   add_library(tsukumo-core::kernel ALIAS tsukumo-core-kernel)

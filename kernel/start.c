@@ -6,6 +6,13 @@
 
 #include <tk/tkernel.h>
 
+/* Interrupt handlers and the kernel do not save the f registers, so kernel code
+ * must not change them. With the F extension the compiler may use them in any
+ * function. */
+#ifdef __riscv_flen
+#error "Compile the kernel without the F extension (see RISCV_KERNEL_MARCH)"
+#endif
+
 #include "alarm.h"
 #include "cyclic.h"
 #include "dispatch.h"
