@@ -263,6 +263,10 @@ static void expect_both_areas_used_well(SZ small, SZ large) {
 }
 static void test_a_small_request_leaves_the_larger_area_to_a_larger_one(void) {
   expect_both_areas_used_well(56, 120);
+#if TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
+  // Areas of 64 and 96 bytes: the same power of 2, but not the same list.
+  expect_both_areas_used_well(56, 88);
+#endif
 }
 
 // The shortest rest that a pool can use is 16 bytes, a header and 8 bytes of
