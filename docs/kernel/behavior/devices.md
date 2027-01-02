@@ -5,6 +5,8 @@ device, open a device and transfer data. It also states what the kernel frees,
 and what stays behind, when a task ends inside a device call.
 [Kernel behavior](../behavior.md#terms-used-on-these-pages) defines the shared
 terms, such as task-independent portion.
+[Device driver interfaces](../../device-interfaces.md) describes the headers in
+`include/device/`, which a driver and its application share.
 
 ## Device registration
 

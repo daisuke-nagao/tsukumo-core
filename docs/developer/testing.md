@@ -321,6 +321,9 @@ For RV32 and for RV64, the file also compares the size of the public structures 
 the offsets of their members with fixed values. A change of the layout stops the
 build.
 
+The file also compares the constants of the headers in `include/device/` with
+fixed values, and includes these headers first, before any other header.
+
 ### Link-content tests
 
 These tests run `llvm-nm` on the ELF of a suite to check which kernel modules it
