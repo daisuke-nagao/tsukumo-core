@@ -228,7 +228,7 @@ long a call takes:
 | `TKM_MPL_BEST_FIT` (default) | No lists: a call walks all areas.                                                         | Grows with the number of areas in the pool. |
 | `TKM_MPL_HALF_FIT`           | Lists by size, one for each power of 2.                                                   | Does not depend on the number of areas.     |
 | `TKM_MPL_TLSF`               | Lists by size, 8 for each power of 2.                                                     | Does not depend on the number of areas.     |
-| `TKM_MPL_O1HEAP`             | Lists as with `TKM_MPL_HALF_FIT`. A request is rounded up to a power of 2.                | Does not depend on the number of areas.     |
+| `TKM_MPL_O1HEAP`             | Lists as with `TKM_MPL_HALF_FIT`. Sizes are rounded up to a power of 2.                   | Does not depend on the number of areas.     |
 | `TKM_MPL_SYS_HEAP`           | Lists as with `TKM_MPL_HALF_FIT`. A call tries a few areas that could be too small first. | Does not depend on the number of areas.     |
 
 The sizes of a pool differ too:
@@ -254,20 +254,21 @@ The pool keeps its records in the buffer. The buffer is a run of areas. Each
 area starts with a header of 8 bytes that holds the size of the area and whether
 a block uses it. A block takes the header and its `blksz` rounded up to a
 multiple of 8, and starts at a multiple of 8. With `TKM_MPL_O1HEAP`, the two
-together are rounded up to a power of 2, so a block of 48 bytes takes 64. An area
-is 8 bytes longer than that if a rest of 8 bytes is too small for an area.
+together are rounded up to a power of 2, so a block of 48 bytes takes 64. With
+every method, if only 8 bytes of the free area would be left, the block gets them
+too, because they are too few for an area.
 
 With `TKM_MPL_BEST_FIT`, the areas fill the buffer. Creation writes the header
 of the one free area that spans the buffer, in its first 8 bytes, and touches
 nothing else.
 
-With lists, records of the whole pool lie in front of the areas: 20 bytes, 4
-bytes for each list and, with `TKM_MPL_TLSF`, one bit more for each list, rounded
-up to a multiple of 8. A pool has the lists for areas of up to `mplsz` bytes.
-Among them are the ones for 8 bytes and, with `TKM_MPL_TLSF`, for 0 bytes, which
-stay empty.
-Creation writes the records, the header of the free area behind them and the 8
-bytes after that header.
+With lists, the header also holds the size of the area before, and records of the
+whole pool lie in front of the areas: 20 bytes, 4 bytes for each list and, with
+`TKM_MPL_TLSF`, one bit more for each list, rounded up to a multiple of 8. A pool
+has the lists for areas of up to `mplsz` bytes. Among them are the ones for 8
+bytes and, with `TKM_MPL_TLSF`, for 0 bytes, which stay empty. Creation writes
+the records, the header of the free area behind them and the 8 bytes after that
+header.
 
 ### Referring to a variable-size pool
 

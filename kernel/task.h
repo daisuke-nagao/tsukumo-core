@@ -63,8 +63,8 @@ typedef struct FixedMemoryPoolInfo {
 
 struct MPLCB;
 typedef struct VariableMemoryPoolInfo {
-  void **p_blk; // Where tk_rel_mpl() puts the block it gives to the waiter.
-  SZ blksz;     // The size of the block the waiter asks for.
+  void **p_blk;        // Where the call that serves the waiter puts the block.
+  SZ blksz;            // The size of the block the waiter asks for.
   struct MPLCB *mplcb; // The pool waited for; a first waiter that leaves it
                        // unserved hands its claim on to the next one.
 } VariableMemoryPoolInfo;

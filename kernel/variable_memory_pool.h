@@ -59,9 +59,10 @@ extern void tkmc_init_mplcb(void);
 // the request of the first waiter fits, and ends the wait of each of those
 // tasks. A waiter behind one whose request does not fit stays, though its own
 // request would fit: the first waiter has the first claim on memory. Returns
-// whether it served a task. Called after a release frees memory, and when the
-// first waiter leaves without a block (tkmc_complete_wait()). Interrupts must
-// be disabled. The caller schedules.
+// whether it served a task. Called after a release frees memory, when another
+// task becomes the first waiter without a block for the one before it, and with
+// TKM_MPL_SYS_HEAP after a take (tk_get_mpl()). Interrupts must be disabled.
+// The caller schedules, unless it outranks every waiter.
 extern BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb);
 
 // Cuts the block blk of the pool down to blksz bytes in place and frees the
