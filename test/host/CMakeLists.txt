@@ -444,6 +444,7 @@ if(WIN32)
     host-dsname-tests
     host-fpu-tests
     host-fpu64-tests
+    host-mpl-best-fit-tests
     host-reqdev-33-tests
     host-pri-33-tests
     sysconf-limits-test

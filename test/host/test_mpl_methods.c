@@ -82,6 +82,11 @@ static void expect_apart(const slot_t *slot) {
   }
 }
 
+// The size in bytes of the smallest pool.
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
+enum { LEAST = 16 };
+#endif
+
 // Every size has one answer: E_PAR, or a pool that gives its largest block. So
 // no size makes a pool that can give nothing, and none writes past its end.
 static void test_a_pool_gives_its_largest_block_and_refuses_a_larger_one(void) {
@@ -111,8 +116,7 @@ static void test_a_pool_gives_its_largest_block_and_refuses_a_larger_one(void) {
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(0xa5, s_buffer[mplsz], "wrote past the end");
     TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
   }
-  TEST_ASSERT_GREATER_THAN(0, smallest);
-  TEST_ASSERT_LESS_OR_EQUAL(88, smallest);
+  TEST_ASSERT_EQUAL(LEAST, smallest);
 }
 
 // After any run of calls the blocks lie apart and keep their contents, a block
@@ -237,9 +241,8 @@ static void test_bytes_that_look_like_headers_are_refused(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
 }
 
-// The figures of the selection guide: what an unused pool of 8192 bytes can
-// give, and what a block of 48 bytes takes from it. They tell the methods
-// apart.
+// What an unused pool of 8192 bytes can give, and what a block of 48 bytes
+// takes from it. The figures tell the methods apart.
 static void test_the_method_is_the_one_that_was_selected(void) {
 #if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
   enum { LARGEST = 8184, TAKEN = 56 };
