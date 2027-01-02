@@ -322,22 +322,45 @@ The search is therefore in a function of its own.
 ### Bitmap of the device requests in use
 
 `start_request()` looks through the request table for the first free entry. The
-trial keeps one bit for each entry that is in use, and takes the lowest clear
-one. It has no result yet; these are the values before the change.
+trial kept one bit for each entry in use, in an array of words outside `REQCB`,
+and took the lowest clear bit with `__builtin_ctz()`. `free_request()` cleared
+the bit.
 
-A row `-last-one` starts the 16th request, or ends the request that started last
-of 16. A row with `-16` is the sum of 16 calls.
+The main row is `device-start-last-one`. The other `device-` rows are guard
+rows. A row `-last-one` starts the 16th request, or ends the request that
+started last of 16. A row with `-16` is the sum of 16 calls. For the RAM, the
+condition was a `bss` of `deviceio.c.obj` that grows by at most 4 bytes in
+`minsizerel`.
 
-| Row                          | `debug` avg | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
-| ---------------------------- | ----------- | -------------------- | ----------------------- | ---------------- | ------------------- |
-| `device-one-read`            | 2411        | 741                  | 222                     | 753              | 222                 |
-| `device-start-last-one`      | 1659        | 466                  | 312                     | 475              | 311                 |
-| `device-end-last-one`        | 1406        | 481                  | 198                     | 470              | 188                 |
-| `device-start-16`            | 23217       | 6611                 | 312                     | 6756             | 311                 |
-| `device-end-16-newest-first` | 21255       | 7213                 | 198                     | 7020             | 188                 |
-| `device-end-16-oldest-first` | 19827       | 6671                 | 137                     | 6494             | 128                 |
+| Row                          | `debug` avg   | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| ---------------------------- | ------------- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `device-one-read`            | 2411 → 2452   | 741 → 801            | 222 → 237               | 753 → 786        | 222 → 228           |
+| `device-start-last-one`      | 1659 → 1279   | 466 → 400            | 312 → 238               | 475 → 392        | 311 → 229           |
+| `device-end-last-one`        | 1406 → 1427   | 481 → 516            | 198 → 234               | 470 → 498        | 188 → 217           |
+| `device-start-16`            | 23217 → 20302 | 6611 → 6260          | 312 → 238               | 6756 → 6132      | 311 → 229           |
+| `device-end-16-newest-first` | 21255 → 21591 | 7213 → 7775          | 198 → 234               | 7020 → 7468      | 188 → 217           |
+| `device-end-16-oldest-first` | 19827 → 20163 | 6671 → 7248          | 137 → 175               | 6494 → 6942      | 128 → 156           |
 
-| Size in bytes         | `relwithdebinfo` | `minsizerel` |
-| --------------------- | ---------------- | ------------ |
-| ROM (`text` + `data`) | 92141            | 65231        |
-| RAM (`data` + `bss`)  | 119336           | 119332       |
+| Size in bytes         | `relwithdebinfo` | `minsizerel`    |
+| --------------------- | ---------------- | --------------- |
+| ROM (`text` + `data`) | 92141 → 92543    | 65231 → 65193   |
+| RAM (`data` + `bss`)  | 119336 → 119352  | 119332 → 119348 |
+
+The change was rejected, and `kernel/` is without it. The start of the last
+request met condition 1. These conditions failed:
+
+- 2: the end of a request took 28 to 37 more instructions, in the `device-` rows
+  and in the `dev-wai-` rows, which the table leaves out. The `dev-rea-` rows
+  grew by 22 or 23 in `relwithdebinfo` and by 4 or 5 in `minsizerel`. To clear
+  the bit, the kernel needs the number of the request, and it gets it from a
+  pointer with a division by the size of `REQCB`, which is no power of 2.
+- 3: the longest section with interrupts disabled grew by 28 to 38 instructions
+  when a request ends.
+- 4: the ROM of `relwithdebinfo` grew by more than 128 bytes, and the `bss` of
+  `deviceio.c.obj` in `minsizerel` by 12 bytes, from 1156 to 1168: 4 for the
+  word, and the rest is alignment.
+
+The PC tests passed with the change. The QEMU tests of all presets were not run,
+because the change was already rejected.
+
+With 16 requests, the bitmap saved 66 to 83 instructions at the last free entry.

@@ -259,6 +259,19 @@ endfunction()
 add_host_fpu_tests(host-fpu 32)
 add_host_fpu_tests(host-fpu64 64)
 
+# The device I/O with more requests than the default, and more than 32.
+add_host_kernel(kernel-host-reqdev-33 ${TSUKUMO_BOARD_DIR})
+target_compile_definitions(kernel-host-reqdev-33 PUBLIC CFN_MAX_REQDEV=33)
+add_executable(
+  host-reqdev-33-tests main_reqdev_33.c test_deviceio.c fakes.c fakes_plic.c
+                       fakes_goldfish_rtc.c memset_under_test.c)
+target_link_libraries(host-reqdev-33-tests PRIVATE kernel-host-reqdev-33
+                                                   unity::framework)
+target_compile_options(host-reqdev-33-tests PRIVATE -Wno-macro-redefined
+                                                    -Wno-pointer-to-int-cast)
+add_test(NAME host-reqdev-33-tests COMMAND host-reqdev-33-tests)
+set_tests_properties(host-reqdev-33-tests PROPERTIES TIMEOUT 60)
+
 # Configurations that must not compile. The message is what passes the test,
 # because a compiler that fails for another reason fails too.
 function(add_compile_error_test name board_dir source message)
@@ -379,6 +392,7 @@ if(WIN32)
     host-dsname-tests
     host-fpu-tests
     host-fpu64-tests
+    host-reqdev-33-tests
     sysconf-limits-test
     PROPERTIES ENVIRONMENT
                "PATH=${clang_resource_dir}/lib/windows\;${host_path}")
