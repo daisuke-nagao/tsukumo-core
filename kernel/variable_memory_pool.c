@@ -5,6 +5,7 @@
  */
 
 #include "variable_memory_pool.h"
+#include "mpl_allocator.h"
 #include <tk/dbgspt.h>
 
 #include "context.h"
@@ -38,11 +39,11 @@ void tkmc_init_mplcb(void) {
   }
 }
 
-// Whether bufptr can be a pool of mplsz bytes: a header and the smallest block
-// fit, the size and the address are multiples of the unit of the areas, and the
-// end does not wrap around the address space.
+// Whether bufptr can be a pool of mplsz bytes: a block fits, the size and the
+// address are multiples of the unit of the areas, and the end does not wrap
+// around the address space.
 static BOOL can_hold_pool(SZ mplsz, const void *bufptr) {
-  if (mplsz < 2 * TKMC_MPL_UNIT || mplsz % TKMC_MPL_UNIT != 0) {
+  if (tkmc_mpl_max_block(mplsz) == 0 || mplsz % TKMC_MPL_UNIT != 0) {
     return FALSE;
   }
   const tkmc_uintptr_t begin = (tkmc_uintptr_t)bufptr;
@@ -50,30 +51,21 @@ static BOOL can_hold_pool(SZ mplsz, const void *bufptr) {
          (tkmc_uintptr_t)mplsz <= TKMC_UINTPTR_MAX - begin;
 }
 
-// The areas of a pool, from the start of its buffer to the end. The area after
-// the last one does not exist: next_area() returns NULL there.
-static tkmc_area *first_area(const MPLCB *mplcb) { return mplcb->bufptr; }
-
-static tkmc_area *next_area(const MPLCB *mplcb, tkmc_area *area) {
-  UB *const next = (UB *)area + area->size;
-  return next < (UB *)mplcb->bufptr + mplcb->mplsz ? (tkmc_area *)next : NULL;
-}
-
 /**
  * @brief Creates a variable-size memory pool.
  *
  * The pool is a buffer of the caller's, which TA_USERBUF says: mplsz bytes at
- * bufptr. Creation writes the header of the one free area that spans the
- * buffer, in its first 8 bytes, and nothing else.
+ * bufptr. The pool keeps its records in the buffer too, so blocks cannot take
+ * all of it.
  *
  * @return The pool ID on success, or an error code in this order: E_PAR for a
  * NULL packet; E_RSATR for an attribute bit the kernel does not support,
  * TA_DSNAME included without TKM_USE_DSNAME (TA_RNG0 to TA_RNG3 are accepted,
  * as the kernel has one protection level); E_NOSPT without TA_USERBUF, as the
- * kernel cannot allocate the buffer; E_PAR for an mplsz below 16 or that is no
- * multiple of 8, a bufptr that is NULL or no multiple of 8, or a pool that runs
- * past the end of the address space; E_CTX in an ISR; E_LIMIT when no pool is
- * left. A refusal changes nothing, the buffer included.
+ * kernel cannot allocate the buffer; E_PAR for an mplsz that is too small for a
+ * block or no multiple of 8, a bufptr that is NULL or no multiple of 8, or a
+ * pool that runs past the end of the address space; E_CTX in an ISR; E_LIMIT
+ * when no pool is left. A refusal changes nothing, the buffer included.
  */
 ID tk_cre_mpl(CONST T_CMPL *pk_cmpl) {
   if (pk_cmpl == NULL) {
@@ -117,7 +109,7 @@ ID tk_cre_mpl(CONST T_CMPL *pk_cmpl) {
     TKMC_KEEP_DSNAME(mplcb, mplatr, pk_cmpl);
     mplcb->mplsz = mplsz;
     mplcb->bufptr = bufptr;
-    *(tkmc_area *)bufptr = (tkmc_area){.size = (UW)mplsz, .used = 0};
+    tkmc_mpl_make(mplcb);
   }
 
   EI(intsts);
@@ -132,10 +124,9 @@ static ER ref_mpl(ID mplid, T_RMPL *pk_rmpl, BOOL isr_ok);
  * Writes into pk_rmpl: exinf as created; wtsk, the first task waiting for a
  * block, or 0; frsz, the bytes that blocks can take from all the free areas
  * together; and maxsz, the size of the largest block that a call to tk_get_mpl
- * could take at once. A block takes a header of 8 bytes besides its own, which
- * frsz and maxsz leave out of the free areas. Not a wait call: a task with
- * interrupts disabled, and the start-up code before the first task, may call
- * it.
+ * could take at once. Neither counts the bytes that the records of the pool
+ * take. Not a wait call: a task with interrupts disabled, and the start-up code
+ * before the first task, may call it.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL pk_rmpl,
  * then E_CTX in an ISR, then E_NOEXS if the pool does not exist. A refusal
@@ -168,20 +159,7 @@ static ER ref_mpl(ID mplid, T_RMPL *pk_rmpl, BOOL isr_ok) {
 
   pk_rmpl->exinf = mplcb->exinf;
   pk_rmpl->wtsk = tkmc_first_waiter_id(&mplcb->wait_queue);
-  SZ frsz = 0;
-  SZ maxsz = 0;
-  for (tkmc_area *area = first_area(mplcb); area != NULL;
-       area = next_area(mplcb, area)) {
-    if (area->used == 0) {
-      const SZ block_bytes = (SZ)area->size - TKMC_MPL_UNIT;
-      frsz += block_bytes;
-      if (block_bytes > maxsz) {
-        maxsz = block_bytes;
-      }
-    }
-  }
-  pk_rmpl->frsz = frsz;
-  pk_rmpl->maxsz = maxsz;
+  tkmc_mpl_count(mplcb, &pk_rmpl->frsz, &pk_rmpl->maxsz);
   EI(intsts);
   return E_OK;
 }
@@ -241,49 +219,6 @@ ER tk_del_mpl(ID mplid) {
   return E_OK;
 }
 
-// The bytes of the area that holds a block of blksz bytes: the header, and the
-// block rounded up to a unit, so that the area after it starts at a multiple of
-// the unit too. blksz is at most the size of the pool less a header, so the sum
-// is at most the size of the pool and does not overflow.
-static UW area_size_for(SZ blksz) {
-  return TKMC_MPL_UNIT +
-         ((UW)blksz + TKMC_MPL_UNIT - 1) / TKMC_MPL_UNIT * TKMC_MPL_UNIT;
-}
-
-// The smallest free area of at least `size` bytes, and the one at the lowest
-// address among equals. The smaller of two areas that fit may lie behind the
-// larger, so the walk ends early only at an area of exactly `size` bytes. The
-// end of the pool is taken before the loop: with next_area(), the break keeps
-// the compiler from moving that computation out of the loop, and every area
-// costs a few instructions more.
-static tkmc_area *find_free_area(const MPLCB *mplcb, UW size) {
-  const UB *const end = (const UB *)mplcb->bufptr + mplcb->mplsz;
-  tkmc_area *best = NULL;
-  for (tkmc_area *area = first_area(mplcb); (const UB *)area < end;
-       area = (tkmc_area *)((UB *)area + area->size)) {
-    if (area->used == 0 && area->size >= size &&
-        (best == NULL || area->size < best->size)) {
-      best = area;
-      if (area->size == size) {
-        break; // No smaller area fits.
-      }
-    }
-  }
-  return best;
-}
-
-// Makes the first `size` bytes of a free area an area in use. The rest is left
-// as a free area, unless it is too small to hold a header and the smallest
-// block: then the area in use keeps it.
-static void use_area(tkmc_area *area, UW size) {
-  const UW rest = area->size - size;
-  if (rest >= 2 * TKMC_MPL_UNIT) {
-    *(tkmc_area *)((UB *)area + size) = (tkmc_area){.size = rest, .used = 0};
-    area->size = size;
-  }
-  area->used = 1;
-}
-
 // Whether a task that asked now would be the first waiter, and so may take
 // memory: nobody waits, or the queue is in the order of priority and the task
 // has a higher priority (a smaller number) than the first waiter.
@@ -302,13 +237,12 @@ BOOL tkmc_mpl_serve_waiters(MPLCB *mplcb) {
   while (!tkmc_list_empty(&mplcb->wait_queue)) {
     TCB *const waiter =
         tkmc_list_first_entry(&mplcb->wait_queue, TCB, winfo.wait_queue);
-    const UW size = area_size_for(waiter->winfo.variable_memory_pool.blksz);
-    tkmc_area *const area = find_free_area(mplcb, size);
-    if (area == NULL) {
+    void *const blk =
+        tkmc_mpl_take(mplcb, waiter->winfo.variable_memory_pool.blksz);
+    if (blk == NULL) {
       break;
     }
-    use_area(area, size);
-    *waiter->winfo.variable_memory_pool.p_blk = (UB *)area + TKMC_MPL_UNIT;
+    *waiter->winfo.variable_memory_pool.p_blk = blk;
     tkmc_complete_wait(waiter, E_OK);
     served = TRUE;
   }
@@ -334,7 +268,7 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
     EI(intsts);
     return E_NOEXS;
   }
-  if (blksz > mplcb->mplsz - TKMC_MPL_UNIT) {
+  if (blksz > tkmc_mpl_max_block(mplcb->mplsz)) {
     EI(intsts);
     return E_PAR;
   }
@@ -343,10 +277,9 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
     return E_DISWAI;
   }
 
-  const UW size = area_size_for(blksz);
-  tkmc_area *const area =
-      would_be_first(mplcb, current) ? find_free_area(mplcb, size) : NULL;
-  if (area == NULL) {
+  void *const blk =
+      would_be_first(mplcb, current) ? tkmc_mpl_take(mplcb, blksz) : NULL;
+  if (blk == NULL) {
     if (tmout == TMO_POL) {
       EI(intsts);
       return E_TMOUT;
@@ -365,8 +298,7 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
     return ercd;
   }
 
-  use_area(area, size);
-  *p_blk = (UB *)area + TKMC_MPL_UNIT;
+  *p_blk = blk;
 
   EI(intsts);
   return E_OK;
@@ -393,16 +325,16 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blk, a
  * blksz below 1 or a tmout below TMO_FEVR, then E_CTX in an ISR, with
  * interrupts or dispatch disabled, or with no current task, then E_NOEXS if the
- * pool does not exist, then E_PAR if blksz is more than the pool can ever
- * hold, its size less the 8 bytes of a header (the specification names E_PAR
- * for tmout only: a task would wait for ever otherwise), then E_DISWAI if the
- * caller disabled TTW_MPL with tk_dis_wai() and the pool was not made with
- * TA_NODISWAI. E_DISWAI is checked before the free areas are looked at, so a
- * call that could succeed at once, or a poll, is refused too. A wait ends with
- * E_OK when tk_rel_mpl() gave the task its block, with E_TMOUT when tmout has
- * run out, with E_RLWAI when tk_rel_wai() ended it, with E_DISWAI when
- * tk_dis_wai() ended it, or with E_DLT when tk_del_mpl() deleted the pool. Only
- * E_OK writes *p_blk, and a refusal changes nothing.
+ * pool does not exist, then E_PAR if blksz is more than the pool could give
+ * with no block out (the specification names E_PAR for tmout only: a task would
+ * wait for ever otherwise), then E_DISWAI if the caller disabled TTW_MPL with
+ * tk_dis_wai() and the pool was not made with TA_NODISWAI. E_DISWAI is checked
+ * before the free areas are looked at, so a call that could succeed at once, or
+ * a poll, is refused too. A wait ends with E_OK when tk_rel_mpl() gave the task
+ * its block, with E_TMOUT when tmout has run out, with E_RLWAI when
+ * tk_rel_wai() ended it, with E_DISWAI when tk_dis_wai() ended it, or with
+ * E_DLT when tk_del_mpl() deleted the pool. Only E_OK writes *p_blk, and a
+ * refusal changes nothing.
  */
 ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
   return get_mpl_ticks(mplid, blksz, p_blk, tkmc_timeout_ticks(tmout));
@@ -413,18 +345,18 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
  *
  * The pool takes the block back, so a task must not use it after the call. The
  * area of the block joins the free areas that touch it, so that the pool offers
- * their sizes together as one block. The pool finds the block by walking its
- * headers, which lie between the blocks: a task must write only inside its own
- * block, since the pool does not check the headers and a spoiled one can make a
- * call walk the areas wrongly.
+ * their sizes together as one block. The records of the pool lie between the
+ * blocks: a task must write only inside its own block, since a spoiled record
+ * can make a call hand out memory that is in use, refuse a good block, or never
+ * end.
  *
  * The free memory then goes to the tasks that wait for a block, the first
  * waiter first, for as long as the request of the first waiter fits: each of
  * them gets its block, and its wait ends with E_OK. A task behind a first
  * waiter whose request does not fit waits on, though its own request would fit
  * (see tk_get_mpl()). A task switch is requested if one of them should run
- * before the caller. Interrupts are disabled for a time that grows with the
- * number of areas, once for each task served.
+ * before the caller. Interrupts are disabled until the last of them has its
+ * block.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL blk, then
  * E_CTX in an ISR, then E_NOEXS if the pool does not exist, then E_PAR if blk
@@ -451,24 +383,9 @@ ER tk_rel_mpl(ID mplid, void *blk) {
     return E_NOEXS;
   }
 
-  tkmc_area *previous = NULL;
-  tkmc_area *area = first_area(mplcb);
-  while (area != NULL && (UB *)area + TKMC_MPL_UNIT != (UB *)blk) {
-    previous = area;
-    area = next_area(mplcb, area);
-  }
-  if (area == NULL || area->used == 0) {
+  if (!tkmc_mpl_give(mplcb, blk)) {
     EI(intsts);
     return E_PAR;
-  }
-
-  area->used = 0;
-  const tkmc_area *const next = next_area(mplcb, area);
-  if (next != NULL && next->used == 0) {
-    area->size += next->size;
-  }
-  if (previous != NULL && previous->used == 0) {
-    previous->size += area->size;
   }
 
   if (tkmc_mpl_serve_waiters(mplcb)) {
@@ -486,14 +403,14 @@ ER tk_rel_mpl(ID mplid, void *blk) {
  * The freed bytes join the free area that follows the block, if one does, and
  * go to the waiting tasks as tk_rel_mpl() does (the first waiter first, a task
  * switch requested if one should run before the caller). The block keeps its
- * address and the bytes below blksz. If the freed rest would be less than a
- * header and the smallest block, the area keeps it and E_OK is returned. The
- * rules for the context and for interrupts are those of tk_rel_mpl().
+ * address and the bytes below blksz. If the rest is too small for a block of
+ * its own, the area keeps it and E_OK is returned. The rules for the context
+ * and for interrupts are those of tk_rel_mpl().
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL blk or a
  * blksz below 1, then E_CTX in an ISR, then E_NOEXS if the pool does not exist,
- * then E_PAR for a blksz more than the pool can ever hold, or if blk is not the
- * start of a block that is out. A refusal changes nothing.
+ * then E_PAR for a blksz more than the pool could give with no block out, or if
+ * blk is not the start of a block that is out. A refusal changes nothing.
  */
 ER tkmc_mpl_shrink(ID mplid, void *blk, SZ blksz) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
@@ -513,32 +430,17 @@ ER tkmc_mpl_shrink(ID mplid, void *blk, SZ blksz) {
     EI(intsts);
     return E_NOEXS;
   }
-  if (blksz > mplcb->mplsz - TKMC_MPL_UNIT) {
+  if (blksz > tkmc_mpl_max_block(mplcb->mplsz)) {
     EI(intsts);
     return E_PAR;
   }
 
-  tkmc_area *area = first_area(mplcb);
-  while (area != NULL && (UB *)area + TKMC_MPL_UNIT != (UB *)blk) {
-    area = next_area(mplcb, area);
-  }
-  if (area == NULL || area->used == 0) {
+  if (!tkmc_mpl_trim(mplcb, blk, blksz)) {
     EI(intsts);
     return E_PAR;
   }
-
-  const UW size = area_size_for(blksz);
-  if (area->size >= size + 2 * TKMC_MPL_UNIT) {
-    tkmc_area *const next = next_area(mplcb, area);
-    UW rest = area->size - size;
-    if (next != NULL && next->used == 0) {
-      rest += next->size;
-    }
-    area->size = size;
-    *(tkmc_area *)((UB *)area + size) = (tkmc_area){.size = rest, .used = 0};
-    if (tkmc_mpl_serve_waiters(mplcb)) {
-      tkmc_dispatch_if_needed();
-    }
+  if (tkmc_mpl_serve_waiters(mplcb)) {
+    tkmc_dispatch_if_needed();
   }
 
   EI(intsts);

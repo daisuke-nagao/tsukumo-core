@@ -42,6 +42,7 @@ set(kernel_host_sources
     ${PROJECT_SOURCE_DIR}/kernel/mutex.c
     ${PROJECT_SOURCE_DIR}/kernel/fixed_memory_pool.c
     ${PROJECT_SOURCE_DIR}/kernel/variable_memory_pool.c
+    ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
     ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
     ${PROJECT_SOURCE_DIR}/kernel/alarm.c
     ${PROJECT_SOURCE_DIR}/kernel/ptimer.c

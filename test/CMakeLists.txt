@@ -1072,6 +1072,12 @@ if(QEMU_EXECUTABLE)
       tk_rel_mpl
       tkmc_mplcbs
       tkmc_free_mplcb
+      tkmc_mpl_max_block
+      tkmc_mpl_make
+      tkmc_mpl_take
+      tkmc_mpl_give
+      tkmc_mpl_trim
+      tkmc_mpl_count
       area_size_for
       find_free_area
       first_area
