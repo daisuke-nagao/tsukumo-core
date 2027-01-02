@@ -218,10 +218,11 @@ The call returns `E_PAR` unless the pool meets all of these rules:
 
 `TKM_MPL_ALLOCATOR` in `tsukumo_config.h` selects how the pools find free memory
 (see [library structure](../../developer/library-structure.md#how-a-variable-size-memory-pool-finds-free-memory)).
-One method serves every variable-size pool of the system. The checks, the wait
-queue, the alignment of the blocks and the merging of free areas are the same
-with each method. What differs is how the pool keeps its free areas, and so how
-long a call takes:
+One method serves every variable-size pool of the system.
+[Choosing how memory pools find free memory](../memory-allocators.md) helps you
+to decide which one. The checks, the wait queue, the alignment of the blocks and
+the merging of free areas are the same with each method. What differs is how the
+pool keeps its free areas, and so how long a call takes:
 
 | `TKM_MPL_ALLOCATOR`          | Free areas                                                                                | Time of a call                              |
 | ---------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------- |

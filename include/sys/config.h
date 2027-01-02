@@ -126,7 +126,8 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
 #endif
 
 /* How a variable-size memory pool, and so Kmalloc, looks for free memory. One
- * method serves every pool. */
+ * method serves every pool. docs/kernel/memory-allocators.md helps to choose
+ * one. */
 #define TKM_MPL_BEST_FIT 0 /* The smallest free area that fits */
 #define TKM_MPL_HALF_FIT 1 /* Lists by power of 2, in constant time */
 #define TKM_MPL_TLSF 2     /* Lists by eighths of a power of 2, likewise */

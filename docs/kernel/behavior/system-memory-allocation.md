@@ -9,10 +9,11 @@ The four calls allocate from one area of `TKM_KMALLOC_SIZE` bytes (8192 unless
 the build sets it) in the data of the kernel. The kernel has no other memory
 management, so the area is the system memory.
 
-A variable-size memory pool manages the area. The first call that gets as far as
-taking a block creates the pool. From then on, the pool takes one of the
-`CFN_MAX_MPLID` pools of the system. A program that calls none of the four calls
-does not link the library and keeps all its pools.
+A variable-size memory pool manages the area, with the
+[method that you choose](../memory-allocators.md) for all pools. The first call
+that gets as far as taking a block creates the pool. From then on, the pool takes
+one of the `CFN_MAX_MPLID` pools of the system. A program that calls none of the
+four calls does not link the library and keeps all its pools.
 
 `TK_SUPPORT_AUTOBUF` stays false: the kernel objects do not take their memory
 from this area.
