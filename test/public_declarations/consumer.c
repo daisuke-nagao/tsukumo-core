@@ -414,6 +414,25 @@ _Static_assert(TD_PROTECT == 0x8000 && TD_REMOVABLE == 0x4000 &&
                    TDK_DISK_FD == 0x0014 && TDK_DISK_HD == 0x0015 &&
                    TDK_DISK_CDROM == 0x0016,
                "device attribute constants changed");
+_Static_assert(TDN_EVENT == -1 && TDN_DISKINFO == -2 && TDN_DISPSPEC == -3 &&
+                   TDN_PCMCIAINFO == -4 && TDN_DISKINFO_D == -5,
+               "common attribute data numbers changed");
+_Static_assert(DiskFmt_STD == 0 && DiskFmt_CDROM == 4,
+               "disk format values changed");
+_Static_assert(sizeof(DiskFormat) == 4 && sizeof(DiskInfo) == 16 &&
+                   offsetof(DiskInfo, format) == 0 &&
+                   offsetof(DiskInfo, blocksize) == 8 &&
+                   offsetof(DiskInfo, blockcont) == 12 &&
+                   _Generic(&((DiskInfo *)0)->blocksize, W *: 1, default: 0) &&
+                   _Generic(&((DiskInfo *)0)->blockcont, W *: 1, default: 0),
+               "DiskInfo layout changed");
+_Static_assert(
+    sizeof(DiskInfo_D) == 24 && offsetof(DiskInfo_D, format) == 0 &&
+        offsetof(DiskInfo_D, blocksize) == 8 &&
+        offsetof(DiskInfo_D, blockcont_d) == 16 &&
+        _Generic(&((DiskInfo_D *)0)->blocksize, W *: 1, default: 0) &&
+        _Generic(&((DiskInfo_D *)0)->blockcont_d, D *: 1, default: 0),
+    "DiskInfo_D layout changed");
 _Static_assert(_Generic(&tk_cls_dev, ER (*)(ID, UINT): 1, default: 0),
                "tk_cls_dev() must return ER and take an ID and a UINT");
 _Static_assert(_Generic(&tk_rea_dev,
