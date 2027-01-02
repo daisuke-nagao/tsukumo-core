@@ -122,8 +122,8 @@ static void test_a_pool_gives_its_largest_block_and_refuses_a_larger_one(void) {
 }
 
 // After any run of calls the blocks lie apart and keep their contents, a block
-// of maxsz bytes can be had, a wrong address is refused, and the free memory
-// joins again when every block is back.
+// can be had if it has at most maxsz bytes and not otherwise, a wrong address
+// is refused, and the free memory joins again when every block is back.
 static void random_run(SZ mplsz, UINT largest_request) {
   const ID mplid = create_pool(mplsz);
   TEST_ASSERT_GREATER_THAN(0, mplid);
@@ -140,6 +140,8 @@ static void random_run(SZ mplsz, UINT largest_request) {
       void *blk = NULL;
       const ER ercd = tk_get_mpl(mplid, size, &blk, TMO_POL);
       if (ercd == E_OK) {
+        TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(maxsz, size,
+                                          "more than maxsz was to be had");
         fill(slot, blk, size);
         expect_apart(slot);
       } else {
