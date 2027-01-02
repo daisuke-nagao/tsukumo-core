@@ -4,7 +4,8 @@ This page is for authors of applications and of device drivers. It describes the
 interfaces that the headers in `include/device/` define. An application and a
 driver that follow the same interface work together.
 
-tsukumo-core has the interfaces only. It contains no driver for them.
+The kernel library contains no driver for them.
+[examples/serial](../examples/serial/README.md) has one for the serial port.
 [Device management](kernel/behavior/devices.md) describes how to register a
 driver, and the calls that an application uses.
 
