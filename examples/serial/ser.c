@@ -17,9 +17,10 @@
 #include <device/dev_ser.h>
 
 enum { RECEIVED = 1, SENT = 2 }; // Bits of s_flag.
+enum { DRAIN_LIMIT_MS = 1000 };
 
 static const SerHw *s_hw;
-static ID s_flag; // Woken by the handler.
+static ID s_flag; // Woken by the handler, and by an abort.
 
 static UB s_rx[SER_RX_BYTES];
 static UINT s_rx_first;
@@ -115,8 +116,8 @@ static ER transfer(T_DEVREQ *devreq) {
   const TMO limit = reading ? s_receive_limit : s_send_limit;
   UB *bytes = devreq->buf;
   for (;;) {
-    // The bit is cleared before the ring is read: an interrupt that comes after
-    // that sets it again, and the wait ends at once.
+    // The bit is cleared before the ring is read: an interrupt or an abort that
+    // comes after that sets it again, and the wait ends at once.
     tk_clr_flg(s_flag, ~bit);
     const SZ before = devreq->asize;
     while (
@@ -126,6 +127,10 @@ static ER transfer(T_DEVREQ *devreq) {
     }
     if (devreq->asize == devreq->size) {
       return E_OK;
+    }
+    // Another task sets the abort flag of the packet.
+    if (((volatile T_DEVREQ *)devreq)->abort) {
+      return E_ABORT;
     }
     if (devreq->asize != before) {
       continue;
@@ -138,9 +143,41 @@ static ER transfer(T_DEVREQ *devreq) {
   }
 }
 
+static BOOL all_sent(void) { return s_tx_count == 0 && s_hw->idle(); }
+
+// Waits until the last byte has left the UART. Gives up when no byte has left
+// for DRAIN_LIMIT_MS, as the other end can hold the line.
+static ER drain(void) {
+  SYSTIM now;
+  tk_get_otm(&now);
+  UW since = now.lo;
+  UINT count = s_tx_count;
+  while (!all_sent()) {
+    tk_dly_tsk(1);
+    tk_get_otm(&now);
+    if (s_tx_count != count) {
+      count = s_tx_count;
+      since = now.lo;
+    } else if (now.lo - since >= DRAIN_LIMIT_MS) {
+      return E_TMOUT;
+    }
+  }
+  return E_OK;
+}
+
 static ER set_line(UW mode, UW speed) {
   UINT intsts;
-  DI(intsts);
+  for (;;) {
+    const ER ercd = drain();
+    if (ercd < E_OK) {
+      return ercd;
+    }
+    DI(intsts);
+    if (all_sent()) {
+      break;
+    }
+    EI(intsts); // Another task has sent a byte since.
+  }
   const ER ercd = s_hw->configure(mode, speed);
   EI(intsts);
   if (ercd >= E_OK) {
@@ -249,12 +286,13 @@ static ER ser_close(ID devid, UINT option, void *exinf) {
   (void)devid;
   (void)option;
   (void)exinf;
+  const ER ercd = drain();
   UINT intsts;
   DI(intsts);
   DisableInt(s_hw->intno);
   s_hw->stop();
   EI(intsts);
-  return E_OK;
+  return ercd;
 }
 
 static ER ser_start(T_DEVREQ *devreq, TMO tmout, void *exinf) {
@@ -279,6 +317,9 @@ static ER ser_start(T_DEVREQ *devreq, TMO tmout, void *exinf) {
   }
   const ER ercd = transfer(devreq);
   *busy = FALSE;
+  if (ercd == E_ABORT) {
+    return ercd; // The caller cannot wait for a request of a closing device.
+  }
   // In the packet and not as the result: asize counts only then.
   devreq->error = ercd;
   return E_OK;
@@ -290,6 +331,14 @@ static INT ser_wait(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
   (void)tmout;
   (void)exinf;
   return 0;
+}
+
+static ER ser_abort(ID tskid, T_DEVREQ *devreq, INT nreq, void *exinf) {
+  (void)tskid;
+  (void)devreq;
+  (void)nreq;
+  (void)exinf;
+  return tk_set_flg(s_flag, RECEIVED | SENT);
 }
 
 ER ser_register(const SerHw *hw) {
@@ -317,7 +366,7 @@ ER ser_register(const SerHw *hw) {
                                         .closefn = (FP)ser_close,
                                         .execfn = (FP)ser_start,
                                         .waitfn = (FP)ser_wait,
-                                        .abortfn = NULL,
+                                        .abortfn = (FP)ser_abort,
                                         .eventfn = NULL},
                               NULL);
   return devid < 0 ? devid : E_OK;

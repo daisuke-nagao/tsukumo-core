@@ -32,8 +32,11 @@ static volatile UINT s_out_count;
 static volatile UINT s_room;
 static volatile BOOL s_transmit_on;
 static volatile BOOL s_idle;
+static volatile BOOL s_late_byte; // Another task sends after the next look.
+static BOOL s_idle_at_configure;
 static UW s_mode;
 static UW s_speed;
+static UINT s_out_at_configure;
 static ER s_configured;
 static UINT s_stops;
 static INT s_break;
@@ -42,6 +45,8 @@ static ER fake_configure(UW mode, UW speed) {
   if (s_configured >= E_OK) {
     s_mode = mode;
     s_speed = speed;
+    s_out_at_configure = s_out_count;
+    s_idle_at_configure = s_idle;
   }
   return s_configured;
 }
@@ -63,7 +68,14 @@ static BOOL fake_send(UB byte) {
   return TRUE;
 }
 static void fake_transmit_interrupt(BOOL on) { s_transmit_on = on; }
-static BOOL fake_idle(void) { return s_idle; }
+static BOOL fake_idle(void) {
+  const BOOL idle = s_idle;
+  if (s_late_byte) {
+    s_late_byte = FALSE;
+    s_idle = FALSE;
+  }
+  return idle;
+}
 static void fake_break(BOOL on) { s_break = on; }
 
 static const SerHw s_fake = {.intno = UART_IRQ,
@@ -102,6 +114,7 @@ static void setup(void) {
   s_out_count = 0;
   s_room = sizeof s_out;
   s_idle = TRUE;
+  s_late_byte = FALSE;
   s_configured = E_OK;
   s_stops = 0;
   TEST_ASSERT_EQUAL(E_OK, ser_register(&s_fake));
@@ -388,6 +401,99 @@ static void attributes_refuse_what_they_cannot_do(void) {
   close_port();
 }
 
+// ---- Close
+
+static void a_close_ends_a_read(void) {
+  setup();
+  test_spawn(reader, FIRST, (void *)3);
+  arrive('a', 1);
+  close_port();
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_ABORT, s_result);
+  TEST_ASSERT_EQUAL(1, s_stops);
+}
+
+static void free_the_uart(void *arg) {
+  (void)arg;
+  tk_dly_tsk(50);
+  s_room = 10;
+  raise_interrupt();
+  tk_dly_tsk(50);
+  TEST_ASSERT_EQUAL(0, s_stops);
+  s_idle = TRUE;
+  test_checkpoint();
+}
+
+static void a_close_waits_until_all_is_sent(void) {
+  setup();
+  s_room = 0;
+  s_idle = FALSE;
+  tk_swri_dev(s_dd, 0, "abc", 3, &s_asize);
+  test_spawn(free_the_uart, FIRST, NULL);
+  close_port();
+  TEST_ASSERT_TRUE(s_idle);
+  TEST_ASSERT_EQUAL(3, s_out_count);
+  TEST_ASSERT_EQUAL(1, s_stops);
+  test_join_expect(1);
+}
+
+static void free_the_uart_slowly(void *arg) {
+  (void)arg;
+  for (UINT i = 0; i < 4; i++) {
+    tk_dly_tsk(400);
+    s_room = 1;
+    raise_interrupt();
+  }
+  test_checkpoint();
+}
+
+static void a_close_waits_while_bytes_go_out(void) {
+  setup();
+  s_room = 0;
+  tk_swri_dev(s_dd, 0, "abcd", 4, &s_asize);
+  test_spawn(free_the_uart_slowly, FIRST, NULL);
+  close_port();
+  TEST_ASSERT_EQUAL(4, s_out_count);
+  test_join_expect(1);
+}
+
+static void a_new_speed_waits_until_all_is_sent(void) {
+  setup();
+  s_room = 0;
+  tk_swri_dev(s_dd, 0, "abc", 3, &s_asize);
+  test_spawn(free_the_uart, FIRST, NULL);
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SPEED, 9600));
+  TEST_ASSERT_EQUAL(3, s_out_at_configure);
+  test_join_expect(1);
+  close_port();
+}
+
+static void a_byte_sent_at_the_last_moment_delays_a_new_speed(void) {
+  setup();
+  s_late_byte = TRUE;
+  test_spawn(free_the_uart, FIRST, NULL);
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SPEED, 9600));
+  TEST_ASSERT_TRUE(s_idle_at_configure);
+  test_join_expect(1);
+  close_port();
+}
+
+static void a_close_gives_up_and_the_next_open_starts_empty(void) {
+  setup();
+  s_room = 0;
+  arrive('a', 1);
+  tk_swri_dev(s_dd, 0, "abc", 3, &s_asize);
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_cls_dev(s_dd, 0));
+  TEST_ASSERT_EQUAL(1, s_stops);
+  s_room = 10;
+  open_port();
+  TEST_ASSERT_EQUAL(E_OK, tk_srea_dev(s_dd, 0, s_got, 0, &s_asize));
+  TEST_ASSERT_EQUAL(0, s_asize);
+  TEST_ASSERT_EQUAL(E_OK, tk_swri_dev(s_dd, 0, s_got, 0, &s_asize));
+  TEST_ASSERT_EQUAL(SER_TX_BYTES, s_asize);
+  close_port();
+}
+
 static const test_case_t s_cases[] = {
     CASE(a_write_goes_out_in_order),
     CASE(a_read_waits_for_its_last_byte),
@@ -405,5 +511,11 @@ static const test_case_t s_cases[] = {
     CASE(the_errors_are_cleared_by_a_read),
     CASE(mode_and_speed_reach_the_uart),
     CASE(attributes_refuse_what_they_cannot_do),
+    CASE(a_close_ends_a_read),
+    CASE(a_close_waits_until_all_is_sent),
+    CASE(a_close_waits_while_bytes_go_out),
+    CASE(a_new_speed_waits_until_all_is_sent),
+    CASE(a_byte_sent_at_the_last_moment_delays_a_new_speed),
+    CASE(a_close_gives_up_and_the_next_open_starts_empty),
 };
 TEST_SUITE_MAIN("serial", s_cases, 3000)
