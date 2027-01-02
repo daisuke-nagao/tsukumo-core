@@ -380,6 +380,7 @@ so for the memory allocation library:
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
 | `TKM_MPL_BEST_FIT` (default) | The smallest free area that fits. A call walks the areas of the pool.                                                                       | `mpl_best_fit.c`  |
 | `TKM_MPL_HALF_FIT`           | Lists of free areas by power of 2. The time of a call does not depend on the number of areas, but a free area that fits can be left unused. | `mpl_class_fit.c` |
+| `TKM_MPL_TLSF`               | As `TKM_MPL_HALF_FIT`, but 8 lists for each power of 2: less is left unused, for more bytes of records in each pool.                        | `mpl_class_fit.c` |
 
 A value that names no method does not compile. [Methods of finding free
 memory](../kernel/behavior/memory-pools.md#methods-of-finding-free-memory) says

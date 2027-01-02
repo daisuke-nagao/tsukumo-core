@@ -474,14 +474,14 @@ and before the check of the size and the address.
 It returns `E_PAR` for:
 
 - an `mplsz` that is no multiple of 8 or too small for a block: below 16 with
-  `TKM_MPL_BEST_FIT`, the default of `TKM_MPL_ALLOCATOR`, and below 48 with
-  `TKM_MPL_HALF_FIT`
+  `TKM_MPL_BEST_FIT`, the default of `TKM_MPL_ALLOCATOR`, and below 48 or more
+  with the other methods, which keep the free areas in lists by size
 - a NULL `bufptr` or one that is no multiple of 8
 - a pool whose end is above the highest address
 
 The pool keeps its records in the buffer: a header of 8 bytes in front of each
-area, the first one included, and the lists of `TKM_MPL_HALF_FIT`. So the
-largest block of a pool depends on the method (see [methods of finding free
+area, the first one included, and the lists. So the largest block of a pool
+depends on the method (see [methods of finding free
 memory](behavior/memory-pools.md#methods-of-finding-free-memory)). Creation
 writes the records and leaves the rest of the buffer as it was.
 
@@ -513,23 +513,22 @@ pools](behavior/memory-pools.md#creating-deleting-and-referring-to-variable-size
 
 Which free area `tk_get_mpl` takes depends on `TKM_MPL_ALLOCATOR`. With
 `TKM_MPL_BEST_FIT` it is the smallest one that holds the request, the one at the
-lowest address among equals. With `TKM_MPL_HALF_FIT` the call does not find
-every free area that could hold the block. It can wait, or return `E_TMOUT`,
-although one could. A request up to the largest block is met at the latest when
-all blocks are back.
+lowest address among equals. With lists, the call does not find every free area
+that could hold the block. It can wait, or return `E_TMOUT`, although one could.
+A request up to the largest block is met at the latest when all blocks are back.
 
 `tk_rel_mpl` returns `E_PAR` for an address that is not the start of a block
 that the pool has handed out and that is still out. So a block returned twice is
-refused, unless the pool has handed the same address out again. With
-`TKM_MPL_HALF_FIT`, `tk_rel_mpl` checks only the headers at the address and on
-both sides of it. An address that starts no block passes if the bytes there look
-like headers that agree. A task can have written them into its block, a pool that
-was created in such a block has them, and a pool that was deleted can have left
-them in the buffer.
+refused, unless the pool has handed the same address out again. With lists,
+`tk_rel_mpl` checks only the headers at the address and on both sides of it. An
+address that starts no block passes if the bytes there look like headers that
+agree. A task can have written them into its block, a pool that was created in
+such a block has them, and a pool that was deleted can have left them in the
+buffer.
 
 `frsz` of `tk_ref_mpl` counts each free area without its header of 8 bytes.
-`maxsz` is the largest block that the pool can give at once. With
-`TKM_MPL_HALF_FIT` it can be less than the largest free area.
+`maxsz` is the largest block that the pool can give at once. With lists, it can
+be less than the largest free area.
 
 Basis:
 

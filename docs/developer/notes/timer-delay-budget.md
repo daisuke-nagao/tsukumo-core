@@ -505,10 +505,10 @@ does not fit, so the walk would change nothing and cost each of those time-outs
 a walk of the areas.
 
 The call looks for memory once for each waiter that it serves, and once more for
-the first waiter that stays. With `TKM_MPL_HALF_FIT`, a search reads the lists of
-the pool and its time does not depend on the number of areas. With
-`TKM_MPL_BEST_FIT`, the default of `TKM_MPL_ALLOCATOR`, a search walks the areas.
-The rest of this section is about that walk.
+the first waiter that stays. With `TKM_MPL_BEST_FIT`, the default of
+`TKM_MPL_ALLOCATOR`, a search walks the areas, and the rest of this section is
+about that walk. With the other methods, a search reads lists of free areas, and
+its time does not depend on the number of areas.
 
 A walk reads the headers of the areas, up to the first free one of exactly the
 size needed or else of all. A pool of `mplsz` bytes has at most `mplsz / 16`
