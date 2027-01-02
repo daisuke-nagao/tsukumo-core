@@ -51,10 +51,9 @@ static void transmit(void) {
   s_hw->transmit_interrupt(s_tx_count != 0);
 }
 
-static void interrupt(UINT intno) {
-  (void)intno;
-  // Only the direction that moved a byte is woken. A wake-up starts the time
-  // limit of a request again, and the other direction must not do that.
+// Moves the bytes of the UART to the ring. Returns RECEIVED when there was one.
+// With interrupts disabled, or in the handler.
+static UINT receive(void) {
   UINT moved = 0;
   INT byte;
   while ((byte = s_hw->receive(&s_errors)) >= 0) {
@@ -64,8 +63,16 @@ static void interrupt(UINT intno) {
     }
     s_rx[(s_rx_first + s_rx_count) % SER_RX_BYTES] = (UB)byte;
     s_rx_count++;
-    moved |= RECEIVED;
+    moved = RECEIVED;
   }
+  return moved;
+}
+
+static void interrupt(UINT intno) {
+  (void)intno;
+  // Only the direction that moved a byte is woken. A wake-up starts the time
+  // limit of a request again, and the other direction must not do that.
+  UINT moved = receive();
   const UINT before = s_tx_count;
   transmit();
   if (s_tx_count != before) {
@@ -205,7 +212,13 @@ static ER set_line(W number, UW value, const T_DEVREQ *devreq) {
     s_mode = mode;
     s_speed = speed;
   }
+  // The new setting can have dropped the interrupt of a byte that is in the
+  // UART.
+  const UINT moved = receive();
   EI(intsts);
+  if (moved != 0) {
+    tk_set_flg(s_flag, moved);
+  }
   return ercd;
 }
 

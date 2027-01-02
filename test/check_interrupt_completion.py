@@ -163,6 +163,7 @@ EXPECTED_SETS = {
         "a_close_that_ends_a_read_keeps_the_limit_of_a_write": [10],
         "a_close_that_ends_a_new_speed_keeps_the_limit_of_a_write": [10],
         "a_close_that_ends_a_write_keeps_the_limit_of_a_read": [10],
+        "a_byte_in_the_uart_at_a_new_speed_is_received": [],
         "a_byte_sent_at_the_last_moment_delays_a_new_speed": [10] * 2,
         "a_close_gives_up_and_the_next_open_starts_empty": [10],
         "the_16550_gets_its_line_settings": [],

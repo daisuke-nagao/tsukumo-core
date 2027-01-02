@@ -808,6 +808,21 @@ static void a_close_that_ends_a_write_keeps_the_limit_of_a_read(void) {
   close_port();
 }
 
+// A UART with a FIFO can drop the interrupt of its bytes with a new setting.
+static void a_byte_in_the_uart_at_a_new_speed_is_received(void) {
+  setup();
+  test_spawn(reader, FIRST, (void *)1);
+  s_in[0] = 'a';
+  s_in_next = 0;
+  s_in_count = 1;
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SPEED, 9600));
+  TEST_ASSERT_EQUAL(1, s_read);
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, s_result);
+  TEST_ASSERT_EQUAL('a', s_got[0]);
+  close_port();
+}
+
 static void a_byte_sent_at_the_last_moment_delays_a_new_speed(void) {
   setup();
   s_late_byte = TRUE;
@@ -993,6 +1008,7 @@ static const test_case_t s_cases[] = {
     CASE(a_close_that_ends_a_read_keeps_the_limit_of_a_write),
     CASE(a_close_that_ends_a_new_speed_keeps_the_limit_of_a_write),
     CASE(a_close_that_ends_a_write_keeps_the_limit_of_a_read),
+    CASE(a_byte_in_the_uart_at_a_new_speed_is_received),
     CASE(a_byte_sent_at_the_last_moment_delays_a_new_speed),
     CASE(a_close_gives_up_and_the_next_open_starts_empty),
     CASE(the_16550_gets_its_line_settings),
