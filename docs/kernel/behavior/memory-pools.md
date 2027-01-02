@@ -228,7 +228,7 @@ long a call takes:
 | `TKM_MPL_BEST_FIT` (default) | No lists: a call walks all areas.                                                         | Grows with the number of areas in the pool. |
 | `TKM_MPL_HALF_FIT`           | Lists by size, one for each power of 2.                                                   | Does not depend on the number of areas.     |
 | `TKM_MPL_TLSF`               | Lists by size, 8 for each power of 2.                                                     | Does not depend on the number of areas.     |
-| `TKM_MPL_O1HEAP`             | Lists as with `TKM_MPL_HALF_FIT`. Every area in use has a size that is a power of 2.      | Does not depend on the number of areas.     |
+| `TKM_MPL_O1HEAP`             | Lists as with `TKM_MPL_HALF_FIT`. A request is rounded up to a power of 2.                | Does not depend on the number of areas.     |
 | `TKM_MPL_SYS_HEAP`           | Lists as with `TKM_MPL_HALF_FIT`. A call tries a few areas that could be too small first. | Does not depend on the number of areas.     |
 
 The sizes of a pool differ too:
@@ -254,7 +254,8 @@ The pool keeps its records in the buffer. The buffer is a run of areas. Each
 area starts with a header of 8 bytes that holds the size of the area and whether
 a block uses it. A block takes the header and its `blksz` rounded up to a
 multiple of 8, and starts at a multiple of 8. With `TKM_MPL_O1HEAP`, the two
-together are rounded up to a power of 2, so a block of 48 bytes takes 64.
+together are rounded up to a power of 2, so a block of 48 bytes takes 64. An area
+is 8 bytes longer than that if a rest of 8 bytes is too small for an area.
 
 With `TKM_MPL_BEST_FIT`, the areas fill the buffer. Creation writes the header
 of the one free area that spans the buffer, in its first 8 bytes, and touches
@@ -263,6 +264,8 @@ nothing else.
 With lists, records of the whole pool lie in front of the areas: 20 bytes, 4
 bytes for each list and, with `TKM_MPL_TLSF`, one bit more for each list, rounded
 up to a multiple of 8. A pool has the lists for areas of up to `mplsz` bytes.
+Among them are the ones for 8 bytes and, with `TKM_MPL_TLSF`, for 0 bytes, which
+stay empty.
 Creation writes the records, the header of the free area behind them and the 8
 bytes after that header.
 
@@ -495,6 +498,12 @@ The new first waiter takes the free memory at once if its request fits, and the
 waiters behind it follow. `tk_del_mpl` does not serve waiters: it ends every
 wait with `E_DLT`.
 
+With `TKM_MPL_SYS_HEAP`, a `tk_get_mpl` of a task that outranks the first waiter
+can also make the request of that waiter fit: the area that it takes can be one
+of the 3 that a search looks at, so that another area takes its place. The call
+then serves the waiters. It needs no task switch for them, as the caller
+outranks them all.
+
 ### Interrupt-disabled time
 
 `tk_ref_mpl`, `tk_get_mpl` and `tk_rel_mpl` work on the areas with interrupts
@@ -534,7 +543,9 @@ Therefore it promises no limit on the time with `TKM_MPL_BEST_FIT` (see the
   - the merging of free memory
   - that a small request leaves a larger area to a larger request
   - a refused block
-  - the serving of a waiter when every block is back
+  - the serving of waiters, in a long random run in which no first waiter may
+    wait while its request fits
+  - the 3 areas that `TKM_MPL_SYS_HEAP` looks at
 - `test/host/test_object_id.c`: the range of the IDs.
 - `test/host/test_wait_disable.c`: the ban of `TTW_MPL`.
 - `test/host/test_task_terminate.c`: the end of a waiting task by `tk_ter_tsk`.

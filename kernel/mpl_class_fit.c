@@ -20,12 +20,13 @@
 // TKM_MPL_TLSF: each power of 2 is divided into 8 classes, so a search leaves
 // less unused. A second level of bitmap tells which of the 8 have an area.
 //
-// TKM_MPL_O1HEAP: the classes of TKM_MPL_HALF_FIT, and every area in use has a
-// size that is a power of 2. So blocks take more, but a search finds every free
-// area of the size that it needs.
+// TKM_MPL_O1HEAP: the classes of TKM_MPL_HALF_FIT, and the size that a request
+// needs is rounded up to a power of 2. So blocks take more, but a search finds
+// every free area of the size that it needs.
 //
 // TKM_MPL_SYS_HEAP: the classes of TKM_MPL_HALF_FIT, but a search first tries a
-// few areas of the class of the size itself.
+// few areas of the class of the size itself. So it can fail although a later
+// area of that class fits, and succeed once an area before that one is gone.
 //
 // The buffer holds the control data, then the areas up to its end. An area also
 // has the size of the one before it, so a release finds both neighbors without

@@ -474,8 +474,9 @@ and before the check of the size and the address.
 It returns `E_PAR` for:
 
 - an `mplsz` that is no multiple of 8 or too small for a block: below 16 with
-  `TKM_MPL_BEST_FIT`, the default of `TKM_MPL_ALLOCATOR`, and below 48 or more
-  with the other methods, which keep the free areas in lists by size
+  `TKM_MPL_BEST_FIT`, the default of `TKM_MPL_ALLOCATOR`, below 88 with
+  `TKM_MPL_TLSF`, and below 48 with the other methods, which like TLSF keep the
+  free areas in lists by size
 - a NULL `bufptr` or one that is no multiple of 8
 - a pool whose end is above the highest address
 

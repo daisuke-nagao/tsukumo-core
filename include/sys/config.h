@@ -131,7 +131,7 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
 #define TKM_MPL_HALF_FIT 1 /* Lists by power of 2, in constant time */
 #define TKM_MPL_TLSF 2     /* Lists by eighths of a power of 2, likewise */
 #define TKM_MPL_O1HEAP 3   /* Half-Fit, with areas of a power of 2 */
-#define TKM_MPL_SYS_HEAP 4 /* Half-Fit, after a try of 3 smaller areas */
+#define TKM_MPL_SYS_HEAP 4 /* Half-Fit, after 3 areas that may not fit */
 #ifndef TKM_MPL_ALLOCATOR
 #define TKM_MPL_ALLOCATOR TKM_MPL_BEST_FIT
 #endif
