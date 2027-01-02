@@ -254,6 +254,22 @@ static void test_a_small_request_leaves_the_larger_area_to_a_larger_one(void) {
   expect_both_areas_used_well(56, 120);
 }
 
+// The shortest rest that a pool can use is 16 bytes, a header and 8 bytes of
+// block. The pool has no free memory but one area of 32 bytes, which therefore
+// gives two blocks.
+static void test_the_shortest_rest_of_an_area_stays_free(void) {
+  const ID mplid = create_pool(1024);
+  void *area;
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 24, &area, TMO_POL));
+  while (tk_get_mpl(mplid, 8, &blk, TMO_POL) == E_OK) {
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, area));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 8, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 8, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_get_mpl(mplid, 8, &blk, TMO_POL));
+}
+
 static void test_a_block_that_shrinks_gives_the_rest_of_its_area_back(void) {
   const ID mplid = create_pool(1024);
   const SZ largest = state_of(mplid).maxsz;
@@ -288,6 +304,7 @@ static void test_bytes_that_look_like_headers_are_refused(void) {
        6,
        {16, 0, 0, 0, 16 | 1, 16, 0, 0, 16, 24}},
       {"not in use", 6, {16, 0, 0, 0, 16, 16, 0, 0, 16, 16}},
+      {"another bit set", 6, {16, 0, 0, 0, 16 | 3, 16, 0, 0, 16, 16}},
       {"too short for a block", 6, {16, 0, 0, 0, 8 | 1, 16, 16, 8}},
       {"runs past the end of the pool", 6, {16, 0, 0, 0, 4096 | 1, 16}},
       {"at no multiple of 8", 7, {0, 16, 0, 0, 0, 16 | 1, 16, 0, 0, 16, 16}},
@@ -374,6 +391,7 @@ int main(void) {
   RUN_TEST(test_a_waiter_is_served_when_every_block_is_back);
   RUN_TEST(test_two_free_areas_of_nearby_sizes_are_both_found);
   RUN_TEST(test_a_small_request_leaves_the_larger_area_to_a_larger_one);
+  RUN_TEST(test_the_shortest_rest_of_an_area_stays_free);
   RUN_TEST(test_a_block_that_shrinks_gives_the_rest_of_its_area_back);
   RUN_TEST(test_bytes_that_look_like_headers_are_refused);
   RUN_TEST(test_the_method_is_the_one_that_was_selected);
