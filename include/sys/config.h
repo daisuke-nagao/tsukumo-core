@@ -115,11 +115,12 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
 #endif
 
 /* Size in bytes of the area that Kmalloc, Kcalloc and Krealloc allocate from.
- * A multiple of 8, at least 32. The area is in the kernel's data and is
- * managed by one variable-size memory pool, which takes one of the
- * CFN_MAX_MPLID pools at the first call. It is not a CFN_ setting because the
- * specification's CFN_SYSTEMAREA_TOP and CFN_SYSTEMAREA_END are addresses of
- * an area that this kernel does not manage. */
+ * A multiple of 8, at least 32 with TKM_MPL_BEST_FIT and at least 128 with any
+ * other TKM_MPL_ALLOCATOR. The area is in the kernel's data and is managed by
+ * one variable-size memory pool, which takes one of the CFN_MAX_MPLID pools at
+ * the first call. It is not a CFN_ setting because the specification's
+ * CFN_SYSTEMAREA_TOP and CFN_SYSTEMAREA_END are addresses of an area that this
+ * kernel does not manage. */
 #ifndef TKM_KMALLOC_SIZE
 #define TKM_KMALLOC_SIZE 8192
 #endif

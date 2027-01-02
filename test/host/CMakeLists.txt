@@ -385,6 +385,13 @@ add_compile_error_test(
   mpl-allocator-unknown-compile-error ${TSUKUMO_BOARD_DIR}
   ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
   "TKM_MPL_ALLOCATOR must be one of the methods" -DTKM_MPL_ALLOCATOR=2)
+add_compile_error_test(
+  mpl-allocator-kmalloc-size-compile-error
+  ${TSUKUMO_BOARD_DIR}
+  ${PROJECT_SOURCE_DIR}/kernel/kmalloc.c
+  "TKM_KMALLOC_SIZE must be at least 128"
+  -DTKM_MPL_ALLOCATOR=TKM_MPL_HALF_FIT
+  -DTKM_KMALLOC_SIZE=120)
 
 # kernel/sysconf.c again, built with a different limit for every object: the
 # default limits repeat, so host-tests cannot tell a name that reports the limit

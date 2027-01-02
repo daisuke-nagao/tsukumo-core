@@ -76,6 +76,7 @@ jobs:
               "ptimer-level-above-xh3irq-compile-error",
               "ptimer-max-intno-compile-error",
               "mpl-allocator-unknown-compile-error",
+              "mpl-allocator-kmalloc-size-compile-error",
               "sysconf-limits-test",
               "pico2w-uf2-self-test",
               "pico2w-check_image-self-test",
