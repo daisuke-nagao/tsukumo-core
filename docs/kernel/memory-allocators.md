@@ -229,13 +229,46 @@ enough for it:
 - `tk_get_mpl()` gives a block of `maxsz` bytes, as long as no task waits and no
   other call comes between.
 
-## Names
+## Where the names come from
 
-`TKM_MPL_HALF_FIT` and `TKM_MPL_TLSF` have the names of the algorithms Half-Fit
-and TLSF. `TKM_MPL_O1HEAP` is named after o1heap, and `TKM_MPL_SYS_HEAP` after the
-`sys_heap` of Zephyr. All are written for this kernel and contain no code of other
-projects. Do not expect the speed, the limits or the behavior of another
-implementation with the same name.
+The methods with lists are named after published work. Each one finds memory in a
+similar way, but was written for this kernel and contains no code of another
+project. So the licenses below do not apply to this kernel. Do not expect the
+speed, the limits or the behavior of another implementation with the same name.
+All numbers on this page are those of this kernel.
+
+| Method             | Named after                                                                                                                                                                                | License of that code                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `TKM_MPL_HALF_FIT` | Half-Fit: T. Ogasawara, ["An algorithm with constant execution time for dynamic storage allocation"](https://doi.org/10.1109/RTCSA.1995.528746), RTCSA 1995, pages 21 to 25                | Only a paper is named here                                        |
+| `TKM_MPL_TLSF`     | TLSF: M. Masmano, I. Ripoll, A. Crespo and J. Real, ["TLSF: a new dynamic memory allocator for real-time systems"](https://doi.org/10.1109/EMRTS.2004.1311009), ECRTS 2004, pages 79 to 88 | GPL 2.0 or LGPL 2.1, for the version 2.4.6 that is compared below |
+| `TKM_MPL_O1HEAP`   | [o1heap](https://github.com/pavel-kirienko/o1heap) by Pavel Kirienko, which its README calls a modified Half-Fit                                                                           | MIT                                                               |
+| `TKM_MPL_SYS_HEAP` | [`sys_heap`](https://docs.zephyrproject.org/latest/kernel/memory_management/heap.html), the heap of the Zephyr RTOS                                                                        | Apache 2.0                                                        |
+
+What is the same, and what differs:
+
+- **Half-Fit**: `TKM_MPL_HALF_FIT` chooses the list as a
+  [course project of the University of Waterloo](https://ece.uwaterloo.ca/~dwharder/icsrts/Projects/2/)
+  describes it for Half-Fit. It has not been compared with the paper.
+- **TLSF**, compared with version 2.4.6 of the code by Miguel Masmano Tello, of
+  which [ros2/tlsf](https://github.com/ros2/tlsf) has a copy. Both take the first
+  piece of the first list that has pieces which are all large enough. That code
+  has 32 lists for each power of 2, and this kernel has 8. So that code finds every
+  piece that is 1/32 larger than needed, and this kernel every one that is 1/8
+  larger. That code also gives a block of 128 bytes or more the rounded size with
+  which it searches. This kernel rounds the size of a block only up to a multiple
+  of 8.
+- **o1heap**, compared with version 3. Both round a block and its header together
+  up to a power of 2, and both then choose a piece as Half-Fit does. On a 64-bit
+  CPU, the header has 16 bytes there, and 8 here. There, the behavior is undefined
+  if a program releases an address that starts no block. This kernel refuses it
+  unless the bytes around it look like headers.
+- **`sys_heap`**, compared with Zephyr 4.4.0. Both look at up to 3 pieces that can
+  be too small before they go to the next lists. Zephyr can change that number with
+  `CONFIG_SYS_HEAP_ALLOC_LOOPS`. Its next call goes on behind the pieces that were
+  too small, so the same request can work when it is repeated. In this kernel, each
+  call looks at the same 3 until the list changes. The header always has 8 bytes
+  here. In Zephyr, it has 4 on a 32-bit CPU if the heap is smaller than 256 KiB and
+  the configuration does not ask for 8.
 
 ## Read more
 
