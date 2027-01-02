@@ -42,6 +42,7 @@ set(kernel_host_sources
     ${PROJECT_SOURCE_DIR}/kernel/mutex.c
     ${PROJECT_SOURCE_DIR}/kernel/fixed_memory_pool.c
     ${PROJECT_SOURCE_DIR}/kernel/variable_memory_pool.c
+    ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
     ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
     ${PROJECT_SOURCE_DIR}/kernel/alarm.c
     ${PROJECT_SOURCE_DIR}/kernel/ptimer.c
@@ -249,6 +250,21 @@ target_compile_options(host-dsname-tests PRIVATE -Wno-macro-redefined
 add_test(NAME host-dsname-tests COMMAND host-dsname-tests)
 set_tests_properties(host-dsname-tests PROPERTIES TIMEOUT 60)
 
+# The variable-size memory pool with each method of TKM_MPL_ALLOCATOR.
+function(add_host_mpl_tests name method)
+  add_host_kernel(kernel-${name} ${TSUKUMO_BOARD_DIR})
+  target_compile_definitions(kernel-${name} PUBLIC TKM_MPL_ALLOCATOR=${method})
+  add_executable(${name}-tests test_mpl_methods.c fakes.c fakes_plic.c
+                               fakes_goldfish_rtc.c memset_under_test.c)
+  target_include_directories(${name}-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
+  target_link_libraries(${name}-tests PRIVATE kernel-${name} unity::framework)
+  target_compile_options(${name}-tests PRIVATE -Wno-macro-redefined
+                                               -Wno-pointer-to-int-cast)
+  add_test(NAME ${name}-tests COMMAND ${name}-tests)
+  set_tests_properties(${name}-tests PROPERTIES TIMEOUT 60)
+endfunction()
+add_host_mpl_tests(host-mpl-best-fit TKM_MPL_BEST_FIT)
+
 # The kernel with tasks that use the FPU, which are off by default: with
 # registers of 32 bits (host-fpu-tests) and of 64 (host-fpu64-tests).
 function(add_host_fpu_tests name flen)
@@ -362,6 +378,12 @@ add_compile_error_test(
   ptimer-max-intno-compile-error ${TSUKUMO_BOARD_DIR} ${ptimer_source}
   "CFN_MAX_INTNO must cover" -DTKM_PTIMER_COUNT=1 -DCFN_MAX_INTNO=11)
 
+# The number after the last method.
+add_compile_error_test(
+  mpl-allocator-unknown-compile-error ${TSUKUMO_BOARD_DIR}
+  ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
+  "TKM_MPL_ALLOCATOR must be one of the methods" -DTKM_MPL_ALLOCATOR=1)
+
 # kernel/sysconf.c again, built with a different limit for every object: the
 # default limits repeat, so host-tests cannot tell a name that reports the limit
 # of another object. The limits are all different, and CFN_MAX_SSYPRI stays at
@@ -422,6 +444,7 @@ if(WIN32)
     host-dsname-tests
     host-fpu-tests
     host-fpu64-tests
+    host-mpl-best-fit-tests
     host-reqdev-33-tests
     host-pri-33-tests
     sysconf-limits-test

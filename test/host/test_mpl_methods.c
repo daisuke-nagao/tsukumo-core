@@ -1,0 +1,303 @@
+/*
+ * SPDX-FileCopyrightText: 2027 Daisuke Nagao
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+// What a variable-size memory pool promises with every method of
+// TKM_MPL_ALLOCATOR. CMake builds this file once for each method. Where a block
+// lies in the pool is not promised, so no test here depends on it.
+
+#include <string.h>
+
+#include <sys/config.h>
+#include <tk/tkernel.h>
+#include <unity.h>
+
+#include "fakes.h"
+#include "mpl_allocator.h"
+#include "variable_memory_pool.h"
+
+enum { POOL_BYTES = 8192, SLOTS = 64, STEPS = 20000 };
+
+extern ID tkmc_kmalloc_pool;
+
+typedef struct {
+  UB *blk;
+  SZ size;
+  UB value;
+} slot_t;
+
+_Alignas(16) static UB s_buffer[POOL_BYTES + 16];
+static slot_t s_slots[SLOTS];
+static UINT s_random;
+
+void setUp(void) {
+  host_reset();
+  tkmc_kmalloc_pool = 0;
+  s_random = 1;
+  memset(s_buffer, 0xa5, sizeof(s_buffer));
+  memset(s_slots, 0, sizeof(s_slots));
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+}
+void tearDown(void) {}
+
+static UINT next_random(void) {
+  s_random = s_random * 1103515245U + 12345U;
+  return (s_random >> 8) & 0xffffffU;
+}
+
+static ID create_pool(SZ mplsz) {
+  return tk_cre_mpl(&(T_CMPL){
+      .mplatr = TA_USERBUF | TA_TFIFO, .mplsz = mplsz, .bufptr = s_buffer});
+}
+
+static T_RMPL state_of(ID mplid) {
+  T_RMPL state;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mpl(mplid, &state));
+  return state;
+}
+
+static void expect_kept(const slot_t *slot) {
+  for (SZ i = 0; i < slot->size; ++i) {
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(slot->value, slot->blk[i],
+                                   "a block lost its contents");
+  }
+}
+
+static void fill(slot_t *slot, UB *blk, SZ size) {
+  *slot = (slot_t){.blk = blk, .size = size, .value = (UB)next_random()};
+  memset(blk, slot->value, (size_t)size);
+}
+
+static void expect_apart(const slot_t *slot) {
+  TEST_ASSERT_EQUAL_UINT(0, (uintptr_t)slot->blk % 8);
+  TEST_ASSERT_TRUE(slot->blk >= s_buffer);
+  for (UINT i = 0; i < SLOTS; ++i) {
+    const slot_t *const other = &s_slots[i];
+    TEST_ASSERT_TRUE_MESSAGE(other == slot || other->blk == NULL ||
+                                 other->blk + other->size <= slot->blk ||
+                                 slot->blk + slot->size <= other->blk,
+                             "two blocks overlap");
+  }
+}
+
+// The size in bytes of the smallest pool.
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
+enum { LEAST = 16 };
+#endif
+
+// Every size has one answer: E_PAR, or a pool that gives its largest block. So
+// no size makes a pool that can give nothing, and none writes past its end.
+static void test_a_pool_gives_its_largest_block_and_refuses_a_larger_one(void) {
+  SZ smallest = 0;
+  for (SZ mplsz = 8; mplsz <= POOL_BYTES; mplsz += 8) {
+    memset(s_buffer, 0xa5, sizeof(s_buffer));
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    const ID mplid = create_pool(mplsz);
+    if (mplid < E_OK) {
+      TEST_ASSERT_EQUAL(E_PAR, mplid);
+      TEST_ASSERT_EQUAL_MESSAGE(0, smallest, "a larger pool was refused");
+      host_assert_unchanged(&before, "a pool that is too small");
+      TEST_ASSERT_EACH_EQUAL_HEX8(0xa5, s_buffer, sizeof(s_buffer));
+      continue;
+    }
+    smallest = smallest == 0 ? mplsz : smallest;
+    const SZ largest = state_of(mplid).maxsz;
+    TEST_ASSERT_GREATER_OR_EQUAL(8, largest);
+    TEST_ASSERT_LESS_OR_EQUAL(mplsz - 8, largest);
+    void *blk = NULL;
+    TEST_ASSERT_EQUAL(E_PAR, tk_get_mpl(mplid, largest + 1, &blk, TMO_FEVR));
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, largest, &blk, TMO_POL));
+    memset(blk, 0, (size_t)largest);
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
+    TEST_ASSERT_EQUAL(largest, state_of(mplid).maxsz);
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(0xa5, s_buffer[mplsz], "wrote past the end");
+    TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
+  }
+  TEST_ASSERT_EQUAL(LEAST, smallest);
+}
+
+// After any run of calls the blocks lie apart and keep their contents, a block
+// of maxsz bytes can be had, a wrong address is refused, and the free memory
+// joins again when every block is back.
+static void random_run(SZ mplsz, UINT largest_request) {
+  const ID mplid = create_pool(mplsz);
+  TEST_ASSERT_GREATER_THAN(0, mplid);
+  const T_RMPL unused = state_of(mplid);
+  UINT refused = 0;
+  for (UINT step = 0; step < STEPS; ++step) {
+    slot_t *const slot = &s_slots[next_random() % SLOTS];
+    const UINT what = next_random() % 8;
+    if (slot->blk == NULL) {
+      const SZ maxsz = state_of(mplid).maxsz;
+      const SZ size = what == 0 && maxsz > 0
+                          ? maxsz
+                          : 1 + (SZ)(next_random() % largest_request);
+      void *blk = NULL;
+      const ER ercd = tk_get_mpl(mplid, size, &blk, TMO_POL);
+      if (ercd == E_OK) {
+        fill(slot, blk, size);
+        expect_apart(slot);
+      } else {
+        TEST_ASSERT_EQUAL(size > unused.maxsz ? E_PAR : E_TMOUT, ercd);
+        TEST_ASSERT_GREATER_THAN_MESSAGE(maxsz, size,
+                                         "maxsz was not to be had");
+        ++refused;
+      }
+      continue;
+    }
+    expect_kept(slot);
+    if (what == 0) {
+      slot->size = 1 + (SZ)(next_random() % (UINT)slot->size);
+      TEST_ASSERT_EQUAL(E_OK, tkmc_mpl_shrink(mplid, slot->blk, slot->size));
+      expect_kept(slot);
+      continue;
+    }
+    TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, slot->blk + 4));
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, slot->blk));
+    TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, slot->blk));
+    slot->blk = NULL;
+  }
+  TEST_ASSERT_GREATER_THAN_MESSAGE(0, refused, "the pool was never full");
+  host_check_kernel_state();
+  for (UINT i = 0; i < SLOTS; ++i) {
+    if (s_slots[i].blk != NULL) {
+      expect_kept(&s_slots[i]);
+      TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, s_slots[i].blk));
+      s_slots[i].blk = NULL;
+    }
+  }
+  const T_RMPL after = state_of(mplid);
+  TEST_ASSERT_EQUAL_MESSAGE(unused.frsz, after.frsz, "memory was lost");
+  TEST_ASSERT_EQUAL_MESSAGE(unused.maxsz, after.maxsz, "areas did not join");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
+}
+static void test_a_random_run_keeps_every_promise(void) {
+  for (UINT seed = 1; seed <= 10; ++seed) {
+    s_random = seed * 7919;
+    random_run(POOL_BYTES, 400);
+    random_run(POOL_BYTES, 4000);
+    random_run(1000, 100);
+  }
+}
+
+static void test_an_address_outside_the_blocks_is_refused(void) {
+  const ID mplid = create_pool(1024);
+  const T_RMPL unused = state_of(mplid);
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 100, &blk, TMO_POL));
+  static UB s_before[sizeof(s_buffer)];
+  memcpy(s_before, s_buffer, sizeof(s_buffer));
+  host_snapshot_t before;
+  host_take_snapshot(&before);
+  for (UB *p = s_buffer; p <= s_buffer + 1032; p += 4) {
+    if (p != blk) {
+      TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, p));
+    }
+  }
+  TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, (void *)8));
+  TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, (void *)(UINTPTR_MAX - 7)));
+  host_assert_unchanged(&before, "a release of no block");
+  TEST_ASSERT_EQUAL_MEMORY(s_before, s_buffer, sizeof(s_buffer));
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
+  TEST_ASSERT_EQUAL(unused.maxsz, state_of(mplid).maxsz);
+}
+
+// Taking one free area must not hide another of a nearby size from a smaller
+// request: a pool with no other free memory gives both.
+static void test_two_free_areas_of_nearby_sizes_are_both_found(void) {
+  const ID mplid = create_pool(1024);
+  void *first;
+  void *second;
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 64, &first, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 8, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 80, &second, TMO_POL));
+  while (tk_get_mpl(mplid, 8, &blk, TMO_POL) == E_OK) {
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, first));
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, second));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 32, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 32, &blk, TMO_POL));
+}
+
+// The bytes of a block can look like a header by chance. The call still refuses
+// the address unless the headers around it agree with it as well.
+static void test_bytes_that_look_like_headers_are_refused(void) {
+  const ID mplid = create_pool(1024);
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 64, &blk, TMO_POL));
+  UW *const words = blk;
+  // For a method whose header names the size of the area before it: an area of
+  // 16 bytes at 0, one in use at 16, and one at 32 that says that the area
+  // before it has 24.
+  const UW fake[] = {16, 0, 0, 0, 16 | 1, 16, 0, 0, 16, 24};
+  memcpy(words, fake, sizeof(fake));
+  const T_RMPL before = state_of(mplid);
+  TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, words + 6));
+  TEST_ASSERT_EQUAL(before.frsz, state_of(mplid).frsz);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
+}
+
+// What an unused pool of 8192 bytes can give, and what a block of 48 bytes
+// takes from it. The figures tell the methods apart.
+static void test_the_method_is_the_one_that_was_selected(void) {
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
+  enum { LARGEST = 8184, TAKEN = 56 };
+#endif
+  const ID mplid = create_pool(8192);
+  const T_RMPL unused = state_of(mplid);
+  TEST_ASSERT_EQUAL(LARGEST, unused.maxsz);
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 48, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(TAKEN, unused.frsz - state_of(mplid).frsz);
+}
+
+// A request of up to the largest block waits, and the release of the last block
+// serves it at the latest, whatever the method rounds the request to.
+static void test_a_waiter_is_served_when_every_block_is_back(void) {
+  const ID mplid = create_pool(1024);
+  const SZ largest = state_of(mplid).maxsz;
+  void *blks[64];
+  UINT count = 0;
+  while (count < 64 && tk_get_mpl(mplid, 24, &blks[count], TMO_POL) == E_OK) {
+    ++count;
+  }
+  TEST_ASSERT_GREATER_THAN(1, count);
+  const ID releaser = host_make_task(HOST_LOW_PRIORITY);
+  void *served = NULL;
+  const ID waiter = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(waiter);
+  HOST_EXPECT_WAIT(tk_get_mpl(mplid, largest, &served, TMO_FEVR));
+  host_set_current(releaser);
+  for (UINT i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blks[i]));
+  }
+  TEST_ASSERT_NOT_NULL(served);
+  host_check_kernel_state();
+}
+
+static void test_kmalloc_gives_the_largest_block_less_its_own_header(void) {
+  const SZ largest = tkmc_mpl_max_block(TKM_KMALLOC_SIZE) - 8;
+  TEST_ASSERT_NULL(Kmalloc((size_t)largest + 1));
+  void *const blk = Kmalloc((size_t)largest);
+  TEST_ASSERT_NOT_NULL(blk);
+  memset(blk, 0, (size_t)largest);
+  Kfree(blk);
+  TEST_ASSERT_NOT_NULL(Kmalloc((size_t)largest));
+}
+
+int main(void) {
+  UNITY_BEGIN();
+  RUN_TEST(test_a_pool_gives_its_largest_block_and_refuses_a_larger_one);
+  RUN_TEST(test_a_random_run_keeps_every_promise);
+  RUN_TEST(test_an_address_outside_the_blocks_is_refused);
+  RUN_TEST(test_a_waiter_is_served_when_every_block_is_back);
+  RUN_TEST(test_two_free_areas_of_nearby_sizes_are_both_found);
+  RUN_TEST(test_bytes_that_look_like_headers_are_refused);
+  RUN_TEST(test_the_method_is_the_one_that_was_selected);
+  RUN_TEST(test_kmalloc_gives_the_largest_block_less_its_own_header);
+  return UNITY_END();
+}

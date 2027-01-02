@@ -124,6 +124,15 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
 #define TKM_KMALLOC_SIZE 8192
 #endif
 
+/* How a variable-size memory pool, and so Kmalloc, looks for free memory. One
+ * method serves every pool. */
+#define TKM_MPL_BEST_FIT 0 /* The smallest free area that fits */
+#ifndef TKM_MPL_ALLOCATOR
+#define TKM_MPL_ALLOCATOR TKM_MPL_BEST_FIT
+#endif
+_Static_assert(TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT,
+               "TKM_MPL_ALLOCATOR must be one of the methods above.");
+
 /* 1 gives the kernel objects a DS object name (TA_DSNAME, td_ref_dsname(),
  * td_set_dsname()), 8 bytes for each object. 0 leaves them out. */
 #ifndef TKM_USE_DSNAME
