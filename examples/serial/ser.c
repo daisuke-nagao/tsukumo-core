@@ -110,6 +110,11 @@ static BOOL claim(BOOL *busy) {
   return free;
 }
 
+// Another task sets the abort flag of the packet.
+static BOOL aborted(const T_DEVREQ *devreq) {
+  return ((const volatile T_DEVREQ *)devreq)->abort;
+}
+
 static ER transfer(T_DEVREQ *devreq) {
   const BOOL reading = devreq->cmd == TDC_READ;
   const UINT bit = reading ? RECEIVED : SENT;
@@ -128,8 +133,7 @@ static ER transfer(T_DEVREQ *devreq) {
     if (devreq->asize == devreq->size) {
       return E_OK;
     }
-    // Another task sets the abort flag of the packet.
-    if (((volatile T_DEVREQ *)devreq)->abort) {
+    if (aborted(devreq)) {
       return E_ABORT;
     }
     if (devreq->asize != before) {
@@ -138,7 +142,8 @@ static ER transfer(T_DEVREQ *devreq) {
     UINT pattern;
     const ER ercd = tk_wai_flg(s_flag, bit, TWF_ORW, &pattern, limit);
     if (ercd < E_OK) {
-      return ercd;
+      // The close can come between the end of the wait and this line.
+      return aborted(devreq) ? E_ABORT : ercd;
     }
   }
 }

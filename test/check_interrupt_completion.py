@@ -146,6 +146,7 @@ EXPECTED_SETS = {
         "mode_and_speed_reach_the_uart": [],
         "attributes_refuse_what_they_cannot_do": [],
         "a_close_ends_a_read": [10],
+        "a_close_ends_a_read_that_was_just_released": [],
         "a_close_waits_until_all_is_sent": [10],
         "a_close_waits_while_bytes_go_out": [10] * 4,
         "a_new_speed_waits_until_all_is_sent": [10],

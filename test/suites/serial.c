@@ -18,7 +18,7 @@
 #include "qemu_virt.h"
 #include "runner.h"
 
-enum { FIRST = 3, SPEED = 115200 };
+enum { FIRST = 3, LATER = TEST_CASE_PRIORITY + 1, SPEED = 115200 };
 enum { MODE = DEV_SER_MODE_8BIT };
 _Static_assert(FIRST < TEST_CASE_PRIORITY, "a child must run at once");
 
@@ -457,6 +457,17 @@ static void a_close_ends_a_read(void) {
   TEST_ASSERT_EQUAL(1, s_stops);
 }
 
+// The reader has not run since the end of its wait when the port is closed.
+static void a_close_ends_a_read_that_was_just_released(void) {
+  setup();
+  const ID id = test_spawn(reader, LATER, (void *)1);
+  tk_dly_tsk(20);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(id));
+  close_port();
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_ABORT, s_result);
+}
+
 static void free_the_uart(void *arg) {
   (void)arg;
   tk_dly_tsk(50);
@@ -688,6 +699,7 @@ static const test_case_t s_cases[] = {
     CASE(mode_and_speed_reach_the_uart),
     CASE(attributes_refuse_what_they_cannot_do),
     CASE(a_close_ends_a_read),
+    CASE(a_close_ends_a_read_that_was_just_released),
     CASE(a_close_waits_until_all_is_sent),
     CASE(a_close_waits_while_bytes_go_out),
     CASE(a_new_speed_waits_until_all_is_sent),
