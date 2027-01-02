@@ -89,6 +89,10 @@ enum { LEAST = 16 };
 enum { LEAST = 48 };
 #elif TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
 enum { LEAST = 88 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_O1HEAP
+enum { LEAST = 48 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+enum { LEAST = 48 };
 #endif
 
 // Every size has one answer: E_PAR, or a pool that gives its largest block. So
@@ -383,6 +387,10 @@ static void test_the_method_is_the_one_that_was_selected(void) {
   enum { FREE = 8120, LARGEST = 4088, TAKEN = 56 };
 #elif TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
   enum { FREE = 7888, LARGEST = 7672, TAKEN = 56 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_O1HEAP
+  enum { FREE = 8120, LARGEST = 4088, TAKEN = 64 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+  enum { FREE = 8120, LARGEST = 8120, TAKEN = 56 };
 #endif
   const ID mplid = create_pool(8192);
   const T_RMPL unused = state_of(mplid);
