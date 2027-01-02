@@ -159,14 +159,18 @@ static BOOL all_sent(void) {
 }
 
 // Waits until the last byte has left the UART. Gives up when no byte has left
-// for DRAIN_LIMIT_MS, as the other end can hold the line.
-static ER drain(void) {
+// for DRAIN_LIMIT_MS, as the other end can hold the line. Also ends with the
+// abort of devreq, which is NULL in the open and the close.
+static ER drain(const T_DEVREQ *devreq) {
   SYSTIM now;
   tk_get_otm(&now);
   UW since = now.lo;
   UINT sent = s_sent;
   while (!all_sent()) {
     tk_dly_tsk(1);
+    if (devreq != NULL && aborted(devreq)) {
+      return E_ABORT;
+    }
     tk_get_otm(&now);
     if (s_sent != sent) {
       sent = s_sent;
@@ -180,10 +184,10 @@ static ER drain(void) {
 
 // Sets TDN_SER_MODE or TDN_SER_SPEED. The other one is read only when nothing
 // is being sent any more, as another task can set it during the wait.
-static ER set_line(W number, UW value) {
+static ER set_line(W number, UW value, const T_DEVREQ *devreq) {
   UINT intsts;
   for (;;) {
-    const ER ercd = drain();
+    const ER ercd = drain(devreq);
     if (ercd < E_OK) {
       return ercd;
     }
@@ -232,12 +236,12 @@ static ER read_attribute(W number, UW *value, BOOL clear) {
   }
 }
 
-static ER write_attribute(W number, UW value) {
+static ER write_attribute(W number, UW value, const T_DEVREQ *devreq) {
   UINT intsts;
   switch (number) {
   case TDN_SER_MODE:
   case TDN_SER_SPEED:
-    return set_line(number, value);
+    return set_line(number, value, devreq);
   case TDN_SER_SNDTMO:
   case TDN_SER_RCVTMO:
     if ((TMO)value < TMO_FEVR) {
@@ -273,7 +277,7 @@ static ER attribute(T_DEVREQ *devreq) {
                : E_PAR;
   } else {
     value = *(const UW *)devreq->buf;
-    ercd = write_attribute(devreq->start, value);
+    ercd = write_attribute(devreq->start, value, devreq);
   }
   if (ercd >= E_OK) {
     if (reading && wanted) {
@@ -291,7 +295,7 @@ static ER ser_open(ID devid, UINT omode, void *exinf) {
   s_rx_count = 0;
   s_tx_count = 0;
   s_errors = 0;
-  const ER ercd = set_line(TDN_SER_SPEED, s_speed);
+  const ER ercd = set_line(TDN_SER_SPEED, s_speed, NULL);
   if (ercd >= E_OK) {
     EnableInt(s_hw->intno, s_hw->level);
   }
@@ -302,7 +306,7 @@ static ER ser_close(ID devid, UINT option, void *exinf) {
   (void)devid;
   (void)option;
   (void)exinf;
-  const ER ercd = drain();
+  const ER ercd = drain(NULL);
   UINT intsts;
   DI(intsts);
   DisableInt(s_hw->intno);

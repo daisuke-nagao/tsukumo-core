@@ -158,6 +158,7 @@ EXPECTED_SETS = {
         "a_new_speed_gives_up_when_no_byte_leaves": [10],
         "a_new_speed_waits_while_a_writer_fills_the_ring": [10] * 60,
         "a_mode_and_a_speed_of_two_tasks_are_both_set": [10],
+        "a_close_ends_the_wait_of_a_new_speed": [],
         "a_byte_sent_at_the_last_moment_delays_a_new_speed": [10] * 2,
         "a_close_gives_up_and_the_next_open_starts_empty": [10],
         "the_16550_gets_its_line_settings": [],

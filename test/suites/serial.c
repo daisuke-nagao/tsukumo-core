@@ -702,6 +702,28 @@ static void a_mode_and_a_speed_of_two_tasks_are_both_set(void) {
   close_port();
 }
 
+static void set_speed(void *dd) {
+  UW speed = 9600;
+  SZ asize;
+  s_result = tk_swri_dev((ID)(tkm_ureg)dd, TDN_SER_SPEED, &speed, sizeof speed,
+                         &asize);
+  test_checkpoint();
+}
+
+static void a_close_ends_the_wait_of_a_new_speed(void) {
+  setup();
+  const ID dd = tk_opn_dev(SER_DEVICE_NAME, TD_UPDATE);
+  TEST_ASSERT_GREATER_THAN(0, dd);
+  s_idle = FALSE;
+  test_spawn(set_speed, FIRST, (void *)(tkm_ureg)dd);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(dd, 0));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_ABORT, s_result);
+  s_idle = TRUE;
+  TEST_ASSERT_EQUAL(SPEED, get(TDN_SER_SPEED));
+  close_port();
+}
+
 static void a_byte_sent_at_the_last_moment_delays_a_new_speed(void) {
   setup();
   s_late_byte = TRUE;
@@ -882,6 +904,7 @@ static const test_case_t s_cases[] = {
     CASE(a_new_speed_gives_up_when_no_byte_leaves),
     CASE(a_new_speed_waits_while_a_writer_fills_the_ring),
     CASE(a_mode_and_a_speed_of_two_tasks_are_both_set),
+    CASE(a_close_ends_the_wait_of_a_new_speed),
     CASE(a_byte_sent_at_the_last_moment_delays_a_new_speed),
     CASE(a_close_gives_up_and_the_next_open_starts_empty),
     CASE(the_16550_gets_its_line_settings),

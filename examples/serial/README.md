@@ -37,7 +37,8 @@ RV32, which is too close to what these calls need.
   driver does it in its start function.
 - The last close, and a new mode or speed, wait until everything is sent. They
   are `E_TMOUT` when no byte leaves for 1 s. The close then drops the rest.
-- A close ends a read or a write of another task with `E_ABORT`.
+- A close ends a read, a write or a new mode or speed of another task that waits
+  with `E_ABORT`. One that is already complete can be `E_ID`.
 - A wait that `tk_rel_wai()` ends, or that `tk_dis_wai()` forbids, ends a read or
   a write with `E_RLWAI` or `E_DISWAI`.
 - A break ends with the attribute, with a new mode or speed, and at the next
