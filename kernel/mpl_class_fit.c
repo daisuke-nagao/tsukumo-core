@@ -71,9 +71,10 @@ static void clear_class(control_t *pool, UW class) {
   pool->map &= ~(1U << class);
 }
 
-// The first class from `class` on that has an area, or pool->classes.
+// The first class from `class` on that has an area, or pool->classes. `class`
+// is at most pool->classes, which is below 32.
 static UW next_class(control_t *pool, UW class) {
-  const UW map = class < pool->classes ? pool->map & (~(UW)0 << class) : 0;
+  const UW map = pool->map & (~(UW)0 << class);
   return map == 0 ? pool->classes : (UW)__builtin_ctz(map);
 }
 
