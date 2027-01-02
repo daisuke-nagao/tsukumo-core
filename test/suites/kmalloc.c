@@ -15,10 +15,10 @@
 #include <tk/tkernel.h>
 #include <unity.h>
 
+#include "mpl_allocator.h"
 #include "runner.h"
 
 enum {
-  LARGEST = TKM_KMALLOC_SIZE - 16,
   ROUNDS = 4,
   HOLD_MS = 20,
   PAUSE_MS = 10,
@@ -27,6 +27,12 @@ enum {
 };
 _Static_assert(SECOND_PRIORITY < TEST_CASE_PRIORITY,
                "a child must preempt the case, to start contending at once");
+
+// The largest block: the pool takes some of the area for itself, which depends
+// on the method of TKM_MPL_ALLOCATOR, and the block takes a header of 8 bytes.
+static size_t largest(void) {
+  return (size_t)tkmc_mpl_max_block(TKM_KMALLOC_SIZE) - 8;
+}
 
 static void fill(UB *block, UB value, size_t size) {
   for (size_t i = 0; i < size; ++i) {
@@ -40,9 +46,9 @@ static void expect_filled(const UB *block, UB value, size_t size) {
   }
 }
 
-// What a case leaves behind: the whole area, free.
+// What a case leaves behind: the area can give its largest block.
 static void expect_area_whole(void) {
-  void *whole = Kmalloc(LARGEST);
+  void *whole = Kmalloc(largest());
   TEST_ASSERT_NOT_NULL(whole);
   Kfree(whole);
 }
@@ -61,7 +67,8 @@ static void first_caller(void *arg) {
 // calls run one after the other (the first child never blocks), so this checks
 // the number of pools, not the exclusion of two first calls.
 static void the_first_calls_of_two_tasks_take_one_memory_pool(void) {
-  static _Alignas(8) UB areas[CFN_MAX_MPLID][32];
+  // Enough for a pool with each method of TKM_MPL_ALLOCATOR.
+  static _Alignas(8) UB areas[CFN_MAX_MPLID][96];
   test_spawn(first_caller, FIRST_PRIORITY, NULL);
   test_spawn(first_caller, SECOND_PRIORITY, NULL);
   test_join_expect(2);
@@ -89,26 +96,27 @@ static void the_first_calls_of_two_tasks_take_one_memory_pool(void) {
 
 typedef struct {
   UB tag;
-  size_t size;
+  UINT share; // The size of the block is the largest one divided by this.
 } churn_t;
 
 static void churner(void *arg) {
   const churn_t *churn = arg;
+  const size_t size = largest() / churn->share;
   for (INT round = 0; round < ROUNDS; ++round) {
     // Kcalloc() on memory that the other task dirtied and freed.
-    UB *block = Kcalloc(1, churn->size);
+    UB *block = Kcalloc(1, size);
     TEST_ASSERT_NOT_NULL(block);
-    expect_filled(block, 0, churn->size);
-    fill(block, churn->tag, churn->size);
+    expect_filled(block, 0, size);
+    fill(block, churn->tag, size);
     tk_dly_tsk(HOLD_MS);
-    expect_filled(block, churn->tag, churn->size);
+    expect_filled(block, churn->tag, size);
     Kfree(block);
     tk_dly_tsk(PAUSE_MS);
   }
   test_checkpoint();
 }
 
-static churn_t g_churn[] = {{0xA1, LARGEST / 4}, {0xB2, LARGEST / 3}};
+static churn_t g_churn[] = {{0xA1, 4}, {0xB2, 3}};
 
 static void tasks_that_hold_blocks_together_never_share_a_byte(void) {
   test_spawn(churner, FIRST_PRIORITY, &g_churn[0]);
@@ -123,7 +131,7 @@ static void grower(void *arg) {
   UB *block = Kmalloc(size);
   TEST_ASSERT_NOT_NULL(block);
   fill(block, 0x5A, size);
-  while (size * 3 <= LARGEST / 4) {
+  while (size * 3 <= largest() / 4) {
     tk_dly_tsk(PAUSE_MS);
     UB *moved = Krealloc(block, size * 3);
     TEST_ASSERT_NOT_NULL(moved);
@@ -146,21 +154,22 @@ a_block_that_krealloc_moves_keeps_its_contents_among_other_tasks(void) {
 
 // ---- One task frees what another allocated ----------------------------------
 
-static void *volatile g_whole;
+static void *volatile g_largest;
 
-static void allocate_the_whole_area(void *arg) {
+static void allocate_the_largest_block(void *arg) {
   (void)arg;
-  g_whole = Kmalloc(LARGEST);
-  TEST_ASSERT_NOT_NULL(g_whole);
+  g_largest = Kmalloc(largest());
+  TEST_ASSERT_NOT_NULL(g_largest);
   test_checkpoint();
 }
 
 static void one_task_frees_what_another_task_allocated(void) {
-  g_whole = NULL;
-  test_spawn(allocate_the_whole_area, FIRST_PRIORITY, NULL);
+  g_largest = NULL;
+  test_spawn(allocate_the_largest_block, FIRST_PRIORITY, NULL);
   test_join_expect(1);
-  TEST_ASSERT_NULL_MESSAGE(Kmalloc(1), "the area is held by the other task");
-  Kfree(g_whole);
+  TEST_ASSERT_NULL_MESSAGE(Kmalloc(largest()),
+                           "the memory is held by the other task");
+  Kfree(g_largest);
   expect_area_whole();
 }
 

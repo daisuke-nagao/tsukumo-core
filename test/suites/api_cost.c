@@ -236,7 +236,9 @@ static void clock_calls_and_micro_waits_stay_within_budget(void) {
   MEASURE(s_clock_rows);
 }
 
-// The variable-size memory pool.
+// The variable-size memory pool, with the places that best fit gives to the
+// blocks.
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
 
 // A pool of 128 areas: 64 pairs of 64 bytes. The first block of each pair is
 // given back and the second stays out, so the free areas do not merge. The pair
@@ -340,6 +342,7 @@ static void releasing_a_block_serves_a_waiter_within_budget(void) {
   MEASURE(s_pool_waiter_rows);
   test_join_expect(COST_RUNS);
 }
+#endif
 
 // The devices.
 
@@ -962,8 +965,10 @@ static const test_case_t s_cases[] = {
     CASE(di_probe_counts_only_while_interrupts_are_off),
 #endif
     CASE(clock_calls_and_micro_waits_stay_within_budget),
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
     CASE(variable_pool_with_many_areas_stays_within_budget),
     CASE(releasing_a_block_serves_a_waiter_within_budget),
+#endif
     CASE(device_calls_convert_the_limit_within_budget),
     CASE(mutex_calls_stay_within_budget),
     CASE(mutex_handover_stays_within_budget),

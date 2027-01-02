@@ -116,10 +116,8 @@ static T_MSG s_sentinel;
 static void *s_block;
 static UB s_no_block;
 static _Alignas(16) UB s_mpf_buffer[sizeof(void *)];
-// The least tk_cre_mpl() takes: a header and a block of the smallest size, 8
-// bytes each.
 enum { MPL_BLOCK_BYTES = 8 };
-static _Alignas(16) UB s_mpl_buffer[2 * MPL_BLOCK_BYTES];
+static _Alignas(16) UB s_mpl_buffer[256];
 static CONST UB s_mbf_message[MBF_MESSAGE_BYTES] = {1, 2, 3, 4};
 static UB s_mbf_received[MBF_MESSAGE_BYTES];
 
@@ -198,10 +196,11 @@ static void make_mpl(void) {
                                  .mplsz = sizeof(s_mpl_buffer),
                                  .bufptr = s_mpl_buffer});
   TEST_ASSERT_GREATER_THAN(0, s_mplid);
-  // The case takes the one block.
+  // The case takes every block. How many there are depends on the method of
+  // TKM_MPL_ALLOCATOR.
   void *taken;
-  TEST_ASSERT_EQUAL(E_OK,
-                    tk_get_mpl(s_mplid, MPL_BLOCK_BYTES, &taken, TMO_POL));
+  while (tk_get_mpl(s_mplid, MPL_BLOCK_BYTES, &taken, TMO_POL) == E_OK) {
+  }
 }
 static void destroy_mpl(void) { TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_mplid)); }
 
