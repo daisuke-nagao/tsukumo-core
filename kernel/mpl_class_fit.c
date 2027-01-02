@@ -182,8 +182,9 @@ static area_t *cut(control_t *pool, area_t *area, UW size) {
 // The area of a block that is out, or NULL. The check takes the same time for
 // every address. It compares the header with those of the two areas beside it,
 // so an address that starts no block passes only if the bytes there look like
-// headers that agree: bytes that a task wrote into its block, or the headers
-// that a pool that was deleted left in the buffer.
+// headers that agree: bytes that a task wrote into its block, the headers of
+// another pool that was made in that block, or the headers that a pool that was
+// deleted left in the buffer.
 static area_t *area_of(control_t *pool, const void *blk) {
   const tkmc_uintptr_t offset =
       (tkmc_uintptr_t)blk - (tkmc_uintptr_t)pool - UNIT;

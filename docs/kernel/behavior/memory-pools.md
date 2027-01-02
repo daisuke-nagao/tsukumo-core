@@ -418,9 +418,10 @@ whether to detect a block of another pool:
   front of it are the header of an area in use that agrees with the headers on
   both sides. It therefore takes an address that starts no block for a block of
   its own if the bytes around it look like three headers that agree. A task can
-  write such bytes into its block, and a pool that was deleted while blocks were
-  out leaves them in the buffer. So do not return a block of a deleted pool to a
-  new pool in the same buffer.
+  write such bytes into its block. A pool that was created in a block of this
+  pool has such headers, and a pool that was deleted while blocks were out leaves
+  them in the buffer. So return a block only to the pool that it came from, and
+  not to a pool around it or to a new pool in the same buffer.
 
 A block that a task returns twice is refused too, until the pool hands out the
 same address again: then the second call frees the block of its new holder. A

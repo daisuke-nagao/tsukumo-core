@@ -366,8 +366,9 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
  * out. A block that came back is refused too, unless the pool has handed the
  * same address out again. A refusal changes nothing. With a TKM_MPL_ALLOCATOR
  * other than TKM_MPL_BEST_FIT, the check looks only at the records around blk,
- * so it takes an address where a task, or a pool that was deleted, left bytes
- * that look like them for a block.
+ * so it takes an address for a block if the bytes there look like them: bytes
+ * that a task wrote into its block, the records of another pool that was made
+ * in such a block, or those that a pool that was deleted left in the buffer.
  */
 ER tk_rel_mpl(ID mplid, void *blk) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {
