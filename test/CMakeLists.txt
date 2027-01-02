@@ -560,6 +560,18 @@ add_test_suite(fastlock SOURCES suites/fastlock.c)
 add_test_suite(kmalloc SOURCES suites/kmalloc.c)
 add_test_suite(device SOURCES suites/device.c)
 add_test_suite(deviceio SOURCES suites/deviceio.c)
+add_test_suite(
+  serial
+  SOURCES
+  suites/serial.c
+  ../examples/serial/ser.c
+  ../examples/serial/ns16550.c
+  WRAP
+  tk_clr_flg
+  tk_wai_flg)
+target_include_directories(${PROJECT_NAME}-test-serial.elf
+                           PRIVATE ../examples/serial)
+add_completion_trace(qemu-serial-trace serial)
 add_test_suite(regops SOURCES suites/regops.c)
 add_test_suite(int-level SOURCES suites/int_level.c)
 add_completion_trace(qemu-int-level-trace int-level)
