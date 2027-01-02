@@ -478,6 +478,35 @@ typedef struct diskinfo_d {
   D blockcont_d;      /* Number of blocks, 64 bits */
 } DiskInfo_D;
 
+// The types of the events that a driver reports to the message buffer of
+// TDN_EVENT. 0x01 to 0x2F are basic events, 0x30 to 0x7F system events, 0x80 to
+// 0xFF events with T_DEVEVT_EX, and 0x100 to 0xFFFF are for the user.
+typedef enum tdevttyp {
+  TDE_unknown = 0,      /* Undefined */
+  TDE_MOUNT = 0x01,     /* A medium was inserted */
+  TDE_EJECT = 0x02,     /* A medium was ejected */
+  TDE_POWEROFF = 0x31,  /* The power switch was turned off */
+  TDE_POWERLOW = 0x32,  /* The remaining power is low */
+  TDE_POWERFAIL = 0x33, /* The power failed */
+  TDE_POWERSUS = 0x34   /* Automatic suspend */
+} TDEvtTyp;
+
+// The messages of the events. Each type of event may add data at the end.
+typedef struct t_devevt {
+  TDEvtTyp evttyp; /* Event type */
+} T_DEVEVT;
+
+typedef struct t_devevt_id {
+  TDEvtTyp evttyp; /* Event type */
+  ID devid;        /* Device ID */
+} T_DEVEVT_ID;
+
+typedef struct t_devevt_ex {
+  TDEvtTyp evttyp; /* Event type */
+  ID devid;        /* Device ID */
+  UB exdat[16];    /* Extended information */
+} T_DEVEVT_EX;
+
 extern ID tk_opn_dev(CONST UB *devnm, UINT omode);
 extern ER tk_cls_dev(ID dd, UINT option);
 extern ID tk_rea_dev(ID dd, W start, void *buf, SZ size, TMO tmout);
