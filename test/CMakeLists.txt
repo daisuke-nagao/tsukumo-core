@@ -564,6 +564,7 @@ add_test_suite(serial SOURCES suites/serial.c ../examples/serial/ser.c
                ../examples/serial/ns16550.c)
 target_include_directories(${PROJECT_NAME}-test-serial.elf
                            PRIVATE ../examples/serial)
+add_completion_trace(qemu-serial-trace serial)
 add_test_suite(regops SOURCES suites/regops.c)
 add_test_suite(int-level SOURCES suites/int_level.c)
 add_completion_trace(qemu-int-level-trace int-level)

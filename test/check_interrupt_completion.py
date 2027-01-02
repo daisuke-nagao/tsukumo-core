@@ -125,6 +125,34 @@ EXPECTED_SETS = {
         "get_level_returns_what_was_set_in_a_task": [],
         "a_handler_sees_its_priority_and_leaves_the_level_it_found": [10],
     },
+    # One completion for each interrupt that a case asks for. In the last case, one
+    # for each byte and one for the request that the case before it left.
+    "serial": {
+        "a_write_goes_out_in_order": [10],
+        "a_read_waits_for_its_last_byte": [10] * 2,
+        "the_rings_wrap_around": [10] * 12,
+        "a_read_ends_at_its_limit_with_the_bytes_it_has": [10],
+        "the_limit_starts_again_with_each_byte": [10] * 4,
+        "a_write_ends_at_its_limit_with_a_full_ring": [10],
+        "a_write_goes_on_when_the_ring_has_room": [10],
+        "a_released_wait_ends_the_read": [10],
+        "sending_does_not_extend_the_limit_of_a_read": [10] * 8,
+        "receiving_does_not_extend_the_limit_of_a_write": [10] * 9,
+        "a_size_of_0_counts": [10] * 2,
+        "a_full_receive_ring_keeps_the_oldest_bytes": [10],
+        "a_second_request_of_a_direction_is_busy": [10],
+        "the_errors_are_cleared_by_a_read": [10] * 2,
+        "mode_and_speed_reach_the_uart": [],
+        "attributes_refuse_what_they_cannot_do": [],
+        "a_close_ends_a_read": [10],
+        "a_close_waits_until_all_is_sent": [10],
+        "a_close_waits_while_bytes_go_out": [10] * 4,
+        "a_new_speed_waits_until_all_is_sent": [10],
+        "a_byte_sent_at_the_last_moment_delays_a_new_speed": [10],
+        "a_close_gives_up_and_the_next_open_starts_empty": [10],
+        "the_16550_gets_its_line_settings": [],
+        "the_16550_sends_and_receives": [10] * 201,
+    },
     # One completion for each period that ends while the timer runs. The stop
     # that drops a request leaves it in the PLIC, so one is served for nothing.
     "ptimer": {
