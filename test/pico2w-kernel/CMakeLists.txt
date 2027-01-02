@@ -180,8 +180,9 @@ if(NO_PLIC_ON_QEMU)
     add_executable(${target} ${tasks_example_dir}/main.c tasks_board.c)
     target_link_libraries(${target} PRIVATE tsukumo-core::kernel)
     target_include_directories(
-      ${target} PRIVATE ${tasks_example_dir} ${CMAKE_CURRENT_SOURCE_DIR}/..
-                        ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
+      ${target}
+      PRIVATE ${tasks_example_dir} ${tasks_example_dir}/../serial
+              ${CMAKE_CURRENT_SOURCE_DIR}/.. ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
     target_compile_options(${target} PRIVATE -ffreestanding -nostdinc)
     target_compile_features(${target} PRIVATE c_std_11)
     target_link_options(${target} PRIVATE LINKER:-T,${linker_script})

@@ -9,7 +9,8 @@
 // to the task that it interrupted.
 //
 //   The report task has the higher priority. It sleeps, checks each wake, and
-//   prints one line a second. It is the only task that prints.
+//   prints one line a second. It is the only task that prints. It also repeats
+//   what was typed since the last line.
 //   The work task never waits. It counts up, so the count shows that it goes on
 //   after each interrupt.
 
@@ -17,13 +18,14 @@
 
 #include "board.h"
 #include "panic.h"
+#include "pl011.h"
 
 // The initial task has priority 1. usermain() starts both tasks before either
 // runs.
 enum { REPORT_PRIORITY = 2, WORK_PRIORITY = 3 };
 
 enum {
-  STACK_BYTES = 1024,
+  STACK_BYTES = 2048,
   TICK_MS = 10,
   SLEEP_MS = 40,
   // The kernel adds one tick to a sleep, and the task goes back to sleep in the
@@ -44,6 +46,10 @@ static volatile UW s_flash_sdata[2]
 
 static volatile UW s_work;
 
+// The descriptor of the serial port, or 0 while the text has to go out without
+// the driver: before the open, and in the report of a fatal error.
+static ID s_serial;
+
 static UW check_flash_data(void) {
   const BOOL initialized = s_flash_data == 0x12345678u &&
                            s_flash_sdata[0] == 0x2468ace0u &&
@@ -56,30 +62,65 @@ static UW check_flash_data(void) {
   return initialized && writable ? 0 : 1;
 }
 
-static void put_text(const char *text) {
-  for (; *text != '\0'; text++) {
-    board_putc(*text);
+static void put_bytes(CONST char *bytes, SZ size) {
+  if (s_serial > 0) {
+    SZ sent;
+    tk_swri_dev(s_serial, 0, bytes, size, &sent);
+    return;
+  }
+  for (SZ i = 0; i < size; i++) {
+    board_putc(bytes[i]);
   }
 }
 
-static void put_decimal(const char *label, UW value) {
+static void put_text(CONST char *text) {
+  SZ size = 0;
+  while (text[size] != '\0') {
+    size++;
+  }
+  put_bytes(text, size);
+}
+
+static void put_decimal(CONST char *label, UW value) {
   char digits[10];
-  UINT count = 0;
+  UINT first = sizeof digits;
   put_text(label);
   do {
-    digits[count++] = (char)('0' + value % 10);
+    digits[--first] = (char)('0' + value % 10);
     value /= 10;
   } while (value != 0);
-  while (count != 0) {
-    board_putc(digits[--count]);
-  }
+  put_bytes(&digits[first], (SZ)(sizeof digits - first));
 }
 
-static void put_hex(const char *label, UW value) {
+static void put_hex(CONST char *label, UW value) {
   put_text(label);
   put_text("0x");
   for (INT shift = 28; shift >= 0; shift -= 4) {
-    board_putc("0123456789abcdef"[(value >> shift) & 0xf]);
+    put_bytes(&"0123456789abcdef"[(value >> shift) & 0xf], 1);
+  }
+}
+
+// Repeats the bytes that have arrived. Does not wait for more.
+static void put_typed(void) {
+  char typed[32];
+  SZ size;
+  tk_srea_dev(s_serial, 0, typed, 0, &size);
+  if (size == 0) {
+    return;
+  }
+  if (size > (SZ)sizeof typed) {
+    size = sizeof typed;
+  }
+  tk_srea_dev(s_serial, 0, typed, size, &size);
+  put_text("rx=");
+  put_bytes(typed, size);
+  put_text("\r\n");
+}
+
+static __attribute__((__noreturn__)) void stop(void) {
+  put_text("\r\n");
+  for (;;) {
+    __asm__ volatile("wfi");
   }
 }
 
@@ -99,6 +140,17 @@ static void report_task(INT stacd, void *exinf) {
   UW work = 0;
   UW reported_work = 0;
   SYSTIM now;
+  const ER error = ser_register(&pl011);
+  if (error != E_OK) {
+    put_hex("serial port not registered error=", (UW)error);
+    stop();
+  }
+  s_serial = tk_opn_dev(SER_DEVICE_NAME, TD_UPDATE);
+  if (s_serial < 0) {
+    put_hex("serial port not opened error=", (UW)s_serial);
+    stop();
+  }
+
   // The first wake is measured from here.
   tk_get_otm(&now);
   UW wake_ms = now.lo;
@@ -125,6 +177,7 @@ static void report_task(INT stacd, void *exinf) {
     put_decimal(" work=+", work - reported_work);
     put_decimal(" bad=", bad);
     put_text("\r\n");
+    put_typed();
     reported_work = work;
   }
 }
@@ -133,15 +186,13 @@ static void report_task(INT stacd, void *exinf) {
 // before usermain() as well, so each sets up the board by itself. They start a
 // new line, because the error can come in the middle of one.
 
-static __attribute__((__noreturn__)) void stop(void) {
-  put_text("\r\n");
-  for (;;) {
-    __asm__ volatile("wfi");
-  }
+static void start_report(void) {
+  s_serial = 0;
+  board_init();
 }
 
 __attribute__((__noreturn__)) void tkmc_panic(UW mcause, UW mepc, UW mtval) {
-  board_init();
+  start_report();
   put_hex("\r\ntrap mcause=", mcause);
   put_hex(" mepc=", mepc);
   put_hex(" mtval=", mtval);
@@ -150,14 +201,14 @@ __attribute__((__noreturn__)) void tkmc_panic(UW mcause, UW mepc, UW mtval) {
 
 __attribute__((__noreturn__)) void tkmc_startup_panic(tkmc_startup_stage stage,
                                                       ER error) {
-  board_init();
+  start_report();
   put_decimal("\r\nstartup failed stage=", (UW)stage);
   put_hex(" error=", (UW)error);
   stop();
 }
 
 __attribute__((__noreturn__)) void tkmc_context_panic(tkmc_context_api api) {
-  board_init();
+  start_report();
   put_decimal("\r\ncall from an invalid context api=", (UW)api);
   stop();
 }

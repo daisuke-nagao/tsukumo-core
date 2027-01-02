@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The board functions of examples/pico2w-tasks for QEMU virt, so that its tasks
-// and its log can be tested without the RP2350. The run ends with status 0
-// after the last line that the test reads.
+// The board functions and the serial port driver of examples/pico2w-tasks for
+// QEMU virt, so that its tasks and its log can be tested without the RP2350.
+// The run ends with status 0 after the last line that the test reads.
 //
 // With TASKS_BOARD_DISTURBS the functions disturb the program at the end of its
 // lines, and each time the log has to show it. Each of the first four breaks
@@ -17,6 +17,7 @@
 #include <tk/tkernel.h>
 
 #include "board.h"
+#include "pl011.h"
 #include "putstring.h"
 
 #ifdef TASKS_BOARD_DISTURBS
@@ -79,4 +80,36 @@ void board_putc(char c) {
 #ifdef TASKS_BOARD_DISTURBS
   disturb(lines);
 #endif
+}
+
+// The device "sera" of this board sends each byte in the task that writes it,
+// so that disturb() runs in that task. Nothing ever arrives.
+const SerHw pl011;
+
+static ER start(T_DEVREQ *devreq, TMO tmout, void *exinf) {
+  (void)tmout;
+  (void)exinf;
+  const char *bytes = devreq->buf;
+  devreq->asize = devreq->cmd == TDC_WRITE ? devreq->size : 0;
+  devreq->error = E_OK;
+  for (SZ i = 0; i < devreq->asize; i++) {
+    board_putc(bytes[i]);
+  }
+  return E_OK;
+}
+
+static INT wait(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
+  (void)devreq;
+  (void)nreq;
+  (void)tmout;
+  (void)exinf;
+  return 0;
+}
+
+ER ser_register(const SerHw *hw) {
+  (void)hw;
+  const ID id = tk_def_dev(
+      SER_DEVICE_NAME,
+      &(T_DDEV){.blksz = 1, .execfn = (FP)start, .waitfn = (FP)wait}, NULL);
+  return id < 0 ? id : E_OK;
 }

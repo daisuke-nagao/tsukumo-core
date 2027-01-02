@@ -157,6 +157,11 @@ come 50 ms after the one before, or if the low priority task has not counted
 since the wake before. The first wake must come 50 ms after the task starts. The
 count is never reset, because a fault can show only once, at the first sleep.
 
+The lines go out through the serial port driver of
+[examples/serial](../../../examples/serial/README.md). What you type comes back
+after the next line, as `rx=` and the text, at most 32 bytes at a time. This has
+not been verified on hardware.
+
 If the system stops, the program prints one of these lines and nothing more.
 Hazard3 hardwires `mtval` to 0, so for an exception of the CPU it says nothing:
 
@@ -166,6 +171,8 @@ Hazard3 hardwires `mtval` to 0, so for an exception of the CPU it says nothing:
 | `startup failed stage=... error=0x...`     | The kernel could not create or start its own tasks. `stage` is a `tkmc_startup_stage` in `kernel/panic.h`. |
 | `call from an invalid context api=...`     | A call that ends a task or a handler came from the wrong context. `api` is a `tkmc_context_api` there.     |
 | `task not started error=0x...`             | `usermain` could not create or start a task.                                                               |
+| `serial port not registered error=0x...`   | The [serial port driver](../../../examples/serial/README.md) could not be registered.                      |
+| `serial port not opened error=0x...`       | `tk_opn_dev` could not open it.                                                                            |
 
 ## Hardware results
 
@@ -597,9 +604,10 @@ The program does not need SWD, and the repository has no tested OpenOCD setup.
 
 ## Not done yet
 
-The two-task program does not use external interrupts, core 1, the PLL, the
-wireless chip or the on-board LED. The processor runs at the 12 MHz of the
-crystal. CI builds and checks the UF2 files but does not publish them.
+The two-task program uses one external interrupt, that of UART0. It does not use
+core 1, the PLL, the wireless chip or the on-board LED. The processor runs at
+the 12 MHz of the crystal. CI builds and checks the UF2 files but does not
+publish them.
 
 ## What the kernel port relies on
 
