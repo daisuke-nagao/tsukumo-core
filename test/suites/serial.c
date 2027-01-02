@@ -776,8 +776,8 @@ static void the_16550_gets_its_line_settings(void) {
 }
 
 // The UART sends to itself, with its interrupts off. The second byte overruns
-// the first one. Reading the line status for another reason must keep that
-// error for the byte.
+// the first one. Reading the line status for another reason, and a new setting,
+// must keep that error for the byte.
 static void the_16550_reports_an_overrun_with_its_byte(void) {
   TEST_ASSERT_EQUAL(E_OK, ns16550.configure(MODE, SPEED));
   ns16550.stop();
@@ -787,7 +787,10 @@ static void the_16550_reports_an_overrun_with_its_byte(void) {
   ns16550.send(1);
   ns16550.send(2);
   ns16550.idle();
+  ns16550.configure(MODE, SPEED); // Ends the loop.
+  ns16550.stop();
   const INT second = ns16550.receive(&errors[0]);
+  out_b(UART_MCR, mcr | MCR_LOOP);
   ns16550.send(3);
   const INT third = ns16550.receive(&errors[1]);
   out_b(UART_MCR, mcr);
