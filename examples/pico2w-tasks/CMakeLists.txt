@@ -22,11 +22,12 @@ find_program(LLVM_OBJCOPY llvm-objcopy REQUIRED)
 find_program(UV uv REQUIRED)
 include(tools/pico2w_image.cmake)
 
-add_executable(pico2w-tasks.elf main.c board.c)
+add_executable(pico2w-tasks.elf main.c board.c ../serial/ser.c
+                                ../serial/pl011.c)
 target_link_libraries(pico2w-tasks.elf PRIVATE tsukumo-core::kernel)
 # panic.h, for the reports of fatal errors that main.c replaces.
 target_include_directories(pico2w-tasks.elf
-                           PRIVATE ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
+                           PRIVATE ../serial ${TSUKUMO_CORE_SOURCE_DIR}/kernel)
 target_compile_options(pico2w-tasks.elf PRIVATE -ffreestanding -nostdinc)
 target_compile_features(pico2w-tasks.elf PRIVATE c_std_11)
 add_pico2w_image(pico2w-tasks)

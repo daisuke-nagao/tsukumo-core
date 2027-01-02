@@ -226,6 +226,16 @@ target_compile_options(host-ptimer-settings-tests
 add_test(NAME host-ptimer-settings-tests COMMAND host-ptimer-settings-tests)
 set_tests_properties(host-ptimer-settings-tests PROPERTIES TIMEOUT 60)
 
+# The part of the example serial port driver for the UART of the RP2350.
+add_executable(host-pl011-tests test_pl011.c
+                                ${PROJECT_SOURCE_DIR}/examples/serial/pl011.c)
+target_include_directories(host-pl011-tests
+                           PRIVATE ${PROJECT_SOURCE_DIR}/examples/serial)
+target_link_libraries(host-pl011-tests PRIVATE kernel-host unity::framework)
+target_compile_options(host-pl011-tests PRIVATE -Wno-macro-redefined)
+add_test(NAME host-pl011-tests COMMAND host-pl011-tests)
+set_tests_properties(host-pl011-tests PROPERTIES TIMEOUT 60)
+
 # The kernel with DS object names, which are off by default.
 add_host_kernel(kernel-host-dsname ${TSUKUMO_BOARD_DIR})
 target_compile_definitions(kernel-host-dsname PUBLIC TKM_USE_DSNAME=1)
