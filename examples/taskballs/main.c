@@ -8,7 +8,7 @@
 // period, so the picture shows what the scheduler does. A hog task of middle
 // priority, switched with the H key, starves the balls below it.
 //
-//   UART interrupt --tk_wup_tsk--> key task --event flag--> hog task
+//   serial driver --tk_srea_dev()--> key task --event flag--> hog task
 //   The ball, fade and stats tasks draw and print; a semaphore is the lock of
 //   the serial console.
 
@@ -17,14 +17,11 @@
 
 #include "ball.h"
 #include "draw.h"
+#include "ns16550.h"
 #include "ramfb.h"
 
 // QEMU virt machine.
 enum {
-  UART_BASE = 0x10000000, // 16550: RBR at +0, IER at +1, LSR at +5.
-  UART_IER = UART_BASE + 1,
-  UART_LSR = UART_BASE + 5,
-  UART_IRQ = 10,               // PLIC source of the UART.
   CLINT_MTIME_LO = 0x0200BFF8, // Counts at 10 MHz.
   MTIME_PER_MS = 10000,
   FINISHER = 0x100000, // Writing 0x5555 makes QEMU exit with status 0.
@@ -36,8 +33,7 @@ enum {
   SCREEN_H = 480,
   BALLS = 6,
   RADIUS = 12,
-  STACK_BYTES = 1024,
-  KEY_SLOTS = 16, // Bytes in flight between the handler and the key task.
+  STACK_BYTES = 2048,
   PRI_KEY = 1,
   PRI_STATS = 3,
   PRI_HOG = 6,
@@ -55,7 +51,7 @@ enum {
 // different rates. Balls 1 to 3 are above the hog in priority, 4 to 6 below.
 // tk_dly_tsk(ms) waits ceil(ms / 10) + 1 ticks of 10 ms.
 typedef struct {
-  const char *name;
+  CONST char *name;
   UW color;
   PRI pri;
   RELTIM dly;
@@ -78,68 +74,47 @@ static UW s_fb[SCREEN_W * SCREEN_H]
 
 static ID s_console; // Semaphore, count 1: the lock of the serial console.
 static ID s_flag;
-static ID s_key_task;
+static ID s_serial; // The descriptor of the serial port.
 
 static volatile UW s_moves[BALLS]; // Each written by its ball task only.
 static volatile UINT s_hog;        // 0 or 1, written by the key task only.
 
-static void put_char(char c) { out_w(UART_BASE, (UW)c); }
+static void put_bytes(CONST char *s, UINT n) {
+  SZ sent;
+  tk_swri_dev(s_serial, 0, s, (SZ)n, &sent);
+}
 
-static void put_str(const char *s) {
-  while (*s != '\0') {
-    put_char(*s++);
+static void put_char(char c) { put_bytes(&c, 1); }
+
+static void put_str(CONST char *s) {
+  UINT n = 0;
+  while (s[n] != '\0') {
+    n++;
   }
+  put_bytes(s, n);
 }
 
 static void put_uint(UW v) {
   char digits[10];
-  int n = 0;
+  UINT first = sizeof digits;
   do {
-    digits[n++] = (char)('0' + v % 10);
+    digits[--first] = (char)('0' + v % 10);
     v /= 10;
   } while (v != 0);
-  while (n > 0) {
-    put_char(digits[--n]);
-  }
+  put_bytes(&digits[first], sizeof digits - first);
 }
 
 static void lock_console(void) { tk_wai_sem(s_console, 1, TMO_FEVR); }
 static void unlock_console(void) { tk_sig_sem(s_console, 1); }
 
 // A failed setup call leaves nothing to run: say so and stop.
-static void fail(const char *what) {
-  put_str("taskballs: ");
-  put_str(what);
-  put_str(" failed\r\n");
+static void fail(CONST char *what) {
+  ns16550_report("taskballs: ");
+  ns16550_report(what);
+  ns16550_report(" failed\r\n");
   for (;;) {
     __asm__ volatile("wfi");
   }
-}
-
-// The keys typed, from the interrupt handler to the key task. The handler
-// writes head and the task writes tail, each only its own, so no lock is
-// needed. A full ring drops the byte. The bytes are volatile too, so that the
-// task cannot read one before it has seen head move past it.
-static volatile UB s_ring[KEY_SLOTS];
-static volatile UINT s_head;
-static volatile UINT s_tail;
-
-// UART receive interrupt. tk_def_int() installs it and the kernel completes the
-// PLIC source, but the handler must empty the receiver itself or the interrupt
-// stays asserted. tk_wup_tsk() is one of the calls allowed in a handler. It
-// returns E_QOVR when wake-ups pile up, which is fine: the task drains the
-// ring.
-static void uart_handler(UINT intno) {
-  (void)intno;
-  while (in_b(UART_LSR) & 1u) {
-    UB byte = in_b(UART_BASE);
-    UINT next = (s_head + 1) % KEY_SLOTS;
-    if (next != s_tail) {
-      s_ring[s_head] = byte;
-      s_head = next;
-    }
-  }
-  tk_wup_tsk(s_key_task);
 }
 
 // Ends the program. The console lock is kept on purpose, so that nothing
@@ -147,36 +122,74 @@ static void uart_handler(UINT intno) {
 static void quit(void) {
   lock_console();
   put_str("BYE\r\n");
+  tk_cls_dev(s_serial, 0); // Waits until the last byte has left.
   out_w(FINISHER, FINISHER_PASS);
   for (;;) {
     __asm__ volatile("wfi");
   }
 }
 
-// Key task: sleeps until the handler wakes it, then takes every byte typed.
-// H switches the hog, Q ends the program. It has the highest priority so that a
-// key is never held up by the rest.
+// Opens the serial port and reports the screen and the balls on it.
+static void start_report(void) {
+  if (ser_register(&ns16550) != E_OK) {
+    fail("ser_register");
+  }
+  s_serial = tk_opn_dev(SER_DEVICE_NAME, TD_UPDATE);
+  if (s_serial < 0) {
+    fail("tk_opn_dev");
+  }
+  ER er = ramfb_setup(s_fb, SCREEN_W, SCREEN_H);
+  if (er != E_OK) {
+    // Without -device ramfb there is nothing to show: say so and stop.
+    put_str("RAMFB ERROR -");
+    put_uint((UW)-MERCD(er));
+    put_str("\r\n");
+    tk_cls_dev(s_serial, 0);
+    for (;;) {
+      __asm__ volatile("wfi");
+    }
+  }
+  put_str("RAMFB OK 640x480\r\n");
+
+  for (UINT i = 0; i < BALLS; i++) {
+    put_str("BALL ");
+    put_uint(i + 1);
+    put_char(' ');
+    put_str(s_spec[i].name);
+    put_str(" prio ");
+    put_uint((UW)s_spec[i].pri);
+    put_str(" every ");
+    put_uint(s_spec[i].period_ms);
+    put_str(" ms\r\n");
+  }
+  put_str("HOG prio 6: press H\r\n");
+}
+
+// Key task: reports the start before the other tasks run. Then it takes each
+// byte typed. H switches the hog, Q ends the program. It has the highest
+// priority so that a key is never held up by the rest.
 static void key_task(INT stacd, void *exinf) {
   (void)stacd;
   (void)exinf;
+  start_report();
   for (;;) {
-    tk_slp_tsk(TMO_FEVR);
-    while (s_tail != s_head) {
-      UB key = s_ring[s_tail];
-      s_tail = (s_tail + 1) % KEY_SLOTS;
-      if (key == 'h' || key == 'H') {
-        s_hog ^= 1;
-        if (s_hog) {
-          tk_set_flg(s_flag, HOG_BIT);
-        } else {
-          tk_clr_flg(s_flag, ~(UINT)HOG_BIT);
-        }
-        lock_console();
-        put_str(s_hog ? "HOG ON\r\n" : "HOG OFF\r\n");
-        unlock_console();
-      } else if (key == 'q' || key == 'Q') {
-        quit();
+    UB key;
+    SZ size;
+    if (tk_srea_dev(s_serial, 0, &key, 1, &size) != E_OK) {
+      fail("tk_srea_dev");
+    }
+    if (key == 'h' || key == 'H') {
+      s_hog ^= 1;
+      if (s_hog) {
+        tk_set_flg(s_flag, HOG_BIT);
+      } else {
+        tk_clr_flg(s_flag, ~(UINT)HOG_BIT);
       }
+      lock_console();
+      put_str(s_hog ? "HOG ON\r\n" : "HOG OFF\r\n");
+      unlock_console();
+    } else if (key == 'q' || key == 'Q') {
+      quit();
     }
   }
 }
@@ -252,7 +265,7 @@ static UW s_stack[BALLS + 4][STACK_BYTES / sizeof(UW)]
     __attribute__((aligned(16)));
 static UINT s_stacks_used;
 
-static ID start_task(FP entry, PRI pri, INT stacd) {
+static void start_task(FP entry, PRI pri, INT stacd) {
   ID id = tk_cre_tsk(&(T_CTSK){.tskatr = TA_HLNG | TA_USERBUF,
                                .task = entry,
                                .itskpri = pri,
@@ -261,7 +274,6 @@ static ID start_task(FP entry, PRI pri, INT stacd) {
   if (id < 0 || tk_sta_tsk(id, stacd) != E_OK) {
     fail("task");
   }
-  return id;
 }
 
 // Runs in the 512-byte initial task: set up and return, the tasks do the work.
@@ -271,30 +283,6 @@ void usermain(int a0) {
   for (UINT i = 0; i < SCREEN_W * SCREEN_H; i++) {
     s_fb[i] = 0;
   }
-  ER er = ramfb_setup(s_fb, SCREEN_W, SCREEN_H);
-  if (er != E_OK) {
-    // Without -device ramfb there is nothing to show: say so and stop.
-    put_str("RAMFB ERROR -");
-    put_uint((UW)-MERCD(er));
-    put_str("\r\n");
-    for (;;) {
-      __asm__ volatile("wfi");
-    }
-  }
-  put_str("RAMFB OK 640x480\r\n");
-
-  for (UINT i = 0; i < BALLS; i++) {
-    put_str("BALL ");
-    put_uint(i + 1);
-    put_char(' ');
-    put_str(s_spec[i].name);
-    put_str(" prio ");
-    put_uint((UW)s_spec[i].pri);
-    put_str(" every ");
-    put_uint(s_spec[i].period_ms);
-    put_str(" ms\r\n");
-  }
-  put_str("HOG prio 6: press H\r\n");
 
   s_console =
       tk_cre_sem(&(T_CSEM){.sematr = TA_TFIFO, .isemcnt = 1, .maxsem = 1});
@@ -303,18 +291,11 @@ void usermain(int a0) {
     fail("object creation");
   }
 
-  s_key_task = start_task((FP)key_task, PRI_KEY, 0);
+  start_task((FP)key_task, PRI_KEY, 0);
   for (UINT i = 0; i < BALLS; i++) {
     start_task((FP)ball_task, s_spec[i].pri, (INT)i + 1);
   }
   start_task((FP)fade_task, PRI_FADE, 0);
   start_task((FP)hog_task, PRI_HOG, 0);
   start_task((FP)stats_task, PRI_STATS, 0);
-
-  if (tk_def_int(UART_IRQ, &(T_DINT){.intatr = TA_HLNG,
-                                     .inthdr = (FP)uart_handler}) != E_OK) {
-    fail("tk_def_int");
-  }
-  EnableInt(UART_IRQ, 1);
-  out_b(UART_IER, 0x01);
 }

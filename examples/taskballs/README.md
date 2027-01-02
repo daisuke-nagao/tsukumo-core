@@ -26,14 +26,14 @@ All balls move the same distance per millisecond. They differ in how often they 
 
 ## Kernel features used
 
-All of it is in `main.c`, except the display setup.
+All of it is in `main.c`, except the display setup and the serial port driver.
 
 - Tasks with priorities and `tk_dly_tsk` periods: one entry function for the six balls (told its ball by `stacd`), a
   fade task (priority 14), a hog task (6), a stats task (3) and a key task (1).
 - An event flag as an on/off switch: the hog waits with `tk_wai_flg` and no `TWF_CLR` or `TWF_BITCLR`, so it passes
   while the bit stays set. The key task sets and clears the bit with `tk_set_flg` and `tk_clr_flg`.
-- A UART receive interrupt (`tk_def_int`, PLIC source 10) that puts the typed bytes in a small ring and wakes the key
-  task with `tk_wup_tsk`. The key task sleeps in `tk_slp_tsk`.
+- The serial port driver of [examples/serial](../serial/README.md): the key task sleeps in `tk_srea_dev` until a key
+  is typed, and every text goes out with `tk_swri_dev`.
 - A semaphore with count 1 as the lock of the serial console.
 - The `.framebuffer` section of `framebuffer.ld`: the 1.2 MB buffer lives in its own RAM region and is not cleared at
   boot. The demo links with the board's `linker.ld` and then with `framebuffer.ld`, which adds that region and section
