@@ -13,8 +13,8 @@
 extern "C" {
 #endif /* __cplusplus */
 
-// What the calls of variable_memory_pool.c need from the code that manages the
-// free memory of a pool. Interrupts must be disabled, except for
+// What the calls of variable_memory_pool.c need from the method that
+// TKM_MPL_ALLOCATOR selects. Interrupts must be disabled, except for
 // tkmc_mpl_max_block().
 
 // The largest block that an unused pool of mplsz bytes can always give, or 0 if

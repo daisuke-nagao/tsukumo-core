@@ -363,6 +363,12 @@ add_compile_error_test(
   ptimer-max-intno-compile-error ${TSUKUMO_BOARD_DIR} ${ptimer_source}
   "CFN_MAX_INTNO must cover" -DTKM_PTIMER_COUNT=1 -DCFN_MAX_INTNO=11)
 
+# The number after the last method.
+add_compile_error_test(
+  mpl-allocator-unknown-compile-error ${TSUKUMO_BOARD_DIR}
+  ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
+  "TKM_MPL_ALLOCATOR must be one of the methods" -DTKM_MPL_ALLOCATOR=1)
+
 # kernel/sysconf.c again, built with a different limit for every object: the
 # default limits repeat, so host-tests cannot tell a name that reports the limit
 # of another object. The limits are all different, and CFN_MAX_SSYPRI stays at

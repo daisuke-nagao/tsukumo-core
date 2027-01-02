@@ -6,9 +6,11 @@
 
 #include "mpl_allocator.h"
 
-// The smallest free area that fits. Every call walks the areas from the start
-// of the buffer, so its time grows with the number of areas, which mplsz / 16
-// bounds.
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
+
+// TKM_MPL_BEST_FIT: the smallest free area that fits. Every call walks the
+// areas from the start of the buffer, so its time grows with the number of
+// areas, which mplsz / 16 bounds.
 
 // The areas of a pool, from the start of its buffer to the end. The area after
 // the last one does not exist: next_area() returns NULL there.
@@ -136,3 +138,5 @@ void tkmc_mpl_count(const MPLCB *mplcb, SZ *frsz, SZ *maxsz) {
     }
   }
 }
+
+#endif

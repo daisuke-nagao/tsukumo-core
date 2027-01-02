@@ -369,6 +369,12 @@ limits, and less when an application does not link every kind of object.
 `TKM_KMALLOC_SIZE` (8192 by default) is the size in bytes of the area of the
 memory allocation library; it is not a `CFN_` setting.
 
+### How a variable-size memory pool finds free memory
+
+`TKM_MPL_ALLOCATOR` selects the method for every variable-size memory pool, and
+so for the memory allocation library. It has one value, `TKM_MPL_BEST_FIT`,
+which is the default. A value that names no method does not compile.
+
 ## What is not built yet
 
 These items were left out on purpose. Each has a trigger: the first need that
