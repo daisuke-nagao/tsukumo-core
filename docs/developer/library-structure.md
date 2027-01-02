@@ -386,7 +386,8 @@ so for the memory allocation library:
 
 A value that names no method does not compile. [Methods of finding free
 memory](../kernel/behavior/memory-pools.md#methods-of-finding-free-memory) says
-what the method changes for a caller.
+what the method changes for a caller, and [Choosing how memory pools find free
+memory](../kernel/memory-allocators.md) helps you to decide.
 
 ## What is not built yet
 

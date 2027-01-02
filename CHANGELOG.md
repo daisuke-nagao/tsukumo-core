@@ -65,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [examples/serial/README.md](examples/serial/README.md))
 - Add `TKM_MPL_ALLOCATOR`, which selects how variable-size memory pools and `Kmalloc` find free memory: best fit, as
   before, Half-Fit, TLSF, or one of two variants of Half-Fit that are named after o1heap and Zephyr's `sys_heap`
-  (see [docs/kernel/behavior/memory-pools.md](docs/kernel/behavior/memory-pools.md#methods-of-finding-free-memory))
+  (see [docs/kernel/memory-allocators.md](docs/kernel/memory-allocators.md))
 
 ### Changed
 
