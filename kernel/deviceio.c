@@ -97,29 +97,31 @@ static TMO driver_timeout_ms(TMO_U us) {
   return us <= 0 ? (TMO)us : (TMO)tkmc_us_to_ms((UD)us, __INT_MAX__);
 }
 
+// A driver in us gets the limit as it is, so the conversion to ms, which is a
+// 64-bit division, belongs to the other branch only.
 static ER call_exec(const T_DDEV *ddev, REQCB *reqcb, TMO_U tmout_u) {
-  const TMO ms = driver_timeout_ms(tmout_u);
-  if (is_large(ddev)) {
-    return (ddev->drvatr & TDA_TMO_U) != 0
+  if ((ddev->drvatr & TDA_TMO_U) != 0) {
+    return is_large(ddev)
                ? ((EXEC_FN_UD)ddev->execfn)(&reqcb->req_d, tmout_u, ddev->exinf)
-               : ((EXEC_FN_D)ddev->execfn)(&reqcb->req_d, ms, ddev->exinf);
+               : ((EXEC_FN_U)ddev->execfn)(&reqcb->req, tmout_u, ddev->exinf);
   }
-  return (ddev->drvatr & TDA_TMO_U) != 0
-             ? ((EXEC_FN_U)ddev->execfn)(&reqcb->req, tmout_u, ddev->exinf)
+  const TMO ms = driver_timeout_ms(tmout_u);
+  return is_large(ddev)
+             ? ((EXEC_FN_D)ddev->execfn)(&reqcb->req_d, ms, ddev->exinf)
              : ((EXEC_FN)ddev->execfn)(&reqcb->req, ms, ddev->exinf);
 }
 
 // list is the first request of the list that the packets link.
 static INT call_wait(const T_DDEV *ddev, REQCB *list, INT nreq, TMO_U tmout_u) {
-  const TMO ms = driver_timeout_ms(tmout_u);
-  if (is_large(ddev)) {
-    return (ddev->drvatr & TDA_TMO_U) != 0
-               ? ((WAIT_FN_UD)ddev->waitfn)(&list->req_d, nreq, tmout_u,
-                                            ddev->exinf)
-               : ((WAIT_FN_D)ddev->waitfn)(&list->req_d, nreq, ms, ddev->exinf);
+  if ((ddev->drvatr & TDA_TMO_U) != 0) {
+    return is_large(ddev) ? ((WAIT_FN_UD)ddev->waitfn)(&list->req_d, nreq,
+                                                       tmout_u, ddev->exinf)
+                          : ((WAIT_FN_U)ddev->waitfn)(&list->req, nreq, tmout_u,
+                                                      ddev->exinf);
   }
-  return (ddev->drvatr & TDA_TMO_U) != 0
-             ? ((WAIT_FN_U)ddev->waitfn)(&list->req, nreq, tmout_u, ddev->exinf)
+  const TMO ms = driver_timeout_ms(tmout_u);
+  return is_large(ddev)
+             ? ((WAIT_FN_D)ddev->waitfn)(&list->req_d, nreq, ms, ddev->exinf)
              : ((WAIT_FN)ddev->waitfn)(&list->req, nreq, ms, ddev->exinf);
 }
 

@@ -833,6 +833,31 @@ test_an_update_cannot_change_tda_dev_d_while_the_device_is_open(void) {
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd_large, 0));
 }
 
+static void test_a_64_bit_driver_in_us_gets_the_limit_as_it_is(void) {
+  start();
+  define("hda", TDA_DEV_D | TDA_TMO_U);
+  const ID dd = open_ok("hda", TD_UPDATE);
+  char buffer[4];
+  m.wait_result = 0;
+  for (UINT i = 0; i < sizeof s_limits / sizeof s_limits[0]; ++i) {
+    const TMO_U us = s_limits[i].tmout_u;
+    m.exec_us_value = 0x5a5a;
+    const ID req = tk_rea_dev_du(dd, 0, buffer, 1, us);
+    TEST_ASSERT_GREATER_THAN_MESSAGE(0, req, "start");
+    TEST_ASSERT_TRUE_MESSAGE(m.exec_us, "the function in us was not called");
+    TEST_ASSERT_TRUE_MESSAGE(m.exec_large, "64-bit packet at start");
+    TEST_ASSERT_TRUE_MESSAGE(m.exec_us_value == us, "start limit");
+    SZ asize;
+    ER ioer;
+    m.wait_us_value = 0x5a5a;
+    TEST_ASSERT_EQUAL_INT(req, tk_wai_dev_u(dd, req, &asize, &ioer, us));
+    TEST_ASSERT_TRUE_MESSAGE(m.wait_us, "the function in us was not called");
+    TEST_ASSERT_TRUE_MESSAGE(m.wait_large, "64-bit packet at wait");
+    TEST_ASSERT_TRUE_MESSAGE(m.wait_us_value == us, "wait limit");
+  }
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+}
+
 void run_devicelarge_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_a_64_bit_driver_gets_the_whole_start_number);
@@ -859,4 +884,5 @@ void run_devicelarge_tests(void) {
   RUN_TEST(test_every_call_is_e_ctx_where_a_task_cannot_wait);
   RUN_TEST(test_a_driver_with_tda_dev_d_can_be_registered);
   RUN_TEST(test_an_update_cannot_change_tda_dev_d_while_the_device_is_open);
+  RUN_TEST(test_a_64_bit_driver_in_us_gets_the_limit_as_it_is);
 }
