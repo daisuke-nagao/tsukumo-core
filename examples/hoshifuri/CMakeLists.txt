@@ -14,7 +14,16 @@ project(tsukumo-hoshifuri LANGUAGES C)
 set(TSUKUMO_CORE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 add_subdirectory(${TSUKUMO_CORE_SOURCE_DIR} tsukumo-core)
 
-add_executable(hoshifuri.elf main.c game.c keys.c render.c timefmt.c)
+add_executable(
+  hoshifuri.elf
+  main.c
+  game.c
+  keys.c
+  render.c
+  timefmt.c
+  ../serial/ser.c
+  ../serial/ns16550.c)
+target_include_directories(hoshifuri.elf PRIVATE ../serial)
 target_link_libraries(hoshifuri.elf PRIVATE tsukumo-core::kernel)
 target_compile_options(hoshifuri.elf PRIVATE -ffreestanding -nostdinc)
 target_compile_features(hoshifuri.elf PRIVATE c_std_11)

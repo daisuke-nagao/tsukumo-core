@@ -15,7 +15,9 @@ project(tsukumo-taskballs LANGUAGES C)
 set(TSUKUMO_CORE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 add_subdirectory(${TSUKUMO_CORE_SOURCE_DIR} tsukumo-core)
 
-add_executable(taskballs.elf main.c ball.c draw.c ramfb.c)
+add_executable(taskballs.elf main.c ball.c draw.c ramfb.c ../serial/ser.c
+                             ../serial/ns16550.c)
+target_include_directories(taskballs.elf PRIVATE ../serial)
 target_link_libraries(taskballs.elf PRIVATE tsukumo-core::kernel)
 target_compile_options(taskballs.elf PRIVATE -ffreestanding -nostdinc)
 target_compile_features(taskballs.elf PRIVATE c_std_11)
