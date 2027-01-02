@@ -153,6 +153,7 @@ EXPECTED_SETS = {
         "a_close_ends_a_write": [],
         "a_close_ends_a_read_that_was_just_released": [],
         "a_close_waits_until_all_is_sent": [10],
+        "a_new_speed_sees_late_that_all_is_sent": [],
         "a_close_waits_while_bytes_go_out": [10] * 4,
         "a_new_speed_waits_until_all_is_sent": [10],
         "a_new_speed_gives_up_when_no_byte_leaves": [10],

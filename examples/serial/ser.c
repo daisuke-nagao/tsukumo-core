@@ -176,7 +176,8 @@ static ER drain(const T_DEVREQ *devreq) {
       sent = s_sent;
       since = now.lo;
     } else if (now.lo - since >= DRAIN_LIMIT_MS) {
-      return E_TMOUT;
+      // This task may have run late: the last byte can be out by now.
+      return all_sent() ? E_OK : E_TMOUT;
     }
   }
   return E_OK;

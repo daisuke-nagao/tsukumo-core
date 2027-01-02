@@ -602,6 +602,28 @@ static void a_close_waits_until_all_is_sent(void) {
   test_join_expect(1);
 }
 
+static void set_speed(void *dd) {
+  UW speed = 9600;
+  SZ asize;
+  s_result = tk_swri_dev((ID)(tkm_ureg)dd, TDN_SER_SPEED, &speed, sizeof speed,
+                         &asize);
+  test_checkpoint();
+}
+
+// Its task does not run from before the last byte leaves until after the limit.
+static void a_new_speed_sees_late_that_all_is_sent(void) {
+  setup();
+  s_idle = FALSE;
+  const ID id = test_spawn(set_speed, FIRST, (void *)(tkm_ureg)s_dd);
+  TEST_ASSERT_EQUAL(E_OK, tk_sus_tsk(id));
+  tk_dly_tsk(1100);
+  s_idle = TRUE;
+  TEST_ASSERT_EQUAL(E_OK, tk_rsm_tsk(id));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, s_result);
+  close_port();
+}
+
 static void free_the_uart_slowly(void *arg) {
   (void)arg;
   for (UINT i = 0; i < 4; i++) {
@@ -700,14 +722,6 @@ static void a_mode_and_a_speed_of_two_tasks_are_both_set(void) {
   TEST_ASSERT_EQUAL(9600, get(TDN_SER_SPEED));
   TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_7BIT, get(TDN_SER_MODE));
   close_port();
-}
-
-static void set_speed(void *dd) {
-  UW speed = 9600;
-  SZ asize;
-  s_result = tk_swri_dev((ID)(tkm_ureg)dd, TDN_SER_SPEED, &speed, sizeof speed,
-                         &asize);
-  test_checkpoint();
 }
 
 static void a_close_ends_the_wait_of_a_new_speed(void) {
@@ -899,6 +913,7 @@ static const test_case_t s_cases[] = {
     CASE(a_close_ends_a_write),
     CASE(a_close_ends_a_read_that_was_just_released),
     CASE(a_close_waits_until_all_is_sent),
+    CASE(a_new_speed_sees_late_that_all_is_sent),
     CASE(a_close_waits_while_bytes_go_out),
     CASE(a_new_speed_waits_until_all_is_sent),
     CASE(a_new_speed_gives_up_when_no_byte_leaves),
