@@ -129,11 +129,13 @@ _Static_assert(CFN_MAX_SSYPRI >= 16, "CFN_MAX_SSYPRI must be greater than or "
  * method serves every pool. */
 #define TKM_MPL_BEST_FIT 0 /* The smallest free area that fits */
 #define TKM_MPL_HALF_FIT 1 /* Lists by power of 2, in constant time */
+#define TKM_MPL_TLSF 2     /* Lists by eighths of a power of 2, likewise */
 #ifndef TKM_MPL_ALLOCATOR
 #define TKM_MPL_ALLOCATOR TKM_MPL_BEST_FIT
 #endif
 _Static_assert(TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT ||
-                   TKM_MPL_ALLOCATOR == TKM_MPL_HALF_FIT,
+                   TKM_MPL_ALLOCATOR == TKM_MPL_HALF_FIT ||
+                   TKM_MPL_ALLOCATOR == TKM_MPL_TLSF,
                "TKM_MPL_ALLOCATOR must be one of the methods above.");
 
 /* 1 gives the kernel objects a DS object name (TA_DSNAME, td_ref_dsname(),

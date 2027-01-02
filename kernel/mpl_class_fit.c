@@ -17,6 +17,9 @@
 // the size itself unless every area of that class fits, so a free area that
 // fits can be left unused.
 //
+// TKM_MPL_TLSF: each power of 2 is divided into 8 classes, so a search leaves
+// less unused. A second level of bitmap tells which of the 8 have an area.
+//
 // The buffer holds the control data, then the areas up to its end. An area also
 // has the size of the one before it, so a release finds both neighbors without
 // a walk. The header is `size` and `prev`. The block of a task takes the rest,
@@ -35,7 +38,7 @@ typedef struct {
   UW frsz;    // Bytes of the free areas, each less its header
   UW classes; // Number of lists
   UW map;     // Which classes have an area: see set_class()
-  UW heads[]; // First area of each list
+  UW heads[]; // First area of each list. TKM_MPL_TLSF: see steps_of()
 } __attribute__((may_alias)) control_t;
 
 typedef __UINTPTR_TYPE__ tkmc_uintptr_t;
@@ -55,6 +58,76 @@ static UW offset_of(const control_t *pool, const void *area) {
 }
 
 static UW size_of(const area_t *area) { return area->size & ~(UW)(UNIT - 1); }
+
+#if TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
+
+// A group has 8 classes, the steps of one power of 2. Group 0 is the sizes of
+// less than 8 units, each with a class of its own.
+enum { STEP_BITS = 3, STEPS = 1 << STEP_BITS };
+
+static UW class_of(UW units) {
+  if (units < STEPS) {
+    return units;
+  }
+  const UW power = log2_floor(units);
+  return (power - STEP_BITS) * STEPS + (units >> (power - STEP_BITS));
+}
+
+static UW lower_bound(UW class) {
+  return class < STEPS ? class : (STEPS + class % STEPS) << (class / STEPS - 1);
+}
+
+// The second level, behind the heads: a byte for each group, with bit n for its
+// class n. Bit g of `map` says that the byte of group g is not 0.
+static UB *steps_of(control_t *pool) {
+  return (UB *)&pool->heads[pool->classes];
+}
+
+static UW control_bytes(UW classes) {
+  const UW bytes = (UW)sizeof(control_t) + classes * (UW)sizeof(UW) +
+                   (classes + STEPS - 1) / STEPS;
+  return (bytes + UNIT - 1) & ~(UW)(UNIT - 1);
+}
+
+static void set_class(control_t *pool, UW class) {
+  steps_of(pool)[class / STEPS] |= (UB)(1U << class % STEPS);
+  pool->map |= 1U << class / STEPS;
+}
+
+static void clear_class(control_t *pool, UW class) {
+  UB *const steps = &steps_of(pool)[class / STEPS];
+  *steps &= (UB) ~(1U << class % STEPS);
+  if (*steps == 0) {
+    pool->map &= ~(1U << class / STEPS);
+  }
+}
+
+// The first class from `class` on that has an area, or pool->classes. `class`
+// is below pool->classes: no block needs more than the size at which the class
+// of an unused pool's one area starts.
+static UW next_class(control_t *pool, UW class) {
+  UW group = class / STEPS;
+  UW steps = steps_of(pool)[group] & (0xffU << class % STEPS);
+  if (steps == 0) {
+    // The shift is below 32: a size of less than 2^31 bytes is in one of the
+    // groups 0 to 25.
+    const UW map = pool->map & (~(UW)0 << (group + 1));
+    if (map == 0) {
+      return pool->classes;
+    }
+    group = (UW)__builtin_ctz(map);
+    steps = steps_of(pool)[group];
+  }
+  return group * STEPS + (UW)__builtin_ctz(steps);
+}
+
+// The last class with an area. There is one.
+static UW last_class(control_t *pool) {
+  const UW group = log2_floor(pool->map);
+  return group * STEPS + log2_floor(steps_of(pool)[group]);
+}
+
+#else
 
 // One class for each power of 2.
 static UW class_of(UW units) { return log2_floor(units); }
@@ -81,6 +154,8 @@ static UW next_class(control_t *pool, UW class) {
 
 // The last class with an area. There is one.
 static UW last_class(control_t *pool) { return log2_floor(pool->map); }
+
+#endif
 
 // The bytes of the area that holds a block of blksz bytes.
 static UW area_bytes(SZ blksz) {

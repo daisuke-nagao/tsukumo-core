@@ -220,15 +220,28 @@ The call returns `E_PAR` unless the pool meets all of these rules:
 (see [library structure](../../developer/library-structure.md#how-a-variable-size-memory-pool-finds-free-memory)).
 One method serves every variable-size pool of the system. The checks, the wait
 queue, the alignment of the blocks and the merging of free areas are the same
-with each method. These values are not:
+with each method. What differs is how the pool keeps its free areas, and so how
+long a call takes:
 
-| `TKM_MPL_ALLOCATOR`          | Least `mplsz` | Largest block                                                                | Largest block for `mplsz` 1024 and 8192 | Time of a call                              |
-| ---------------------------- | ------------- | ---------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------- |
-| `TKM_MPL_BEST_FIT` (default) | 16            | `mplsz - 8`                                                                  | 1016 and 8184                           | Grows with the number of areas in the pool. |
-| `TKM_MPL_HALF_FIT`           | 48            | 8 less than the greatest power of 2 that fits behind the records of the pool | 504 and 4088                            | Does not depend on the number of areas.     |
+| `TKM_MPL_ALLOCATOR`          | Free areas                              | Time of a call                              |
+| ---------------------------- | --------------------------------------- | ------------------------------------------- |
+| `TKM_MPL_BEST_FIT` (default) | No lists: a call walks all areas.       | Grows with the number of areas in the pool. |
+| `TKM_MPL_HALF_FIT`           | Lists by size, one for each power of 2. | Does not depend on the number of areas.     |
+| `TKM_MPL_TLSF`               | Lists by size, 8 for each power of 2.   | Does not depend on the number of areas.     |
 
-The largest block is the most that one call can ask for. A pool always gives it
-while no other block is out.
+The sizes of a pool differ too:
+
+| `TKM_MPL_ALLOCATOR`          | Least `mplsz` | Records for `mplsz` 1024 and 8192 | Largest block for `mplsz` 1024 and 8192 |
+| ---------------------------- | ------------- | --------------------------------- | --------------------------------------- |
+| `TKM_MPL_BEST_FIT` (default) | 16            | None                              | 1016 and 8184                           |
+| `TKM_MPL_HALF_FIT`           | 48            | 56 and 64                         | 504 and 4088                            |
+| `TKM_MPL_TLSF`               | 88            | 192 and 296                       | 824 and 7672                            |
+
+The records are bytes of the buffer that no block can use. The largest block is
+the most that one call can ask for. A pool always gives it while no other block
+is out. With `TKM_MPL_BEST_FIT`, it is `mplsz - 8`. With lists, it is 8 less than
+the greatest size that fits behind the records and at which a list starts (see
+[which memory the call takes](#which-memory-the-call-takes)).
 
 ### Layout of the buffer
 
@@ -241,11 +254,11 @@ With `TKM_MPL_BEST_FIT`, the areas fill the buffer. Creation writes the header
 of the one free area that spans the buffer, in its first 8 bytes, and touches
 nothing else.
 
-With `TKM_MPL_HALF_FIT`, records of the whole pool lie in front of the areas: 20
-bytes and 4 for each list of free areas, rounded up to a multiple of 8. There is
-one list for each power of 2 from 8 bytes up to `mplsz`, so the records take 64
-bytes for an `mplsz` of 8192. Creation writes them, the header of the free area
-behind them and the 8 bytes after that header.
+With lists, records of the whole pool lie in front of the areas: 20 bytes, 4
+bytes for each list and, with `TKM_MPL_TLSF`, one bit more for each list, rounded
+up to a multiple of 8. A pool has the lists for areas of up to `mplsz` bytes.
+Creation writes the records, the header of the free area behind them and the 8
+bytes after that header.
 
 ### Referring to a variable-size pool
 
@@ -269,8 +282,8 @@ A refusal writes nothing into the packet. The call writes a `T_RMPL`:
 areas in use and their headers.
 
 With `TKM_MPL_BEST_FIT`, `maxsz` is the largest free area less its header. With
-`TKM_MPL_HALF_FIT` it can be less than that, because the pool does not find
-every free area that could hold a block (see
+lists it can be less than that, because the pool does not find every free area
+that could hold a block (see
 [which memory the call takes](#which-memory-the-call-takes)).
 
 Unlike a fixed-size pool, a variable-size pool can have free memory and a
@@ -343,20 +356,29 @@ A refusal changes nothing and writes nothing into `*p_blk`.
 
 The request needs a header of 8 bytes and `blksz` rounded up to a multiple of 8.
 The [method](#methods-of-finding-free-memory) decides which free area the call
-takes:
+takes.
 
-- `TKM_MPL_BEST_FIT`: the smallest one that holds the request, and the one at
-  the lowest address among equals.
-- `TKM_MPL_HALF_FIT`: one from the lists, which hold the free areas by size, from
-  one power of 2 up to the next. The call rounds what it needs up to a power of
-  2 and takes an area from the first list from there on that has one. The kernel
-  does not promise which area of a list comes first.
+With `TKM_MPL_BEST_FIT`, it is the smallest one that holds the request, and the
+one at the lowest address among equals.
 
-With `TKM_MPL_HALF_FIT` the call can therefore fail although a free area could
-hold the block. For example, a block of 72 bytes needs 80 with its header. The
-call looks for an area of 128 bytes or more, and does not use a free area of 96.
-A request for a power of 2 less 8 bytes, such as 56, 120 or 248, loses nothing
-this way.
+With lists, each list holds the free areas from one size up to the next, header
+included:
+
+| `TKM_MPL_ALLOCATOR` | Sizes at which a list starts, in bytes                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| `TKM_MPL_HALF_FIT`  | 16, 32, 64, 128, 256, 512 and every further power of 2                                                  |
+| `TKM_MPL_TLSF`      | Each multiple of 8 up to 128, then 144, 160, 176 and so on: 8 equal steps from a power of 2 to the next |
+
+The call rounds the size it needs up to the next one at which a list starts, and
+takes an area from the first list from there on that has one. The kernel does
+not promise which area of a list comes first.
+
+With lists, the call can therefore fail although a free area could hold the
+block. For example, a block of 144 bytes needs 152 with its header. With
+`TKM_MPL_HALF_FIT` the call looks for an area of 256 bytes or more, with
+`TKM_MPL_TLSF` for one of 160 or more, and neither uses a free area of 152. A
+request for a power of 2 less 8 bytes, such as 56, 120 or 248, loses nothing this
+way.
 
 On this page a request *fits* when the method finds a free area for it. Every
 request up to the largest block fits at the latest when all blocks are back.
@@ -413,15 +435,15 @@ whether to detect a block of another pool:
 
 - With `TKM_MPL_BEST_FIT`, the pool refuses any address that starts no block of
   its own.
-- With `TKM_MPL_HALF_FIT`, the pool refuses an address outside its areas and one
-  that is no multiple of 8. It refuses any other address unless the 8 bytes in
-  front of it are the header of an area in use that agrees with the headers on
-  both sides. It therefore takes an address that starts no block for a block of
-  its own if the bytes around it look like three headers that agree. A task can
-  write such bytes into its block. A pool that was created in a block of this
-  pool has such headers, and a pool that was deleted while blocks were out leaves
-  them in the buffer. So return a block only to the pool that it came from, and
-  not to a pool around it or to a new pool in the same buffer.
+- With lists, the pool refuses an address outside its areas and one that is no
+  multiple of 8. It refuses any other address unless the 8 bytes in front of it
+  are the header of an area in use that agrees with the headers on both sides. It
+  therefore takes an address that starts no block for a block of its own if the
+  bytes around it look like three headers that agree. A task can write such bytes
+  into its block. A pool that was created in a block of this pool has such
+  headers, and a pool that was deleted while blocks were out leaves them in the
+  buffer. So return a block only to the pool that it came from, and not to a pool
+  around it or to a new pool in the same buffer.
 
 A block that a task returns twice is refused too, until the pool hands out the
 same address again: then the second call frees the block of its new holder. A
@@ -472,8 +494,8 @@ serves and once more for the first waiter that stays.
 - With `TKM_MPL_BEST_FIT`, each call walks the areas of the pool, and so does
   each search for a waiter. The time grows with the number of areas, which
   `mplsz / 16` bounds.
-- With `TKM_MPL_HALF_FIT`, no call walks the areas. The time does not depend on
-  their number or on `mplsz`, only on the number of tasks that a call serves.
+- With lists, no call walks the areas. The time does not depend on their number
+  or on `mplsz`, only on the number of tasks that a call serves.
 
 When a first waiter leaves, the call that ended its wait serves the waiters
 behind it. For a time limit, that happens in the timer interrupt. The kernel

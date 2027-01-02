@@ -87,6 +87,8 @@ static void expect_apart(const slot_t *slot) {
 enum { LEAST = 16 };
 #elif TKM_MPL_ALLOCATOR == TKM_MPL_HALF_FIT
 enum { LEAST = 48 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
+enum { LEAST = 88 };
 #endif
 
 // Every size has one answer: E_PAR, or a pool that gives its largest block. So
@@ -239,10 +241,10 @@ static void test_two_free_areas_of_nearby_sizes_are_both_found(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 32, &blk, TMO_POL));
 }
 
-// A small request leaves a larger free area whole when a smaller one holds it,
-// so that a larger request can still have the larger one. The pool has no other
-// free memory.
-static void expect_both_areas_used_well(SZ small, SZ large) {
+// A request that the smaller of two free areas holds leaves the larger one
+// whole, so that a larger request can still have it. The areas are those of
+// blocks of `small` and `large` bytes, and the pool has no other free memory.
+static void expect_taken_from_smaller_area(SZ request, SZ small, SZ large) {
   const ID mplid = create_pool(1024);
   void *first;
   void *second;
@@ -254,13 +256,18 @@ static void expect_both_areas_used_well(SZ small, SZ large) {
   }
   TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, first));
   TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, second));
-  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, small, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, request, &blk, TMO_POL));
   TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_get_mpl(mplid, large, &blk, TMO_POL),
                             "the small request took from the larger area");
   TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
 }
 static void test_a_small_request_leaves_the_larger_area_to_a_larger_one(void) {
-  expect_both_areas_used_well(56, 120);
+  expect_taken_from_smaller_area(56, 56, 120);
+  expect_taken_from_smaller_area(24, 56, 120);
+#if TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
+  // Areas of 64 and 96 bytes: the same power of 2, but not the same list.
+  expect_taken_from_smaller_area(56, 56, 88);
+#endif
 }
 
 // The shortest rest that a pool can use is 16 bytes, a header and 8 bytes of
@@ -374,6 +381,8 @@ static void test_the_method_is_the_one_that_was_selected(void) {
   enum { FREE = 8184, LARGEST = 8184, TAKEN = 56 };
 #elif TKM_MPL_ALLOCATOR == TKM_MPL_HALF_FIT
   enum { FREE = 8120, LARGEST = 4088, TAKEN = 56 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
+  enum { FREE = 7888, LARGEST = 7672, TAKEN = 56 };
 #endif
   const ID mplid = create_pool(8192);
   const T_RMPL unused = state_of(mplid);

@@ -509,6 +509,8 @@ memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
 // The size of the least pool.
 #if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
 enum { LEAST = 16 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
+enum { LEAST = 88 };
 #else
 enum { LEAST = 48 };
 #endif

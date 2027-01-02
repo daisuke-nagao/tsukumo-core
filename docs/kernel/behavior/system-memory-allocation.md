@@ -25,7 +25,8 @@ from this area.
 - The largest block is 8 bytes less than the [largest block of a
   pool](memory-pools.md#methods-of-finding-free-memory) of `TKM_KMALLOC_SIZE`
   bytes. For an area of 8192 bytes, that is 8176 with `TKM_MPL_BEST_FIT`, the
-  default of `TKM_MPL_ALLOCATOR`, and 4080 with `TKM_MPL_HALF_FIT`.
+  default of `TKM_MPL_ALLOCATOR`, 4080 with `TKM_MPL_HALF_FIT` and 7664 with
+  `TKM_MPL_TLSF`.
 - `Kmalloc()` leaves the block as it was. `Kcalloc()` clears it.
 
 ## Allocating
