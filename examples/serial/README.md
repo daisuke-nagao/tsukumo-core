@@ -45,5 +45,6 @@ RV32, which is too close to what these calls need.
 - A break ends with the attribute, with a new mode or speed, and at the next
   open. A close does not end it.
 - RTS and CTS flow control is `E_PAR`.
-- Reception on the Raspberry Pi Pico 2 W has not been verified on hardware.
+- On the Raspberry Pi Pico 2 W, neither sending nor reception has been verified on
+  hardware.
 - A task that ends inside a transfer leaves its direction busy for good.

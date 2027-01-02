@@ -61,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/device-interfaces.md](docs/device-interfaces.md))
 - Add `examples/serial`, a serial port driver for the device management calls, with a part for QEMU `virt`
   (see [examples/serial/README.md](examples/serial/README.md))
-- Add the UART of the Raspberry Pi Pico 2 W to `examples/serial`. Reception has not run on the board
+- Add the UART of the Raspberry Pi Pico 2 W to `examples/serial`. It has not run on the board yet
   (see [examples/serial/README.md](examples/serial/README.md))
 
 ### Changed

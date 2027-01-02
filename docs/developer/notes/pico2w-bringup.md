@@ -11,8 +11,9 @@ return to an interrupted task work on the board.
 
 The RP2350 datasheet (RP-008373-DS-4) agrees with the IMAGE_DEF words and the
 register values for the crystal oscillator (XOSC), clocks, resets, pads, the
-tick generator (TICKS) and UART0 that the program uses. The 500 ms restart delay
-comes from the boot ROM source only.
+tick generator (TICKS) and UART0 that the program uses, also in the
+[serial port driver](../../../examples/serial/README.md), and with the interrupt
+number of UART0. The 500 ms restart delay comes from the boot ROM source only.
 
 ## What you need
 
@@ -69,8 +70,11 @@ If CMake finds `uv`, the repository's tests `pico2w-tasks-configure`,
 `pico2w-tasks-build` and `pico2w-tasks-image` build the program for each RISC-V
 preset with the options of the preset. A second set builds and checks the
 Flash image. The tests `qemu-pico2w-tasks` and
-`qemu-pico2w-tasks-disturbed` run its tasks on QEMU with other board functions,
-and check the log and the count of `bad` wakes.
+`qemu-pico2w-tasks-disturbed` run its tasks on QEMU with other board functions
+and another serial port driver, and check the log, the repeated input and the
+count of `bad` wakes. `qemu-pico2w-tasks-register-error` and
+`qemu-pico2w-tasks-open-error` check the reports of a serial port that cannot be
+used.
 
 [tools/check_image.py](../../../examples/pico2w-tasks/tools/check_image.py)
 checks the family ID, the target range for the selected boot mode, the initial
@@ -84,12 +88,18 @@ preset.
 In a local trial, [Bramble](https://github.com/Night-Traders-Dev/Bramble)
 read the Flash UF2, selected the RP2350 RISC-V core and parsed the entry
 point from IMAGE_DEF. Three runs and a final repeat produced identical UART0
-logs with 999 consecutive reports and `bad=0` in each run.
+logs with 999 consecutive reports and `bad=0` in each run. In these runs the
+program wrote each byte to UART0 by itself. With the serial port driver, one run
+printed 69 consecutive reports with `bad=0`. Bramble sends each byte at once, so
+the FIFO never fills and the transmit interrupt does not come. Input did not
+reach the program.
 
 The [regression image](#run-it-on-an-emulator) also passes on Bramble.
 
-Skipping the startup copy gave `bad=1` on the first report. Disabling UART0
-in its control register left the log empty. Both runs returned exit code
+The trials below also used the program without the driver. Skipping the startup
+copy gave `bad=1` on the first report. Disabling UART0 in its control register
+left the log empty. The driver sets that register again when the port is opened,
+so this does not hold for the program of today. Both runs returned exit code
 zero, so check the [UART output](#expected-output) even on a clean exit.
 
 The same log checks passed with GP0 isolated, with the RISC-V tick generator
@@ -159,10 +169,11 @@ count is never reset, because a fault can show only once, at the first sleep.
 
 The lines go out through the serial port driver of
 [examples/serial](../../../examples/serial/README.md). What you type comes back
-after the next line, as `rx=` and the text, at most 32 bytes at a time. This has
-not been verified on hardware.
+after the next line, as `rx=` and the text, at most 32 bytes at a time. Neither
+sending through the driver nor receiving has been verified on hardware.
 
 If the system stops, the program prints one of these lines and nothing more.
+What the driver has not sent by then is lost, so the line before can be cut off.
 Hazard3 hardwires `mtval` to 0, so for an exception of the CPU it says nothing:
 
 | Line                                       | Cause                                                                                                      |
@@ -220,15 +231,20 @@ first wake. Their logs show that time all the same: each has `t=1000` in its fir
 line, and the 19 wakes after the first came 50 ms apart, so the first came at 50
 ms. The program of run 4 checks both.
 
+In all four runs the program wrote each byte to UART0 by itself, without the
+serial port driver and its interrupt. The program with the driver has not run on
+the board.
+
 ### Without the wait for mip
 
 The kernel waits until `mip` shows a software interrupt that it has raised (see
 [What the kernel port relies on](#what-the-kernel-port-relies-on)). A build
 without the wait ran once, for 60 lines, also with `bad=0`. The hardware
 therefore did not show the fault that the wait prevents, and the only ground for
-the wait is the source of Hazard3. This program makes few kinds of call, so the
-run does not show that the wait is not needed. With the wait, the low priority
-task counted about 60 less in each second, or 0.003 %.
+the wait is the source of Hazard3. That program had no serial port
+driver and made few kinds of call, so the run does not show that the wait is not
+needed. With the wait, the low priority task counted about 60 less in each
+second, or 0.003 %.
 
 ### Clock
 
@@ -287,7 +303,8 @@ after its cause is cleared. The first case therefore never ends there. A Flash
 build of the two-task program with the interrupt management linked in, which
 sets `MEIE`, did run on Bramble: 999 reports with `bad=0`. So did one that also
 calls `EnableInt`, `CheckInt`, `ClearInt`, `EndOfInt` and `DisableInt` after each
-wake, without an external interrupt: 83 reports with `bad=0`.
+wake, without an external interrupt: 83 reports with `bad=0`. Neither had the
+serial port driver.
 
 ### Result on the board
 
