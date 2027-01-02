@@ -408,6 +408,27 @@ lock held. It runs as the quasi-task portion of the task (`tk_ref_sys()` reports
 With `TDA_TMO_U` the time limits that the driver functions get are in
 microseconds. `TMO_POL` and `TMO_FEVR` are unchanged.
 
+### Common attributes
+
+A negative `start` of a transfer is an attribute data number. The numbers -1 to
+-99 have the same meaning for all devices:
+
+| Data number      | Access     | Data         | Content                                       |
+| ---------------- | ---------- | ------------ | --------------------------------------------- |
+| `TDN_EVENT`      | Read/write | `ID`         | The message buffer for the events of a device |
+| `TDN_DISKINFO`   | Read       | `DiskInfo`   | The format and the size of a disk             |
+| `TDN_DISPSPEC`   | -          | -            | Reserved                                      |
+| `TDN_PCMCIAINFO` | -          | -            | Reserved                                      |
+| `TDN_DISKINFO_D` | Read       | `DiskInfo_D` | `DiskInfo` with a 64-bit number of blocks     |
+
+The kernel passes these numbers to the driver like any other `start`, and does
+not convert between `DiskInfo` and `DiskInfo_D`. A driver returns `E_PAR` for a
+number that it does not support.
+
+The initial value of `TDN_EVENT` is the `evtmbfid` that `tk_def_dev()` gives the
+driver. It is 0 (see [Initial information](#initial-information)), so a driver
+sends no events until an application writes the ID of a message buffer.
+
 ### Requests
 
 At most `CFN_MAX_REQDEV` requests (16) can be started and not yet ended. The call
