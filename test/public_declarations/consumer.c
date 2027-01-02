@@ -426,6 +426,16 @@ _Static_assert(sizeof(DiskFormat) == 4 && sizeof(DiskInfo) == 16 &&
                    _Generic(&((DiskInfo *)0)->blocksize, W *: 1, default: 0) &&
                    _Generic(&((DiskInfo *)0)->blockcont, W *: 1, default: 0),
                "DiskInfo layout changed");
+// A signed bit field of 1 bit would read 1 back as -1.
+_Static_assert(_Generic(((DiskInfo *)0)->protect, UW: 1, default: 0) &&
+                   _Generic(((DiskInfo *)0)->removable, UW: 1, default: 0) &&
+                   _Generic(((DiskInfo *)0)->rsv, UW: 1, default: 0) &&
+                   _Generic(((DiskInfo_D *)0)->protect, BOOL: 1, default: 0) &&
+                   _Generic(((DiskInfo_D *)0)->removable,
+                       BOOL: 1,
+                       default: 0) &&
+                   _Generic(((DiskInfo_D *)0)->rsv, UW: 1, default: 0),
+               "disk information bit fields changed");
 _Static_assert(
     sizeof(DiskInfo_D) == 24 && offsetof(DiskInfo_D, format) == 0 &&
         offsetof(DiskInfo_D, blocksize) == 8 &&
