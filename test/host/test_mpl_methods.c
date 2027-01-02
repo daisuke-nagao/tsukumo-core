@@ -18,7 +18,7 @@
 #include "mpl_allocator.h"
 #include "variable_memory_pool.h"
 
-enum { POOL_BYTES = 8192, SLOTS = 64, STEPS = 20000 };
+enum { POOL_BYTES = 8192, SLOTS = 64, TASKS = 24, STEPS = 20000 };
 
 extern ID tkmc_kmalloc_pool;
 
@@ -305,6 +305,27 @@ static void test_a_block_that_shrinks_gives_the_rest_of_its_area_back(void) {
   TEST_ASSERT_EQUAL(small.maxsz, shrunk.maxsz);
 }
 
+#if TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+// The three areas have sizes from 64 to 127 bytes, so one list holds them all,
+// and only one is long enough.
+static void test_a_search_tries_three_areas_of_a_list(void) {
+  static const SZ SIZES[] = {88, 64, 64};
+  const ID mplid = create_pool(1024);
+  void *blks[3];
+  void *blk;
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, SIZES[i], &blks[i], TMO_POL));
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 8, &blk, TMO_POL));
+  }
+  while (tk_get_mpl(mplid, 8, &blk, TMO_POL) == E_OK) {
+  }
+  for (UINT i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blks[i]));
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 88, &blk, TMO_POL));
+}
+#endif
+
 // The bytes of a block can look like a header by chance. A method that finds an
 // area by its header alone still refuses the address unless everything agrees.
 // Its header has the size of the area, with bit 0 set while it is in use, and
@@ -425,6 +446,50 @@ static void test_a_waiter_is_served_when_every_block_is_back(void) {
   host_check_kernel_state();
 }
 
+// No task waits for memory that the pool can give: host_check_kernel_state()
+// compares the request of the first waiter with maxsz after every call. In a
+// pool in the order of priority a task can take a block ahead of the waiters,
+// and the search of a method may find more after that than before.
+static void test_no_task_waits_while_its_request_fits(void) {
+  static void *blks[TASKS]; // What each task has, or NULL
+  UINT waits = 0;
+  UINT ahead = 0; // Blocks that a task took while another one waited
+  for (UINT seed = 1; seed <= 10; ++seed) {
+    host_reset();
+    memset(blks, 0, sizeof(blks));
+    s_random = seed * 7919;
+    const ID mplid = tk_cre_mpl(&(T_CMPL){
+        .mplatr = TA_USERBUF | TA_TPRI, .mplsz = 1024, .bufptr = s_buffer});
+    TEST_ASSERT_GREATER_THAN(0, mplid);
+    ID tasks[TASKS];
+    for (UINT i = 0; i < TASKS; ++i) {
+      tasks[i] = host_make_task((PRI)(HOST_HIGH_PRIORITY + i % 3));
+    }
+    for (UINT step = 0; step < STEPS; ++step) {
+      const UINT i = next_random() % TASKS;
+      if (host_refer(tasks[i]).tskstat == TTS_WAI) {
+        continue;
+      }
+      host_set_current(tasks[i]);
+      if (blks[i] != NULL) {
+        TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blks[i]));
+        blks[i] = NULL;
+      } else {
+        const SZ size = 1 + (SZ)(next_random() % 120);
+        const BOOL others_wait = state_of(mplid).wtsk != 0;
+        BOOL waited;
+        HOST_TRY_WAIT(waited, tk_get_mpl(mplid, size, &blks[i], TMO_FEVR));
+        waits += waited ? 1 : 0;
+        ahead += !waited && others_wait ? 1 : 0;
+      }
+      host_check_kernel_state();
+      host_log_count = 0; // The log has no room for so many calls
+    }
+  }
+  TEST_ASSERT_GREATER_THAN(0, waits);
+  TEST_ASSERT_GREATER_THAN(0, ahead);
+}
+
 static void test_kmalloc_gives_the_largest_block_less_its_own_header(void) {
   const SZ largest = tkmc_mpl_max_block(TKM_KMALLOC_SIZE) - 8;
   TEST_ASSERT_NULL(Kmalloc((size_t)largest + 1));
@@ -449,6 +514,10 @@ int main(void) {
   RUN_TEST(test_bytes_that_look_like_headers_are_refused);
   RUN_TEST(test_a_header_without_an_area_before_it_is_refused);
   RUN_TEST(test_the_method_is_the_one_that_was_selected);
+  RUN_TEST(test_no_task_waits_while_its_request_fits);
+#if TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+  RUN_TEST(test_a_search_tries_three_areas_of_a_list);
+#endif
   RUN_TEST(test_kmalloc_gives_the_largest_block_less_its_own_header);
   return UNITY_END();
 }
