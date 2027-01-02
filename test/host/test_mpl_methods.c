@@ -292,7 +292,11 @@ static void test_a_block_that_shrinks_gives_the_rest_of_its_area_back(void) {
 // area of 16 bytes at 0, one in use at 16 and one at 32, but for one thing that
 // does not agree.
 static void test_bytes_that_look_like_headers_are_refused(void) {
-  static const struct {
+  const ID mplid = create_pool(1024);
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 64, &blk, TMO_POL));
+  const UW to_end = (UW)(s_buffer + 1024 - ((UB *)blk + 16));
+  const struct {
     const char *what;
     UINT block; // The word whose address goes back
     UW words[12];
@@ -306,7 +310,7 @@ static void test_bytes_that_look_like_headers_are_refused(void) {
       {"not in use", 6, {16, 0, 0, 0, 16, 16, 0, 0, 16, 16}},
       {"another bit set", 6, {16, 0, 0, 0, 16 | 3, 16, 0, 0, 16, 16}},
       {"too short for a block", 6, {16, 0, 0, 0, 8 | 1, 16, 16, 8}},
-      {"runs past the end of the pool", 6, {16, 0, 0, 0, 4096 | 1, 16}},
+      {"runs past the end of the pool", 6, {16, 0, 0, 0, (to_end + 8) | 1, 16}},
       {"at no multiple of 8", 7, {0, 16, 0, 0, 0, 16 | 1, 16, 0, 0, 16, 16}},
       {"no area before", 6, {16, 0, 0, 0, 16 | 1, 0, 0, 0, 16, 16}},
       {"the size before is no multiple of 8",
@@ -316,9 +320,6 @@ static void test_bytes_that_look_like_headers_are_refused(void) {
        6,
        {16, 0, 0, 0, 16 | 1, 4096, 0, 0, 16, 16}},
   };
-  const ID mplid = create_pool(1024);
-  void *blk;
-  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 64, &blk, TMO_POL));
   for (UINT i = 0; i < sizeof(ROWS) / sizeof(ROWS[0]); ++i) {
     memcpy(blk, ROWS[i].words, sizeof(ROWS[i].words));
     host_snapshot_t before;
