@@ -7,15 +7,14 @@ speed, rises with the score.
 
 The game also shows how the kernel's pieces fit together. The game rules (`game.c`), the key decoder (`keys.c`), the
 renderer (`render.c`) and the time formatting (`timefmt.c`) know nothing of the kernel and have PC unit tests in
-`test/`. `main.c` is the glue: three tasks, one interrupt handler and the kernel objects between them.
+`test/`. `main.c` is the glue: three tasks and the kernel objects between them.
 
 ## μT-Kernel features used
 
 | Feature                                                      | What it does in the game                                                                                                                                    |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tk_def_int()`, `EnableInt()`                                | Install and enable the UART receive interrupt (PLIC source 10); the handler empties the receiver.                                                           |
-| `tk_snd_mbx()` in the handler                                | Sends each received byte to the key task as a mailbox message taken from a static ring of 32 slots.                                                         |
-| `tk_rcv_mbx()`                                               | The key task sleeps here until a byte arrives, decodes it, and sets an event flag bit.                                                                      |
+| `tk_opn_dev()`, `tk_swri_dev()`, `tk_cls_dev()`              | Open the serial port of [examples/serial](../serial/README.md), draw on the terminal, and wait at the end until all is sent.                                |
+| `tk_srea_dev()`                                              | The key task sleeps here until a byte arrives, decodes it, and sets an event flag bit.                                                                      |
 | Event flag, `tk_set_flg()`, `tk_wai_flg()` with `TWF_BITCLR` | The game task polls with `TMO_POL` once per frame and takes the keys typed since the last one. Pause blocks in `tk_wai_flg()` with `TMO_FEVR` until P or Q. |
 | Semaphore (count 1)                                          | The console lock: a frame and the clock line are never interleaved on the terminal.                                                                         |
 | `tk_set_utc()`, `tk_get_utc()`                               | `usermain` sets the UTC from the goldfish RTC (the host's wall clock); the clock task shows it in JST on row 1.                                             |
