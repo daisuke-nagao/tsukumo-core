@@ -258,3 +258,38 @@ mutexes before the change and visits none now.
 
 Adopted: the main rows fell by 22 % to 33 %. The mutexes with a protocol pay at
 most 6 instructions for the check of the attribute.
+
+### Timer queue in deadline order
+
+The timer queue lists the waits in the order in which they began. The timer
+handler searches the whole queue for the earliest deadline once for every wait
+that it ends. The trial keeps the queue in the order of the deadlines instead.
+It has no result yet; these are the values before the change.
+
+The largest call of the timer handler, from `timer-cost-max` and `mutex-cost`:
+
+|                                    | `debug` | `release` | `relwithdebinfo` | `minsizerel` | `debug-lto` | `release-lto` | `relwithdebinfo-lto` | `minsizerel-lto` |
+| ---------------------------------- | ------- | --------- | ---------------- | ------------ | ----------- | ------------- | -------------------- | ---------------- |
+| 31 delays                          | 23283   | 8681      | 8713             | 8742         | 21501       | 8118          | 8150                 | 8178             |
+| 31 `TA_CNT` semaphore waits        | 25360   | 8960      | 8992             | 9021         | 23578       | 8397          | 8429                 | 8457             |
+| 31 message buffer sends            | 25212   | 8883      | 8915             | 8945         | 23430       | 8474          | 8506                 | 8535             |
+| the same, shortest first           | 25392   | 9513      | 9545             | 9140         | 23580       | 9074          | 9106                 | 8700             |
+| 31 `TA_FIRST` semaphore waits      | 26616   | 9789      | 9821             | 9756         | 24835       | 9184          | 9216                 | 9121             |
+| the same, serving, shortest first  | 17846   | 6675      | 6707             | 6461         | 16740       | 6071          | 6103                 | 5843             |
+| the same, serving, one limit       | 17846   | 6675      | 6707             | 6461         | 16740       | 6071          | 6103                 | 5843             |
+| 14 mutex waiters, every task timed | 34660   | 9921      | 9922             | 10084        | 33177       | 9915          | 9916                 | 10077            |
+
+To begin or release a wait, with the largest count with interrupts disabled. The
+measured wait has 28 others beside it on the queue, except in the row `-empty`:
+
+| Row                               | `debug` avg | `relwithdebinfo` avg | `relwithdebinfo` max | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` max | `minsizerel` di-max |
+| --------------------------------- | ----------- | -------------------- | -------------------- | ----------------------- | ---------------- | ---------------- | ------------------- |
+| `timer-wait-empty`                | 1567        | 551                  | 558                  | 95                      | 649              | 655              | 125                 |
+| `timer-wait-longest-of-29`        | 1567        | 551                  | 551                  | 95                      | 649              | 649              | 125                 |
+| `timer-wait-shortest-of-29`       | 1567        | 551                  | 551                  | 95                      | 649              | 649              | 125                 |
+| `timer-wait-release-middle-of-29` | 1425        | 582                  | 582                  | 122                     | 610              | 610              | 126                 |
+
+| Size in bytes           | `relwithdebinfo` | `minsizerel` |
+| ----------------------- | ---------------- | ------------ |
+| ROM (`text` + `data`)   | 90223            | 63913        |
+| RAM (`data` + `bss`)    | 119212           | 119208       |

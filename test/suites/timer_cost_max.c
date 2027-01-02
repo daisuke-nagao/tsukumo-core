@@ -106,12 +106,13 @@ static const char *const s_labels[CASES] = {
     "behind them, as late as the longest"};
 
 typedef struct {
-  UW worst;       // Instructions of the late call.
-  UINT edges;     // Tick edges that call found passed.
-  UINT ended;     // Waits that call ended.
-  BOOL one_tick;  // The waits began in one tick, as planned.
-  BOOL triggered; // The wrapper saw every task waiting.
-  BOOL in_order;  // The children's waits ended in the expected order.
+  UW worst;            // Instructions of the late call.
+  UINT edges;          // Tick edges that call found passed.
+  UINT ended;          // Waits that call ended.
+  BOOL one_tick;       // The waits began in one tick, as planned.
+  BOOL began_in_order; // The waits began in the order of the places.
+  BOOL triggered;      // The wrapper saw every task waiting.
+  BOOL in_order;       // The children's waits ended in the expected order.
 } record_t;
 
 static record_t s_records[CASES];
@@ -128,6 +129,9 @@ static ID s_first; // The TA_FIRST semaphore of the case that has one.
 // first. usermain has none, because it outranks them and so always runs first.
 static UINT s_rank[WAITS];
 static UINT s_next_rank;
+// The same for the place in which each task began its wait, usermain included.
+static UINT s_begin[WAITS];
+static UINT s_next_begin;
 static UB s_send_ring[SEND_RING_BYTES];
 static UB s_send_message[SEND_MESSAGE];
 static _Alignas(16) UW s_stacks[CHILDREN][CHILD_STACK_WORDS];
@@ -171,21 +175,26 @@ static BOOL serving_case(void) {
          s_case == CASE_FIRST_SEMAPHORE_SERVES_ONE_LIMIT;
 }
 
-// The queue lists usermain's wait first, then child i's at place i, each with
-// the ticks of its limit: the waits began in one tick (one that began after a
-// tick edge would have a tick more left), and, where the limits differ, in the
-// planned order. Longest first is the order that costs the scan most.
-static BOOL queued_in_order_in_one_tick(void) {
-  UINT place = 0;
-  for (tkmc_list_head *link = tkmc_timer_queue.next; link != &tkmc_timer_queue;
-       link = link->next, ++place) {
-    const TCB *tcb = tkmc_list_entry(link, TCB, head);
-    if (tcb->delay_ticks != limit_ms_at(place) / TICK_MS + 1) {
+// Each wait has the ticks of its limit left: the waits began in one tick, as
+// one that began after a tick edge would have a tick more.
+static BOOL began_in_one_tick(void) {
+  for (UINT place = 0; place < WAITS; ++place) {
+    const ID id = place == 0 ? s_main : s_children[place - 1];
+    if (tkmc_tcbs[id - 1].delay_ticks != limit_ms_at(place) / TICK_MS + 1) {
       return FALSE;
     }
   }
-  return place == WAITS &&
-         tkmc_list_entry(tkmc_timer_queue.next, TCB, head)->tskid == s_main;
+  return TRUE;
+}
+
+// usermain began its wait first, then child i at place i.
+static BOOL began_in_order(void) {
+  for (UINT place = 0; place < WAITS; ++place) {
+    if (s_begin[place] != place) {
+      return FALSE;
+    }
+  }
+  return TRUE;
 }
 
 void __wrap_tkmc_timer_handler(void) {
@@ -196,7 +205,8 @@ void __wrap_tkmc_timer_handler(void) {
   s_armed = FALSE;
   record_t *r = &s_records[s_case];
   r->triggered = TRUE;
-  r->one_tick = queued_in_order_in_one_tick();
+  r->one_tick = began_in_one_tick();
+  r->began_in_order = began_in_order();
   // Late: the pending interrupt is for the edge at the compare value, and the
   // spin goes on to an eighth of a tick past LATE_TICKS edges after it. Under
   // -icount the guest clock follows the instructions, so it is repeatable.
@@ -217,6 +227,7 @@ void __wrap_tkmc_timer_handler(void) {
 // ask for the one unit each that the time-out before them serves.
 static ER timed_wait(UINT place) {
   const TMO ms = (TMO)limit_ms_at(place);
+  s_begin[place] = __atomic_fetch_add(&s_next_begin, 1, __ATOMIC_SEQ_CST);
   switch (s_case) {
   case CASE_SEMAPHORE:
     return tk_wai_sem(s_timed, 1, ms);
@@ -314,9 +325,11 @@ static void measure(UINT c) {
   s_case = c;
   s_records[c] = (record_t){0};
   s_next_rank = 0;
-  // A rank no child takes, so that a child that never records one fails.
+  s_next_begin = 0;
+  // Numbers no task takes, so that a task that never records one fails.
   for (UINT i = 0; i < WAITS; ++i) {
     s_rank[i] = WAITS;
+    s_begin[i] = WAITS;
   }
   const BOOL first_semaphore = c >= CASE_FIRST_SEMAPHORE;
   if (first_semaphore) {
@@ -412,6 +425,9 @@ void usermain(int a0) {
     }
     if (!r->one_tick) {
       fail("the waits did not begin in one tick, as planned");
+    }
+    if (!r->began_in_order) {
+      fail("the waits did not begin in the planned order");
     }
     if (r->worst == 0) {
       fail("minstret does not count");

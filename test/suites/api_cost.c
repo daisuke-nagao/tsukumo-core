@@ -656,6 +656,91 @@ static void inheriting_mutex_handover_stays_within_budget(void) {
   test_join_expect(COST_RUNS);
 }
 
+// The timer queue.
+
+enum {
+  BACKGROUND = 28,
+  MEASURED = BACKGROUND, // The child whose wait is measured
+  TIMED_CHILDREN = BACKGROUND + 1
+};
+static ID s_timed[TIMED_CHILDREN];
+static UINT s_background; // Children that wait besides the measured one
+static volatile BOOL s_timed_quit;
+
+// Each wake-up starts one timed wait.
+static void timed_child(void *arg) {
+  const UINT place = (UINT)(UW)arg;
+  while (tk_slp_tsk(TMO_FEVR) == E_OK && !s_timed_quit) {
+    tk_dly_tsk(place == MEASURED ? s_param : 10000 + 10 * place);
+  }
+}
+
+static void prepare_no_waits(void) {
+  s_ercd = E_SYS;
+  s_background = 0;
+}
+static void prepare_28_waits(void) {
+  s_ercd = E_SYS;
+  for (s_background = 0; s_background < BACKGROUND; ++s_background) {
+    TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_timed[s_background]));
+  }
+}
+static void prepare_29_waits(void) {
+  prepare_28_waits();
+  TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_timed[MEASURED]));
+}
+
+static void call_begin_wait(void) { s_ercd = tk_wup_tsk(s_timed[MEASURED]); }
+static void call_release(void) { s_ercd = tk_rel_wai(s_timed[MEASURED]); }
+
+static void expect_wait(UINT place, UW factor) {
+  T_RTSK state;
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_tsk(s_timed[place], &state));
+  TEST_ASSERT_EQUAL_HEX32(factor, state.tskwait);
+}
+static void release_timed(UINT place) {
+  expect_wait(place, TTW_DLY);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(s_timed[place]));
+  expect_wait(place, TTW_SLP);
+}
+static void release_background(void) {
+  for (UINT i = 0; i < s_background; ++i) {
+    release_timed(i);
+  }
+}
+static void finish_begun(void) {
+  TEST_ASSERT_EQUAL(E_OK, s_ercd);
+  release_timed(MEASURED);
+  release_background();
+}
+static void finish_released(void) {
+  TEST_ASSERT_EQUAL(E_OK, s_ercd);
+  expect_wait(MEASURED, TTW_SLP);
+  release_background();
+}
+
+static const cost_row_t s_timer_queue_rows[] = {
+    {"timer-wait-empty", prepare_no_waits, call_begin_wait, finish_begun, 5000},
+    {"timer-wait-longest-of-29", prepare_28_waits, call_begin_wait,
+     finish_begun, 20000},
+    {"timer-wait-shortest-of-29", prepare_28_waits, call_begin_wait,
+     finish_begun, 5000},
+    {"timer-wait-release-middle-of-29", prepare_29_waits, call_release,
+     finish_released, 10140},
+};
+
+static void timer_queue_calls_stay_within_budget(void) {
+  s_timed_quit = FALSE;
+  for (UINT i = 0; i < TIMED_CHILDREN; ++i) {
+    s_timed[i] = test_spawn(timed_child, TEST_CASE_PRIORITY - 1, (void *)(UW)i);
+  }
+  MEASURE(s_timer_queue_rows);
+  s_timed_quit = TRUE;
+  for (UINT i = 0; i < TIMED_CHILDREN; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_wup_tsk(s_timed[i]));
+  }
+}
+
 static const test_case_t s_cases[] = {
     CASE(nothing_costs_a_few_instructions),
 #ifdef TEST_MEASURE_DI
@@ -668,6 +753,7 @@ static const test_case_t s_cases[] = {
     CASE(mutex_calls_stay_within_budget),
     CASE(mutex_handover_stays_within_budget),
     CASE(inheriting_mutex_handover_stays_within_budget),
+    CASE(timer_queue_calls_stay_within_budget),
 };
 
 TEST_SUITE_MAIN("api-cost", s_cases, 20000)

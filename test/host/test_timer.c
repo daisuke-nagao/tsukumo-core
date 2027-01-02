@@ -325,6 +325,144 @@ static void test_timer_queue_timed_waits_record_what_task_waits_for(void) {
   host_check_kernel_state();
 }
 
+// The tasks of HOST_HIGH_PRIORITY that are ready are these n, in this order:
+// the order in which their waits ended.
+static void check_ready_order(const ID *ids, UINT n) {
+  const tkmc_list_head *const queue = &tkmc_ready_queue[HOST_HIGH_PRIORITY - 1];
+  const tkmc_list_head *link = queue->next;
+  for (UINT i = 0; i < n; ++i, link = link->next) {
+    TEST_ASSERT_TRUE_MESSAGE(link != queue, "too few waits ended");
+    TEST_ASSERT_EQUAL(ids[i], tkmc_list_entry(link, TCB, head)->tskid);
+  }
+  TEST_ASSERT_TRUE_MESSAGE(link == queue, "too many waits ended");
+  host_check_kernel_queues();
+}
+
+static void
+test_timer_queue_same_limit_waits_end_in_the_order_they_began(void) {
+  const ID a = host_sleep_for(5);
+  const ID b = host_sleep_for(5);
+  const ID c = host_sleep_for(8);
+  const ID d = host_sleep_for(5);
+  host_run_idle_task();
+
+  host_tick(5);
+  check_ready_order((ID[]){a, b, d}, 3);
+  check_wait(c, 3);
+}
+
+static void
+test_timer_queue_waits_begun_longest_first_end_shortest_first(void) {
+  const ID a = host_sleep_for(9);
+  const ID b = host_sleep_for(6);
+  const ID c = host_sleep_for(3);
+  host_run_idle_task();
+
+  host_mtime = 6 * HOST_TICK;
+  tkmc_timer_handler();
+  check_ready_order((ID[]){c, b}, 2);
+  check_wait(a, 3);
+}
+
+// Whichever place on the queue it had, a released wait takes no time from the
+// others and gives them none.
+static void
+test_timer_queue_a_released_wait_leaves_the_others_their_time(void) {
+  static const UINT limits[] = {4, 6, 8};
+  for (UINT released = 0; released < HOST_COUNT(limits); ++released) {
+    host_reset();
+    ID ids[HOST_COUNT(limits)];
+    for (UINT i = 0; i < HOST_COUNT(limits); ++i) {
+      ids[i] = host_sleep_for(limits[i]);
+    }
+    host_run_idle_task();
+    host_tick(1);
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(ids[released]));
+    host_check_kernel_state();
+
+    for (UINT left = 7; left > 0; --left) { // The ticks left of the longest
+      for (UINT i = 0; i < HOST_COUNT(limits); ++i) {
+        if (i != released) {
+          const UINT passed = 8 - left;
+          check_wait(ids[i], limits[i] > passed ? limits[i] - passed : 0);
+        }
+      }
+      host_tick(1);
+    }
+    TEST_ASSERT_TRUE(tkmc_list_empty(&tkmc_timer_queue));
+  }
+}
+
+// Whether the long wait begins before the short one or after it. Its low 32
+// bits are fewer ticks than the short wait has.
+static void
+test_timer_queue_a_wait_longer_than_32_bits_of_ticks_ends_last(void) {
+  const ID longest[] = {host_make_task(HOST_HIGH_PRIORITY),
+                        host_make_task(HOST_HIGH_PRIORITY)};
+  ID shortest = 0;
+  UD left = 0;
+  for (UINT i = 0; i < HOST_COUNT(longest); ++i) {
+    host_set_current(longest[i]);
+    HOST_EXPECT_WAIT(tk_slp_tsk_u(((TMO_U)1 << 32) * 10000 + 10000));
+    left = host_tcb(longest[i])->delay_ticks;
+    TEST_ASSERT_TRUE(left >> 32 == 1 && (UW)left < 3);
+    if (i == 0) {
+      shortest = host_sleep_for(3);
+    }
+  }
+  host_run_idle_task();
+
+  host_tick(3);
+  check_ready_order(&shortest, 1);
+  for (UINT i = 0; i < HOST_COUNT(longest); ++i) {
+    TEST_ASSERT_EQUAL_UINT(TTS_WAI, host_tcb(longest[i])->tskstat);
+    TEST_ASSERT_EQUAL_UINT64(left - 3, host_tcb(longest[i])->delay_ticks);
+  }
+}
+
+// The ticks of a pending interrupt count for the older wait only, so the newer
+// wait, with the lower limit, ends after it.
+static void
+test_timer_queue_a_wait_begun_under_a_pending_tick_ends_after_an_older_shorter_one(
+    void) {
+  const ID a = host_sleep_for(5);
+  host_mtime = 4 * HOST_TICK;
+  const ID b = host_sleep_for(3);
+  host_run_idle_task();
+
+  tkmc_timer_handler();
+  check_wait(a, 1);
+  check_wait(b, 3);
+  host_tick(1);
+  check_ready_order(&a, 1);
+  check_wait(b, 2);
+  host_tick(2);
+  check_ready_order((ID[]){a, b}, 2);
+}
+
+// The time-out of a, which asks for too many units, lets b take the one unit in
+// the middle of the same call: b gets it, although its own limit has passed.
+static void test_timer_queue_a_time_out_can_end_a_later_wait_first(void) {
+  const ID semid = tk_cre_sem(&(T_CSEM){
+      .exinf = 0, .sematr = TA_TFIFO | TA_FIRST, .isemcnt = 1, .maxsem = 2});
+  TEST_ASSERT_GREATER_THAN(0, semid);
+  const ID a = host_make_task(HOST_HIGH_PRIORITY);
+  const ID b = host_make_task(HOST_HIGH_PRIORITY);
+  host_set_current(a);
+  HOST_EXPECT_WAIT(tk_wai_sem(semid, 2, 10)); // 2 ticks
+  host_set_current(b);
+  HOST_EXPECT_WAIT(tk_wai_sem(semid, 1, 40)); // 5 ticks
+  const ID c = host_sleep_for(5);
+  host_run_idle_task();
+
+  host_mtime = 5 * HOST_TICK;
+  tkmc_timer_handler();
+  check_ready_order((ID[]){a, b, c}, 3);
+  TEST_ASSERT_EQUAL(E_TMOUT, host_tcb(a)->wupcause);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(b)->wupcause);
+  TEST_ASSERT_EQUAL(E_TMOUT, host_tcb(c)->wupcause);
+}
+
 void run_timer_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_timer_arms_compare_one_tick_ahead_at_boot);
@@ -342,4 +480,11 @@ void run_timer_tests(void) {
   RUN_TEST(test_timer_queue_new_wait_does_not_count_periods_before_it_began);
   RUN_TEST(test_timer_queue_times_out_each_task_on_its_own_tick);
   RUN_TEST(test_timer_queue_timed_waits_record_what_task_waits_for);
+  RUN_TEST(test_timer_queue_same_limit_waits_end_in_the_order_they_began);
+  RUN_TEST(test_timer_queue_waits_begun_longest_first_end_shortest_first);
+  RUN_TEST(test_timer_queue_a_released_wait_leaves_the_others_their_time);
+  RUN_TEST(test_timer_queue_a_wait_longer_than_32_bits_of_ticks_ends_last);
+  RUN_TEST(
+      test_timer_queue_a_wait_begun_under_a_pending_tick_ends_after_an_older_shorter_one);
+  RUN_TEST(test_timer_queue_a_time_out_can_end_a_later_wait_first);
 }
