@@ -26,7 +26,7 @@ static UB s_rx[SER_RX_BYTES];
 static UINT s_rx_first;
 static volatile UINT s_rx_count;
 static UB s_tx[SER_TX_BYTES];
-static UINT s_tx_first;
+static volatile UINT s_tx_first; // Moves with every byte that leaves.
 static volatile UINT s_tx_count;
 static UW s_errors;
 
@@ -157,12 +157,12 @@ static ER drain(void) {
   SYSTIM now;
   tk_get_otm(&now);
   UW since = now.lo;
-  UINT count = s_tx_count;
+  UINT first = s_tx_first;
   while (!all_sent()) {
     tk_dly_tsk(1);
     tk_get_otm(&now);
-    if (s_tx_count != count) {
-      count = s_tx_count;
+    if (s_tx_first != first) {
+      first = s_tx_first;
       since = now.lo;
     } else if (now.lo - since >= DRAIN_LIMIT_MS) {
       return E_TMOUT;

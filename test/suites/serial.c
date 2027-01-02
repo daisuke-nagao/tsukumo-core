@@ -503,6 +503,31 @@ static void a_new_speed_waits_until_all_is_sent(void) {
   close_port();
 }
 
+// Every byte that leaves is replaced at once, for longer than the limit of the
+// wait for the last byte.
+static void free_the_uart_for_a_writer(void *arg) {
+  (void)arg;
+  for (UINT i = 0; i < 300 - SER_TX_BYTES; i++) {
+    tk_dly_tsk(20);
+    s_room = 1;
+    raise_interrupt();
+  }
+  s_room = SER_TX_BYTES;
+  raise_interrupt();
+  test_checkpoint();
+}
+
+static void a_new_speed_waits_while_a_writer_fills_the_ring(void) {
+  setup();
+  s_room = 0;
+  test_spawn(writer, FIRST, NULL);
+  test_spawn(free_the_uart_for_a_writer, FIRST, NULL);
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SPEED, 9600));
+  TEST_ASSERT_EQUAL(300, s_out_at_configure);
+  test_join_expect(2);
+  close_port();
+}
+
 static void set_7_bits(void *arg) {
   (void)arg;
   UW mode = DEV_SER_MODE_7BIT;
@@ -656,6 +681,7 @@ static const test_case_t s_cases[] = {
     CASE(a_close_waits_until_all_is_sent),
     CASE(a_close_waits_while_bytes_go_out),
     CASE(a_new_speed_waits_until_all_is_sent),
+    CASE(a_new_speed_waits_while_a_writer_fills_the_ring),
     CASE(a_mode_and_a_speed_of_two_tasks_are_both_set),
     CASE(a_byte_sent_at_the_last_moment_delays_a_new_speed),
     CASE(a_close_gives_up_and_the_next_open_starts_empty),
