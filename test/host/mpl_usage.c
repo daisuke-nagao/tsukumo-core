@@ -11,6 +11,7 @@
 // smallest pool in which a fixed series of random calls never fails.
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "mpl_allocator.h"
 
@@ -53,7 +54,9 @@ static BOOL calls_never_fail(SZ mplsz, UW (*next_size)(void), UW seed) {
   for (UINT i = 0; i < CALLS; ++i) {
     const UW k = next_random() % LIVE;
     if (blks[k] != NULL) {
-      tkmc_mpl_give(&pool, blks[k]);
+      if (!tkmc_mpl_give(&pool, blks[k])) {
+        abort(); // The pool would seem to need more than it does.
+      }
       blks[k] = NULL;
       live -= sizes[k];
       continue;
@@ -74,6 +77,7 @@ static BOOL calls_never_fail(SZ mplsz, UW (*next_size)(void), UW seed) {
 
 static void measure(const char *name, UW (*next_size)(void)) {
   double sum = 0;
+  double sum_of_peaks = 0;
   double worst = 0;
   for (UW seed = 1; seed <= SEEDS; ++seed) {
     const UW start = (seed * 2654435761U) | 1;
@@ -87,17 +91,21 @@ static void measure(const char *name, UW (*next_size)(void)) {
         fails = middle;
       }
     }
-    calls_never_fail(works, next_size, start);
+    if (!calls_never_fail(works, next_size, start)) {
+      abort(); // No pool was large enough, so s_peak is not the peak.
+    }
     const double percent = 100.0 * works / s_peak;
     sum += percent;
+    sum_of_peaks += s_peak;
     worst = percent > worst ? percent : worst;
   }
-  printf("  %-20s %4.0f %4.0f\n", name, sum / SEEDS, worst);
+  printf("  %-20s %5.0f %4.0f %4.0f\n", name, sum_of_peaks / SEEDS, sum / SEEDS,
+         worst);
 }
 
 int main(void) {
-  printf("TKM_MPL_ALLOCATOR %d: pool / peak of live bytes in %%, mean and "
-         "worst of %d seeds\n",
+  printf("TKM_MPL_ALLOCATOR %d: mean peak of live bytes, and pool / peak in "
+         "%%, mean and worst of %d seeds\n",
          TKM_MPL_ALLOCATOR, SEEDS);
   measure("any-8-to-128", any_8_to_128);
   measure("messages", messages);

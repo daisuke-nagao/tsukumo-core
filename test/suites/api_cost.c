@@ -245,8 +245,8 @@ static ID s_pool;
 static void *s_first[POOL_PAIRS]; // The first block of each pair
 static void *s_blk;               // What the measured call returned
 
-// With each method: `param` free areas of 48 bytes or more between blocks that
-// are out, and a large free area at the end.
+// With each method: `param` free areas of 48 bytes or more, each followed by a
+// block that is out, and a large free area at the end.
 static _Alignas(16) UB s_pool_call_buffer[16384];
 static void *s_kept[POOL_PAIRS];
 static T_RMPL s_rmpl;
@@ -273,6 +273,10 @@ static void call_pool_get_large(void) {
 static void call_pool_release(void) {
   s_ercd = tk_rel_mpl(s_pool, s_kept[s_param / 2]);
 }
+// The longest way of a walk from the start of the pool to the block
+static void call_pool_release_last(void) {
+  s_ercd = tk_rel_mpl(s_pool, s_kept[s_param - 1]);
+}
 static void call_pool_refer(void) { s_ercd = tk_ref_mpl(s_pool, &s_rmpl); }
 static void finish_pool_call(void) {
   TEST_ASSERT_EQUAL(E_OK, s_ercd);
@@ -289,6 +293,10 @@ static const cost_row_t s_pool_call_rows[] = {
      finish_pool_call, 64},
     {"pool-rel-4", prepare_pool_call, call_pool_release, finish_pool_call, 4},
     {"pool-rel-64", prepare_pool_call, call_pool_release, finish_pool_call, 64},
+    {"pool-rel-last-4", prepare_pool_call, call_pool_release_last,
+     finish_pool_call, 4},
+    {"pool-rel-last-64", prepare_pool_call, call_pool_release_last,
+     finish_pool_call, 64},
     {"pool-ref-4", prepare_pool_call, call_pool_refer, finish_pool_call, 4},
     {"pool-ref-64", prepare_pool_call, call_pool_refer, finish_pool_call, 64},
 };
