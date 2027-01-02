@@ -17,7 +17,8 @@
 #include "runner.h"
 #include "ser.h"
 
-enum { FIRST = 3 };
+enum { FIRST = 3, SPEED = 115200 };
+enum { MODE = DEV_SER_MODE_8BIT };
 _Static_assert(FIRST < TEST_CASE_PRIORITY, "a child must run at once");
 
 // ---- The UART made of variables
@@ -105,9 +106,27 @@ static void setup(void) {
   s_stops = 0;
   TEST_ASSERT_EQUAL(E_OK, ser_register(&s_fake));
   open_port();
+  TMO forever = TMO_FEVR;
+  UW mode = MODE;
+  UW speed = SPEED;
+  tk_swri_dev(s_dd, TDN_SER_SNDTMO, &forever, sizeof forever, &s_asize);
+  tk_swri_dev(s_dd, TDN_SER_RCVTMO, &forever, sizeof forever, &s_asize);
+  tk_swri_dev(s_dd, TDN_SER_MODE, &mode, sizeof mode, &s_asize);
+  tk_swri_dev(s_dd, TDN_SER_SPEED, &speed, sizeof speed, &s_asize);
 }
 
 static void close_port(void) { TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0)); }
+
+static ER set(W number, UW value) {
+  return tk_swri_dev(s_dd, number, &value, sizeof value, &s_asize);
+}
+static UW get(W number) {
+  UW value = 0xdeadbeef;
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_srea_dev(s_dd, number, &value, sizeof value, &s_asize));
+  TEST_ASSERT_EQUAL(sizeof value, s_asize);
+  return value;
+}
 
 // ---- Data
 
@@ -170,6 +189,43 @@ static void the_rings_wrap_around(void) {
   close_port();
 }
 
+static void a_read_ends_at_its_limit_with_the_bytes_it_has(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 30));
+  arrive('a', 2);
+  s_asize = -1;
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_srea_dev(s_dd, 0, s_got, 5, &s_asize));
+  TEST_ASSERT_EQUAL(2, s_asize);
+  TEST_ASSERT_EQUAL_MEMORY("ab", s_got, 2);
+  close_port();
+}
+
+static void the_limit_starts_again_with_each_byte(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 100));
+  test_spawn(reader, FIRST, (void *)4);
+  for (UINT i = 0; i < 4; i++) {
+    tk_dly_tsk(50);
+    arrive((UB)('a' + i), 1);
+  }
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_OK, s_result);
+  TEST_ASSERT_EQUAL_MEMORY("abcd", s_got, 4);
+  close_port();
+}
+
+static void a_write_ends_at_its_limit_with_a_full_ring(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SNDTMO, 20));
+  s_room = 0;
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_swri_dev(s_dd, 0, s_got, 300, &s_asize));
+  TEST_ASSERT_EQUAL(SER_TX_BYTES, s_asize);
+  s_room = 300;
+  raise_interrupt();
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_out_count == SER_TX_BYTES, 100));
+  close_port();
+}
+
 static SZ s_written;
 static void writer(void *arg) {
   (void)arg;
@@ -203,6 +259,41 @@ static void a_released_wait_ends_the_read(void) {
   close_port();
 }
 
+static void sending_does_not_extend_the_limit_of_a_read(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 60));
+  s_room = 0;
+  TEST_ASSERT_EQUAL(E_OK, tk_swri_dev(s_dd, 0, "abcdefgh", 8, &s_asize));
+  test_spawn(reader, FIRST, (void *)1);
+  for (UINT i = 0; i < 8; i++) {
+    tk_dly_tsk(20);
+    s_room = 1;
+    raise_interrupt();
+  }
+  TEST_ASSERT_EQUAL(0, s_read);
+  TEST_ASSERT_EQUAL(E_TMOUT, s_result);
+  test_join_expect(1);
+  close_port();
+}
+
+static void receiving_does_not_extend_the_limit_of_a_write(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SNDTMO, 60));
+  s_room = 0;
+  test_spawn(writer, FIRST, NULL);
+  for (UINT i = 0; i < 8; i++) {
+    tk_dly_tsk(20);
+    arrive('a', 1);
+  }
+  TEST_ASSERT_EQUAL(SER_TX_BYTES, s_written);
+  TEST_ASSERT_EQUAL(E_TMOUT, s_result);
+  test_join_expect(1);
+  s_room = SER_TX_BYTES;
+  raise_interrupt();
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(s_out_count == SER_TX_BYTES, 100));
+  close_port();
+}
+
 static void a_size_of_0_counts(void) {
   setup();
   s_room = 0;
@@ -218,6 +309,16 @@ static void a_size_of_0_counts(void) {
   close_port();
 }
 
+static void a_full_receive_ring_keeps_the_oldest_bytes(void) {
+  setup();
+  arrive(0, SER_RX_BYTES + 6);
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_ERR_ROVR, get(TDN_SER_COMERR));
+  TEST_ASSERT_EQUAL(E_OK, tk_srea_dev(s_dd, 0, s_got, 64, &s_asize));
+  TEST_ASSERT_EQUAL(0, s_got[0]);
+  TEST_ASSERT_EQUAL(63, s_got[63]);
+  close_port();
+}
+
 static void a_second_request_of_a_direction_is_busy(void) {
   setup();
   test_spawn(reader, FIRST, (void *)1);
@@ -229,13 +330,80 @@ static void a_second_request_of_a_direction_is_busy(void) {
   close_port();
 }
 
+// ---- Attributes
+
+static void the_errors_are_cleared_by_a_read(void) {
+  setup();
+  s_in_errors = DEV_SER_ERR_FE;
+  arrive('a', 1);
+  s_in_errors = DEV_SER_ERR_PE;
+  arrive('a', 1);
+  UW value;
+  TEST_ASSERT_EQUAL(E_OK,
+                    tk_srea_dev(s_dd, TDN_SER_COMERR, &value, 0, &s_asize));
+  TEST_ASSERT_EQUAL(4, s_asize);
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_ERR_FE | DEV_SER_ERR_PE, get(TDN_SER_COMERR));
+  TEST_ASSERT_EQUAL_HEX32(0, get(TDN_SER_COMERR));
+  close_port();
+}
+
+static void mode_and_speed_reach_the_uart(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SPEED, 9600));
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_MODE, DEV_SER_MODE_7BIT));
+  TEST_ASSERT_EQUAL(9600, s_speed);
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_7BIT, s_mode);
+  s_configured = E_PAR;
+  TEST_ASSERT_EQUAL(E_PAR, set(TDN_SER_SPEED, 1));
+  TEST_ASSERT_EQUAL(E_PAR, set(TDN_SER_MODE, 1));
+  TEST_ASSERT_EQUAL(9600, get(TDN_SER_SPEED));
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_7BIT, get(TDN_SER_MODE));
+  close_port();
+}
+
+static void attributes_refuse_what_they_cannot_do(void) {
+  setup();
+  UW value = 5;
+  const W numbers[] = {TDN_SER_MODE, TDN_SER_SPEED, TDN_SER_SNDTMO,
+                       TDN_SER_RCVTMO};
+  for (UINT i = 0; i < 4; i++) {
+    TEST_ASSERT_EQUAL(E_PAR,
+                      tk_srea_dev(s_dd, numbers[i], &value, 3, &s_asize));
+    TEST_ASSERT_EQUAL(E_PAR,
+                      tk_swri_dev(s_dd, numbers[i], &value, 3, &s_asize));
+    TEST_ASSERT_EQUAL(E_OK, tk_swri_dev(s_dd, numbers[i], &value, 0, &s_asize));
+    TEST_ASSERT_EQUAL(4, s_asize);
+  }
+  TEST_ASSERT_EQUAL(SPEED, s_speed);
+  TEST_ASSERT_EQUAL(E_PAR, set(TDN_SER_COMERR, 0));
+  TEST_ASSERT_EQUAL(E_PAR,
+                    tk_srea_dev(s_dd, TDN_SER_BREAK, &value, 4, &s_asize));
+  TEST_ASSERT_EQUAL(E_PAR, set(TDN_SER_RCVTMO, (UW)-2));
+  TEST_ASSERT_EQUAL(E_PAR, set(-99, 0));
+  TEST_ASSERT_EQUAL(E_PAR, set(-106, 0));
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_BREAK, 2));
+  TEST_ASSERT_EQUAL(1, s_break);
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_BREAK, 0));
+  TEST_ASSERT_EQUAL(0, s_break);
+  close_port();
+}
+
 static const test_case_t s_cases[] = {
     CASE(a_write_goes_out_in_order),
     CASE(a_read_waits_for_its_last_byte),
     CASE(the_rings_wrap_around),
+    CASE(a_read_ends_at_its_limit_with_the_bytes_it_has),
+    CASE(the_limit_starts_again_with_each_byte),
+    CASE(a_write_ends_at_its_limit_with_a_full_ring),
     CASE(a_write_goes_on_when_the_ring_has_room),
     CASE(a_released_wait_ends_the_read),
+    CASE(sending_does_not_extend_the_limit_of_a_read),
+    CASE(receiving_does_not_extend_the_limit_of_a_write),
     CASE(a_size_of_0_counts),
+    CASE(a_full_receive_ring_keeps_the_oldest_bytes),
     CASE(a_second_request_of_a_direction_is_busy),
+    CASE(the_errors_are_cleared_by_a_read),
+    CASE(mode_and_speed_reach_the_uart),
+    CASE(attributes_refuse_what_they_cannot_do),
 };
 TEST_SUITE_MAIN("serial", s_cases, 3000)

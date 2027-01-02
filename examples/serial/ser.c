@@ -5,8 +5,8 @@
  */
 
 // The part of the serial port driver that is the same for every UART: two
-// rings, the interrupt handler and the driver functions of tk_def_dev(). One
-// port.
+// rings, the interrupt handler, the attributes and the driver functions of
+// tk_def_dev(). One port.
 //
 // The handler fills the receive ring and empties the transmit ring. The tasks
 // do the opposite with interrupts disabled. A request runs to its end in the
@@ -35,6 +35,8 @@ static BOOL s_writing;
 
 static UW s_mode = DEV_SER_MODE_8BIT | DEV_SER_MODE_1STOP | DEV_SER_MODE_PNON;
 static UW s_speed = 115200;
+static TMO s_send_limit = TMO_FEVR;
+static TMO s_receive_limit = TMO_FEVR;
 
 // Moves bytes from the ring to the UART until the ring is empty or the UART is
 // full. With interrupts disabled, or in the handler.
@@ -48,6 +50,9 @@ static void transmit(void) {
 
 static void interrupt(UINT intno) {
   (void)intno;
+  // Only the direction that moved a byte is woken. A wake-up starts the time
+  // limit of a request again, and the other direction must not do that.
+  UINT moved = 0;
   INT byte;
   while ((byte = s_hw->receive(&s_errors)) >= 0) {
     if (s_rx_count == SER_RX_BYTES) {
@@ -56,9 +61,16 @@ static void interrupt(UINT intno) {
     }
     s_rx[(s_rx_first + s_rx_count) % SER_RX_BYTES] = (UB)byte;
     s_rx_count++;
+    moved |= RECEIVED;
   }
+  const UINT before = s_tx_count;
   transmit();
-  tk_set_flg(s_flag, RECEIVED | SENT);
+  if (s_tx_count != before) {
+    moved |= SENT;
+  }
+  if (moved != 0) {
+    tk_set_flg(s_flag, moved);
+  }
 }
 
 static BOOL take(UB *byte) {
@@ -100,6 +112,7 @@ static BOOL claim(BOOL *busy) {
 static ER transfer(T_DEVREQ *devreq) {
   const BOOL reading = devreq->cmd == TDC_READ;
   const UINT bit = reading ? RECEIVED : SENT;
+  const TMO limit = reading ? s_receive_limit : s_send_limit;
   UB *bytes = devreq->buf;
   for (;;) {
     // The bit is cleared before the ring is read: an interrupt that comes after
@@ -118,11 +131,104 @@ static ER transfer(T_DEVREQ *devreq) {
       continue;
     }
     UINT pattern;
-    const ER ercd = tk_wai_flg(s_flag, bit, TWF_ORW, &pattern, TMO_FEVR);
+    const ER ercd = tk_wai_flg(s_flag, bit, TWF_ORW, &pattern, limit);
     if (ercd < E_OK) {
       return ercd;
     }
   }
+}
+
+static ER set_line(UW mode, UW speed) {
+  UINT intsts;
+  DI(intsts);
+  const ER ercd = s_hw->configure(mode, speed);
+  EI(intsts);
+  if (ercd >= E_OK) {
+    s_mode = mode;
+    s_speed = speed;
+  }
+  return ercd;
+}
+
+static ER read_attribute(W number, UW *value, BOOL clear) {
+  UINT intsts;
+  switch (number) {
+  case TDN_SER_MODE:
+    *value = s_mode;
+    return E_OK;
+  case TDN_SER_SPEED:
+    *value = s_speed;
+    return E_OK;
+  case TDN_SER_SNDTMO:
+    *value = (UW)s_send_limit;
+    return E_OK;
+  case TDN_SER_RCVTMO:
+    *value = (UW)s_receive_limit;
+    return E_OK;
+  case TDN_SER_COMERR:
+    DI(intsts);
+    *value = s_errors;
+    if (clear) {
+      s_errors = 0;
+    }
+    EI(intsts);
+    return E_OK;
+  default:
+    return E_PAR;
+  }
+}
+
+static ER write_attribute(W number, UW value) {
+  UINT intsts;
+  switch (number) {
+  case TDN_SER_MODE:
+    return set_line(value, s_speed);
+  case TDN_SER_SPEED:
+    return set_line(s_mode, value);
+  case TDN_SER_SNDTMO:
+  case TDN_SER_RCVTMO:
+    if ((TMO)value < TMO_FEVR) {
+      return E_PAR;
+    }
+    *(number == TDN_SER_SNDTMO ? &s_send_limit : &s_receive_limit) = (TMO)value;
+    return E_OK;
+  case TDN_SER_BREAK:
+    DI(intsts);
+    s_hw->set_break(value != 0);
+    EI(intsts);
+    return E_OK;
+  default:
+    return E_PAR;
+  }
+}
+
+// Every attribute is one UW or one TMO, which have the same size.
+static ER attribute(T_DEVREQ *devreq) {
+  const BOOL reading = devreq->cmd == TDC_READ;
+  const BOOL wanted = devreq->size != 0;
+  UW value = 0;
+  if (wanted && devreq->size < (SZ)sizeof value) {
+    return E_PAR;
+  }
+  ER ercd;
+  if (reading) {
+    ercd = read_attribute(devreq->start, &value, wanted);
+  } else if (!wanted) {
+    ercd = devreq->start <= TDN_SER_MODE && devreq->start >= TDN_SER_BREAK &&
+                   devreq->start != TDN_SER_COMERR
+               ? E_OK
+               : E_PAR;
+  } else {
+    value = *(const UW *)devreq->buf;
+    ercd = write_attribute(devreq->start, value);
+  }
+  if (ercd >= E_OK) {
+    if (reading && wanted) {
+      *(UW *)devreq->buf = value;
+    }
+    devreq->asize = (SZ)sizeof value;
+  }
+  return ercd;
 }
 
 static ER ser_open(ID devid, UINT omode, void *exinf) {
@@ -132,10 +238,7 @@ static ER ser_open(ID devid, UINT omode, void *exinf) {
   s_rx_count = 0;
   s_tx_count = 0;
   s_errors = 0;
-  UINT intsts;
-  DI(intsts);
-  const ER ercd = s_hw->configure(s_mode, s_speed);
-  EI(intsts);
+  const ER ercd = set_line(s_mode, s_speed);
   if (ercd >= E_OK) {
     EnableInt(s_hw->intno, s_hw->level);
   }
@@ -159,6 +262,9 @@ static ER ser_start(T_DEVREQ *devreq, TMO tmout, void *exinf) {
   (void)exinf;
   devreq->asize = 0;
   devreq->error = E_OK;
+  if (devreq->start < 0) {
+    return attribute(devreq);
+  }
   if (devreq->start != 0) {
     return E_PAR;
   }
