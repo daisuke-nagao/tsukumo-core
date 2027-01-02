@@ -4,11 +4,11 @@ This driver gives an application the device `sera`, the serial port that
 [Serial port](../../docs/device-interfaces.md#serial-port) describes. It is for
 one port and is not part of the kernel library.
 
-| File        | Content                                                            |
-| ----------- | ------------------------------------------------------------------ |
-| `ser.c`     | The part for every UART: two rings, the handler and the attributes |
-| `ser.h`     | `ser_register()`, and `SerHw`, which describes one kind of UART    |
-| `ns16550.c` | The 16550 of QEMU `virt`, at 3.6864 MHz                            |
+| File                     | Content                                                            |
+| ------------------------ | ------------------------------------------------------------------ |
+| `ser.c`                  | The part for every UART: two rings, the handler and the attributes |
+| `ser.h`                  | `ser_register()`, and `SerHw`, which describes one kind of UART    |
+| `ns16550.c`, `ns16550.h` | The 16550 of QEMU `virt`, at 3.6864 MHz                            |
 
 ## Use
 
@@ -38,7 +38,9 @@ RV32, which is too close to what these calls need.
 - The last close, and a new mode or speed, wait until everything is sent. They
   are `E_TMOUT` when no byte leaves for 1 s. The close then drops the rest.
 - A close ends a read or a write of another task with `E_ABORT`.
-- A wait that `tk_rel_wai()` ends, or that `tk_dis_wai()` forbids, ends the
-  request with `E_RLWAI` or `E_DISWAI`.
+- A wait that `tk_rel_wai()` ends, or that `tk_dis_wai()` forbids, ends a read or
+  a write with `E_RLWAI` or `E_DISWAI`.
+- A break ends with the attribute, with a new mode or speed, and at the next
+  open. A close does not end it.
 - RTS and CTS flow control is `E_PAR`.
 - A task that ends inside a transfer leaves its direction busy for good.

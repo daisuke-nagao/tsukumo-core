@@ -92,6 +92,7 @@ new build. One with the values as numbers does not work.
 // 1 stop bit, sends a command and receives a reply, within 1 s per byte. A reply
 // of fewer than size bytes is E_TMOUT, and *received is its length.
 ER serial_example(UB *reply, SZ size, SZ *received) {
+  *received = 0; // The command can be E_TMOUT too.
   const ID dd = tk_opn_dev((CONST UB *)"sera", TD_UPDATE);
   if (dd < E_OK) {
     return dd;
