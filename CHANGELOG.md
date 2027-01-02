@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/kernel/behavior/devices.md](docs/kernel/behavior/devices.md#common-attributes))
 - Add the types of device event messages, such as `T_DEVEVT_ID`, and the event types `TDE_*`
   (see [docs/kernel/behavior/devices.md](docs/kernel/behavior/devices.md#messages-of-tdn_event))
+- Add `device/dev_ser.h`, the interface of serial port drivers. The kernel has no such driver
+  (see [docs/device-interfaces.md](docs/device-interfaces.md))
 
 ### Changed
 
