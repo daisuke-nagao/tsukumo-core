@@ -443,6 +443,41 @@ extern INT tk_lst_dev(T_LDEV *ldev, INT start, INT ndev);
 #define TDV_CARDEVT 1    /* Reserved */
 #define TDV_USBEVT 2     /* USB event */
 
+// The attribute data numbers that all devices share: a start of -1 to -99. They
+// are for the interface between an application and a driver. The kernel passes
+// them on and uses none of them. A driver returns E_PAR for a number that it
+// does not support.
+#define TDN_EVENT (-1)      /* RW ID: Event notification message buffer */
+#define TDN_DISKINFO (-2)   /* R- DiskInfo: Disk information */
+#define TDN_DISPSPEC (-3)   /* Reserved */
+#define TDN_PCMCIAINFO (-4) /* Reserved */
+#define TDN_DISKINFO_D (-5) /* R- DiskInfo_D: Disk information, 64 bits */
+
+typedef enum {
+  DiskFmt_STD = 0,  /* Standard, such as a hard disk */
+  DiskFmt_CDROM = 4 /* CD-ROM, 640 MB */
+} DiskFormat;
+
+// The data of TDN_DISKINFO.
+typedef struct {
+  DiskFormat format; /* Format of the disk */
+  UW protect : 1;    /* 1: write protected */
+  UW removable : 1;  /* 1: removable */
+  UW rsv : 30;       /* Reserved, always 0 */
+  W blocksize;       /* Bytes of a block */
+  W blockcont;       /* Number of blocks */
+} DiskInfo;
+
+// The data of TDN_DISKINFO_D.
+typedef struct diskinfo_d {
+  DiskFormat format;  /* Format of the disk */
+  BOOL protect : 1;   /* 1: write protected */
+  BOOL removable : 1; /* 1: removable */
+  UW rsv : 30;        /* Reserved, always 0 */
+  W blocksize;        /* Bytes of a block */
+  D blockcont_d;      /* Number of blocks, 64 bits */
+} DiskInfo_D;
+
 extern ID tk_opn_dev(CONST UB *devnm, UINT omode);
 extern ER tk_cls_dev(ID dd, UINT option);
 extern ID tk_rea_dev(ID dd, W start, void *buf, SZ size, TMO tmout);
