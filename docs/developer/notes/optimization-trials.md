@@ -411,3 +411,30 @@ because the change was already rejected.
 An end of the oldest request became slower, because its walk had no step to
 save. The two device trials were not measured with another
 `CFN_MAX_REQDEV`, because neither was adopted.
+
+### Bitmap of the priorities with a ready task
+
+`tkmc_get_highest_priority_task()` looks through the ready queues from priority
+1 down for the first one that is not empty. The trial keeps one bit for each
+priority whose queue is not empty, and takes the lowest set one. It has no
+result yet; these are the values before the change.
+
+The measured task has priority 3 in the `-high` rows, 9 in `-middle` and 14 in
+`-low`, of 16. A `choose` row is `tk_rot_rdq()` on a queue below it. A `wake`
+row wakes a task one priority higher, which sleeps again, and ends when the
+measured task runs again. `ready-suspend-resume` suspends and resumes the only
+ready task of priority 14.
+
+| Row                    | `debug` avg | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| ---------------------- | ----------- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `ready-choose-high`    | 306         | 98                   | 48                      | 102              | 52                  |
+| `ready-choose-low`     | 625         | 131                  | 81                      | 157              | 107                 |
+| `ready-wake-high`      | 1364        | 501                  | 57                      | 588              | 114                 |
+| `ready-wake-middle`    | 1712        | 537                  | 75                      | 648              | 144                 |
+| `ready-wake-low`       | 2002        | 567                  | 90                      | 698              | 169                 |
+| `ready-suspend-resume` | 716         | 218                  | 53                      | 228              | 58                  |
+
+| Size in bytes         | `relwithdebinfo` | `minsizerel` |
+| --------------------- | ---------------- | ------------ |
+| ROM (`text` + `data`) | 93389            | 66299        |
+| RAM (`data` + `bss`)  | 119352           | 119348       |
