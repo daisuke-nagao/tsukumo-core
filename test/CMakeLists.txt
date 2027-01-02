@@ -1404,14 +1404,18 @@ if(QEMU_EXECUTABLE)
   # The program for the Pico 2 W (examples/pico2w-tasks) on this board: the log
   # that a run on the hardware is judged by. The disturbed program must count a
   # late first wake, a late later one, a sleep that did not time out and each
-  # wake without work, keep the count, and report a trap.
+  # wake without work, keep the count, and report a trap. What was typed comes
+  # back after a line, at most 32 bytes at a time, and in the disturbed program
+  # nothing was typed.
   set(eol "[\r\n]+")
   set(work "work=\\+[1-9][0-9]*")
   string(
     CONCAT tasks_log
            "tsukumo pico2w tasks${eol}"
            "task=hi seq=1 t=1000 wakes=20 ${work} bad=0${eol}"
+           "rx=0123456789abcdefghijklmnopqrstuv${eol}"
            "task=hi seq=2 t=2000 wakes=40 ${work} bad=0${eol}"
+           "rx=wxyzABCD${eol}"
            "task=hi seq=3 t=3000 wakes=60 ${work} bad=0${eol}")
   string(
     CONCAT disturbed_log
@@ -1420,7 +1424,8 @@ if(QEMU_EXECUTABLE)
            "task=hi seq=3 t=3120 wakes=60 ${work} bad=3${eol}"
            "task=hi seq=4 t=4120 wakes=80 work=\\+0 bad=23${eol}"
            "trap mcause=0x00000002 mepc=0x8[0-9a-f]+ mtval=0x")
-  foreach(program IN ITEMS tasks tasks-disturbed)
+  foreach(program IN ITEMS tasks tasks-disturbed tasks-register-error
+                           tasks-open-error)
     add_test(NAME qemu-pico2w-${program}
              COMMAND ${QEMU_EXECUTABLE} ${QEMU_RUN_ARGS}
                      ${CMAKE_CURRENT_BINARY_DIR}/no-plic/${program}.elf)
@@ -1432,6 +1437,14 @@ if(QEMU_EXECUTABLE)
                                                     "${tasks_log}")
   set_tests_properties(qemu-pico2w-tasks-disturbed
                        PROPERTIES PASS_REGULAR_EXPRESSION "${disturbed_log}")
+  set_tests_properties(
+    qemu-pico2w-tasks-register-error
+    PROPERTIES PASS_REGULAR_EXPRESSION
+               "^serial port not registered error=0xffde0000${eol}")
+  set_tests_properties(
+    qemu-pico2w-tasks-open-error
+    PROPERTIES PASS_REGULAR_EXPRESSION
+               "^serial port not opened error=0xffc70000${eol}")
   # The kernel suites for the Pico 2 W in one image, without those that need the
   # RP2350, judged by the script that judges a run on the hardware. Its suite
   # idle-halt reads minstret, so it has the condition of ICOUNT_ONLY.

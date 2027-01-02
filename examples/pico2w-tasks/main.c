@@ -103,7 +103,7 @@ static void put_hex(CONST char *label, UW value) {
 // Repeats the bytes that have arrived. Does not wait for more.
 static void put_typed(void) {
   char typed[32];
-  SZ size;
+  SZ size = 0;
   tk_srea_dev(s_serial, 0, typed, 0, &size);
   if (size == 0) {
     return;

@@ -175,6 +175,8 @@ jobs:
               "qemu-xh3irq-depth",
               "qemu-pico2w-tasks",
               "qemu-pico2w-tasks-disturbed",
+              "qemu-pico2w-tasks-register-error",
+              "qemu-pico2w-tasks-open-error",
               "qemu-pico2w-regression",
               "pico2w-tasks-configure",
               "pico2w-tasks-build",
