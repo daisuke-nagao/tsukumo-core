@@ -503,6 +503,29 @@ static void a_new_speed_waits_until_all_is_sent(void) {
   close_port();
 }
 
+static void set_7_bits(void *arg) {
+  (void)arg;
+  UW mode = DEV_SER_MODE_7BIT;
+  SZ asize;
+  TEST_ASSERT_EQUAL(
+      E_OK, tk_swri_dev(s_dd, TDN_SER_MODE, &mode, sizeof mode, &asize));
+  test_checkpoint();
+}
+
+static void a_mode_and_a_speed_of_two_tasks_are_both_set(void) {
+  setup();
+  s_idle = FALSE;
+  test_spawn(set_7_bits, FIRST, NULL);
+  test_spawn(free_the_uart, FIRST, NULL);
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SPEED, 9600));
+  test_join_expect(2);
+  TEST_ASSERT_EQUAL(9600, s_speed);
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_7BIT, s_mode);
+  TEST_ASSERT_EQUAL(9600, get(TDN_SER_SPEED));
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_7BIT, get(TDN_SER_MODE));
+  close_port();
+}
+
 static void a_byte_sent_at_the_last_moment_delays_a_new_speed(void) {
   setup();
   s_late_byte = TRUE;
@@ -633,6 +656,7 @@ static const test_case_t s_cases[] = {
     CASE(a_close_waits_until_all_is_sent),
     CASE(a_close_waits_while_bytes_go_out),
     CASE(a_new_speed_waits_until_all_is_sent),
+    CASE(a_mode_and_a_speed_of_two_tasks_are_both_set),
     CASE(a_byte_sent_at_the_last_moment_delays_a_new_speed),
     CASE(a_close_gives_up_and_the_next_open_starts_empty),
     CASE(the_16550_gets_its_line_settings),

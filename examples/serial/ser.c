@@ -171,7 +171,9 @@ static ER drain(void) {
   return E_OK;
 }
 
-static ER set_line(UW mode, UW speed) {
+// Sets TDN_SER_MODE or TDN_SER_SPEED. The other one is read only when nothing
+// is being sent any more, as another task can set it during the wait.
+static ER set_line(W number, UW value) {
   UINT intsts;
   for (;;) {
     const ER ercd = drain();
@@ -184,12 +186,14 @@ static ER set_line(UW mode, UW speed) {
     }
     EI(intsts); // Another task has sent a byte since.
   }
+  const UW mode = number == TDN_SER_MODE ? value : s_mode;
+  const UW speed = number == TDN_SER_SPEED ? value : s_speed;
   const ER ercd = s_hw->configure(mode, speed);
-  EI(intsts);
   if (ercd >= E_OK) {
     s_mode = mode;
     s_speed = speed;
   }
+  EI(intsts);
   return ercd;
 }
 
@@ -225,9 +229,8 @@ static ER write_attribute(W number, UW value) {
   UINT intsts;
   switch (number) {
   case TDN_SER_MODE:
-    return set_line(value, s_speed);
   case TDN_SER_SPEED:
-    return set_line(s_mode, value);
+    return set_line(number, value);
   case TDN_SER_SNDTMO:
   case TDN_SER_RCVTMO:
     if ((TMO)value < TMO_FEVR) {
@@ -281,7 +284,7 @@ static ER ser_open(ID devid, UINT omode, void *exinf) {
   s_rx_count = 0;
   s_tx_count = 0;
   s_errors = 0;
-  const ER ercd = set_line(s_mode, s_speed);
+  const ER ercd = set_line(TDN_SER_SPEED, s_speed);
   if (ercd >= E_OK) {
     EnableInt(s_hw->intno, s_hw->level);
   }
