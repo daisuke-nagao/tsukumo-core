@@ -139,6 +139,7 @@ EXPECTED_SETS = {
         "sending_does_not_extend_the_limit_of_a_read": [10] * 8,
         "receiving_does_not_extend_the_limit_of_a_write": [10] * 9,
         "a_size_of_0_counts": [10] * 2,
+        "a_negative_size_is_refused": [],
         "a_full_receive_ring_keeps_the_oldest_bytes": [10],
         "a_second_request_of_a_direction_is_busy": [10],
         "the_errors_are_cleared_by_a_read": [10] * 2,

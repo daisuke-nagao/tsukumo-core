@@ -312,7 +312,7 @@ static ER ser_start(T_DEVREQ *devreq, TMO tmout, void *exinf) {
   if (devreq->start < 0) {
     return attribute(devreq);
   }
-  if (devreq->start != 0) {
+  if (devreq->start != 0 || devreq->size < 0) {
     return E_PAR;
   }
   const BOOL reading = devreq->cmd == TDC_READ;

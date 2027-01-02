@@ -357,6 +357,15 @@ static void a_size_of_0_counts(void) {
   close_port();
 }
 
+static void a_negative_size_is_refused(void) {
+  setup();
+  set(TDN_SER_RCVTMO, 20);
+  set(TDN_SER_SNDTMO, 20);
+  TEST_ASSERT_EQUAL(E_PAR, tk_srea_dev(s_dd, 0, s_got, -1, &s_asize));
+  TEST_ASSERT_EQUAL(E_PAR, tk_swri_dev(s_dd, 0, s_got, -1, &s_asize));
+  close_port();
+}
+
 static void a_full_receive_ring_keeps_the_oldest_bytes(void) {
   setup();
   arrive(0, SER_RX_BYTES + 6);
@@ -672,6 +681,7 @@ static const test_case_t s_cases[] = {
     CASE(sending_does_not_extend_the_limit_of_a_read),
     CASE(receiving_does_not_extend_the_limit_of_a_write),
     CASE(a_size_of_0_counts),
+    CASE(a_negative_size_is_refused),
     CASE(a_full_receive_ring_keeps_the_oldest_bytes),
     CASE(a_second_request_of_a_direction_is_busy),
     CASE(the_errors_are_cleared_by_a_read),
