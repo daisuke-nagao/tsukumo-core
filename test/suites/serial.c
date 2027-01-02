@@ -738,6 +738,76 @@ static void a_close_ends_the_wait_of_a_new_speed(void) {
   close_port();
 }
 
+static void aborted_read(void *dd) {
+  UB byte;
+  SZ asize;
+  TEST_ASSERT_EQUAL(E_ABORT,
+                    tk_srea_dev((ID)(tkm_ureg)dd, 0, &byte, 1, &asize));
+  test_checkpoint();
+}
+
+static void aborted_write(void *dd) {
+  SZ asize;
+  TEST_ASSERT_EQUAL(E_ABORT,
+                    tk_swri_dev((ID)(tkm_ureg)dd, 0, s_got, 300, &asize));
+  test_checkpoint();
+}
+
+static void aborted_speed(void *dd) {
+  UW speed = 9600;
+  SZ asize;
+  TEST_ASSERT_EQUAL(E_ABORT, tk_swri_dev((ID)(tkm_ureg)dd, TDN_SER_SPEED,
+                                         &speed, sizeof speed, &asize));
+  test_checkpoint();
+}
+
+// Closes the port under a request of another task, 8 times in 160 ms.
+static void abort_8_times(void (*request)(void *dd)) {
+  for (UINT i = 0; i < 8; i++) {
+    tk_dly_tsk(20);
+    const ID dd = tk_opn_dev(SER_DEVICE_NAME, TD_UPDATE);
+    TEST_ASSERT_GREATER_THAN(0, dd);
+    test_spawn(request, FIRST, (void *)(tkm_ureg)dd);
+    TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(dd, 0));
+  }
+}
+
+static void expect_a_write_to_keep_its_limit(void (*request)(void *dd)) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SNDTMO, 60));
+  s_room = 0;
+  test_spawn(writer, FIRST, NULL);
+  abort_8_times(request);
+  TEST_ASSERT_EQUAL(SER_TX_BYTES, s_written);
+  TEST_ASSERT_EQUAL(E_TMOUT, s_result);
+  test_join_expect(9);
+  s_room = SER_TX_BYTES;
+  raise_interrupt();
+  close_port();
+}
+
+static void a_close_that_ends_a_read_keeps_the_limit_of_a_write(void) {
+  expect_a_write_to_keep_its_limit(aborted_read);
+}
+
+static void a_close_that_ends_a_new_speed_keeps_the_limit_of_a_write(void) {
+  expect_a_write_to_keep_its_limit(aborted_speed);
+}
+
+static void a_close_that_ends_a_write_keeps_the_limit_of_a_read(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 60));
+  s_room = 0;
+  test_spawn(reader, FIRST, (void *)1);
+  abort_8_times(aborted_write);
+  TEST_ASSERT_EQUAL(0, s_read);
+  TEST_ASSERT_EQUAL(E_TMOUT, s_result);
+  test_join_expect(9);
+  s_room = SER_TX_BYTES;
+  raise_interrupt();
+  close_port();
+}
+
 static void a_byte_sent_at_the_last_moment_delays_a_new_speed(void) {
   setup();
   s_late_byte = TRUE;
@@ -920,6 +990,9 @@ static const test_case_t s_cases[] = {
     CASE(a_new_speed_waits_while_a_writer_fills_the_ring),
     CASE(a_mode_and_a_speed_of_two_tasks_are_both_set),
     CASE(a_close_ends_the_wait_of_a_new_speed),
+    CASE(a_close_that_ends_a_read_keeps_the_limit_of_a_write),
+    CASE(a_close_that_ends_a_new_speed_keeps_the_limit_of_a_write),
+    CASE(a_close_that_ends_a_write_keeps_the_limit_of_a_read),
     CASE(a_byte_sent_at_the_last_moment_delays_a_new_speed),
     CASE(a_close_gives_up_and_the_next_open_starts_empty),
     CASE(the_16550_gets_its_line_settings),

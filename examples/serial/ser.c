@@ -354,12 +354,16 @@ static INT ser_wait(T_DEVREQ *devreq, INT nreq, TMO tmout, void *exinf) {
   return 0;
 }
 
+// Wakes only the direction of devreq: a wake starts the limit of a transfer
+// again. The wait for a new mode or speed looks at the abort flag by itself.
 static ER ser_abort(ID tskid, T_DEVREQ *devreq, INT nreq, void *exinf) {
   (void)tskid;
-  (void)devreq;
   (void)nreq;
   (void)exinf;
-  return tk_set_flg(s_flag, RECEIVED | SENT);
+  if (devreq->start < 0) {
+    return E_OK;
+  }
+  return tk_set_flg(s_flag, devreq->cmd == TDC_READ ? RECEIVED : SENT);
 }
 
 ER ser_register(const SerHw *hw) {
