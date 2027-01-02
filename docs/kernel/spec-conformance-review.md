@@ -803,8 +803,8 @@ The requirement of `TA_USERBUF`, the size rules and the capacity of a pool are
 Errors:
 
 - Order of checks: `E_ID`, `E_PAR`, `E_CTX`, `E_NOEXS`, `E_PAR`. The last is for
-  a `blksz` above `mplsz - 8`. A refusal changes nothing and leaves `*p_blk`
-  unwritten.
+  a `blksz` above the largest block of the pool. A refusal changes nothing and
+  leaves `*p_blk` unwritten.
 - `E_CTX` in an ISR, with interrupts or dispatch disabled and before the first
   task, also for `TMO_POL` and when a free area holds the block (on QEMU with
   interrupts disabled).
@@ -817,8 +817,11 @@ Blocks:
 
 - Blocks of every size are handed out inside the buffer, at a multiple of 8 and
   apart from each other.
-- A block comes from the smallest free area that holds the request. Placement
-  and free sizes are checked against a model of the areas.
+- With the default method, a block comes from the smallest free area that holds
+  the request. Placement and free sizes are checked against a model of the areas.
+- With each method of `TKM_MPL_ALLOCATOR`, a random run checks that blocks keep
+  apart, that a block of `maxsz` bytes can be had and that the free memory comes
+  back whole.
 
 Waits:
 

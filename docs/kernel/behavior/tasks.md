@@ -534,7 +534,7 @@ once, as the specification says:
 The kernel checks the ban in this place among the other errors:
 
 1. The arguments: `E_ID` and `E_PAR`, which includes `cnt` above `maxsem`,
-   `msgsz` above `maxmsz` and `blksz` above `mplsz - 8`.
+   `msgsz` above `maxmsz` and `blksz` above the largest block of the pool.
 2. The context: `E_CTX`.
 3. The object: `E_NOEXS`.
 4. The ban: `E_DISWAI`.

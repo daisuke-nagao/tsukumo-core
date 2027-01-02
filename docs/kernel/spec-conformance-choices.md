@@ -134,7 +134,8 @@ A task's wait factor is banned after `tk_dis_wai` has disabled it. `E_DISWAI`
 has this place among the checks of a wait call:
 
 1. The checks of the arguments (`cnt` above `maxsem`, `msgsz` above `maxmsz` and
-   `blksz` above `mplsz - 8` included), the context and the object (`E_NOEXS`).
+   `blksz` above the largest block of the pool included), the context and the
+   object (`E_NOEXS`).
 2. `E_DISWAI`.
 3. The checks of the state of the object: the `E_OBJ` of a second task at a
    `TA_WSGL` flag, and the `E_ILUSE` of a mutex that the caller holds.
@@ -472,13 +473,17 @@ and before the check of the size and the address.
 
 It returns `E_PAR` for:
 
-- an `mplsz` below 16 or that is no multiple of 8
+- an `mplsz` that is no multiple of 8 or too small for a block: below 16 with
+  `TKM_MPL_BEST_FIT`, the default of `TKM_MPL_ALLOCATOR`, and below 48 with
+  `TKM_MPL_HALF_FIT`
 - a NULL `bufptr` or one that is no multiple of 8
 - a pool whose end is above the highest address
 
-The pool keeps a header of 8 bytes in the buffer in front of each area, the
-first one included. So a pool of `mplsz` bytes holds a block of `mplsz - 8`
-bytes at most. Creation writes the first header and nothing else.
+The pool keeps its records in the buffer: a header of 8 bytes in front of each
+area, the first one included, and the lists of `TKM_MPL_HALF_FIT`. So the
+largest block of a pool depends on the method (see [methods of finding free
+memory](behavior/memory-pools.md#methods-of-finding-free-memory)). Creation
+writes the records and leaves the rest of the buffer as it was.
 
 Basis:
 
@@ -503,18 +508,26 @@ pools](behavior/memory-pools.md#creating-deleting-and-referring-to-variable-size
 
 - A NULL `p_blk`, after the ID check, because the call would write through it.
 - A `blksz` below 1.
-- A `blksz` above `mplsz - 8`, once the pool is known to exist, because no free
-  area could ever hold it.
+- A `blksz` above the largest block of the pool, once the pool is known to exist,
+  because the pool could never meet the request.
 
-`tk_get_mpl` takes the smallest free area that holds the request, the one at the
-lowest address among equals.
+Which free area `tk_get_mpl` takes depends on `TKM_MPL_ALLOCATOR`. With
+`TKM_MPL_BEST_FIT` it is the smallest one that holds the request, the one at the
+lowest address among equals. With `TKM_MPL_HALF_FIT` the call does not find
+every free area that could hold the block. It can wait, or return `E_TMOUT`,
+although one could. A request up to the largest block is met at the latest when
+all blocks are back.
 
 `tk_rel_mpl` returns `E_PAR` for an address that is not the start of a block
 that the pool has handed out and that is still out. So a block returned twice is
-refused, unless the pool has handed the same address out again.
+refused, unless the pool has handed the same address out again. With
+`TKM_MPL_HALF_FIT`, `tk_rel_mpl` checks only the headers at the address and on
+both sides of it. An address inside a block passes if the bytes there look like
+headers that agree.
 
-`frsz` and `maxsz` of `tk_ref_mpl` count each free area without its header of 8
-bytes, so a block of `maxsz` bytes fits in a free area.
+`frsz` of `tk_ref_mpl` counts each free area without its header of 8 bytes.
+`maxsz` is the largest block that the pool can give at once. With
+`TKM_MPL_HALF_FIT` it can be less than the largest free area.
 
 Basis:
 
@@ -968,8 +981,8 @@ The system memory:
 
 Blocks:
 
-- A block has a header of 8 bytes and the largest block is
-  `TKM_KMALLOC_SIZE - 16`.
+- A block has a header of 8 bytes. The largest block is 8 bytes less than the
+  largest block of the pool: `TKM_KMALLOC_SIZE - 16` with `TKM_MPL_BEST_FIT`.
 - `Krealloc` to a size no bigger than the block has returns the block. A smaller
   size gives the end of the block back to the area in place.
 - A pointer is not checked.

@@ -22,8 +22,10 @@ from this area.
 - The address of a block is a multiple of 8.
 - Each block takes 8 bytes more than you ask for, for its header. The pool
   rounds the sum up to a multiple of 8.
-- The pool takes 8 bytes of the area for itself, so the largest block is
-  `TKM_KMALLOC_SIZE - 16` bytes.
+- The largest block is 8 bytes less than the [largest block of a
+  pool](memory-pools.md#methods-of-finding-free-memory) of `TKM_KMALLOC_SIZE`
+  bytes. For an area of 8192 bytes, that is 8176 with `TKM_MPL_BEST_FIT`, the
+  default of `TKM_MPL_ALLOCATOR`, and 4080 with `TKM_MPL_HALF_FIT`.
 - `Kmalloc()` leaves the block as it was. `Kcalloc()` clears it.
 
 ## Allocating
@@ -33,8 +35,8 @@ The calls never wait. `Kmalloc()` and `Kcalloc()` return NULL:
 | Case                            | Detail                                                           |
 | ------------------------------- | ---------------------------------------------------------------- |
 | Size of 0                       | Also a `nmemb` of 0.                                             |
-| Size that the area cannot hold  | Also a product of `nmemb` and `size` that does not fit `size_t`. |
-| No free area is big enough      |                                                                  |
+| Size above the largest block    | Also a product of `nmemb` and `size` that does not fit `size_t`. |
+| The pool finds no free memory   |                                                                  |
 | No pool is left for the library |                                                                  |
 
 ## Resizing with `Krealloc()`
