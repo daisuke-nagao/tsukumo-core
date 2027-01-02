@@ -89,7 +89,7 @@ static BOOL fake_send(UB byte) {
     return FALSE;
   }
   s_room--;
-  s_out[s_out_count++] = byte;
+  s_out[s_out_count++ % sizeof s_out] = byte;
   return TRUE;
 }
 static void fake_transmit_interrupt(BOOL on) {
@@ -645,27 +645,36 @@ static void a_new_speed_gives_up_when_no_byte_leaves(void) {
   close_port();
 }
 
-// Every byte that leaves is replaced at once, for longer than the limit of the
-// wait for the last byte.
-static void free_the_uart_for_a_writer(void *arg) {
+// A whole ring leaves every 20 ms, which is how often the driver looks, and the
+// writer fills it at once. So the ring is the same at every look, for longer
+// than the limit of the wait for the last byte.
+enum { RINGS = 60 };
+static void write_rings(void *arg) {
   (void)arg;
-  for (UINT i = 0; i < 300 - SER_TX_BYTES; i++) {
-    tk_dly_tsk(20);
-    s_room = 1;
+  SZ asize;
+  for (UINT i = 0; i < RINGS; i++) {
+    TEST_ASSERT_EQUAL(E_OK, tk_swri_dev(s_dd, 0, s_got, SER_TX_BYTES, &asize));
+  }
+  test_checkpoint();
+}
+
+static void free_the_uart_for_rings(void *arg) {
+  (void)arg;
+  for (UINT i = 0; i < RINGS; i++) {
+    tk_dly_tsk(10);
+    s_room = SER_TX_BYTES;
     raise_interrupt();
   }
-  s_room = SER_TX_BYTES;
-  raise_interrupt();
   test_checkpoint();
 }
 
 static void a_new_speed_waits_while_a_writer_fills_the_ring(void) {
   setup();
   s_room = 0;
-  test_spawn(writer, FIRST, NULL);
-  test_spawn(free_the_uart_for_a_writer, FIRST, NULL);
+  test_spawn(write_rings, FIRST, NULL);
+  test_spawn(free_the_uart_for_rings, FIRST, NULL);
   TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SPEED, 9600));
-  TEST_ASSERT_EQUAL(300, s_out_at_configure);
+  TEST_ASSERT_EQUAL(RINGS * SER_TX_BYTES, s_out_at_configure);
   test_join_expect(2);
   close_port();
 }

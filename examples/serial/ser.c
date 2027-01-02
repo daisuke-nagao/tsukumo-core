@@ -26,8 +26,9 @@ static UB s_rx[SER_RX_BYTES];
 static UINT s_rx_first;
 static volatile UINT s_rx_count;
 static UB s_tx[SER_TX_BYTES];
-static volatile UINT s_tx_first; // Moves with every byte that leaves.
+static UINT s_tx_first;
 static volatile UINT s_tx_count;
+static volatile UINT s_sent; // All bytes that the UART has taken. Wraps.
 static UW s_errors;
 
 // The direction is busy while a request moves data.
@@ -45,6 +46,7 @@ static void transmit(void) {
   while (s_tx_count != 0 && s_hw->send(s_tx[s_tx_first])) {
     s_tx_first = (s_tx_first + 1) % SER_TX_BYTES;
     s_tx_count--;
+    s_sent++;
   }
   s_hw->transmit_interrupt(s_tx_count != 0);
 }
@@ -162,12 +164,12 @@ static ER drain(void) {
   SYSTIM now;
   tk_get_otm(&now);
   UW since = now.lo;
-  UINT first = s_tx_first;
+  UINT sent = s_sent;
   while (!all_sent()) {
     tk_dly_tsk(1);
     tk_get_otm(&now);
-    if (s_tx_first != first) {
-      first = s_tx_first;
+    if (s_sent != sent) {
+      sent = s_sent;
       since = now.lo;
     } else if (now.lo - since >= DRAIN_LIMIT_MS) {
       return E_TMOUT;

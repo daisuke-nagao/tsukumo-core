@@ -156,7 +156,7 @@ EXPECTED_SETS = {
         "a_close_waits_while_bytes_go_out": [10] * 4,
         "a_new_speed_waits_until_all_is_sent": [10],
         "a_new_speed_gives_up_when_no_byte_leaves": [10],
-        "a_new_speed_waits_while_a_writer_fills_the_ring": [10] * 45,
+        "a_new_speed_waits_while_a_writer_fills_the_ring": [10] * 60,
         "a_mode_and_a_speed_of_two_tasks_are_both_set": [10],
         "a_byte_sent_at_the_last_moment_delays_a_new_speed": [10] * 2,
         "a_close_gives_up_and_the_next_open_starts_empty": [10],
