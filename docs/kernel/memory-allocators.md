@@ -255,14 +255,18 @@ What is the same, and what differs:
 - **Half-Fit**: `TKM_MPL_HALF_FIT` chooses the list as a
   [course project of the University of Waterloo](https://ece.uwaterloo.ca/~dwharder/icsrts/Projects/2/)
   describes it for Half-Fit. It has not been compared with the paper.
-- **TLSF**, compared with version 2.4.6 of the code by Miguel Masmano Tello, of
-  which [ros2/tlsf](https://github.com/ros2/tlsf) has a copy. Both take the first
-  piece of the first list that has pieces which are all large enough. That code
-  has 32 lists for each power of 2, and this kernel has 8. So that code finds every
-  piece that is 1/32 larger than needed, and this kernel every one that is 1/8
-  larger. That code also gives a block of 128 bytes or more the rounded size with
-  which it searches. This kernel rounds the size of a block only up to a multiple
-  of 8.
+- **TLSF**, compared with the paper, and with version 2.4.6 of the code by Miguel
+  Masmano Tello, of which [ros2/tlsf](https://github.com/ros2/tlsf) has a copy. All
+  three take the first piece of the first list that has pieces which are all large
+  enough. So all three can pass over a piece in the list before that is large
+  enough too. The number of lists for each power of 2 differs: the paper lets the
+  user choose it and calls 16 or 32 reasonable, that code has 32, and this kernel
+  has 8. So that code finds every piece that is 1/32 larger than needed, and this
+  kernel every one that is 1/8 larger. In return, this kernel keeps fewer records:
+  296 bytes in a pool of 8192 bytes, where 32 lists would take more than 1024 by
+  the formula of the paper. That code also gives a block of 128 bytes or more the
+  rounded size with which it searches. This kernel rounds the size of a block only
+  up to a multiple of 8.
 - **o1heap**, compared with version 3. Both round a block and its header together
   up to a power of 2, and both then choose a piece as Half-Fit does. On a 64-bit
   CPU, the header has 16 bytes there, and 8 here. There, the behavior is undefined
