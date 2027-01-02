@@ -25,14 +25,14 @@ The sizes on this page are those that a task asks a pool for. `Kmalloc()`,
 `Kcalloc()` and `Krealloc()` ask their pool for 8 bytes more than they are called
 with, for a header of their own. For them, add 8 bytes to each size first.
 
-| Question                                                                                                                                                 | If yes                                                                                                                                                                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Does every pool have at most about 30 areas at a time? That is always so with up to 15 blocks.                                                           | `TKM_MPL_BEST_FIT` (default). Up to about there, a get and its release together take the fewest instructions with it. It also has the least code.                                                            |
-| Is it acceptable that the time of a call, and the time it keeps interrupts disabled, grow with the number of areas?                                      | `TKM_MPL_BEST_FIT` (default). It needed the least memory in five of the six measured patterns, and 1% more than the least in the sixth.                                                                      |
-| Does your program ask only for blocks of 24, 56, 120, 248 and so on, each a power of 2 less 8? Other sizes that you would have to round up do not count. | `TKM_MPL_HALF_FIT`. For these sizes, it needs as little memory as best fit.                                                                                                                                  |
-| Is memory so short that you accept this: a request can fail or wait although one free piece is large enough for it, and you cannot tell in advance when? | `TKM_MPL_SYS_HEAP`. Of the methods whose time does not grow, none needed less memory in any of the six measured patterns.                                                                                    |
-| Do you want to work out by hand what each block takes, and can each pool be more than twice as large as its blocks together?                             | `TKM_MPL_O1HEAP`. A block and its header together take a power of 2.                                                                                                                                         |
-| None of these                                                                                                                                            | `TKM_MPL_TLSF`. It is made for blocks of many sizes. It finds every free piece that is at least an eighth larger than the block and its header together, and can pass over one that is only a little larger. |
+| Question                                                                                                                                                    | If yes                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Does every pool have at most about 30 areas at a time? That is always so with up to 15 blocks.                                                              | `TKM_MPL_BEST_FIT` (default). Up to about there, a get and its release together take the fewest instructions with it. It also has the least code.                                                            |
+| Is it acceptable that the time of a call, and the time it keeps interrupts disabled, grow with the number of areas?                                         | `TKM_MPL_BEST_FIT` (default). It needed the least memory in five of the six measured patterns, and 1% more than the least in the sixth.                                                                      |
+| Does your program ask only for blocks of 24, 56, 120, 248 and so on, each a power of 2 less 8? Answer no if you would have to round your sizes up to these. | `TKM_MPL_HALF_FIT`. For these sizes, it needs as little memory as best fit.                                                                                                                                  |
+| Is memory so short that you accept this: a request can fail or wait although one free piece is large enough for it, and you cannot tell in advance when?    | `TKM_MPL_SYS_HEAP`. Of the methods whose time does not grow, none needed less memory in any of the six measured patterns.                                                                                    |
+| Do you want to work out by hand what each block takes, and can each pool be more than twice as large as its blocks together?                                | `TKM_MPL_O1HEAP`. A block and its header together take a power of 2.                                                                                                                                         |
+| None of these                                                                                                                                               | `TKM_MPL_TLSF`. It is made for blocks of many sizes. It finds every free piece that is at least an eighth larger than the block and its header together, and can pass over one that is only a little larger. |
 
 With the methods of the last four rows, the time of a call does not depend on the
 number of areas. With every method, a call that gives memory to waiting tasks
@@ -67,6 +67,8 @@ what they leave out. The column names leave out `TKM_MPL_`.
 | The same, largest single run                                                     | 134                  | 181                                                   | 150           | 230           | 144           |
 | Release of an address that starts no block                                       | Always refused       | Refused, unless the bytes around it look like headers | As `HALF_FIT` | As `HALF_FIT` | As `HALF_FIT` |
 
+- The methods other than `TKM_MPL_BEST_FIT` keep lists of their free areas. This
+  page calls them the methods with lists.
 - With lists, the release of a block in the middle takes more instructions in the
   pool of 9 areas than in the one of 129. That does not come from the number of
   areas. The measurement record says why.
@@ -167,19 +169,19 @@ enough.
    where that file goes. The setting holds for all variable-size pools and for
    `Kmalloc()`.
 
-2. Check the sizes that `TKM_MPL_BEST_FIT` took and the new method can refuse:
+2. Check your sizes. `TKM_MPL_BEST_FIT` accepts some that other methods refuse:
 
-   | Size                                                    | What happens                                                  |
-   | ------------------------------------------------------- | ------------------------------------------------------------- |
-   | A pool of less than 48 bytes, or 88 with `TKM_MPL_TLSF` | `tk_cre_mpl()` returns `E_PAR`.                               |
-   | A block above the largest block of the pool             | `tk_get_mpl()` returns `E_PAR`, and `Kmalloc()` returns NULL. |
-   | `TKM_KMALLOC_SIZE` below 128                            | The kernel does not compile.                                  |
+   | Size                                                               | What happens                                                  |
+   | ------------------------------------------------------------------ | ------------------------------------------------------------- |
+   | A pool of less than 48 bytes, or 88 with `TKM_MPL_TLSF`            | `tk_cre_mpl()` returns `E_PAR`.                               |
+   | A block above the largest block of the pool                        | `tk_get_mpl()` returns `E_PAR`, and `Kmalloc()` returns NULL. |
+   | `TKM_KMALLOC_SIZE`, the size of the pool of `Kmalloc()`, below 128 | The kernel does not compile.                                  |
 
 3. Choose the first size of each pool. For the blocks that are out when your
    program needs the most memory, work out two sizes and take the larger one:
 
    - The sum of the sizes that your program asks for, times the largest single run
-     of the table above. For 5000 bytes with `TKM_MPL_TLSF`, that is
+     of the table above. For 5000 bytes with `TKM_MPL_TLSF`, that is 150%, so
      5000 × 1.5 = 7500 bytes. If all sizes are a power of 2 less 8, take 1.2 with
      every method.
    - The memory that the blocks take. Add 8 bytes to each size, and round it up to
@@ -189,6 +191,10 @@ enough.
 
    Round the result up to a multiple of 8, here 7504. If tasks get all blocks at
    the start and keep them, the second size is all that `TKM_MPL_BEST_FIT` needs.
+
+   The largest block of the pool must not be smaller than the largest block that
+   your program asks for. `maxsz` of the next step shows it while the pool is new.
+   If it is too small, make the pool larger.
 
 4. Run your program, and call `tk_ref_mpl()` where the most blocks are out:
 
@@ -205,10 +211,14 @@ enough.
    for, try a smaller pool.
 
 `maxsz` decides, and not `frsz`. The free bytes can lie in many small pieces, and
-then a request waits although `frsz` is larger. With lists, this can also happen
-with a single free piece. With `TKM_MPL_TLSF`, such a piece is only a little
-larger than the request. With the other three methods, it can be nearly twice as
-large.
+then a request waits although `frsz` is larger. With the methods other than
+`TKM_MPL_BEST_FIT`, a request can also wait although one free piece is large
+enough for it:
+
+- `TKM_MPL_TLSF`: a piece that is only a little larger than the request.
+- `TKM_MPL_HALF_FIT` and `TKM_MPL_O1HEAP`: a piece of up to nearly twice the size.
+- `TKM_MPL_SYS_HEAP`: such a piece too, but only if the 3 pieces that the call
+  looks at first are all too small.
 
 ## What stays the same with every method
 
