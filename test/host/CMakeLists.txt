@@ -266,6 +266,7 @@ function(add_host_mpl_tests name method)
 endfunction()
 add_host_mpl_tests(host-mpl-best-fit TKM_MPL_BEST_FIT)
 add_host_mpl_tests(host-mpl-half-fit TKM_MPL_HALF_FIT)
+add_host_mpl_tests(host-mpl-tlsf TKM_MPL_TLSF)
 
 # The kernel with tasks that use the FPU, which are off by default: with
 # registers of 32 bits (host-fpu-tests) and of 64 (host-fpu64-tests).
@@ -384,7 +385,7 @@ add_compile_error_test(
 add_compile_error_test(
   mpl-allocator-unknown-compile-error ${TSUKUMO_BOARD_DIR}
   ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
-  "TKM_MPL_ALLOCATOR must be one of the methods" -DTKM_MPL_ALLOCATOR=2)
+  "TKM_MPL_ALLOCATOR must be one of the methods" -DTKM_MPL_ALLOCATOR=3)
 add_compile_error_test(
   mpl-allocator-kmalloc-size-compile-error
   ${TSUKUMO_BOARD_DIR}
@@ -455,6 +456,7 @@ if(WIN32)
     host-fpu64-tests
     host-mpl-best-fit-tests
     host-mpl-half-fit-tests
+    host-mpl-tlsf-tests
     host-reqdev-33-tests
     host-pri-33-tests
     sysconf-limits-test
