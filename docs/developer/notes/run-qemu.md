@@ -1076,6 +1076,10 @@ number for the usual case.
   `avg` is rounded down. `max` must be within `BUDGET_INSTRUCTIONS` of
   `test/cost.h`.
 - The counts include the measurement itself, which is the row `nothing`.
+- The rows `pool-…` of the variable-size memory pool run with every
+  `TKM_MPL_ALLOCATOR`, and the rows `mpl-…` only with `TKM_MPL_BEST_FIT`, because
+  they set up areas for its walk. See
+  [the comparison of the methods](allocator-comparison.md).
 - The counts depend on the compiler and the preset, so compare two runs of the
   same preset and the same compiler. Such runs give the same numbers.
 - To see the lines, run the suite with `-V`:
