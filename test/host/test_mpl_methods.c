@@ -271,6 +271,10 @@ static void test_a_small_request_leaves_the_larger_area_to_a_larger_one(void) {
 #if TKM_MPL_ALLOCATOR == TKM_MPL_TLSF
   // Areas of 64 and 96 bytes: the same power of 2, but not the same list.
   expect_taken_from_smaller_area(56, 56, 88);
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+  // Areas of 80 and 128 bytes. The smaller one is in the list that a search
+  // without tries leaves out, because that list can have areas too small.
+  expect_taken_from_smaller_area(72, 72, 120);
 #endif
 }
 
