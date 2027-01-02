@@ -250,6 +250,21 @@ target_compile_options(host-dsname-tests PRIVATE -Wno-macro-redefined
 add_test(NAME host-dsname-tests COMMAND host-dsname-tests)
 set_tests_properties(host-dsname-tests PROPERTIES TIMEOUT 60)
 
+# The variable-size memory pool with each method of TKM_MPL_ALLOCATOR.
+function(add_host_mpl_tests name method)
+  add_host_kernel(kernel-${name} ${TSUKUMO_BOARD_DIR})
+  target_compile_definitions(kernel-${name} PUBLIC TKM_MPL_ALLOCATOR=${method})
+  add_executable(${name}-tests test_mpl_methods.c fakes.c fakes_plic.c
+                               fakes_goldfish_rtc.c memset_under_test.c)
+  target_include_directories(${name}-tests PRIVATE ${PROJECT_SOURCE_DIR}/test)
+  target_link_libraries(${name}-tests PRIVATE kernel-${name} unity::framework)
+  target_compile_options(${name}-tests PRIVATE -Wno-macro-redefined
+                                               -Wno-pointer-to-int-cast)
+  add_test(NAME ${name}-tests COMMAND ${name}-tests)
+  set_tests_properties(${name}-tests PROPERTIES TIMEOUT 60)
+endfunction()
+add_host_mpl_tests(host-mpl-best-fit TKM_MPL_BEST_FIT)
+
 # The kernel with tasks that use the FPU, which are off by default: with
 # registers of 32 bits (host-fpu-tests) and of 64 (host-fpu64-tests).
 function(add_host_fpu_tests name flen)
