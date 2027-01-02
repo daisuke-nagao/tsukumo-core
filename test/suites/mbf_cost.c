@@ -501,9 +501,7 @@ static void mbf_receive_sending_most_waiting_senders_stays_within_budget(void) {
 // The rounds sweep TIMED from 1 to LEAVING_SENDERS - 1. Two orders of the
 // limits:
 //
-// * longest first: the queue lists the deadlines latest first, the order that
-//   costs the handler's scan of the timer queue most, and only the last
-//   time-out is of the first sender;
+// * longest first: only the last time-out is of the first sender;
 // * shortest first: every time-out is of the first sender, and each looks at
 //   the next.
 //

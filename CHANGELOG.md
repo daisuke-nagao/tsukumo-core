@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
 - Skip the recalculation of the holder priority when a mutex without `TA_INHERIT` or `TA_CEILING` is locked or unlocked
   (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
+- Shorten the timer interrupt when it ends many timed waits, and lengthen the start of a wait that ends early
+  (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
 
 ## [0.1.0] - 2026-12-22
 

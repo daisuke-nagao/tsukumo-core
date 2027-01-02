@@ -70,7 +70,7 @@ enum {
   TIMEOUT_MS = 50,
   // The tasks that are left sleep, and the chain and the case wait, with a
   // limit that ends long after the measurement, which puts an entry for each
-  // on the timer queue that the handler scans for every wait it ends.
+  // on the timer queue, whose ticks the handler counts down.
   TIMEOUT_FILLERS = CFN_MAX_TSKID - 3 - (CHAIN_DEPTH + 1) - TIMEOUT_WAITERS,
   LONG_LIMIT_MS = 1000
 };
@@ -545,13 +545,9 @@ time_outs_of_many_waiters_in_one_handler_call_stay_within_budget(void) {
       "the time-outs of the most waiters in one call are over the budget");
 }
 
-// The same with every task but idle on the timer queue: the handler scans the
-// timer queue once for each wait it ends, so each entry on it costs the call
-// more. Without optimization the compiler emits several times the
-// instructions, and the call is over the budget (see mutex-di-budget.md); the
-// count is still reported.
-static void
-time_outs_with_every_task_timed_stay_within_budget_when_optimized(void) {
+// The same with every task but idle on the timer queue: the handler takes the
+// passed ticks off each wait that is left, so each entry costs the call more.
+static void time_outs_with_every_task_timed_stay_within_budget(void) {
   s_reached = 0;
   const UW used = instructions_for_timeouts(TIMEOUT_WAITERS, TRUE);
   report("the timer handler ending time-outs, every task timed",
@@ -561,12 +557,10 @@ time_outs_with_every_task_timed_stay_within_budget_when_optimized(void) {
   TEST_ASSERT_GREATER_THAN_UINT_MESSAGE(
       s_many_time_outs, used,
       "the handler did not grow with the entries on the timer queue");
-#ifdef __OPTIMIZE__
   TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(
       BUDGET_INSTRUCTIONS, used,
       "the time-outs of the most waiters with a full timer queue are over the "
       "budget");
-#endif
 }
 
 static const test_case_t s_cases[] = {
@@ -577,7 +571,7 @@ static const test_case_t s_cases[] = {
     CASE(tk_del_mtx_with_many_waiters_stays_within_budget),
     CASE(time_out_of_one_waiter_in_the_handler_stays_within_budget),
     CASE(time_outs_of_many_waiters_in_one_handler_call_stay_within_budget),
-    CASE(time_outs_with_every_task_timed_stay_within_budget_when_optimized),
+    CASE(time_outs_with_every_task_timed_stay_within_budget),
 };
 
 TEST_SUITE_MAIN("mutex-cost", s_cases, 20000)

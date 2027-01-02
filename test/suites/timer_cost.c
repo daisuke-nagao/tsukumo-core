@@ -5,10 +5,10 @@
  */
 
 // How long the timer interrupt handler runs, and whether it stays inside its
-// budget. The handler scans the timer queue once for every wait it ends
-// (kernel/timer.c), so the work grows with the square of the waits that end in
-// one call, and it runs with interrupts disabled. The budget is a tenth of a
-// kernel tick, counted in instructions (see
+// budget. The handler ends the waits one by one and takes the passed ticks off
+// every wait that is left (kernel/timer.c), so the work grows with the waits
+// that have a time limit, and it runs with interrupts disabled. The budget is a
+// tenth of a kernel tick, counted in instructions (see
 // docs/developer/notes/timer-delay-budget.md); every case fails when the most
 // expensive handler call of the case is over it. The budget is a count of
 // instructions, the same at every -icount shift: the shift only sets how many a
@@ -41,9 +41,9 @@
 //   timeout path skips the semaphore wait queue walk.
 //
 // A child's wait begins in the order of the children, the longest limit first,
-// so the queue does not list the waits in the order of their deadlines, and the
-// order in which the children leave their waits shows the order in which the
-// handler ended them.
+// so the waits do not begin in the order of their deadlines, and the order in
+// which the children leave their waits shows the order in which the handler
+// ended them.
 //
 // A last pair of cases has no children, and holds interrupts off for a number
 // of ticks: the cost of the handler then comes from counting the edges it
@@ -69,8 +69,8 @@ enum {
   // What 29 time-outs on a TA_CNT semaphore may cost beyond 29 tk_dly_tsk()
   // time-outs that end in the same call: a tenth of the budget. With the walk
   // of the wait queue that the kernel skips under TA_CNT, the 29 time-outs cost
-  // about 4200 instructions more than the delays in the minsizerel preset and
-  // 12400 more in debug; without it, about 260 and 1700 more. The check is
+  // about 4300 instructions more than the delays in the minsizerel preset and
+  // 12800 more in debug; without it, about 260 and 1900 more. The check is
   // relative, so that it also holds in a preset where the budget alone would
   // not tell the two apart.
   SEMAPHORE_EXTRA_INSTRUCTIONS = BUDGET_INSTRUCTIONS / 10,

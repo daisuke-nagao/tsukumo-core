@@ -261,35 +261,60 @@ most 6 instructions for the check of the attribute.
 
 ### Timer queue in deadline order
 
-The timer queue lists the waits in the order in which they began. The timer
-handler searches the whole queue for the earliest deadline once for every wait
-that it ends. The trial keeps the queue in the order of the deadlines instead.
-It has no result yet; these are the values before the change.
+The timer queue listed the waits in the order in which they began, and the timer
+handler searched the whole queue for the earliest deadline once for every wait
+that it ended. A wait now takes its place in the order of the deadlines when it
+begins, behind those with the same one, and the handler looks at the first wait
+only.
 
-The largest call of the timer handler, from `timer-cost-max` and `mutex-cost`:
+The change slows down the calls that begin a wait, so it has conditions of its
+own instead of the common ones:
 
-|                                    | `debug` | `release` | `relwithdebinfo` | `minsizerel` | `debug-lto` | `release-lto` | `relwithdebinfo-lto` | `minsizerel-lto` |
-| ---------------------------------- | ------- | --------- | ---------------- | ------------ | ----------- | ------------- | -------------------- | ---------------- |
-| 31 delays                          | 23283   | 8681      | 8713             | 8742         | 21501       | 8118          | 8150                 | 8178             |
-| 31 `TA_CNT` semaphore waits        | 25360   | 8960      | 8992             | 9021         | 23578       | 8397          | 8429                 | 8457             |
-| 31 message buffer sends            | 25212   | 8883      | 8915             | 8945         | 23430       | 8474          | 8506                 | 8535             |
-| the same, shortest first           | 25392   | 9513      | 9545             | 9140         | 23580       | 9074          | 9106                 | 8700             |
-| 31 `TA_FIRST` semaphore waits      | 26616   | 9789      | 9821             | 9756         | 24835       | 9184          | 9216                 | 9121             |
-| the same, serving, shortest first  | 17846   | 6675      | 6707             | 6461         | 16740       | 6071          | 6103                 | 5843             |
-| the same, serving, one limit       | 17846   | 6675      | 6707             | 6461         | 16740       | 6071          | 6103                 | 5843             |
-| 14 mutex waiters, every task timed | 34660   | 9921      | 9922             | 10084        | 33177       | 9915          | 9916                 | 10077            |
+1. In `debug`, the call of the handler in `mutex-cost` with every task timed
+   stays within the budget of 31250 instructions.
+2. The largest call of `timer-cost-max` falls in all eight presets.
+3. The `di-max` of `timer-wait-shortest-of-29` is at most 3125, a tenth of the
+   budget.
+4. The `avg` of `timer-wait-empty` and `timer-wait-longest-of-29` grows by at
+   most 10 instructions or 5 %, whichever is larger.
+5. The ROM of `minsizerel` grows by at most 128 bytes, and the RAM does not grow.
+6. All tests pass, with their limits unchanged.
 
-To begin or release a wait, with the largest count with interrupts disabled. The
-measured wait has 28 others beside it on the queue, except in the row `-empty`:
+The largest call of the timer handler, from `timer-cost-max` and, in the last
+row, `mutex-cost`:
+
+|                                    | `debug`       | `release`   | `relwithdebinfo` | `minsizerel` | `debug-lto`   | `release-lto` | `relwithdebinfo-lto` | `minsizerel-lto` |
+| ---------------------------------- | ------------- | ----------- | ---------------- | ------------ | ------------- | ------------- | -------------------- | ---------------- |
+| 31 delays                          | 23283 → 8547  | 8681 → 3255 | 8713 → 3287      | 8742 → 3347  | 21501 → 8288  | 8118 → 2692   | 8150 → 2724          | 8178 → 2783      |
+| 31 `TA_CNT` semaphore waits        | 25360 → 10624 | 8960 → 3534 | 8992 → 3566      | 9021 → 3626  | 23578 → 10365 | 8397 → 2971   | 8429 → 3003          | 8457 → 3062      |
+| 31 message buffer sends            | 25212 → 10476 | 8883 → 3457 | 8915 → 3489      | 8945 → 3550  | 23430 → 10217 | 8474 → 3048   | 8506 → 3080          | 8535 → 3140      |
+| the same, shortest first           | 25392 → 12516 | 9513 → 4087 | 9545 → 4119      | 9140 → 4210  | 23580 → 12227 | 9074 → 3648   | 9106 → 3680          | 8700 → 3770      |
+| 31 `TA_FIRST` semaphore waits      | 26616 → 11880 | 9789 → 4363 | 9821 → 4395      | 9756 → 4361  | 24835 → 11622 | 9184 → 3758   | 9216 → 3790          | 9121 → 3726      |
+| the same, serving, shortest first  | 17846 → 11195 | 6675 → 3874 | 6707 → 3906      | 6461 → 3916  | 16740 → 10877 | 6071 → 3270   | 6103 → 3302          | 5843 → 3298      |
+| the same, serving, one limit       | 17846 → 11195 | 6675 → 3874 | 6707 → 3906      | 6461 → 3916  | 16740 → 10877 | 6071 → 3270   | 6103 → 3302          | 5843 → 3298      |
+| 14 mutex waiters, every task timed | 34660 → 24843 | 9921 → 5801 | 9922 → 5802      | 10084 → 6325 | 33177 → 24504 | 9915 → 5796   | 9916 → 5797          | 10077 → 6319     |
+
+To begin or release a wait. The measured wait has 28 others beside it on the
+queue, except in the row `-empty`:
 
 | Row                               | `debug` avg | `relwithdebinfo` avg | `relwithdebinfo` max | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` max | `minsizerel` di-max |
 | --------------------------------- | ----------- | -------------------- | -------------------- | ----------------------- | ---------------- | ---------------- | ------------------- |
-| `timer-wait-empty`                | 1567        | 551                  | 558                  | 95                      | 649              | 655              | 125                 |
-| `timer-wait-longest-of-29`        | 1567        | 551                  | 551                  | 95                      | 649              | 649              | 125                 |
-| `timer-wait-shortest-of-29`       | 1567        | 551                  | 551                  | 95                      | 649              | 649              | 125                 |
+| `timer-wait-empty`                | 1567 → 1606 | 551 → 561            | 558 → 568            | 95 → 105                | 649 → 659        | 655 → 665        | 125 → 135           |
+| `timer-wait-longest-of-29`        | 1567 → 1606 | 551 → 561            | 551 → 561            | 95 → 105                | 649 → 659        | 649 → 659        | 125 → 135           |
+| `timer-wait-shortest-of-29`       | 1567 → 2418 | 551 → 757            | 551 → 757            | 95 → 301                | 649 → 855        | 649 → 855        | 125 → 331           |
 | `timer-wait-release-middle-of-29` | 1425        | 582                  | 582                  | 122                     | 610              | 610              | 126                 |
 
-| Size in bytes           | `relwithdebinfo` | `minsizerel` |
-| ----------------------- | ---------------- | ------------ |
-| ROM (`text` + `data`)   | 90223            | 63913        |
-| RAM (`data` + `bss`)    | 119212           | 119208       |
+| Size in bytes         | `relwithdebinfo` | `minsizerel`  |
+| --------------------- | ---------------- | ------------- |
+| ROM (`text` + `data`) | 90223 → 90253    | 63913 → 63935 |
+| RAM (`data` + `bss`)  | 119212           | 119208        |
+
+Adopted: all six conditions are met. The handler now takes 24843 instructions in
+the first condition, so `mutex-cost` holds it to the budget in unoptimized builds
+too. A wait that ends before all 28 others costs about 200 instructions more to
+begin in the optimized presets.
+
+A first version searched in `tkmc_schedule_timer()` itself. In `debug` its two
+variables made the frame of that function larger during the deepest calls of a
+wait, and the initial task overflowed its stack of 512 bytes in `timer-cost-max`.
+The search is therefore in a function of its own.

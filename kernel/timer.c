@@ -17,7 +17,10 @@
 #include "list.h"
 #include "task.h"
 
-/* Timer queue to manage tasks waiting for a timer event */
+/* The tasks that wait with a time limit, the one with the fewest ticks left
+ * (delay_ticks) first, and those with as many in the order in which their waits
+ * began.
+ */
 tkmc_list_head tkmc_timer_queue;
 
 /* One kernel tick (10 ms) in machine timer counts */
@@ -134,18 +137,6 @@ void tkmc_start_timer(void) {
   write_mtimecmp(mtimecmp);
 }
 
-/* The earliest deadline, in queue order for ties, or NULL. */
-static TCB *first_deadline(void) {
-  TCB *first = NULL;
-  TCB *tcb;
-  tkmc_list_for_each_entry(tcb, &tkmc_timer_queue, head) {
-    if (first == NULL || tcb->delay_ticks < first->delay_ticks) {
-      first = tcb;
-    }
-  }
-  return first;
-}
-
 /*
  * Defaults of the calls that the timer handler makes into the cyclic and alarm
  * handler modules. A module is linked only when the application calls one of
@@ -189,17 +180,13 @@ void tkmc_timer_handler(void) {
 
   /* Complete waits in deadline order before aging the survivors: an earlier
    * timeout can hand semaphore units, the room of a message buffer or the free
-   * memory of a variable-size pool to a waiter with a later deadline. Re-scan
-   * after each completion, which can remove other timer entries too.
-   * shortcut: these scans are O(n^2) in the waits one call ends, bounded by
-   * CFN_MAX_TSKID, and not merged or replaced by a sorted queue: the
-   * qemu-timer-cost suites hold the handler to its instruction budget, up to
-   * the 31 waits the kernel allows, including time-outs on TA_FIRST
-   * semaphores that walk the wait queue, and the qemu-mutex-cost suite with
-   * the walk of the holders that a mutex time-out repeats (see
-   * docs/developer/notes/timer-delay-budget.md), so revisit when that fails.
-   * The one case that fails it is the qemu-mutex-cost case with every task
-   * timed, in the unoptimized presets, where it is not held to the budget.
+   * memory of a variable-size pool to a waiter with a later deadline. That
+   * takes the waiter off the timer queue, so look at the head again after each
+   * completion instead of keeping the next entry. The qemu-timer-cost suites
+   * hold the handler to its instruction budget, up to the 31 waits the kernel
+   * allows, including time-outs on TA_FIRST semaphores that walk the wait
+   * queue, and the qemu-mutex-cost suite with the walk of the holders that a
+   * mutex time-out repeats (see docs/developer/notes/timer-delay-budget.md).
    * A time-out of the first sender of a message buffer also copies the
    * messages behind it into the ring, so the call grows with those bytes too,
    * which only the ring bounds. A time-out of the first waiter of a
@@ -207,8 +194,11 @@ void tkmc_timer_handler(void) {
    * serves, which only the size of the pool bounds, and no suite measures it.
    */
   BOOL ended = FALSE;
-  TCB *first;
-  while ((first = first_deadline()) != NULL && first->delay_ticks <= periods) {
+  while (!tkmc_list_empty(&tkmc_timer_queue)) {
+    TCB *first = tkmc_list_first_entry(&tkmc_timer_queue, TCB, head);
+    if (first->delay_ticks > periods) {
+      break;
+    }
     tkmc_complete_wait(first, E_TMOUT);
     ended = TRUE;
   }
@@ -222,6 +212,23 @@ void tkmc_timer_handler(void) {
   const UD now_us = s_tick * TKMC_TICK_US;
   tkmc_run_cyclic_handlers(now_us);
   tkmc_run_alarm_handlers(now_us);
+}
+
+/*
+ * Put a task on the timer queue behind the waits that end no later. The search
+ * goes from the end of the queue, so a wait that ends last costs the least, and
+ * one that ends first passes every other wait (at most CFN_MAX_TSKID - 2).
+ * Kept out of tkmc_schedule_timer(): in an unoptimized build its variables
+ * would stay on the stack during the deepest calls of a wait, and the 512 bytes
+ * of the initial task (see start.c) have no room for them.
+ */
+static void enqueue_by_deadline(TCB *tcb) {
+  tkmc_list_head *at = tkmc_timer_queue.prev;
+  while (at != &tkmc_timer_queue &&
+         tkmc_list_entry(at, TCB, head)->delay_ticks > tcb->delay_ticks) {
+    at = at->prev;
+  }
+  tkmc_list_add(&tcb->head, at);
 }
 
 /*
@@ -248,15 +255,15 @@ void tkmc_schedule_timer(TCB *tcb, UD delay_ticks, UINT tskwait, ID wid,
   tcb->nodiswai = (objatr & TA_NODISWAI) != 0;
   tcb->delay_ticks = delay_ticks + pass_elapsed_periods(&sample);
   tkmc_list_del(&tcb->head);
-  tkmc_list_add_tail(&tcb->head, &tkmc_timer_queue);
+  enqueue_by_deadline(tcb);
 
   /* Update the next task to be scheduled */
   next = tkmc_get_highest_priority_task();
   dispatch();
 }
 
-// See timer.h. Not inline: no cost suite measures a wait entry, so one copy of
-// the code beats a copy at each caller.
+// See timer.h. Not inline: one copy of the code is smaller than a copy at each
+// caller.
 void tkmc_start_wait(D tmout, UINT tskwait, ID wid, ATR objatr) {
   TCB *tcb = current;
   if (tmout > 0) {

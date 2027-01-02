@@ -1,9 +1,8 @@
 # Interrupt-disabled time of the mutex calls
 
 Do the mutex calls keep interrupts disabled for at most 31250 instructions?
-Every measured call that a task makes stays within that budget. The timer
-handler exceeds it in the unoptimized presets when many mutex waits time out
-while every other task but idle is on the timer queue. Read this note before you
+Every measured call stays within that budget, and so does the timer handler when
+many mutex waits time out in one call. Read this note before you
 change the priority walk in [mutex.c](../../../kernel/mutex.c) or the ready and
 wait queue moves in [tkmc_change_priority()](../../../kernel/task.c).
 
@@ -27,12 +26,10 @@ wait queue moves in [tkmc_change_priority()](../../../kernel/task.c).
 - The timer handler runs the same walk for each mutex waiter whose time limit
   passes. The measured tick ends the limits of 14 waiters, each at a level of
   its own, for the mutex of the top hop of a 4-hop chain. It costs the handler
-  27642 instructions in `debug` (88% of the budget), its own work included.
-- When every task but idle waits with a time limit, the handler scans a longer
-  timer queue for each wait it ends. The same 14 time-outs then cost the handler
-  34662 instructions in `debug` (111%), over the budget by 3412 instructions,
-  and 10086 (32%) in `minsizerel`. The suite holds this case to the budget in
-  optimized builds only, so no test guards the budget for it in `debug`.
+  24524 instructions in `debug` (78% of the budget), its own work included.
+- When every task but idle waits with a time limit, the handler also takes the
+  passed tick off the waits that stay. The same 14 time-outs then cost the
+  handler 24843 instructions in `debug` (79%) and 6325 (20%) in `minsizerel`.
 - These are QEMU instruction counts. Hardware latency requires
   target-specific measurement.
 
@@ -72,9 +69,8 @@ one call made by a task, with no tick handler in between. Every task that the
 call changes has a lower priority than the case, so no call makes a task switch
 inside the measurement. The last three cases measure the timer handler instead
 (see [time-outs in the timer handler](#time-outs-in-the-timer-handler)). Each
-case measures a small and the largest configuration and checks that the call did
-what the case means it to. All but the last hold the largest to the budget, and
-the last does so in optimized builds only:
+case measures a small and the largest configuration, checks that the call did
+what the case means it to, and holds the largest to the budget:
 
 | Case                                                                | Call                                                                           | Small      | Largest                                                    |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------- | ---------------------------------------------------------- |
@@ -85,7 +81,7 @@ the last does so in optimized builds only:
 | `tk_del_mtx_with_many_waiters_stays_within_budget`                  | `tk_del_mtx()`                                                                 | 1 waiter   | `WAITERS` waiters                                          |
 | `time_out_of_one_waiter_in_the_handler_stays_within_budget`         | the timer handler, for the time-out of one waiter for the top mutex of a chain | 1 waiter   | (the small configuration of the next two)                  |
 | `time_outs_of_many_waiters_in_one_handler_call_stay_within_budget`  | the timer handler, for time-outs of the waiters for the top mutex of a chain   | 1 waiter   | `TIMEOUT_WAITERS` waiters (14), each at a level of its own |
-| `time_outs_with_every_task_timed_stay_within_budget_when_optimized` | the same, with every task but idle on the timer queue                          | 14 waiters | 14 waiters, 10 sleepers, the chain and the case timed      |
+| `time_outs_with_every_task_timed_stay_within_budget`                | the same, with every task but idle on the timer queue                          | 14 waiters | 14 waiters, 10 sleepers, the chain and the case timed      |
 
 A chain of `d` hops has `d + 1` tasks and `d` mutexes: task `i` holds mutex
 `i` and waits for mutex `i - 1`, task 0 sleeps, and the top task holds nothing.
@@ -103,10 +99,9 @@ when the first waiter of the queue was the one to leave and the next one has
 another priority. So the number of full walks in one call is at most the number
 of levels the waiters can have below the highest one.
 
-The handler also scans the timer queue once for each wait it ends, and twice
-more at the end of the call: a last search for a due wait and the pass that ages
-the waits that are left. So every task that sleeps with a time limit adds to
-each time-out (see [timer-delay-budget.md](timer-delay-budget.md)).
+At the end of the call the handler takes the passed ticks off each wait that is
+left on the timer queue. So every task that sleeps with a time limit adds to the
+call once (see [timer-delay-budget.md](timer-delay-budget.md)).
 
 Three cases measure the time-out of one waiter and then the worst combination
 that the suite can build.
@@ -117,7 +112,7 @@ at a level of its own, with the same time limit. `TIMEOUT_WAITERS` is the
 smaller of two counts: the levels 2 to `CFN_MAX_PRI - 1`, and the tasks that are
 left. It is 14 with the default configuration. Level 1 belongs to the runner (a
 program without the runner has one more level, which adds one more walk, about
-1910 instructions in `debug`).
+1680 instructions in `debug`).
 
 The waiter of the highest priority is first in the timer queue and the first to
 end, so each time-out passes the next level on to every holder.
@@ -132,12 +127,9 @@ then stops at the first hop.
 
 - `time_outs_of_many_waiters_in_one_handler_call_stay_within_budget`: only the
   runner's polling `tk_dly_tsk(1)` is on the timer queue besides the waiters.
-- `time_outs_with_every_task_timed_stay_within_budget_when_optimized`: the
-  other 10 tasks sleep, and the chain and the case wait, with a time limit that
-  ends long after, so every task but idle is on the timer queue. In an
-  unoptimized build the count is over the budget, so the case holds it to the
-  budget only when the build is optimized (`__OPTIMIZE__`) and prints it
-  either way.
+- `time_outs_with_every_task_timed_stay_within_budget`: the other 10 tasks
+  sleep, and the chain and the case wait, with a time limit that ends long after,
+  so every task but idle is on the timer queue.
 
 The cases hand each other numbers in statics, so they run in this order: the
 second takes the cost of one time-out and of lowering a chain from the first,
@@ -175,14 +167,14 @@ after such a change.
 
 | Preset               | Timer handler, 1 time-out | 14 time-outs | 14 time-outs, every task timed |
 | -------------------- | ------------------------- | ------------ | ------------------------------ |
-| `debug`              | 2799                      | 27642        | 34662                          |
-| `debug-lto`          | 2745                      | 26925        | 33179                          |
-| `release`            | 665                       | 6957         | 9921                           |
-| `release-lto`        | 660                       | 6952         | 9915                           |
-| `relwithdebinfo`     | 666                       | 6958         | 9922                           |
-| `relwithdebinfo-lto` | 661                       | 6953         | 9916                           |
-| `minsizerel`         | 759                       | 7363         | 10086                          |
-| `minsizerel-lto`     | 753                       | 7357         | 10079                          |
+| `debug`              | 2710                      | 24524        | 24843                          |
+| `debug-lto`          | 2671                      | 24186        | 24504                          |
+| `release`            | 633                       | 5651         | 5801                           |
+| `release-lto`        | 628                       | 5646         | 5796                           |
+| `relwithdebinfo`     | 634                       | 5652         | 5802                           |
+| `relwithdebinfo-lto` | 629                       | 5647         | 5797                           |
+| `minsizerel`         | 728                       | 6175         | 6325                           |
+| `minsizerel-lto`     | 722                       | 6169         | 6319                           |
 
 ## How to reproduce the counts
 

@@ -484,12 +484,26 @@ static void check_variable_pool(const MPLCB *mplcb) {
   }
 }
 
+// The timer handler looks at the first wait only, so the one with the fewest
+// ticks left comes first.
+static void check_timer_order(void) {
+  UD before = 0;
+  TCB *tcb;
+  tkmc_list_for_each_entry(tcb, &tkmc_timer_queue, head) {
+    TEST_ASSERT_TRUE_MESSAGE(
+        before <= tcb->delay_ticks,
+        "the timer queue is not in the order of the deadlines");
+    before = tcb->delay_ticks;
+  }
+}
+
 void host_check_kernel_queues(void) {
   for (UINT prio = 0; prio < CFN_MAX_PRI; ++prio) {
     check_ring(&tkmc_ready_queue[prio]);
   }
   check_mutexes();
   check_ring(&tkmc_timer_queue);
+  check_timer_order();
   for (UINT i = 0; i < CFN_MAX_SEMID; ++i) {
     if ((tkmc_semcbs[i].semid & OBJECT_NOEXS) == 0) {
       check_wait_queue(&tkmc_semcbs[i].wait_queue, TTW_SEM,

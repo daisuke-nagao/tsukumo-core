@@ -14,12 +14,12 @@
 // usermain makes CFN_MAX_TSKID - 2 children and waits itself, so that all 31
 // tasks wait with limits one tick apart, the longest first (in two cases the
 // shortest first, in one all the same), and all end in one call that comes
-// late. The order matters: the handler scans the timer queue
-// for the earliest deadline, and the scan costs most when the queue lists the
-// waits latest first. The children sleep between the cases and usermain wakes
-// them by number, so they begin their waits in that order every time; woken by
-// a semaphore, they would queue in the order their last waits ended, the
-// cheapest one. Nobody can make that call late while every task waits:
+// late. The order matters for the waits on an object: it decides where in the
+// wait queue of the object each time-out takes place, and so what the time-out
+// looks at. The children sleep between the cases and usermain wakes them by
+// number, so they begin their waits in that order every time; woken by a
+// semaphore, they would queue in the order their last waits ended.
+// Nobody can make that call late while every task waits:
 // the wrapper of the timer handler does, inside the trap, by spinning with
 // interrupts off until the passed edges reach every limit, outside the window
 // it counts.
@@ -29,9 +29,8 @@
 // the wait queue each (timer_cost.c); and time-outs of senders to a message
 // buffer whose ring their messages never fit, twice. Longest first, the last
 // time-out is of the first sender, and only it looks for messages behind it to
-// send. Shortest first, every time-out is of the first sender and looks: the
-// scan of the timer queue costs less in that order, the looks more
-// (mbf_cost.c measures both orders with senders behind).
+// send. Shortest first, every time-out is of the first sender and looks, which
+// costs more (mbf_cost.c measures both orders with senders behind).
 //
 // Three more cases put the waits on a TA_FIRST semaphore (TA_TFIFO without
 // TA_CNT), where every time-out calls the walk that serves the waiters behind
@@ -39,7 +38,7 @@
 // is covered; the walk that serves the next waiter, with limits shortest first;
 // and the same with every limit equal, so that the order of the time-outs is
 // the order of the queue alone. A waiter served by an earlier time-out leaves
-// the timer queue in the middle of the call, which the scan must cope with.
+// the timer queue in the middle of the call, which the handler must cope with.
 //
 // Without the runner there is no Unity: a failed TEST_ASSERT would only return.
 // The suite checks by hand, prints `:FAIL:` and exits with 1 on a failure, and
