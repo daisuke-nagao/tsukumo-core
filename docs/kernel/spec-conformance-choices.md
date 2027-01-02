@@ -522,8 +522,9 @@ all blocks are back.
 that the pool has handed out and that is still out. So a block returned twice is
 refused, unless the pool has handed the same address out again. With
 `TKM_MPL_HALF_FIT`, `tk_rel_mpl` checks only the headers at the address and on
-both sides of it. An address inside a block passes if the bytes there look like
-headers that agree.
+both sides of it. An address that starts no block passes if the bytes there look
+like headers that agree. A task can have written them into its block, or a pool
+that was deleted can have left them in the buffer.
 
 `frsz` of `tk_ref_mpl` counts each free area without its header of 8 bytes.
 `maxsz` is the largest block that the pool can give at once. With

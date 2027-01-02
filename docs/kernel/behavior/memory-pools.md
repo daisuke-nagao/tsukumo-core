@@ -413,16 +413,21 @@ whether to detect a block of another pool:
 
 - With `TKM_MPL_BEST_FIT`, the pool refuses any address that starts no block of
   its own.
-- With `TKM_MPL_HALF_FIT`, the pool refuses an address outside its areas, one
-  that is no multiple of 8, one of a free area, and one whose header does not
-  agree with the headers on both sides. It takes an address inside a block for a
-  block of its own if the bytes there look like three headers that agree.
+- With `TKM_MPL_HALF_FIT`, the pool refuses an address outside its areas and one
+  that is no multiple of 8. It refuses any other address unless the 8 bytes in
+  front of it are the header of an area in use that agrees with the headers on
+  both sides. It therefore takes an address that starts no block for a block of
+  its own if the bytes around it look like three headers that agree. A task can
+  write such bytes into its block, and a pool that was deleted while blocks were
+  out leaves them in the buffer. So do not return a block of a deleted pool to a
+  new pool in the same buffer.
 
 A block that a task returns twice is refused too, until the pool hands out the
 same address again: then the second call frees the block of its new holder. A
 task must not use a block after it returns it, and must write only inside its
 own block. The headers lie between the blocks and the pool does not check them
-for damage. A header that a stray write has spoiled can therefore make a call:
+for damage. A header that a stray write has spoiled, or the release of an
+address that only looks like a block, can therefore make a call:
 
 - hand out memory that is in use,
 - write outside the buffer,
@@ -491,10 +496,12 @@ Therefore it promises no limit on the time with `TKM_MPL_BEST_FIT` (see the
   - a change of priority
   - the queue checks of `host_check_kernel_queues`
 - `test/host/test_mpl_methods.c` (PC), with each method:
-  - that blocks start at a multiple of 8, keep apart and stay inside the buffer
+  - that blocks start at a multiple of 8, keep apart, keep their contents and
+    stay inside the buffer, in a long random run
   - the merging of free memory
+  - that a small request leaves a larger area to a larger request
   - a refused block
-  - the serving of waiters in a long random run
+  - the serving of a waiter when every block is back
 - `test/host/test_object_id.c`: the range of the IDs.
 - `test/host/test_wait_disable.c`: the ban of `TTW_MPL`.
 - `test/host/test_task_terminate.c`: the end of a waiting task by `tk_ter_tsk`.

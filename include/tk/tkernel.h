@@ -964,10 +964,12 @@ extern ER tk_ref_mpf(ID mpfid, T_RMPF *pk_rmpf);
 // E_NOSPT; without TKM_USE_DSNAME, TA_DSNAME is refused with E_RSATR; TA_RNG0
 // to TA_RNG3 are accepted): mplsz bytes at bufptr. The caller leaves it to the
 // pool until tk_del_mpl(), apart from the blocks it holds, as the kernel keeps
-// a header of 8 bytes in front of every block and every free area. For that,
-// mplsz and bufptr must be multiples of 8, and mplsz at least 16. E_PAR also
-// for a NULL bufptr and a pool that runs past the end of the address space; an
-// ISR gets E_CTX.
+// its records there: a header of 8 bytes in front of every block and every free
+// area, and more with a TKM_MPL_ALLOCATOR other than TKM_MPL_BEST_FIT. For
+// that, mplsz and bufptr must be multiples of 8, and mplsz must have room for
+// the records and a block of 8 bytes: at least 16 with TKM_MPL_BEST_FIT. E_PAR
+// also for a NULL bufptr and a pool that runs past the end of the address
+// space; an ISR gets E_CTX.
 typedef struct T_CMPL {
   void *exinf; // Extended information
   ATR mplatr;  // Memory pool attributes
@@ -982,7 +984,7 @@ typedef struct T_RMPL {
   void *exinf; // Extended information
   ID wtsk;     // First task waiting for a block, or 0
   SZ frsz;     // Total size of the free areas in bytes
-  SZ maxsz;    // Size of the largest free area in bytes
+  SZ maxsz;    // Size of the largest block to be had now in bytes
 } T_RMPL;
 
 extern ID tk_cre_mpl(CONST T_CMPL *pk_cmpl);

@@ -5,6 +5,7 @@
  */
 
 #include "mpl_allocator.h"
+#include "uw_any.h"
 
 #if TKM_MPL_ALLOCATOR != TKM_MPL_BEST_FIT
 
@@ -180,8 +181,9 @@ static area_t *cut(control_t *pool, area_t *area, UW size) {
 
 // The area of a block that is out, or NULL. The check takes the same time for
 // every address. It compares the header with those of the two areas beside it,
-// so an address inside a block passes only if the bytes of the block look like
-// headers that agree.
+// so an address that starts no block passes only if the bytes there look like
+// headers that agree: bytes that a task wrote into its block, or the headers
+// that a pool that was deleted left in the buffer.
 static area_t *area_of(control_t *pool, const void *blk) {
   const tkmc_uintptr_t offset =
       (tkmc_uintptr_t)blk - (tkmc_uintptr_t)pool - UNIT;
@@ -220,7 +222,7 @@ void tkmc_mpl_make(MPLCB *mplcb) {
   const UW classes = class_of(bytes / UNIT) + 1;
   const UW first = control_bytes(classes);
   for (UW i = 0; i < first / sizeof(UW); ++i) {
-    ((UW *)pool)[i] = 0;
+    ((tkmc_uw_any *)pool)[i] = 0;
   }
   pool->end = bytes;
   pool->first = first;

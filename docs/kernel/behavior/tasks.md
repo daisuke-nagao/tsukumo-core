@@ -172,7 +172,8 @@ this one held back go on:
 
 This happens in the call, so the time with interrupts disabled grows with the
 bytes sent (see [mbf-di-budget.md](../../developer/notes/mbf-di-budget.md)) and
-with the number of areas of the pool.
+with the number of areas of the pool if `TKM_MPL_ALLOCATOR` is
+`TKM_MPL_BEST_FIT`.
 
 ### Contexts
 
@@ -318,7 +319,7 @@ A new first task can go on where the old one held the others back:
 This happens in the call, so the time with interrupts disabled grows with the
 bytes sent, as for a time-out (see
 [mbf-di-budget.md](../../developer/notes/mbf-di-budget.md)), and with the number
-of areas of a pool.
+of areas of a pool if `TKM_MPL_ALLOCATOR` is `TKM_MPL_BEST_FIT`.
 
 ### Contexts
 
@@ -564,7 +565,8 @@ the timer queue, and the tasks that it held back go on:
 
 This happens in the call, so the time with interrupts disabled grows with the
 bytes sent (see [mbf-di-budget.md](../../developer/notes/mbf-di-budget.md)) and
-with the number of areas of the pool.
+with the number of areas of the pool if `TKM_MPL_ALLOCATOR` is
+`TKM_MPL_BEST_FIT`.
 
 ### Objects with TA_NODISWAI
 

@@ -347,8 +347,8 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
  * area of the block joins the free areas that touch it, so that the pool offers
  * their sizes together as one block. The records of the pool lie between the
  * blocks: a task must write only inside its own block, since a spoiled record
- * can make a call hand out memory that is in use, refuse a good block, or never
- * end.
+ * can make a call hand out memory that is in use, write outside the buffer,
+ * refuse a good block, or never end.
  *
  * The free memory then goes to the tasks that wait for a block, the first
  * waiter first, for as long as the request of the first waiter fits: each of
@@ -362,7 +362,10 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
  * E_CTX in an ISR, then E_NOEXS if the pool does not exist, then E_PAR if blk
  * is not the start of a block that the pool has handed out and that is still
  * out. A block that came back is refused too, unless the pool has handed the
- * same address out again. A refusal changes nothing.
+ * same address out again. A refusal changes nothing. With a TKM_MPL_ALLOCATOR
+ * other than TKM_MPL_BEST_FIT, the check looks only at the records around blk,
+ * so it takes an address where a task, or a pool that was deleted, left bytes
+ * that look like them for a block.
  */
 ER tk_rel_mpl(ID mplid, void *blk) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {

@@ -684,11 +684,11 @@ the blocks and the headers between them at each level.
 
 Blocks:
 
-- `tk_get_mpl()` hands out blocks of 1, 8, 24, 100 and 72 bytes from a pool of
-  256 bytes, each at a multiple of 8 inside the buffer, whole, and with the
+- `tk_get_mpl()` hands out blocks of 113, 17, 56, 24 and 241 bytes from a pool of
+  1024 bytes, each at a multiple of 8 inside the buffer, whole, and with the
   headers between them intact.
 - `tk_ref_mpl()` counts the memory that is left.
-- A poll of a pool with no free area returns `E_TMOUT`.
+- A poll of a pool with no free memory returns `E_TMOUT`.
 - `tk_rel_mpl()` takes the blocks back in an order that joins free areas in each
   way (neither side, both sides, the area after, the area before). The pool is
   then one free area again, so the same blocks come out in a second round.
@@ -718,10 +718,11 @@ Interrupts disabled:
 Creating a pool:
 
 - `tk_cre_mpl()` takes or refuses a pool by its size and address.
-- It takes the least pool, of 16 bytes, and a buffer at an address that is a
-  multiple of 8 and no multiple of 16.
+- It takes the least pool, which has 16 bytes with the default
+  `TKM_MPL_ALLOCATOR`, and a buffer at an address that is a multiple of 8 and no
+  multiple of 16.
 - It returns `E_PAR` for:
-  - a size below 16 or that is no multiple of 8,
+  - a size below the least pool or that is no multiple of 8,
   - an address that is NULL or no multiple of 8,
   - a pool that ends at the end of the address space or runs past it.
 
