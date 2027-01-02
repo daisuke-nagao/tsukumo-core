@@ -3,8 +3,23 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <device/dev_ser.h>
 #include <stddef.h>
 #include <tk/asm/rv32/interrupt.h>
+
+_Static_assert(TDN_SER_MODE == -100 && TDN_SER_SPEED == -101 &&
+                   TDN_SER_SNDTMO == -102 && TDN_SER_RCVTMO == -103 &&
+                   TDN_SER_COMERR == -104 && TDN_SER_BREAK == -105,
+               "serial attribute data numbers changed");
+_Static_assert(DEV_SER_MODE_7BIT == 0x40 && DEV_SER_MODE_8BIT == 0x60 &&
+                   DEV_SER_MODE_1STOP == 0 && DEV_SER_MODE_2STOP == 0x08 &&
+                   DEV_SER_MODE_PNON == 0 && DEV_SER_MODE_PODD == 0x02 &&
+                   DEV_SER_MODE_PEVEN == 0x06 && DEV_SER_MODE_RTSEN == 0x4000 &&
+                   DEV_SER_MODE_CTSEN == 0x8000,
+               "serial mode bits changed");
+_Static_assert(DEV_SER_ERR_FE == 0x01 && DEV_SER_ERR_PE == 0x02 &&
+                   DEV_SER_ERR_OE == 0x08 && DEV_SER_ERR_ROVR == 0x80,
+               "serial error bits changed");
 
 #if defined(PUBLIC_DECLARATIONS_UMBRELLA)
 #include <tk/dbgspt.h>
