@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-// What the cost suites (fpu-cost, mailbox-cost, mbf-cost, mutex-cost,
+// What the cost suites (api-cost, fpu-cost, mailbox-cost, mbf-cost, mutex-cost,
 // timer-cost, timer-cost-max) measure against.
 
 #ifndef UUID_01A1EDF0_394E_7DB0_A8CB_8DA069DDF268

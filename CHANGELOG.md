@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/kernel/behavior/task-registers.md](docs/kernel/behavior/task-registers.md#floating-point-registers))
 - Add an image that runs 24 kernel test suites on the Raspberry Pi Pico 2 W, and a script that judges its log
   (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md#regression-image))
+- Add the `api-cost` QEMU suite, which counts the instructions of one API call so that changes can be compared
+  (see [docs/developer/notes/run-qemu.md](docs/developer/notes/run-qemu.md#the-api-cost-suite))
+- Add the CMake option `TSUKUMO_TEST_MEASURE_DI`, with which `api-cost` measures the longest interrupt-disabled section
+  (see [docs/developer/notes/run-qemu.md](docs/developer/notes/run-qemu.md#the-api-cost-suite))
 
 ### Changed
 

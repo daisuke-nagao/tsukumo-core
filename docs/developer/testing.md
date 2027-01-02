@@ -527,9 +527,9 @@ The cache variable `QEMU_ICOUNT_SHIFT` selects the clock:
 | `auto`                         | `-icount shift=auto`, which lets QEMU follow the host clock | Yes                      | Registered         | Not registered                            |
 | Empty (`-DQEMU_ICOUNT_SHIFT=`) | The host clock                                              | Yes                      | Not registered     | Not registered                            |
 
-The instruction-count suites are `idle-halt`, `mailbox-cost`, `mbf-cost`,
-`mutex-cost`, `timer-cost`, `timer-cost-max` and, with `TKERNEL_SUPPORT_FPU`,
-`fpu-cost`.
+The instruction-count suites are `api-cost`, `idle-halt`, `mailbox-cost`,
+`mbf-cost`, `mutex-cost`, `timer-cost`, `timer-cost-max` and, with
+`TKERNEL_SUPPORT_FPU`, `fpu-cost`.
 
 - They read `minstret`, the RISC-V counter of retired instructions. QEMU counts
   instructions in `minstret` only under `-icount`; on the host clock the counter
