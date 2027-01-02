@@ -2366,6 +2366,76 @@ static void test_tkmc_mpl_shrink_refuses_what_tk_rel_mpl_refuses(void) {
               POOL_BYTES - 112 - UNIT, "the pool after the refusals");
 }
 
+// Among free areas that fit a request exactly, the one at the lowest address is
+// taken, wherever it stands in the pool, and an area that is too large is used
+// only when none fits exactly.
+static void
+test_tk_get_mpl_takes_the_first_of_the_areas_that_fit_exactly(void) {
+  static const SZ layout[] = {32, 8, 32, 8, 32, 8};
+  static const struct {
+    const char *name;
+    size_t offset; // Of the block, from the start of the buffer
+  } steps[] = {
+      {"the first of three areas that fit exactly", 8},
+      {"the second one", 64},
+      {"the last one", 120},
+      {"no area fits exactly", 176},
+  };
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *blocks[HOST_COUNT(layout)];
+  for (UINT k = 0; k < HOST_COUNT(layout); ++k) {
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, layout[k], &blocks[k], TMO_POL));
+  }
+  for (UINT k = 0; k < HOST_COUNT(layout); k += 2) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blocks[k]));
+  }
+  for (UINT i = 0; i < HOST_COUNT(steps); ++i) {
+    void *blk = &s_unwritten;
+    TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_get_mpl(mplid, 32, &blk, TMO_POL),
+                              steps[i].name);
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(s_pools[0] + steps[i].offset, blk,
+                                  steps[i].name);
+  }
+  host_check_kernel_state();
+}
+
+// Waiters that get their blocks in one call take the areas that fit exactly in
+// the order of the addresses.
+static void test_waiters_take_the_lowest_of_the_areas_that_fit_exactly(void) {
+  static const SZ layout[] = {32, 8, 32, 8, 136};
+  static const SZ requested[] = {200, 32, 32};
+  host_set_current(host_make_task(HOST_HIGH_PRIORITY));
+  fill_buffers();
+  const ID mplid = create_pool(TA_USERBUF | TA_TFIFO, POOL_BYTES, s_pools[0]);
+  void *blocks[HOST_COUNT(layout)];
+  for (UINT k = 0; k < HOST_COUNT(layout); ++k) {
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, layout[k], &blocks[k], TMO_POL));
+  }
+  check_state(mplid, &s_extended_info, 0, 0, 0, "no free area");
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blocks[0]));
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blocks[2]));
+
+  ID waiter[HOST_COUNT(requested)];
+  void *got[HOST_COUNT(requested)];
+  for (UINT i = 0; i < HOST_COUNT(requested); ++i) {
+    got[i] = &s_unwritten;
+    waiter[i] = start_waiting_for_a_block(mplid, HOST_HIGH_PRIORITY,
+                                          requested[i], &got[i], TMO_FEVR);
+  }
+  host_set_current(host_make_task(HOST_LOW_PRIORITY));
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(waiter[0]));
+
+  TEST_ASSERT_EQUAL(E_RLWAI, host_tcb(waiter[0])->wupcause);
+  TEST_ASSERT_EQUAL_PTR(&s_unwritten, got[0]);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(waiter[1])->wupcause);
+  TEST_ASSERT_EQUAL_PTR(s_pools[0] + 8, got[1]);
+  TEST_ASSERT_EQUAL(E_OK, host_tcb(waiter[2])->wupcause);
+  TEST_ASSERT_EQUAL_PTR(s_pools[0] + 64, got[2]);
+  host_check_kernel_state();
+}
+
 void run_variable_memory_pool_tests(void) {
   UnitySetTestFile(__FILE__);
   RUN_TEST(test_tk_cre_mpl_checks_arguments_before_isr_and_limit);
@@ -2423,4 +2493,6 @@ void run_variable_memory_pool_tests(void) {
   RUN_TEST(test_tkmc_mpl_shrink_keeps_a_rest_that_holds_no_block);
   RUN_TEST(test_tkmc_mpl_shrink_serves_a_waiter_that_the_freed_end_holds);
   RUN_TEST(test_tkmc_mpl_shrink_refuses_what_tk_rel_mpl_refuses);
+  RUN_TEST(test_tk_get_mpl_takes_the_first_of_the_areas_that_fit_exactly);
+  RUN_TEST(test_waiters_take_the_lowest_of_the_areas_that_fit_exactly);
 }

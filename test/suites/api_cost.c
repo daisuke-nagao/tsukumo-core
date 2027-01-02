@@ -236,12 +236,119 @@ static void clock_calls_and_micro_waits_stay_within_budget(void) {
   MEASURE(s_clock_rows);
 }
 
+// The variable-size memory pool.
+
+// A pool of 128 areas: 64 pairs of 64 bytes. The first block of each pair is
+// given back and the second stays out, so the free areas do not merge. The pair
+// whose number is param has a first area of 32 bytes, the exact size for a
+// block of 24; the others have one of 48. A param of 64 names no pair.
+enum {
+  POOL_PAIRS = 64,
+  NO_PAIR = POOL_PAIRS,
+  POOL_WAITER_PRIORITY = TEST_CASE_PRIORITY + 1,
+};
+
+static _Alignas(16) UB s_pool_buffer[4096];
+static ID s_pool;
+static void *s_first[POOL_PAIRS]; // The first block of each pair
+static void *s_blk;               // What the measured call returned
+static void *s_waiter_blk;        // What the waiting child got
+static ER s_waiter_ercd;
+
+static void fill_pool(void) {
+  s_ercd = E_SYS;
+  s_blk = NULL;
+  s_pool = tk_cre_mpl(&(T_CMPL){.mplatr = TA_USERBUF | TA_TFIFO,
+                                .mplsz = sizeof(s_pool_buffer),
+                                .bufptr = s_pool_buffer});
+  TEST_ASSERT_GREATER_THAN(0, s_pool);
+  for (UINT i = 0; i < POOL_PAIRS; ++i) {
+    void *second;
+    TEST_ASSERT_EQUAL(
+        E_OK, tk_get_mpl(s_pool, i == s_param ? 24 : 40, &s_first[i], TMO_POL));
+    TEST_ASSERT_EQUAL(
+        E_OK, tk_get_mpl(s_pool, i == s_param ? 24 : 8, &second, TMO_POL));
+  }
+}
+static void prepare_pool_with_free_areas(void) {
+  fill_pool();
+  for (UINT i = 0; i < POOL_PAIRS; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(s_pool, s_first[i]));
+  }
+}
+
+static void call_get_24(void) {
+  s_ercd = tk_get_mpl(s_pool, 24, &s_blk, TMO_POL);
+}
+static void call_get_48(void) {
+  s_ercd = tk_get_mpl(s_pool, 48, &s_blk, TMO_POL);
+}
+static void call_release_first(void) {
+  s_ercd = tk_rel_mpl(s_pool, s_first[0]);
+}
+
+static void finish_block(void) {
+  TEST_ASSERT_EQUAL(E_OK, s_ercd);
+  TEST_ASSERT_EQUAL_PTR(s_first[s_param == NO_PAIR ? 0 : s_param], s_blk);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_pool));
+}
+static void finish_no_block(void) {
+  TEST_ASSERT_EQUAL(E_TMOUT, s_ercd);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_pool));
+}
+
+static const cost_row_t s_pool_rows[] = {
+    {"mpl-exact-first", prepare_pool_with_free_areas, call_get_24, finish_block,
+     0},
+    {"mpl-exact-middle", prepare_pool_with_free_areas, call_get_24,
+     finish_block, 32},
+    {"mpl-exact-last", prepare_pool_with_free_areas, call_get_24, finish_block,
+     63},
+    {"mpl-no-exact", prepare_pool_with_free_areas, call_get_24, finish_block,
+     NO_PAIR},
+    {"mpl-full", prepare_pool_with_free_areas, call_get_48, finish_no_block,
+     NO_PAIR},
+};
+static void variable_pool_with_many_areas_stays_within_budget(void) {
+  MEASURE(s_pool_rows);
+}
+
+static void wait_for_a_block(void *arg) {
+  (void)arg;
+  s_waiter_ercd = tk_get_mpl(s_pool, 24, &s_waiter_blk, TMO_FEVR);
+  test_checkpoint();
+}
+static void prepare_full_pool_with_waiter(void) {
+  fill_pool();
+  s_waiter_ercd = E_SYS;
+  s_waiter_blk = NULL;
+  const ID waiter = test_spawn(wait_for_a_block, POOL_WAITER_PRIORITY, NULL);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL(test_task_state(waiter) == TTS_WAI, 1000));
+}
+static void finish_served_waiter(void) {
+  TEST_ASSERT_EQUAL(E_OK, s_ercd);
+  test_join();
+  TEST_ASSERT_EQUAL(E_OK, s_waiter_ercd);
+  TEST_ASSERT_EQUAL_PTR(s_first[0], s_waiter_blk);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_pool));
+}
+static const cost_row_t s_pool_waiter_rows[] = {
+    {"mpl-serve-first", prepare_full_pool_with_waiter, call_release_first,
+     finish_served_waiter, 0},
+};
+static void releasing_a_block_serves_a_waiter_within_budget(void) {
+  MEASURE(s_pool_waiter_rows);
+  test_join_expect(COST_RUNS);
+}
+
 static const test_case_t s_cases[] = {
     CASE(nothing_costs_a_few_instructions),
 #ifdef TEST_MEASURE_DI
     CASE(di_probe_counts_only_while_interrupts_are_off),
 #endif
     CASE(clock_calls_and_micro_waits_stay_within_budget),
+    CASE(variable_pool_with_many_areas_stays_within_budget),
+    CASE(releasing_a_block_serves_a_waiter_within_budget),
 };
 
 TEST_SUITE_MAIN("api-cost", s_cases, 20000)

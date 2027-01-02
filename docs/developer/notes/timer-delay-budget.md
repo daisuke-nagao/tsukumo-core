@@ -503,15 +503,18 @@ does not fit, so the walk would change nothing and cost each of those time-outs
 a walk of the areas.
 
 The call walks the areas of the pool once for each waiter that it serves, and
-once more for the first waiter that stays. A walk reads the header of every
-area, and a pool of `mplsz` bytes has at most `mplsz / 16` areas, so `mplsz`
-alone bounds the time of one call of `tkmc_mpl_serve_waiters()`. One call of the
-timer handler can end several time-outs that each make such a call.
+once more for the first waiter that stays. A walk reads the headers of the areas,
+up to the first free one of exactly the size needed or else of all. A pool of
+`mplsz` bytes has at most `mplsz / 16` areas, so `mplsz` alone bounds the time of
+one call of `tkmc_mpl_serve_waiters()`. One call of the timer handler can end
+several time-outs that each make such a call.
 
-No cost suite builds a pool with many areas. The counts in this note therefore
-do not include such a walk. The budget is not promised for a time-out that serves
-waiters of a pool with many areas, nor for longer messages behind a first sender
-(see [message buffer senders](#message-buffer-senders)).
+The `api-cost` suite measures `tk_get_mpl()` and `tk_rel_mpl()` on a pool of 128
+areas, called by a task. No cost suite makes the timer handler walk a pool with
+many areas, so the counts in this note do not include such a walk. The budget is
+not promised for a time-out that serves waiters of a pool with many areas, nor
+for longer messages behind a first sender (see
+[message buffer senders](#message-buffer-senders)).
 
 A `tk_rel_wai()` of the first waiter from a handler serves the waiters behind it
 in that handler in the same way.

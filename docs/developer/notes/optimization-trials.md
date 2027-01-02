@@ -155,3 +155,33 @@ The timer handler shares the code. In `timer-cost`, its counts did not change in
 Adopted: all calls read the timer once, and every main row fell. When a tick edge
 passes after the read, the call now returns the time of the read, before the
 edge. It used to return a time after the edge. The next call shows the edge.
+
+### End of the best-fit search at an exact fit
+
+`find_free_area()` looked at every area of a variable-size memory pool, also after
+it had found a free area of exactly the size that it needed. It now stops there,
+because no smaller area fits. It still returns the area at the lowest address
+among equals.
+
+The rows use a pool of 128 areas in which free areas and areas in use alternate.
+The column `Areas` is the number of areas that the search looks at.
+
+| Row                | Kind  | Areas     | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| ------------------ | ----- | --------- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `mpl-exact-first`  | main  | 128 → 1   | 1122 → 172           | 1024 → 74               | 1052 → 165       | 952 → 65            |
+| `mpl-exact-middle` | main  | 128 → 65  | 1122 → 653           | 1024 → 555              | 1053 → 615       | 953 → 515           |
+| `mpl-exact-last`   | guard | 128 → 127 | 1122 → 1118          | 1024 → 1020             | 1053 → 1049      | 953 → 949           |
+| `mpl-no-exact`     | guard | 128       | 1126 → 1127          | 1028 → 1029             | 1056 → 1057      | 956 → 957           |
+| `mpl-full`         | guard | 128       | 862                  | 764                     | 855              | 755                 |
+| `mpl-serve-first`  | main  | 128 → 1   | 879 → 251            | 800 → 182               | 900 → 265        | 831 → 196           |
+
+| Size in bytes         | `relwithdebinfo` | `minsizerel`  |
+| --------------------- | ---------------- | ------------- |
+| ROM (`text` + `data`) | 54797 → 54653    | 36269 → 36287 |
+| RAM (`data` + `bss`)  | 115560           | 115556        |
+
+Adopted: a request pays only for the areas up to the exact fit, and the worst case
+is as long as before. The same loop with `next_area()` in place of the end of the
+pool was rejected. The compiler then computes the end of the pool for every area,
+and `mpl-full` grew from 862 to 1117 in `relwithdebinfo` and from 855 to 1237 in
+`minsizerel`.
