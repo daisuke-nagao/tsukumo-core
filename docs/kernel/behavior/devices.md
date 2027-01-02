@@ -429,6 +429,36 @@ The initial value of `TDN_EVENT` is the `evtmbfid` that `tk_def_dev()` gives the
 driver. It is 0 (see [Initial information](#initial-information)), so a driver
 sends no events until an application writes the ID of a message buffer.
 
+#### Messages of TDN_EVENT
+
+A driver reports an event, such as an inserted medium, as a message to the
+message buffer of `TDN_EVENT`. The kernel does not send or read these messages.
+
+| Type          | Members                    | Use                                                       |
+| ------------- | -------------------------- | --------------------------------------------------------- |
+| `T_DEVEVT`    | `evttyp`                   | The common start of all messages                          |
+| `T_DEVEVT_ID` | `evttyp`, `devid`          | An event of one device                                    |
+| `T_DEVEVT_EX` | `evttyp`, `devid`, `exdat` | An event with 16 bytes more, for event types 0x80 to 0xFF |
+
+`evttyp` is a `TDE_` value or a number of your own from 0x100 to 0xFFFF. Each
+event type may add data at the end, so a receiver uses the size of the message
+that `tk_rcv_mbf()` returns.
+
+A full message buffer must not stop the other work of the driver. The simplest
+way is to send with `TMO_POL`. An event is then lost when the buffer is full,
+and the receiver must be able to go on without it:
+
+```c
+// Reports that a medium was inserted in the device devid. mbfid is the value of
+// TDN_EVENT, and 0 means that no one wants the events.
+void report_mount(ID mbfid, ID devid) {
+  if (mbfid > 0) {
+    T_DEVEVT_ID event = {.evttyp = TDE_MOUNT, .devid = devid};
+    (void)tk_snd_mbf(mbfid, &event, sizeof event, TMO_POL);
+  }
+}
+```
+
 ### Requests
 
 At most `CFN_MAX_REQDEV` requests (16) can be started and not yet ended. The call
