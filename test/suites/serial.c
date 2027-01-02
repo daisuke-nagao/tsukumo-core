@@ -571,7 +571,7 @@ static void a_close_ends_a_write(void) {
 static void a_close_ends_a_read_that_was_just_released(void) {
   setup();
   const ID id = test_spawn(reader, LATER, (void *)1);
-  tk_dly_tsk(20);
+  TEST_ASSERT_TRUE(TEST_WAIT_UNTIL((test_task_state(id) & TTS_WAI) != 0, 1000));
   TEST_ASSERT_EQUAL(E_OK, tk_rel_wai(id));
   close_port();
   test_join_expect(1);
