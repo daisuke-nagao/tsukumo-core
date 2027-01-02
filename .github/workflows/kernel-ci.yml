@@ -55,6 +55,7 @@ jobs:
           required = {
               "host-tests",
               "host-xh3irq-tests",
+              "host-clock-general-tests",
               "host-ptimer-settings-tests",
               "host-dsname-tests",
               "host-fpu-tests",
