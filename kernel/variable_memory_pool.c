@@ -310,11 +310,13 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
  * Writes the start address of a block of at least blksz bytes to *p_blk. The
  * address is a multiple of 8. The block is not cleared, so it holds whatever it
  * held. The call is for a task that may wait, so it is refused even when
- * memory is free if the caller could not wait (see tk_slp_tsk()). When no free
- * area is large enough, a poll (TMO_POL) returns E_TMOUT, and any other call
- * waits for tmout ms, counted as in tk_slp_tsk(), or for ever (TMO_FEVR). The
- * waiting tasks queue in the order they came, or under TA_TPRI by priority,
- * behind the waiters of their own priority.
+ * memory is free if the caller could not wait (see tk_slp_tsk()). When the
+ * pool finds no free area for the block, a poll (TMO_POL) returns E_TMOUT, and
+ * any other call waits for tmout ms, counted as in tk_slp_tsk(), or for ever
+ * (TMO_FEVR). With a TKM_MPL_ALLOCATOR other than TKM_MPL_BEST_FIT, that can
+ * happen although a free area is large enough. The waiting tasks queue in the
+ * order they came, or under TA_TPRI by priority, behind the waiters of their
+ * own priority.
  *
  * The first waiter has the first claim on memory, as the specification
  * requires, so a task that finds tasks waiting does not take a block ahead of

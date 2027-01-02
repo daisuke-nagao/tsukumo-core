@@ -690,8 +690,9 @@ Blocks:
 - `tk_ref_mpl()` counts the memory that is left.
 - A poll of a pool with no free memory returns `E_TMOUT`.
 - `tk_rel_mpl()` takes the blocks back in an order that joins free areas in each
-  way (neither side, both sides, the area after, the area before). The pool is
-  then one free area again, so the same blocks come out in a second round.
+  way (neither side, both sides, the area after, the area before). When the
+  blocks that filled the rest of the pool are back too, the pool is one free
+  area again, so the same blocks come out in a second round.
 - The guards on both sides of the buffer stay as they were.
 
 Waiting:

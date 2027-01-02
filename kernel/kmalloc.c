@@ -83,10 +83,10 @@ static void copy_block(UB *dst, CONST UB *src, size_t n) {
  * and its address is a multiple of 8.
  *
  * The call does not wait. It returns NULL, and allocates nothing, for a size of
- * 0, when no free area is big enough, and when the context cannot take the
- * memory pool calls it uses (the task-independent portion, interrupts or
- * dispatch disabled, before the first task); the specification leaves these
- * calls undefined.
+ * 0, when the pool finds no free area for it (see tk_get_mpl()), and when the
+ * context cannot take the memory pool calls it uses (the task-independent
+ * portion, interrupts or dispatch disabled, before the first task); the
+ * specification leaves these calls undefined.
  */
 void *Kmalloc(size_t size) {
   if (size == 0 || size > TKM_KMALLOC_SIZE - OVERHEAD) {
