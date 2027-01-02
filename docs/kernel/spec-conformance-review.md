@@ -865,6 +865,8 @@ The waiters:
   queue orders, with the block in each pointer, `E_OK` as the result and a
   switch only to a waiter that outranks the caller.
 - A waiter that is also suspended gets the block and stays suspended.
+- With each method of `TKM_MPL_ALLOCATOR`, a random run of tasks of three
+  priorities checks that no first waiter waits while its request fits.
 - On QEMU, a woken task gets its block from an area of its size, from the front
   of a larger one or from two that join.
 

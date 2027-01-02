@@ -298,6 +298,13 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
     return ercd;
   }
 
+  // With the other methods, a block that is taken never makes the request of a
+  // waiter fit. This one tries only the first areas of a list, so the area that
+  // left may have hidden one that fits. No task switch is needed: the caller
+  // took ahead of the waiters, so it has a higher priority than all of them.
+  if (TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP) {
+    (void)tkmc_mpl_serve_waiters(mplcb);
+  }
   *p_blk = blk;
 
   EI(intsts);
@@ -323,6 +330,9 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
  * them, even one that a free area could hold: it waits, and a poll returns
  * E_TMOUT. It takes a block at once only if it would be the first waiter,
  * which under TA_TPRI is a task of a higher priority than the first waiter's.
+ * With TKM_MPL_SYS_HEAP, a block that is taken can make the request of the
+ * first waiter fit (see mpl_class_fit.c): the call then serves the waiters, as
+ * tk_rel_mpl() does.
  *
  * @return E_OK; E_ID for an ID out of range, then E_PAR for a NULL p_blk, a
  * blksz below 1 or a tmout below TMO_FEVR, then E_CTX in an ISR, with
@@ -332,7 +342,7 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
  * wait for ever otherwise), then E_DISWAI if the caller disabled TTW_MPL with
  * tk_dis_wai() and the pool was not made with TA_NODISWAI. E_DISWAI is checked
  * before the free areas are looked at, so a call that could succeed at once, or
- * a poll, is refused too. A wait ends with E_OK when tk_rel_mpl() gave the task
+ * a poll, is refused too. A wait ends with E_OK when another call gave the task
  * its block, with E_TMOUT when tmout has run out, with E_RLWAI when
  * tk_rel_wai() ended it, with E_DISWAI when tk_dis_wai() ended it, or with
  * E_DLT when tk_del_mpl() deleted the pool. Only E_OK writes *p_blk, and a

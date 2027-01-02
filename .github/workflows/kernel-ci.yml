@@ -62,6 +62,8 @@ jobs:
               "host-mpl-best-fit-tests",
               "host-mpl-half-fit-tests",
               "host-mpl-tlsf-tests",
+              "host-mpl-o1heap-tests",
+              "host-mpl-sys-heap-tests",
               "host-fpu-tests",
               "host-fpu64-tests",
               "host-reqdev-33-tests",

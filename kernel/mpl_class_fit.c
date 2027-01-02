@@ -20,6 +20,14 @@
 // TKM_MPL_TLSF: each power of 2 is divided into 8 classes, so a search leaves
 // less unused. A second level of bitmap tells which of the 8 have an area.
 //
+// TKM_MPL_O1HEAP: the classes of TKM_MPL_HALF_FIT, and the size that a request
+// needs is rounded up to a power of 2. So blocks take more, but a search finds
+// every free area of the size that it needs.
+//
+// TKM_MPL_SYS_HEAP: the classes of TKM_MPL_HALF_FIT, but a search first tries a
+// few areas of the class of the size itself. So it can fail although a later
+// area of that class fits, and succeed once an area before that one is gone.
+//
 // The buffer holds the control data, then the areas up to its end. An area also
 // has the size of the one before it, so a release finds both neighbors without
 // a walk. The header is `size` and `prev`. The block of a task takes the rest,
@@ -163,14 +171,33 @@ static UW area_bytes(SZ blksz) {
   if (size < MIN_AREA) {
     size = MIN_AREA;
   }
+#if TKM_MPL_ALLOCATOR == TKM_MPL_O1HEAP
+  size = 1U << (log2_floor(size - 1) + 1);
+#endif
   return size;
 }
+
+#if TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+// How many areas of one class a search tries. tkmc_mpl_count() looks at the
+// same ones.
+enum { TRIES = 3 };
+#endif
 
 // A free area of at least `size` bytes, or NULL. Every area of a class is at
 // least as long as its lower bound, so the first area of a class whose lower
 // bound is not below `size` fits.
 static area_t *find_area(control_t *pool, UW size) {
   const UW own = class_of(size / UNIT);
+#if TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+  UW offset = pool->heads[own];
+  for (UINT i = 0; i < TRIES && offset != 0; ++i) {
+    area_t *const area = area_at(pool, offset);
+    if (area->size >= size) {
+      return area;
+    }
+    offset = area->next;
+  }
+#endif
   const UW from = lower_bound(own) * UNIT < size ? own + 1 : own;
   const UW class = next_class(pool, from);
   return class < pool->classes ? area_at(pool, pool->heads[class]) : NULL;
@@ -179,7 +206,11 @@ static area_t *find_area(control_t *pool, UW size) {
 // The largest block that find_area() is sure to find in an area of `size`
 // bytes, whatever other areas there are.
 static UW sure_block(UW size) {
+#if TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+  return size - UNIT;
+#else
   return lower_bound(class_of(size / UNIT)) * UNIT - UNIT;
+#endif
 }
 
 static void add_free(control_t *pool, area_t *area) {
@@ -258,8 +289,8 @@ static area_t *cut(control_t *pool, area_t *area, UW size) {
 // every address. It compares the header with those of the two areas beside it,
 // so an address that starts no block passes only if the bytes there look like
 // headers that agree: bytes that a task wrote into its block, the headers of
-// another pool that was made in that block, or the headers that a pool that was
-// deleted left in the buffer.
+// another pool that was made in that block, or bytes that were in the buffer
+// before the pool, such as the headers of a pool that was deleted.
 static area_t *area_of(control_t *pool, const void *blk) {
   const tkmc_uintptr_t offset =
       (tkmc_uintptr_t)blk - (tkmc_uintptr_t)pool - UNIT;
@@ -358,7 +389,18 @@ void tkmc_mpl_count(const MPLCB *mplcb, SZ *frsz, SZ *maxsz) {
     return;
   }
   const UW class = last_class(pool);
+#if TKM_MPL_ALLOCATOR == TKM_MPL_SYS_HEAP
+  UW offset = pool->heads[class];
+  for (UINT i = 0; i < TRIES && offset != 0; ++i) {
+    const area_t *const area = area_at(pool, offset);
+    if ((SZ)(area->size - UNIT) > *maxsz) {
+      *maxsz = (SZ)(area->size - UNIT);
+    }
+    offset = area->next;
+  }
+#else
   *maxsz = (SZ)(lower_bound(class) * UNIT - UNIT);
+#endif
 }
 
 #endif
