@@ -477,9 +477,14 @@ static BOOL ms_clock_in_last_tick(UD elapsed, UD base) {
 
 static UD ticks_and_phase(UW *counts);
 
-// The ns that a count of the machine timer lasts, for the offset of the td_get
-// calls.
+// The ns that counts of the machine timer last, rounded down, for the offset of
+// the clock calls. counts is less than one tick, so the ns fit 32 bits. Only at
+// a frequency that does not divide 10^9 is a count not a whole number of ns,
+// and the division needed.
 static UW counts_to_ns(UW counts) {
+  if (1000000000u % TKM_BOARD_MTIME_FREQUENCY == 0) {
+    return counts * (UW)(1000000000u / TKM_BOARD_MTIME_FREQUENCY);
+  }
   return (UW)tkmc_divide((UD)counts * 1000000000u, TKM_BOARD_MTIME_FREQUENCY,
                          NULL);
 }
