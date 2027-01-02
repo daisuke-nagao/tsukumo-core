@@ -15,7 +15,8 @@ reference implementation.
 
 - A `start` of 0 or more selects the data of the device. A negative `start` is
   an attribute data number.
-- An attribute data number that the driver does not support is `E_PAR`.
+- An attribute data number that the driver does not support is `E_PAR`. So is a
+  read of a write-only attribute, and a write of a read-only one.
 - For an attribute, a `size` of 0 transfers nothing and gives the size of the
   attribute in `asize`. A `size` that is smaller than the attribute is `E_PAR`.
 
@@ -79,13 +80,16 @@ The bits of `TDN_SER_COMERR`:
 | `DEV_SER_ERR_ROVR` | The receive buffer of the driver was full |
 
 Use the names and not their values. In the reference implementation, the values
-of the mode and error bits depend on the microcontroller.
+of the mode and error bits depend on the microcontroller. An application for it
+that uses the names needs only `<device/dev_ser.h>` in its `#include` line and a
+new build. One with the values as numbers does not work.
 
 ### Serial example
 
 ```c
 // Opens the first serial port at 115200 bit/s with 8 data bits, no parity and
-// 1 stop bit, sends a command and receives a reply, within 1 s per byte.
+// 1 stop bit, sends a command and receives a reply, within 1 s per byte. A reply
+// of fewer than size bytes is E_TMOUT, and *received is its length.
 ER serial_example(UB *reply, SZ size, SZ *received) {
   const ID dd = tk_opn_dev((CONST UB *)"sera", TD_UPDATE);
   if (dd < E_OK) {
@@ -98,6 +102,9 @@ ER serial_example(UB *reply, SZ size, SZ *received) {
   ER er = tk_swri_dev(dd, TDN_SER_MODE, &mode, sizeof mode, &asize);
   if (er >= E_OK) {
     er = tk_swri_dev(dd, TDN_SER_SPEED, &speed, sizeof speed, &asize);
+  }
+  if (er >= E_OK) {
+    er = tk_swri_dev(dd, TDN_SER_SNDTMO, &limit, sizeof limit, &asize);
   }
   if (er >= E_OK) {
     er = tk_swri_dev(dd, TDN_SER_RCVTMO, &limit, sizeof limit, &asize);
