@@ -203,6 +203,9 @@ static void test_an_address_outside_the_blocks_is_refused(void) {
   }
   TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, (void *)8));
   TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, (void *)(UINTPTR_MAX - 7)));
+  // The low 32 bits are those of the block.
+  TEST_ASSERT_EQUAL(E_PAR,
+                    tk_rel_mpl(mplid, (void *)((uintptr_t)blk + (1ULL << 32))));
   host_assert_unchanged(&before, "a release of no block");
   TEST_ASSERT_EQUAL_MEMORY(s_before, s_buffer, sizeof(s_buffer));
   TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
@@ -225,6 +228,45 @@ static void test_two_free_areas_of_nearby_sizes_are_both_found(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, second));
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 32, &blk, TMO_POL));
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 32, &blk, TMO_POL));
+}
+
+// A small request leaves a larger free area whole when a smaller one holds it,
+// so that a larger request can still have the larger one. The pool has no other
+// free memory.
+static void expect_both_areas_used_well(SZ small, SZ large) {
+  const ID mplid = create_pool(1024);
+  void *first;
+  void *second;
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, small, &first, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 8, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, large, &second, TMO_POL));
+  while (tk_get_mpl(mplid, 8, &blk, TMO_POL) == E_OK) {
+  }
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, first));
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, second));
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, small, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_get_mpl(mplid, large, &blk, TMO_POL),
+                            "the small request took from the larger area");
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
+}
+static void test_a_small_request_leaves_the_larger_area_to_a_larger_one(void) {
+  expect_both_areas_used_well(56, 120);
+}
+
+static void test_a_block_that_shrinks_gives_the_rest_of_its_area_back(void) {
+  const ID mplid = create_pool(1024);
+  const SZ largest = state_of(mplid).maxsz;
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 8, &blk, TMO_POL));
+  const T_RMPL small = state_of(mplid);
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
+
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, largest, &blk, TMO_POL));
+  TEST_ASSERT_EQUAL(E_OK, tkmc_mpl_shrink(mplid, blk, 8));
+  const T_RMPL shrunk = state_of(mplid);
+  TEST_ASSERT_EQUAL(small.frsz, shrunk.frsz);
+  TEST_ASSERT_EQUAL(small.maxsz, shrunk.maxsz);
 }
 
 // The bytes of a block can look like a header by chance. A method that finds an
@@ -277,12 +319,13 @@ static void test_bytes_that_look_like_headers_are_refused(void) {
 // takes from it. The figures tell the methods apart.
 static void test_the_method_is_the_one_that_was_selected(void) {
 #if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
-  enum { LARGEST = 8184, TAKEN = 56 };
+  enum { FREE = 8184, LARGEST = 8184, TAKEN = 56 };
 #elif TKM_MPL_ALLOCATOR == TKM_MPL_HALF_FIT
-  enum { LARGEST = 4088, TAKEN = 56 };
+  enum { FREE = 8120, LARGEST = 4088, TAKEN = 56 };
 #endif
   const ID mplid = create_pool(8192);
   const T_RMPL unused = state_of(mplid);
+  TEST_ASSERT_EQUAL(FREE, unused.frsz);
   TEST_ASSERT_EQUAL(LARGEST, unused.maxsz);
   void *blk;
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 48, &blk, TMO_POL));
@@ -330,6 +373,8 @@ int main(void) {
   RUN_TEST(test_an_address_outside_the_blocks_is_refused);
   RUN_TEST(test_a_waiter_is_served_when_every_block_is_back);
   RUN_TEST(test_two_free_areas_of_nearby_sizes_are_both_found);
+  RUN_TEST(test_a_small_request_leaves_the_larger_area_to_a_larger_one);
+  RUN_TEST(test_a_block_that_shrinks_gives_the_rest_of_its_area_back);
   RUN_TEST(test_bytes_that_look_like_headers_are_refused);
   RUN_TEST(test_the_method_is_the_one_that_was_selected);
   RUN_TEST(test_kmalloc_gives_the_largest_block_less_its_own_header);

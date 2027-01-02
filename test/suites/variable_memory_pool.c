@@ -487,7 +487,8 @@ memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
   TEST_ASSERT_TRUE(off_after_create);
   TEST_ASSERT_EQUAL(E_OK, referred);
   TEST_ASSERT_TRUE(off_after_refer);
-  check_pool(mplid, fresh.wtsk, fresh.frsz, fresh.maxsz,
+  TEST_ASSERT_EQUAL(0, fresh.wtsk);
+  check_free(mplid, fresh.frsz, fresh.maxsz,
              "the same with interrupts enabled");
 
   void *block = NULL;

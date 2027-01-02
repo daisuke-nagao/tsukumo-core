@@ -198,9 +198,12 @@ static void make_mpl(void) {
   TEST_ASSERT_GREATER_THAN(0, s_mplid);
   // The case takes every block. How many there are depends on the method of
   // TKM_MPL_ALLOCATOR.
-  void *taken;
-  while (tk_get_mpl(s_mplid, MPL_BLOCK_BYTES, &taken, TMO_POL) == E_OK) {
+  ER ercd = E_OK;
+  while (ercd == E_OK) {
+    void *taken;
+    ercd = tk_get_mpl(s_mplid, MPL_BLOCK_BYTES, &taken, TMO_POL);
   }
+  TEST_ASSERT_EQUAL(E_TMOUT, ercd);
 }
 static void destroy_mpl(void) { TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_mplid)); }
 
