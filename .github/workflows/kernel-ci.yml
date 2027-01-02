@@ -57,6 +57,7 @@ jobs:
               "host-xh3irq-tests",
               "host-clock-general-tests",
               "host-ptimer-settings-tests",
+              "host-pl011-tests",
               "host-dsname-tests",
               "host-fpu-tests",
               "host-fpu64-tests",

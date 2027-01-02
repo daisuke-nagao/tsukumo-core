@@ -9,6 +9,7 @@ one port and is not part of the kernel library.
 | `ser.c`                  | The part for every UART: two rings, the handler and the attributes |
 | `ser.h`                  | `ser_register()`, and `SerHw`, which describes one kind of UART    |
 | `ns16550.c`, `ns16550.h` | The 16550 of QEMU `virt`, at 3.6864 MHz                            |
+| `pl011.c`, `pl011.h`     | UART0 of the RP2350 (Raspberry Pi Pico 2 W), at 12 MHz             |
 
 ## Use
 
@@ -44,4 +45,5 @@ RV32, which is too close to what these calls need.
 - A break ends with the attribute, with a new mode or speed, and at the next
   open. A close does not end it.
 - RTS and CTS flow control is `E_PAR`.
+- Reception on the Raspberry Pi Pico 2 W has not been verified on hardware.
 - A task that ends inside a transfer leaves its direction busy for good.
