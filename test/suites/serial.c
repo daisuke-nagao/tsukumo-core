@@ -8,14 +8,15 @@
 // calls. Most cases use a UART made of variables, so that the case decides when
 // it is full and which errors a byte has. Its interrupt is real: the
 // transmitter-empty interrupt of the 16550 starts the handler of the driver.
+// The last cases use the 16550 itself.
 
 #include <device/dev_ser.h>
 #include <tk/tkernel.h>
 #include <unity.h>
 
+#include "ns16550.h"
 #include "qemu_virt.h"
 #include "runner.h"
-#include "ser.h"
 
 enum { FIRST = 3, SPEED = 115200 };
 enum { MODE = DEV_SER_MODE_8BIT };
@@ -494,6 +495,89 @@ static void a_close_gives_up_and_the_next_open_starts_empty(void) {
   close_port();
 }
 
+// ---- The 16550
+
+enum { UART_LCR = UART_BASE + 3, UART_MCR = UART_BASE + 4, MCR_LOOP = 0x10 };
+
+static void the_16550_gets_its_line_settings(void) {
+  static const struct {
+    UW mode;
+    UW speed;
+    UB lcr;
+    UB divisor;
+  } good[] = {
+      {DEV_SER_MODE_8BIT, 115200, 0x03, 2},
+      {DEV_SER_MODE_7BIT | DEV_SER_MODE_PEVEN, 9600, 0x1a, 24},
+      {DEV_SER_MODE_8BIT | DEV_SER_MODE_2STOP | DEV_SER_MODE_PODD, 38400, 0x0f,
+       6},
+  };
+  static const struct {
+    UW mode;
+    UW speed;
+  } bad[] = {{0, 115200},
+             {DEV_SER_MODE_8BIT | DEV_SER_MODE_RTSEN, 115200},
+             {DEV_SER_MODE_8BIT | DEV_SER_MODE_CTSEN, 115200},
+             {DEV_SER_MODE_8BIT | 0x04, 115200},
+             {DEV_SER_MODE_8BIT, 0},
+             {DEV_SER_MODE_8BIT, 3},
+             {DEV_SER_MODE_8BIT, 100000},
+             {DEV_SER_MODE_8BIT, 1000000}};
+  for (UINT i = 0; i < sizeof good / sizeof good[0]; i++) {
+    TEST_ASSERT_EQUAL(E_OK, ns16550.configure(good[i].mode, good[i].speed));
+    const UB lcr = in_b(UART_LCR);
+    out_b(UART_LCR, lcr | 0x80);
+    const UB low = in_b(UART_BASE);
+    const UB high = in_b(UART_IER);
+    out_b(UART_LCR, lcr);
+    TEST_ASSERT_EQUAL_HEX8(good[i].lcr, lcr);
+    TEST_ASSERT_EQUAL(good[i].divisor, low);
+    TEST_ASSERT_EQUAL(0, high);
+  }
+  for (UINT i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+    TEST_ASSERT_EQUAL(E_PAR, ns16550.configure(bad[i].mode, bad[i].speed));
+    TEST_ASSERT_EQUAL_HEX8(0x0f, in_b(UART_LCR));
+  }
+  TEST_ASSERT_EQUAL_HEX8(0x01, in_b(UART_IER));
+  ns16550.transmit_interrupt(TRUE);
+  TEST_ASSERT_EQUAL_HEX8(0x03, in_b(UART_IER));
+  ns16550.transmit_interrupt(FALSE);
+  TEST_ASSERT_EQUAL_HEX8(0x01, in_b(UART_IER));
+  ns16550.set_break(TRUE);
+  TEST_ASSERT_EQUAL_HEX8(0x4f, in_b(UART_LCR));
+  ns16550.set_break(FALSE);
+  TEST_ASSERT_EQUAL_HEX8(0x0f, in_b(UART_LCR));
+  ns16550.stop();
+}
+
+// The UART sends to itself. A report would go to the driver, so the case
+// asserts nothing until the loop is off.
+static void the_16550_sends_and_receives(void) {
+  static UB sent[200];
+  setup();
+  close_port();
+  TEST_ASSERT_EQUAL(E_OK, ser_register(&ns16550));
+  open_port();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 200));
+  for (UINT i = 0; i < sizeof sent; i++) {
+    sent[i] = (UB)(i * 3 + 1);
+  }
+  ER result = E_OK;
+  const UB mcr = in_b(UART_MCR);
+  out_b(UART_MCR, mcr | MCR_LOOP);
+  for (UINT at = 0; at < sizeof sent && result == E_OK; at += 50) {
+    result = tk_swri_dev(s_dd, 0, &sent[at], 50, &s_asize);
+    if (result == E_OK) {
+      result = tk_srea_dev(s_dd, 0, &s_got[at], 50, &s_asize);
+    }
+  }
+  const ER closed = tk_cls_dev(s_dd, 0);
+  out_b(UART_MCR, mcr);
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL(E_OK, closed);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(sent, s_got, sizeof sent);
+  TEST_ASSERT_EQUAL_HEX8(0, in_b(UART_IER));
+}
+
 static const test_case_t s_cases[] = {
     CASE(a_write_goes_out_in_order),
     CASE(a_read_waits_for_its_last_byte),
@@ -517,5 +601,7 @@ static const test_case_t s_cases[] = {
     CASE(a_new_speed_waits_until_all_is_sent),
     CASE(a_byte_sent_at_the_last_moment_delays_a_new_speed),
     CASE(a_close_gives_up_and_the_next_open_starts_empty),
+    CASE(the_16550_gets_its_line_settings),
+    CASE(the_16550_sends_and_receives),
 };
 TEST_SUITE_MAIN("serial", s_cases, 3000)
