@@ -95,9 +95,9 @@ Adopted: the main rows fell by 74 % to 81 %.
 ### Micro waits without a division
 
 `WaitUsec()` and `WaitNsec()` divided 64 bits to get the counts to wait. When a
-count is a whole number of nanoseconds, and a microsecond a whole number of
-counts, a multiplication and one 32-bit division do. A wait of 0 reads no timer,
-so its rows are the conversion alone.
+microsecond is a whole number of counts, `WaitUsec()` now multiplies. When a
+count is a whole number of nanoseconds, `WaitNsec()` divides 32 bits. A wait of 0
+reads no timer, so its rows are the conversion alone.
 
 Condition 1 was 50 % here, for the same reason as above. The values before the
 change include the change of the clock offsets.
@@ -116,3 +116,42 @@ change include the change of the clock offsets.
 
 Adopted: the main rows fell by 95 % to 99 %. A short wait now ends closer to the
 time that was asked for, because the conversion comes before the wait.
+
+### One read of the machine timer in a clock call
+
+The clock calls that return an offset, and all microsecond clock calls, read the
+machine timer once to count the tick edges and once more for the offset. They now
+take both from one read, and a call without an offset does not compute one. Each
+read is at least three register reads, because the timer has 64 bits:
+
+| Call                                          | Register reads | When the high word changes |
+| --------------------------------------------- | -------------- | -------------------------- |
+| Millisecond calls without an offset           | 3              | 6                          |
+| Millisecond calls with an offset              | 6 → 3          | 9 → 6                      |
+| Microsecond calls, with and without an offset | 6 → 3          | 9 → 6                      |
+
+The aim was fewer register reads, which a count of instructions shows only in
+part. So this replaced condition 1: every call reads the timer once, which PC
+tests check, and neither `avg` nor `di-max` of a main row grows.
+
+| Row                | Kind  | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| ------------------ | ----- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `tk-get-otm`       | guard | 142 → 134            | 43                      | 165 → 167        | 53 → 55             |
+| `tk-get-otm-u`     | main  | 176 → 161            | 52 → 43                 | 213 → 193        | 83 → 55             |
+| `tk-get-otm-u-ofs` | main  | 185 → 168            | 52 → 49                 | 219 → 201        | 83 → 62             |
+| `td-get-otm`       | guard | 115 → 107            | 37                      | 138 → 140        | 47 → 49             |
+| `td-get-otm-ofs`   | main  | 157 → 139            | 53 → 43                 | 203 → 174        | 82 → 56             |
+| `td-get-otm-u`     | main  | 144 → 129            | 46 → 37                 | 181 → 161        | 77 → 49             |
+| `td-get-otm-u-ofs` | main  | 153 → 136            | 46 → 43                 | 187 → 169        | 77 → 56             |
+
+| Size in bytes         | `relwithdebinfo` | `minsizerel`  |
+| --------------------- | ---------------- | ------------- |
+| ROM (`text` + `data`) | 49069 → 49101    | 31229 → 31263 |
+| RAM (`data` + `bss`)  | 111008           | 111020        |
+
+The timer handler shares the code. In `timer-cost`, its counts did not change in
+`relwithdebinfo` and grew by 1 instruction in `minsizerel`.
+
+Adopted: all calls read the timer once, and every main row fell. When a tick edge
+passes after the read, the call now returns the time of the read, before the
+edge. It used to return a time after the edge. The next call shows the edge.
