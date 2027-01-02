@@ -140,7 +140,8 @@ static void open_port(void) {
   TEST_ASSERT_GREATER_THAN(0, s_dd);
 }
 
-static void setup(void) {
+// The driver keeps its settings from one case to the next.
+static void open_as_it_is(void) {
   s_in_count = s_in_next = s_in_errors = 0;
   s_out_count = 0;
   s_room = sizeof s_out;
@@ -151,6 +152,10 @@ static void setup(void) {
   s_stops = 0;
   TEST_ASSERT_EQUAL(E_OK, ser_register(&s_fake));
   open_port();
+}
+
+static void setup(void) {
+  open_as_it_is();
   TMO forever = TMO_FEVR;
   UW mode = MODE;
   UW speed = SPEED;
@@ -250,10 +255,10 @@ static void a_read_ends_at_its_limit_with_the_bytes_it_has(void) {
 
 static void the_limit_starts_again_with_each_byte(void) {
   setup();
-  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 100));
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 500));
   test_spawn(reader, FIRST, (void *)4);
   for (UINT i = 0; i < 4; i++) {
-    tk_dly_tsk(50);
+    tk_dly_tsk(200);
     arrive((UB)('a' + i), 1);
   }
   test_join_expect(1);
@@ -342,6 +347,65 @@ static void receiving_does_not_extend_the_limit_of_a_write(void) {
   close_port();
 }
 
+// A byte comes just before the driver clears its event flag, or just before it
+// waits. In the second case, a write of a task of higher priority follows.
+static volatile BOOL s_byte_before_clear;
+static volatile BOOL s_byte_before_wait;
+static ID s_child;
+extern ER __real_tk_clr_flg(ID flgid, UINT clrptn);
+extern ER __real_tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
+                            TMO tmout);
+
+ER __wrap_tk_clr_flg(ID flgid, UINT clrptn) {
+  if (s_byte_before_clear) {
+    s_byte_before_clear = FALSE;
+    arrive('a', 1);
+  }
+  return __real_tk_clr_flg(flgid, clrptn);
+}
+
+ER __wrap_tk_wai_flg(ID flgid, UINT waiptn, UINT wfmode, UINT *p_flgptn,
+                     TMO tmout) {
+  if (s_byte_before_wait) {
+    s_byte_before_wait = FALSE;
+    arrive('a', 1);
+    tk_wup_tsk(s_child);
+  }
+  return __real_tk_wai_flg(flgid, waiptn, wfmode, p_flgptn, tmout);
+}
+
+static void a_byte_before_the_flag_is_cleared_is_read(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 100));
+  s_byte_before_clear = TRUE;
+  const ER result = tk_srea_dev(s_dd, 0, s_got, 1, &s_asize);
+  s_byte_before_clear = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL('a', s_got[0]);
+  close_port();
+}
+
+static void write_a_byte_when_woken(void *arg) {
+  (void)arg;
+  SZ asize;
+  tk_slp_tsk(TMO_FEVR);
+  TEST_ASSERT_EQUAL(E_OK, tk_swri_dev(s_dd, 0, "b", 1, &asize));
+  test_checkpoint();
+}
+
+static void a_byte_and_a_write_before_the_wait_end_the_read(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 100));
+  s_child = test_spawn(write_a_byte_when_woken, FIRST, NULL);
+  s_byte_before_wait = TRUE;
+  const ER result = tk_srea_dev(s_dd, 0, s_got, 1, &s_asize);
+  s_byte_before_wait = FALSE;
+  TEST_ASSERT_EQUAL(E_OK, result);
+  TEST_ASSERT_EQUAL('a', s_got[0]);
+  test_join_expect(1);
+  close_port();
+}
+
 static void a_size_of_0_counts(void) {
   setup();
   s_room = 0;
@@ -389,6 +453,36 @@ static void a_second_request_of_a_direction_is_busy(void) {
 
 // ---- Attributes
 
+// The first case of the table: the others change the settings.
+static void a_new_driver_has_the_initial_settings(void) {
+  open_as_it_is();
+  TEST_ASSERT_EQUAL(115200, s_speed);
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_8BIT, s_mode);
+  TEST_ASSERT_EQUAL(115200, get(TDN_SER_SPEED));
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_8BIT, get(TDN_SER_MODE));
+  TEST_ASSERT_EQUAL((UW)TMO_FEVR, get(TDN_SER_SNDTMO));
+  TEST_ASSERT_EQUAL((UW)TMO_FEVR, get(TDN_SER_RCVTMO));
+  close_port();
+}
+
+static void the_settings_outlast_a_close(void) {
+  setup();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SPEED, 9600));
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_MODE, DEV_SER_MODE_7BIT));
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_SNDTMO, 11));
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 22));
+  close_port();
+  s_speed = s_mode = 0;
+  open_as_it_is();
+  TEST_ASSERT_EQUAL(9600, s_speed);
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_7BIT, s_mode);
+  TEST_ASSERT_EQUAL(9600, get(TDN_SER_SPEED));
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_MODE_7BIT, get(TDN_SER_MODE));
+  TEST_ASSERT_EQUAL(11, get(TDN_SER_SNDTMO));
+  TEST_ASSERT_EQUAL(22, get(TDN_SER_RCVTMO));
+  close_port();
+}
+
 static void the_errors_are_cleared_by_a_read(void) {
   setup();
   s_in_errors = DEV_SER_ERR_FE;
@@ -434,6 +528,8 @@ static void attributes_refuse_what_they_cannot_do(void) {
   TEST_ASSERT_EQUAL(SPEED, s_speed);
   TEST_ASSERT_EQUAL(E_PAR, set(TDN_SER_COMERR, 0));
   TEST_ASSERT_EQUAL(E_PAR,
+                    tk_swri_dev(s_dd, TDN_SER_COMERR, &value, 0, &s_asize));
+  TEST_ASSERT_EQUAL(E_PAR,
                     tk_srea_dev(s_dd, TDN_SER_BREAK, &value, 4, &s_asize));
   TEST_ASSERT_EQUAL(E_PAR, set(TDN_SER_RCVTMO, (UW)-2));
   TEST_ASSERT_EQUAL(E_PAR, set(-99, 0));
@@ -455,6 +551,20 @@ static void a_close_ends_a_read(void) {
   test_join_expect(1);
   TEST_ASSERT_EQUAL(E_ABORT, s_result);
   TEST_ASSERT_EQUAL(1, s_stops);
+}
+
+static void a_close_ends_a_write(void) {
+  setup();
+  s_room = 0;
+  test_spawn(writer, FIRST, NULL);
+  TEST_ASSERT_EQUAL(E_BUSY, tk_swri_dev(s_dd, 0, "a", 1, &s_asize));
+  TEST_ASSERT_EQUAL(E_TMOUT, tk_cls_dev(s_dd, 0));
+  test_join_expect(1);
+  TEST_ASSERT_EQUAL(E_ABORT, s_result);
+  s_room = 1;
+  open_port();
+  TEST_ASSERT_EQUAL(E_OK, tk_swri_dev(s_dd, 0, "a", 1, &s_asize));
+  close_port();
 }
 
 // The reader has not run since the end of its wait when the port is closed.
@@ -523,6 +633,18 @@ static void a_new_speed_waits_until_all_is_sent(void) {
   close_port();
 }
 
+static void a_new_speed_gives_up_when_no_byte_leaves(void) {
+  setup();
+  s_room = 0;
+  tk_swri_dev(s_dd, 0, "abc", 3, &s_asize);
+  TEST_ASSERT_EQUAL(E_TMOUT, set(TDN_SER_SPEED, 9600));
+  TEST_ASSERT_EQUAL(SPEED, s_speed);
+  TEST_ASSERT_EQUAL(SPEED, get(TDN_SER_SPEED));
+  s_room = 3;
+  raise_interrupt();
+  close_port();
+}
+
 // Every byte that leaves is replaced at once, for longer than the limit of the
 // wait for the last byte.
 static void free_the_uart_for_a_writer(void *arg) {
@@ -584,6 +706,7 @@ static void a_byte_sent_at_the_last_moment_delays_a_new_speed(void) {
 static void a_close_gives_up_and_the_next_open_starts_empty(void) {
   setup();
   s_room = 0;
+  s_in_errors = DEV_SER_ERR_FE;
   arrive('a', 1);
   tk_swri_dev(s_dd, 0, "abc", 3, &s_asize);
   TEST_ASSERT_EQUAL(E_TMOUT, tk_cls_dev(s_dd, 0));
@@ -594,6 +717,7 @@ static void a_close_gives_up_and_the_next_open_starts_empty(void) {
   TEST_ASSERT_EQUAL(0, s_asize);
   TEST_ASSERT_EQUAL(E_OK, tk_swri_dev(s_dd, 0, s_got, 0, &s_asize));
   TEST_ASSERT_EQUAL(SER_TX_BYTES, s_asize);
+  TEST_ASSERT_EQUAL_HEX32(0, get(TDN_SER_COMERR));
   close_port();
 }
 
@@ -606,10 +730,11 @@ static void the_16550_gets_its_line_settings(void) {
     UW mode;
     UW speed;
     UB lcr;
-    UB divisor;
+    UH divisor;
   } good[] = {
       {DEV_SER_MODE_8BIT, 115200, 0x03, 2},
       {DEV_SER_MODE_7BIT | DEV_SER_MODE_PEVEN, 9600, 0x1a, 24},
+      {DEV_SER_MODE_8BIT, 300, 0x03, 768},
       {DEV_SER_MODE_8BIT | DEV_SER_MODE_2STOP | DEV_SER_MODE_PODD, 38400, 0x0f,
        6},
   };
@@ -632,8 +757,7 @@ static void the_16550_gets_its_line_settings(void) {
     const UB high = in_b(UART_IER);
     out_b(UART_LCR, lcr);
     TEST_ASSERT_EQUAL_HEX8(good[i].lcr, lcr);
-    TEST_ASSERT_EQUAL(good[i].divisor, low);
-    TEST_ASSERT_EQUAL(0, high);
+    TEST_ASSERT_EQUAL(good[i].divisor, high << 8 | low);
   }
   for (UINT i = 0; i < sizeof bad / sizeof bad[0]; i++) {
     TEST_ASSERT_EQUAL(E_PAR, ns16550.configure(bad[i].mode, bad[i].speed));
@@ -649,6 +773,41 @@ static void the_16550_gets_its_line_settings(void) {
   ns16550.set_break(FALSE);
   TEST_ASSERT_EQUAL_HEX8(0x0f, in_b(UART_LCR));
   ns16550.stop();
+}
+
+// The UART sends to itself, with its interrupts off. The second byte overruns
+// the first one. Reading the line status for another reason must keep that
+// error for the byte.
+static void the_16550_reports_an_overrun_with_its_byte(void) {
+  TEST_ASSERT_EQUAL(E_OK, ns16550.configure(MODE, SPEED));
+  ns16550.stop();
+  const UB mcr = in_b(UART_MCR);
+  out_b(UART_MCR, mcr | MCR_LOOP);
+  UW errors[2] = {0, 0};
+  ns16550.send(1);
+  ns16550.send(2);
+  ns16550.idle();
+  const INT second = ns16550.receive(&errors[0]);
+  ns16550.send(3);
+  const INT third = ns16550.receive(&errors[1]);
+  out_b(UART_MCR, mcr);
+  TEST_ASSERT_EQUAL(2, second);
+  TEST_ASSERT_EQUAL_HEX32(DEV_SER_ERR_OE, errors[0]);
+  TEST_ASSERT_EQUAL(3, third);
+  TEST_ASSERT_EQUAL_HEX32(0, errors[1]);
+}
+
+// Such as a key that was typed while the program started. The open ends the
+// loop.
+static void the_16550_keeps_a_byte_that_came_before_the_open(void) {
+  TEST_ASSERT_EQUAL(E_OK, ser_register(&ns16550));
+  out_b(UART_MCR, in_b(UART_MCR) | MCR_LOOP);
+  out_b(UART_BASE, 'q');
+  open_port();
+  TEST_ASSERT_EQUAL(E_OK, set(TDN_SER_RCVTMO, 200));
+  TEST_ASSERT_EQUAL(E_OK, tk_srea_dev(s_dd, 0, s_got, 1, &s_asize));
+  TEST_ASSERT_EQUAL('q', s_got[0]);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
 }
 
 // The UART sends to itself. A report would go to the driver, so the case
@@ -681,6 +840,7 @@ static void the_16550_sends_and_receives(void) {
 }
 
 static const test_case_t s_cases[] = {
+    CASE(a_new_driver_has_the_initial_settings),
     CASE(a_write_goes_out_in_order),
     CASE(a_read_waits_for_its_last_byte),
     CASE(the_rings_wrap_around),
@@ -691,6 +851,8 @@ static const test_case_t s_cases[] = {
     CASE(a_released_wait_ends_the_read),
     CASE(sending_does_not_extend_the_limit_of_a_read),
     CASE(receiving_does_not_extend_the_limit_of_a_write),
+    CASE(a_byte_before_the_flag_is_cleared_is_read),
+    CASE(a_byte_and_a_write_before_the_wait_end_the_read),
     CASE(a_size_of_0_counts),
     CASE(a_negative_size_is_refused),
     CASE(a_full_receive_ring_keeps_the_oldest_bytes),
@@ -698,16 +860,21 @@ static const test_case_t s_cases[] = {
     CASE(the_errors_are_cleared_by_a_read),
     CASE(mode_and_speed_reach_the_uart),
     CASE(attributes_refuse_what_they_cannot_do),
+    CASE(the_settings_outlast_a_close),
     CASE(a_close_ends_a_read),
+    CASE(a_close_ends_a_write),
     CASE(a_close_ends_a_read_that_was_just_released),
     CASE(a_close_waits_until_all_is_sent),
     CASE(a_close_waits_while_bytes_go_out),
     CASE(a_new_speed_waits_until_all_is_sent),
+    CASE(a_new_speed_gives_up_when_no_byte_leaves),
     CASE(a_new_speed_waits_while_a_writer_fills_the_ring),
     CASE(a_mode_and_a_speed_of_two_tasks_are_both_set),
     CASE(a_byte_sent_at_the_last_moment_delays_a_new_speed),
     CASE(a_close_gives_up_and_the_next_open_starts_empty),
     CASE(the_16550_gets_its_line_settings),
+    CASE(the_16550_reports_an_overrun_with_its_byte),
+    CASE(the_16550_keeps_a_byte_that_came_before_the_open),
     CASE(the_16550_sends_and_receives),
 };
 TEST_SUITE_MAIN("serial", s_cases, 3000)
