@@ -270,6 +270,29 @@ add_host_mpl_tests(host-mpl-tlsf TKM_MPL_TLSF)
 add_host_mpl_tests(host-mpl-o1heap TKM_MPL_O1HEAP)
 add_host_mpl_tests(host-mpl-sys-heap TKM_MPL_SYS_HEAP)
 
+# Programs that print how much memory each method needs; see mpl_usage.c. They
+# are not tests, and only the target mpl-usage builds them.
+add_custom_target(mpl-usage)
+foreach(method BEST_FIT HALF_FIT TLSF O1HEAP SYS_HEAP)
+  add_executable(
+    mpl-usage-${method} EXCLUDE_FROM_ALL
+    mpl_usage.c ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
+    ${PROJECT_SOURCE_DIR}/kernel/mpl_class_fit.c)
+  target_include_directories(
+    mpl-usage-${method}
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shadow ${PROJECT_SOURCE_DIR}/include
+            ${TSUKUMO_BOARD_DIR} ${CMAKE_BINARY_DIR}/include
+            ${PROJECT_SOURCE_DIR}/kernel)
+  target_compile_definitions(mpl-usage-${method}
+                             PRIVATE TKM_MPL_ALLOCATOR=TKM_MPL_${method})
+  target_compile_options(mpl-usage-${method} PRIVATE -O2 -Wno-macro-redefined)
+  add_custom_command(
+    TARGET mpl-usage
+    POST_BUILD
+    COMMAND mpl-usage-${method})
+  add_dependencies(mpl-usage mpl-usage-${method})
+endforeach()
+
 # The kernel with tasks that use the FPU, which are off by default: with
 # registers of 32 bits (host-fpu-tests) and of 64 (host-fpu64-tests).
 function(add_host_fpu_tests name flen)

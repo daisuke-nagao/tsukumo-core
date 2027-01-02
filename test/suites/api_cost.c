@@ -236,25 +236,76 @@ static void clock_calls_and_micro_waits_stay_within_budget(void) {
   MEASURE(s_clock_rows);
 }
 
-// The variable-size memory pool, with the places that best fit gives to the
-// blocks.
-#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
+// The variable-size memory pool.
 
-// A pool of 128 areas: 64 pairs of 64 bytes. The first block of each pair is
-// given back and the second stays out, so the free areas do not merge. The pair
-// whose number is param has a first area of 32 bytes, the exact size for a
-// block of 24; the others have one of 48. A param of 64 names no pair.
-enum {
-  POOL_PAIRS = 64,
-  NO_PAIR = POOL_PAIRS,
-  POOL_WAITER_PRIORITY = TEST_CASE_PRIORITY + 1,
-};
-
-static _Alignas(16) UB s_pool_buffer[4096];
+// The most pairs of blocks that a case of the pool takes. The first block of a
+// pair is given back and the second stays out, so the free areas do not join.
+enum { POOL_PAIRS = 64 };
 static ID s_pool;
 static void *s_first[POOL_PAIRS]; // The first block of each pair
 static void *s_blk;               // What the measured call returned
-static void *s_waiter_blk;        // What the waiting child got
+
+// With each method: `param` free areas of 48 bytes or more between blocks that
+// are out, and a large free area at the end.
+static _Alignas(16) UB s_pool_call_buffer[16384];
+static void *s_kept[POOL_PAIRS];
+static T_RMPL s_rmpl;
+static void prepare_pool_call(void) {
+  s_ercd = E_SYS;
+  s_pool = tk_cre_mpl(&(T_CMPL){.mplatr = TA_USERBUF | TA_TFIFO,
+                                .mplsz = sizeof(s_pool_call_buffer),
+                                .bufptr = s_pool_call_buffer});
+  TEST_ASSERT_GREATER_THAN(0, s_pool);
+  for (UINT i = 0; i < s_param; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(s_pool, 40, &s_first[i], TMO_POL));
+    TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(s_pool, 8, &s_kept[i], TMO_POL));
+  }
+  for (UINT i = 0; i < s_param; ++i) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(s_pool, s_first[i]));
+  }
+}
+static void call_pool_get_small(void) {
+  s_ercd = tk_get_mpl(s_pool, 24, &s_blk, TMO_POL);
+}
+static void call_pool_get_large(void) {
+  s_ercd = tk_get_mpl(s_pool, 1000, &s_blk, TMO_POL);
+}
+static void call_pool_release(void) {
+  s_ercd = tk_rel_mpl(s_pool, s_kept[s_param / 2]);
+}
+static void call_pool_refer(void) { s_ercd = tk_ref_mpl(s_pool, &s_rmpl); }
+static void finish_pool_call(void) {
+  TEST_ASSERT_EQUAL(E_OK, s_ercd);
+  TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_pool));
+}
+static const cost_row_t s_pool_call_rows[] = {
+    {"pool-get-small-4", prepare_pool_call, call_pool_get_small,
+     finish_pool_call, 4},
+    {"pool-get-small-64", prepare_pool_call, call_pool_get_small,
+     finish_pool_call, 64},
+    {"pool-get-large-4", prepare_pool_call, call_pool_get_large,
+     finish_pool_call, 4},
+    {"pool-get-large-64", prepare_pool_call, call_pool_get_large,
+     finish_pool_call, 64},
+    {"pool-rel-4", prepare_pool_call, call_pool_release, finish_pool_call, 4},
+    {"pool-rel-64", prepare_pool_call, call_pool_release, finish_pool_call, 64},
+    {"pool-ref-4", prepare_pool_call, call_pool_refer, finish_pool_call, 4},
+    {"pool-ref-64", prepare_pool_call, call_pool_refer, finish_pool_call, 64},
+};
+static void pool_calls_of_every_method_stay_within_budget(void) {
+  MEASURE(s_pool_call_rows);
+}
+
+// The same pool calls with the places that best fit gives to the blocks.
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
+
+// A pool of 128 areas: 64 pairs of 64 bytes. The pair whose number is param has
+// a first area of 32 bytes, the exact size for a block of 24; the others have
+// one of 48. A param of 64 names no pair.
+enum { NO_PAIR = POOL_PAIRS, POOL_WAITER_PRIORITY = TEST_CASE_PRIORITY + 1 };
+
+static _Alignas(16) UB s_pool_buffer[4096];
+static void *s_waiter_blk; // What the waiting child got
 static ER s_waiter_ercd;
 
 static void fill_pool(void) {
@@ -965,6 +1016,7 @@ static const test_case_t s_cases[] = {
     CASE(di_probe_counts_only_while_interrupts_are_off),
 #endif
     CASE(clock_calls_and_micro_waits_stay_within_budget),
+    CASE(pool_calls_of_every_method_stay_within_budget),
 #if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
     CASE(variable_pool_with_many_areas_stays_within_budget),
     CASE(releasing_a_block_serves_a_waiter_within_budget),
