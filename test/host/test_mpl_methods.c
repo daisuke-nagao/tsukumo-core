@@ -85,6 +85,8 @@ static void expect_apart(const slot_t *slot) {
 // The size in bytes of the smallest pool.
 #if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
 enum { LEAST = 16 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_HALF_FIT
+enum { LEAST = 48 };
 #endif
 
 // Every size has one answer: E_PAR, or a pool that gives its largest block. So
@@ -223,21 +225,49 @@ static void test_two_free_areas_of_nearby_sizes_are_both_found(void) {
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 32, &blk, TMO_POL));
 }
 
-// The bytes of a block can look like a header by chance. The call still refuses
-// the address unless the headers around it agree with it as well.
+// The bytes of a block can look like a header by chance. A method that finds an
+// area by its header alone still refuses the address unless everything agrees.
+// Its header has the size of the area, with bit 0 set while it is in use, and
+// the size of the area before it. Each row has the bytes of a block with an
+// area of 16 bytes at 0, one in use at 16 and one at 32, but for one thing that
+// does not agree.
 static void test_bytes_that_look_like_headers_are_refused(void) {
+  static const struct {
+    const char *what;
+    UINT block; // The word whose address goes back
+    UW words[12];
+  } ROWS[] = {
+      {"the area before has another size",
+       6,
+       {24, 0, 0, 0, 16 | 1, 16, 0, 0, 16, 16}},
+      {"the area after says another size",
+       6,
+       {16, 0, 0, 0, 16 | 1, 16, 0, 0, 16, 24}},
+      {"not in use", 6, {16, 0, 0, 0, 16, 16, 0, 0, 16, 16}},
+      {"too short for a block", 6, {16, 0, 0, 0, 8 | 1, 16, 16, 8}},
+      {"runs past the end of the pool", 6, {16, 0, 0, 0, 4096 | 1, 16}},
+      {"at no multiple of 8", 7, {0, 16, 0, 0, 0, 16 | 1, 16, 0, 0, 16, 16}},
+      {"no area before", 6, {16, 0, 0, 0, 16 | 1, 0, 0, 0, 16, 16}},
+      {"the size before is no multiple of 8",
+       6,
+       {16, 0, 0, 0, 16 | 1, 13, 0, 0, 16, 16}},
+      {"the area before starts before the pool",
+       6,
+       {16, 0, 0, 0, 16 | 1, 4096, 0, 0, 16, 16}},
+  };
   const ID mplid = create_pool(1024);
   void *blk;
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, 64, &blk, TMO_POL));
-  UW *const words = blk;
-  // For a method whose header names the size of the area before it: an area of
-  // 16 bytes at 0, one in use at 16, and one at 32 that says that the area
-  // before it has 24.
-  const UW fake[] = {16, 0, 0, 0, 16 | 1, 16, 0, 0, 16, 24};
-  memcpy(words, fake, sizeof(fake));
-  const T_RMPL before = state_of(mplid);
-  TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, words + 6));
-  TEST_ASSERT_EQUAL(before.frsz, state_of(mplid).frsz);
+  for (UINT i = 0; i < sizeof(ROWS) / sizeof(ROWS[0]); ++i) {
+    memcpy(blk, ROWS[i].words, sizeof(ROWS[i].words));
+    host_snapshot_t before;
+    host_take_snapshot(&before);
+    const SZ frsz = state_of(mplid).frsz;
+    TEST_ASSERT_EQUAL_MESSAGE(
+        E_PAR, tk_rel_mpl(mplid, (UW *)blk + ROWS[i].block), ROWS[i].what);
+    host_assert_unchanged(&before, ROWS[i].what);
+    TEST_ASSERT_EQUAL_MESSAGE(frsz, state_of(mplid).frsz, ROWS[i].what);
+  }
   TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
 }
 
@@ -246,6 +276,8 @@ static void test_bytes_that_look_like_headers_are_refused(void) {
 static void test_the_method_is_the_one_that_was_selected(void) {
 #if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
   enum { LARGEST = 8184, TAKEN = 56 };
+#elif TKM_MPL_ALLOCATOR == TKM_MPL_HALF_FIT
+  enum { LARGEST = 4088, TAKEN = 56 };
 #endif
   const ID mplid = create_pool(8192);
   const T_RMPL unused = state_of(mplid);

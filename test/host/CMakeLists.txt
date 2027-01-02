@@ -43,6 +43,7 @@ set(kernel_host_sources
     ${PROJECT_SOURCE_DIR}/kernel/fixed_memory_pool.c
     ${PROJECT_SOURCE_DIR}/kernel/variable_memory_pool.c
     ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
+    ${PROJECT_SOURCE_DIR}/kernel/mpl_class_fit.c
     ${PROJECT_SOURCE_DIR}/kernel/cyclic.c
     ${PROJECT_SOURCE_DIR}/kernel/alarm.c
     ${PROJECT_SOURCE_DIR}/kernel/ptimer.c
@@ -264,6 +265,7 @@ function(add_host_mpl_tests name method)
   set_tests_properties(${name}-tests PROPERTIES TIMEOUT 60)
 endfunction()
 add_host_mpl_tests(host-mpl-best-fit TKM_MPL_BEST_FIT)
+add_host_mpl_tests(host-mpl-half-fit TKM_MPL_HALF_FIT)
 
 # The kernel with tasks that use the FPU, which are off by default: with
 # registers of 32 bits (host-fpu-tests) and of 64 (host-fpu64-tests).
@@ -382,7 +384,7 @@ add_compile_error_test(
 add_compile_error_test(
   mpl-allocator-unknown-compile-error ${TSUKUMO_BOARD_DIR}
   ${PROJECT_SOURCE_DIR}/kernel/mpl_best_fit.c
-  "TKM_MPL_ALLOCATOR must be one of the methods" -DTKM_MPL_ALLOCATOR=1)
+  "TKM_MPL_ALLOCATOR must be one of the methods" -DTKM_MPL_ALLOCATOR=2)
 
 # kernel/sysconf.c again, built with a different limit for every object: the
 # default limits repeat, so host-tests cannot tell a name that reports the limit
@@ -445,6 +447,7 @@ if(WIN32)
     host-fpu-tests
     host-fpu64-tests
     host-mpl-best-fit-tests
+    host-mpl-half-fit-tests
     host-reqdev-33-tests
     host-pri-33-tests
     sysconf-limits-test

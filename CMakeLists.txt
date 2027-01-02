@@ -110,6 +110,7 @@ if(CMAKE_CROSSCOMPILING)
     kernel/fixed_memory_pool.c
     kernel/variable_memory_pool.c
     kernel/mpl_best_fit.c
+    kernel/mpl_class_fit.c
     kernel/cyclic.c
     kernel/alarm.c
     kernel/ptimer.c

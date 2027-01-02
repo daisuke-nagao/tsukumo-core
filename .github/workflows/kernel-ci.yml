@@ -60,6 +60,7 @@ jobs:
               "host-pl011-tests",
               "host-dsname-tests",
               "host-mpl-best-fit-tests",
+              "host-mpl-half-fit-tests",
               "host-fpu-tests",
               "host-fpu64-tests",
               "host-reqdev-33-tests",
