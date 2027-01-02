@@ -28,11 +28,15 @@ typedef struct block_header {
 _Static_assert(sizeof(block_header) == 8, "the header must keep 8-byte blocks");
 _Static_assert(TKM_KMALLOC_SIZE % 8 == 0 && TKM_KMALLOC_SIZE >= 32,
                "TKM_KMALLOC_SIZE must be a multiple of 8 and at least 32");
+// The records of the other methods can leave less than a block in a smaller
+// area, and every Kmalloc() would return NULL.
+_Static_assert(TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT || TKM_KMALLOC_SIZE >= 128,
+               "TKM_KMALLOC_SIZE must be at least 128 for this method");
 _Static_assert(TKM_KMALLOC_SIZE <= 0x40000000,
                "TKM_KMALLOC_SIZE must fit the size of a pool");
 
-// The pool takes 8 bytes of the area for its own header, and each block takes
-// the 8 bytes above. The pool rounds a block up to a multiple of 8.
+// The pool takes at least 8 bytes of the area for itself, and each block takes
+// the 8 bytes above. The pool refuses a size that is still too large for it.
 enum { OVERHEAD = 16 };
 
 static _Alignas(8) UB s_memory[TKM_KMALLOC_SIZE];
@@ -43,7 +47,7 @@ static _Alignas(8) UB s_memory[TKM_KMALLOC_SIZE];
 ID tkmc_kmalloc_pool;
 
 // Creates the pool at the first call. It is created with interrupts disabled:
-// two tasks that both created it would both write the header of the pool into
+// two tasks that both created it would both write the records of the pool into
 // the same area. TA_NODISWAI: tk_get_mpl() refuses even a poll to a task that
 // banned memory pool waits with tk_dis_wai(), and these calls never wait, so a
 // Kmalloc() or a growing Krealloc() would fail with memory free.
@@ -79,10 +83,10 @@ static void copy_block(UB *dst, CONST UB *src, size_t n) {
  * and its address is a multiple of 8.
  *
  * The call does not wait. It returns NULL, and allocates nothing, for a size of
- * 0, when no free area is big enough, and when the context cannot take the
- * memory pool calls it uses (the task-independent portion, interrupts or
- * dispatch disabled, before the first task); the specification leaves these
- * calls undefined.
+ * 0, when the pool finds no free area for it (see tk_get_mpl()), and when the
+ * context cannot take the memory pool calls it uses (the task-independent
+ * portion, interrupts or dispatch disabled, before the first task); the
+ * specification leaves these calls undefined.
  */
 void *Kmalloc(size_t size) {
   if (size == 0 || size > TKM_KMALLOC_SIZE - OVERHEAD) {

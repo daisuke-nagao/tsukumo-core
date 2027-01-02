@@ -19,6 +19,7 @@
 #include "event_flag.h"
 #include "intctl.h"
 #include "mailbox.h"
+#include "mpl_allocator.h"
 #include "power.h"
 #include "semaphore.h"
 #include "task.h"
@@ -442,11 +443,12 @@ static void check_memory_pool(const MPFCB *mpfcb) {
       "tasks wait for a block of a pool that has a free one");
 }
 
-// The areas of a variable-size memory pool follow one another from the start of
-// its buffer to the end, each as long as its header says, and a free area is
-// joined to the free areas beside it at once, so no two of them are neighbors.
-// The first waiter has the first claim on free memory, so no free area holds
-// its request: the call that made such an area would have served it.
+// The first waiter of a variable-size memory pool has the first claim on free
+// memory, so the pool cannot give it a block: the call that made that possible
+// would have served it. The areas of a best-fit pool follow one another from
+// the start of its buffer to the end, each as long as its header says, and a
+// free area is joined to the free areas beside it at once, so no two of them
+// are neighbors.
 static void check_variable_pool(const MPLCB *mplcb) {
   if ((mplcb->mplid & OBJECT_NOEXS) != 0) {
     return;
@@ -454,6 +456,7 @@ static void check_variable_pool(const MPLCB *mplcb) {
   check_wait_queue(&mplcb->wait_queue, TTW_MPL, (mplcb->mplatr & TA_TPRI) != 0);
 
   const BOOL waiting = !tkmc_list_empty(&mplcb->wait_queue);
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
   UW needed = 0; // The size of the area that the first waiter's request needs
   if (waiting) {
     const TCB *const first =
@@ -482,6 +485,18 @@ static void check_variable_pool(const MPLCB *mplcb) {
     previous = area;
     p += area->size;
   }
+#else
+  if (waiting) {
+    const TCB *const first =
+        tkmc_list_first_entry(&mplcb->wait_queue, TCB, winfo.wait_queue);
+    SZ frsz;
+    SZ maxsz;
+    tkmc_mpl_count(mplcb, &frsz, &maxsz);
+    TEST_ASSERT_GREATER_THAN_INT_MESSAGE(
+        maxsz, first->winfo.variable_memory_pool.blksz,
+        "a pool can give the block that its first waiter waits for");
+  }
+#endif
 }
 
 // The timer handler looks at the first wait only, so the one with the fewest

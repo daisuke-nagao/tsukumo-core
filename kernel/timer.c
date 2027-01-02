@@ -190,8 +190,9 @@ void tkmc_timer_handler(void) {
    * A time-out of the first sender of a message buffer also copies the
    * messages behind it into the ring, so the call grows with those bytes too,
    * which only the ring bounds. A time-out of the first waiter of a
-   * variable-size memory pool walks the areas of the pool for each waiter it
-   * serves, which only the size of the pool bounds, and no suite measures it.
+   * variable-size memory pool looks for memory for each waiter it serves. With
+   * TKM_MPL_BEST_FIT that is a walk of the areas of the pool, which only the
+   * size of the pool bounds, and no suite measures it.
    */
   BOOL ended = FALSE;
   while (!tkmc_list_empty(&tkmc_timer_queue)) {

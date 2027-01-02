@@ -23,7 +23,7 @@
 
 // A pool keeps a header of 8 bytes in front of each block, and the areas it
 // divides the buffer into are multiples of 8 bytes.
-enum { UNIT = 8, POOL_BYTES = 256, GUARD_BYTES = 16, GUARD = 0x5a };
+enum { UNIT = 8, POOL_BYTES = 1024, GUARD_BYTES = 16, GUARD = 0x5a };
 enum { AREA_BYTES = GUARD_BYTES + POOL_BYTES + GUARD_BYTES };
 
 // The buffer of a pool, with a guard on each side.
@@ -49,12 +49,6 @@ static ID make_pool(void) {
                               .bufptr = s_buffer});
 }
 
-static ID create_pool(void) {
-  const ID mplid = make_pool();
-  TEST_ASSERT_GREATER_THAN(0, mplid);
-  return mplid;
-}
-
 // The task wtsk is the first to wait for the pool (0: none waits). The pool has
 // frsz bytes that blocks can take from its free areas together, and maxsz in
 // the largest block that it could give at once.
@@ -71,10 +65,45 @@ static void check_free(ID mplid, SZ frsz, SZ maxsz, const char *where) {
   check_pool(mplid, 0, frsz, maxsz, where);
 }
 
-// Blocks of 1, 8, 24 and 100 bytes take areas of 16, 16, 32 and 112 bytes. The
-// 80 bytes that are left hold one more block, of 72 bytes.
+// What a pool offers while no block is out.
+static T_RMPL s_unused;
+
+// Blocks of 1 byte, each in the smallest area that a pool makes.
+enum { SMALLEST_AREA = 16 };
+static void *s_rest[POOL_BYTES / SMALLEST_AREA];
+static UINT s_rest_count;
+
+static ID create_pool(void) {
+  const ID mplid = make_pool();
+  TEST_ASSERT_GREATER_THAN(0, mplid);
+  TEST_ASSERT_EQUAL(E_OK, tk_ref_mpl(mplid, &s_unused));
+  return mplid;
+}
+
+// Takes all the memory that is still free. What a pool offers afterwards comes
+// from the blocks that the case gives back, and not from the rest of the
+// buffer, whose size depends on the method of TKM_MPL_ALLOCATOR.
+static void take_rest(ID mplid) {
+  s_rest_count = 0;
+  while (s_rest_count < POOL_BYTES / SMALLEST_AREA &&
+         tk_get_mpl(mplid, 1, &s_rest[s_rest_count], TMO_POL) == E_OK) {
+    ++s_rest_count;
+  }
+  check_free(mplid, 0, 0, "every block is out");
+}
+
+static void give_rest_back(ID mplid) {
+  while (s_rest_count > 0) {
+    TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, s_rest[--s_rest_count]));
+  }
+  check_free(mplid, s_unused.frsz, s_unused.maxsz, "every block is back");
+}
+
+// Blocks of 113, 17, 56, 24 and 241 bytes take areas of 128, 32, 64, 32 and 256
+// bytes. Every area here, also one that joins others, is a power of 2 long: a
+// pool can give such an area as one block with every method.
 enum { BLOCKS = 5 };
-static const SZ SIZES[BLOCKS] = {1, 8, 24, 100, 72};
+static const SZ SIZES[BLOCKS] = {113, 17, 56, 24, 241};
 
 // The order in which the blocks go back, with what the pool offers after each
 // one. The areas lie in the order of the blocks, so the steps join the free
@@ -85,11 +114,11 @@ static const struct {
   SZ frsz;
   SZ maxsz;
 } STEPS[BLOCKS] = {
-    {1, 8, 8},     // Neither side: one free area of 16 bytes.
-    {3, 112, 104}, // Neither side: areas of 16 and 112 bytes.
-    {2, 152, 152}, // Both sides: one area of 160 bytes.
-    {0, 168, 168}, // The area after it: 176 bytes.
-    {4, 248, 248}, // The area before it: the whole pool.
+    {1, 24, 24},   // Neither side: one free area of 32 bytes.
+    {3, 48, 24},   // Neither side: two areas of 32 bytes.
+    {2, 120, 120}, // Both sides: one area of 128 bytes.
+    {0, 248, 248}, // The area after it: 256 bytes.
+    {4, 504, 504}, // The area before it: 512 bytes.
 };
 
 // The blocks come out whole: each one is a multiple of 8 bytes into the buffer,
@@ -100,7 +129,9 @@ static void
 memory_pool_hands_out_blocks_inside_buffer_and_merges_them_back(void) {
   fill(s_area, sizeof(s_area), GUARD);
   const ID mplid = create_pool();
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
   check_free(mplid, POOL_BYTES - UNIT, POOL_BYTES - UNIT, "a new pool");
+#endif
 
   for (UINT round = 0; round < 2; ++round) {
     void *block[BLOCKS];
@@ -114,11 +145,8 @@ memory_pool_hands_out_blocks_inside_buffer_and_merges_them_back(void) {
       TEST_ASSERT_GREATER_OR_EQUAL_UINT_MESSAGE(UNIT, offset, "after a header");
       TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(POOL_BYTES, offset + (UW)SIZES[i],
                                              "inside the buffer");
-      if (i == BLOCKS - 2) {
-        check_free(mplid, 72, 72, "the last block is the only one left");
-      }
     }
-    check_free(mplid, 0, 0, "every block is out");
+    take_rest(mplid);
     void *none = NULL;
     TEST_ASSERT_EQUAL(E_TMOUT, tk_get_mpl(mplid, 1, &none, TMO_POL));
     TEST_ASSERT_NULL(none);
@@ -137,6 +165,7 @@ memory_pool_hands_out_blocks_inside_buffer_and_merges_them_back(void) {
                      "a block that is still out");
       }
     }
+    give_rest_back(mplid);
     check_filled(s_area, GUARD_BYTES, GUARD, "the guard before the pool");
     check_filled(s_buffer + POOL_BYTES, GUARD_BYTES, GUARD,
                  "the guard after the pool");
@@ -173,10 +202,8 @@ static void get_block_and_record(void *arg) {
   test_checkpoint();
 }
 
-// Blocks of 56 bytes take areas of 64 bytes, so four of them take the pool.
+// Blocks of 56 bytes take areas of 64 bytes, which lie side by side.
 enum { HELD = 4, HELD_BYTES = 56 };
-_Static_assert((HELD_BYTES + UNIT) * HELD == POOL_BYTES,
-               "the blocks take the whole pool");
 
 // A pool with every block out, so that nothing is free.
 static void make_full_pool(void *block[HELD]) {
@@ -186,6 +213,7 @@ static void make_full_pool(void *block[HELD]) {
     TEST_ASSERT_EQUAL(E_OK,
                       tk_get_mpl(s_mplid, HELD_BYTES, &block[i], TMO_POL));
   }
+  take_rest(s_mplid);
   s_block = &s_no_block;
 }
 
@@ -214,8 +242,7 @@ static void give_back_blocks_and_delete_pool(void *const block[HELD]) {
       TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(s_mplid, block[i]));
     }
   }
-  check_free(s_mplid, POOL_BYTES - UNIT, POOL_BYTES - UNIT,
-             "every block is back");
+  give_rest_back(s_mplid);
   TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(s_mplid));
 }
 
@@ -232,8 +259,8 @@ static const struct {
   SZ frsz;
 } SERVED[] = {
     {"an area that is the size asked for", HELD_BYTES, {2}, 1, 2, 0},
-    // The rest of the area, 48 bytes, keeps a header of 8 bytes.
-    {"an area that is larger than the size asked for", 8, {2}, 1, 2, 40},
+    // The rest of the area, 32 bytes, keeps a header of 8 bytes.
+    {"an area that is larger than the size asked for", 24, {2}, 1, 2, 24},
     {"two areas that join to the size asked for", 120, {1, 2}, 2, 1, 0},
 };
 
@@ -298,10 +325,8 @@ static void get_block_into_waiter(void *arg) {
 // else could have served the second child. The limit is long so that a stalled
 // host is unlikely to run it out before the second child waits.
 enum { FIRST_LIMIT_MS = 200, TOO_BIG_BYTES = 120 };
-_Static_assert(
-    TOO_BIG_BYTES > HELD_BYTES && TOO_BIG_BYTES <= POOL_BYTES - UNIT,
-    "more than the area that goes back holds, and less than the pool "
-    "can ever hold");
+_Static_assert(TOO_BIG_BYTES > HELD_BYTES,
+               "more than the area that goes back holds");
 
 static void
 tk_get_mpl_gives_free_area_to_next_waiter_when_first_waiter_times_out(void) {
@@ -439,7 +464,7 @@ tk_get_mpl_with_interrupts_disabled_returns_e_ctx_and_takes_no_block(void) {
   TEST_ASSERT_EQUAL(E_CTX, taken);
   TEST_ASSERT_TRUE(off_after_get);
   TEST_ASSERT_EQUAL_PTR(&s_no_block, s_block);
-  check_free(mplid, POOL_BYTES - UNIT, POOL_BYTES - UNIT,
+  check_free(mplid, s_unused.frsz, s_unused.maxsz,
              "the refused call took no block");
   TEST_ASSERT_EQUAL(E_OK, tk_del_mpl(mplid));
 }
@@ -463,8 +488,8 @@ memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
   TEST_ASSERT_EQUAL(E_OK, referred);
   TEST_ASSERT_TRUE(off_after_refer);
   TEST_ASSERT_EQUAL(0, fresh.wtsk);
-  TEST_ASSERT_EQUAL(POOL_BYTES - UNIT, fresh.frsz);
-  TEST_ASSERT_EQUAL(POOL_BYTES - UNIT, fresh.maxsz);
+  check_free(mplid, fresh.frsz, fresh.maxsz,
+             "the same with interrupts enabled");
 
   void *block = NULL;
   TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, UNIT, &block, TMO_POL));
@@ -481,11 +506,17 @@ memory_pool_calls_that_cannot_wait_succeed_with_interrupts_disabled(void) {
   TEST_ASSERT_TRUE(off_after_delete);
 }
 
+// The size of the least pool.
+#if TKM_MPL_ALLOCATOR == TKM_MPL_BEST_FIT
+enum { LEAST = 16 };
+#else
+enum { LEAST = 48 };
+#endif
+
 // The pools that tk_cre_mpl() takes or refuses here, also at the end of the
-// address space. The call writes the header of a pool that it takes at the
-// start of the buffer, so such a row needs a real buffer. A row that it refuses
-// may name an address that nothing is mapped at: the call does not touch the
-// buffer then.
+// address space. The call writes into the buffer of a pool that it takes, so
+// such a row needs a real buffer. A row that it refuses may name an address
+// that nothing is mapped at: the call does not touch the buffer then.
 typedef struct {
   const char *what;
   SZ mplsz;
@@ -494,17 +525,18 @@ typedef struct {
 } pool_shape_t;
 
 static void tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address(void) {
-  // 16 bytes below the end of the address space.
-  UB *const top = (UB *)-(tkm_ureg)16;
+  // The least pool below the end of the address space.
+  UB *const top = (UB *)-(tkm_ureg)LEAST;
   const pool_shape_t shapes[] = {
-      {"the least pool, of 16 bytes", 16, s_buffer, TRUE},
-      {"an address that is no multiple of 16", 24, s_buffer + 8, TRUE},
-      {"a size below the least pool", 8, s_buffer, FALSE},
-      {"a size that is no multiple of 8", 20, s_buffer, FALSE},
-      {"an address that is no multiple of 8", 24, s_buffer + 4, FALSE},
-      {"a NULL address", 16, NULL, FALSE},
-      {"a pool that ends at the end of the address space", 16, top, FALSE},
-      {"a pool that runs past the end of the address space", 32, top, FALSE},
+      {"the least pool", LEAST, s_buffer, TRUE},
+      {"an address that is no multiple of 16", LEAST + 8, s_buffer + 8, TRUE},
+      {"a size below the least pool", LEAST - 8, s_buffer, FALSE},
+      {"a size that is no multiple of 8", LEAST + 4, s_buffer, FALSE},
+      {"an address that is no multiple of 8", LEAST + 8, s_buffer + 4, FALSE},
+      {"a NULL address", LEAST, NULL, FALSE},
+      {"a pool that ends at the end of the address space", LEAST, top, FALSE},
+      {"a pool that runs past the end of the address space", LEAST + 16, top,
+       FALSE},
   };
 
   for (UINT i = 0; i < sizeof(shapes) / sizeof(shapes[0]); ++i) {
@@ -514,7 +546,13 @@ static void tk_cre_mpl_accepts_or_refuses_pool_by_size_and_address(void) {
                                            .bufptr = shape->bufptr});
     if (shape->accepted) {
       TEST_ASSERT_GREATER_THAN_MESSAGE(0, result, shape->what);
-      check_free(result, shape->mplsz - UNIT, shape->mplsz - UNIT, shape->what);
+      T_RMPL state;
+      TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_ref_mpl(result, &state), shape->what);
+      TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(UNIT, state.maxsz, shape->what);
+      void *largest;
+      TEST_ASSERT_EQUAL_MESSAGE(
+          E_OK, tk_get_mpl(result, state.maxsz, &largest, TMO_POL),
+          shape->what);
       TEST_ASSERT_EQUAL_MESSAGE(E_OK, tk_del_mpl(result), shape->what);
     } else {
       TEST_ASSERT_EQUAL_MESSAGE(E_PAR, result, shape->what);

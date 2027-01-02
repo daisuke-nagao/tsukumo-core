@@ -208,10 +208,27 @@ accepts `TA_TFIFO`, `TA_TPRI`, `TA_NODISWAI` (see
 
 The call returns `E_PAR` unless the pool meets all of these rules:
 
-- `mplsz` is at least 16 and a multiple of 8.
+- `mplsz` is a multiple of 8 and not below the least size of the
+  [method](#methods-of-finding-free-memory).
 - `bufptr` is not NULL and is a multiple of 8.
 - Its end, `bufptr + mplsz`, is not above the highest address (0xFFFFFFFF on
   RV32, 0xFFFFFFFFFFFFFFFF on RV64).
+
+### Methods of finding free memory
+
+`TKM_MPL_ALLOCATOR` in `tsukumo_config.h` selects how the pools find free memory
+(see [library structure](../../developer/library-structure.md#how-a-variable-size-memory-pool-finds-free-memory)).
+One method serves every variable-size pool of the system. The checks, the wait
+queue, the alignment of the blocks and the merging of free areas are the same
+with each method. These values are not:
+
+| `TKM_MPL_ALLOCATOR`          | Least `mplsz` | Largest block                                                                | Largest block for `mplsz` 1024 and 8192 | Time of a call                              |
+| ---------------------------- | ------------- | ---------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------- |
+| `TKM_MPL_BEST_FIT` (default) | 16            | `mplsz - 8`                                                                  | 1016 and 8184                           | Grows with the number of areas in the pool. |
+| `TKM_MPL_HALF_FIT`           | 48            | 8 less than the greatest power of 2 that fits behind the records of the pool | 504 and 4088                            | Does not depend on the number of areas.     |
+
+The largest block is the most that one call can ask for. A pool always gives it
+while no other block is out.
 
 ### Layout of the buffer
 
@@ -220,10 +237,15 @@ area starts with a header of 8 bytes that holds the size of the area and whether
 a block uses it. A block takes the header and its `blksz` rounded up to a
 multiple of 8, and starts at a multiple of 8.
 
-A pool of `mplsz` bytes therefore holds one block of at most `mplsz - 8` bytes,
-or several blocks that take `mplsz` bytes together with their headers. Creation
-writes the header of the one free area that spans the buffer, in its first 8
-bytes, and touches nothing else.
+With `TKM_MPL_BEST_FIT`, the areas fill the buffer. Creation writes the header
+of the one free area that spans the buffer, in its first 8 bytes, and touches
+nothing else.
+
+With `TKM_MPL_HALF_FIT`, records of the whole pool lie in front of the areas: 20
+bytes and 4 for each list of free areas, rounded up to a multiple of 8. There is
+one list for each power of 2 from 8 bytes up to `mplsz`, so the records take 64
+bytes for an `mplsz` of 8192. Creation writes them, the header of the free area
+behind them and the 8 bytes after that header.
 
 ### Referring to a variable-size pool
 
@@ -241,14 +263,18 @@ A refusal writes nothing into the packet. The call writes a `T_RMPL`:
 | `exinf` | As given to `tk_cre_mpl`.                                                         |
 | `wtsk`  | The first task in the wait queue, which the next `tk_rel_mpl` serves first, or 0. |
 | `frsz`  | The sum of the free areas, each less its header.                                  |
-| `maxsz` | The largest of the free areas, less its header.                                   |
+| `maxsz` | The largest block that the pool can give now.                                     |
 
-`frsz` and `maxsz` count the bytes that blocks can use, so a block of `maxsz`
-bytes fits in a free area. They do not count the areas in use and their headers.
+`frsz` and `maxsz` count the bytes that blocks can use. They do not count the
+areas in use and their headers.
+
+With `TKM_MPL_BEST_FIT`, `maxsz` is the largest free area less its header. With
+`TKM_MPL_HALF_FIT` it can be less than that, because the pool does not find
+every free area that could hold a block (see
+[which memory the call takes](#which-memory-the-call-takes)).
 
 Unlike a fixed-size pool, a variable-size pool can have free memory and a
-waiting task at once: the first waiter may ask for more than the largest free
-area holds.
+waiting task at once: the first waiter may ask for more than `maxsz`.
 
 ### Deleting a variable-size pool
 
@@ -283,6 +309,7 @@ the fixed-size pool, message buffer and mutex calls.
 | Tests                                        | What they cover                                                                                                                                                                                |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/host/test_variable_memory_pool.c` (PC) | The order of the checks of each call in each context, the attributes, the sizes and addresses that the pool takes or refuses, the control blocks and their IDs, and what `tk_ref_mpl` reports. |
+| `test/host/test_mpl_methods.c` (PC)          | With each method: the least size, the largest block, and a `maxsz` that the pool can give.                                                                                                     |
 | `variable-memory-pool` QEMU suite            | The sizes and addresses on the target, and the calls of a task with interrupts disabled.                                                                                                       |
 
 ## Getting and releasing variable-size memory blocks
@@ -297,7 +324,8 @@ the fixed-size pool, message buffer and mutex calls.
 3. The context is an ISR, a task with interrupts or dispatch disabled, or
    start-up code before the first task: `E_CTX`.
 4. The pool does not exist: `E_NOEXS`.
-5. `blksz` is above `mplsz - 8`: `E_PAR`.
+5. `blksz` is above the [largest block](#methods-of-finding-free-memory) of the
+   pool: `E_PAR`.
 6. The task banned `TTW_MPL`: `E_DISWAI`, unless the pool was made with
    `TA_NODISWAI` (see
    [disabling waits](tasks.md#disabling-waits-with-tk_dis_wai)).
@@ -306,27 +334,45 @@ The specification lists `E_PAR` only for the time limit. The kernel also
 refuses:
 
 - a NULL `p_blk`, which the call would write through,
-- a request that no free area can ever hold, which would wait for ever or until
-  the time limit.
+- a request that the pool can never meet, which would wait for ever or until the
+  time limit.
 
 A refusal changes nothing and writes nothing into `*p_blk`.
 
 ### Which memory the call takes
 
-The call takes the smallest free area that holds the request, and the one at the
-lowest address among equals. The request needs a header of 8 bytes and `blksz`
-rounded up to a multiple of 8. The block starts after the header, so its address
-is a multiple of 8. The rest of the area stays free if it can hold a header and
-8 bytes of block, and goes to the block if it cannot.
+The request needs a header of 8 bytes and `blksz` rounded up to a multiple of 8.
+The [method](#methods-of-finding-free-memory) decides which free area the call
+takes:
+
+- `TKM_MPL_BEST_FIT`: the smallest one that holds the request, and the one at
+  the lowest address among equals.
+- `TKM_MPL_HALF_FIT`: one from the lists, which hold the free areas by size, from
+  one power of 2 up to the next. The call rounds what it needs up to a power of
+  2 and takes an area from the first list from there on that has one. The kernel
+  does not promise which area of a list comes first.
+
+With `TKM_MPL_HALF_FIT` the call can therefore fail although a free area could
+hold the block. For example, a block of 72 bytes needs 80 with its header. The
+call looks for an area of 128 bytes or more, and does not use a free area of 96.
+A request for a power of 2 less 8 bytes, such as 56, 120 or 248, loses nothing
+this way.
+
+On this page a request *fits* when the method finds a free area for it. Every
+request up to the largest block fits at the latest when all blocks are back.
+
+The block starts after the header, so its address is a multiple of 8. The rest
+of the area stays free if it can hold a header and 8 bytes of block, and goes to
+the block if it cannot.
 
 The call writes the start address into `*p_blk` and returns `E_OK`. The block is
 not cleared.
 
 ### Waiting for a variable-size block
 
-When no free area holds the request, `TMO_POL` returns `E_TMOUT`. Any other
-limit makes the task wait in the queue of the pool: by arrival for `TA_TFIFO`,
-and by priority for `TA_TPRI`, behind the tasks of its own priority.
+When the request does not fit, `TMO_POL` returns `E_TMOUT`. Any other limit makes
+the task wait in the queue of the pool: by arrival for `TA_TFIFO`, and by
+priority for `TA_TPRI`, behind the tasks of its own priority.
 
 The wait ends in one of these ways:
 
@@ -345,8 +391,8 @@ The call writes `*p_blk` only when it returns `E_OK`. While the task waits,
 
 The first task of the queue has the first claim on memory, as the specification
 says. A task that finds others waiting does not take a block ahead of them, even
-one that a free area could hold: it waits, and a poll returns `E_TMOUT`. It
-takes a block at once only if it would be the first of the queue:
+if its request fits: it waits, and a poll returns `E_TMOUT`. It takes a block at
+once only if it would be the first of the queue:
 
 - nobody waits, or
 - the pool is `TA_TPRI` and the task outranks the first waiter.
@@ -363,18 +409,31 @@ takes a block at once only if it would be the first of the queue:
    still out: `E_PAR`.
 
 A refusal changes nothing. The specification leaves it to the implementation
-whether to detect a block of another pool; this pool refuses any address that
-starts no block of its own.
+whether to detect a block of another pool:
+
+- With `TKM_MPL_BEST_FIT`, the pool refuses any address that starts no block of
+  its own.
+- With `TKM_MPL_HALF_FIT`, the pool refuses an address outside its areas and one
+  that is no multiple of 8. It refuses any other address unless the 8 bytes in
+  front of it are the header of an area in use that agrees with the headers on
+  both sides. It therefore takes an address that starts no block for a block of
+  its own if the bytes around it look like three headers that agree. A task can
+  write such bytes into its block. A pool that was created in a block of this
+  pool has such headers, and a pool that was deleted while blocks were out leaves
+  them in the buffer. So return a block only to the pool that it came from, and
+  not to a pool around it or to a new pool in the same buffer.
 
 A block that a task returns twice is refused too, until the pool hands out the
 same address again: then the second call frees the block of its new holder. A
 task must not use a block after it returns it, and must write only inside its
-own block. The headers lie between the blocks and the pool does not check them.
-A header that a stray write has spoiled can therefore make a call:
+own block. The headers lie between the blocks and the pool does not check them
+for damage. A header that a stray write has spoiled, or the release of an
+address that only looks like a block, can therefore make a call:
 
 - hand out memory that is in use,
+- write outside the buffer,
 - refuse a good block, or
-- never end.
+- never end (with `TKM_MPL_BEST_FIT`).
 
 `tk_rel_mpl` does not wait, so a task may call it with interrupts disabled, and
 interrupts stay as they were.
@@ -406,16 +465,21 @@ wait with `E_DLT`.
 
 ### Interrupt-disabled time
 
-`tk_ref_mpl`, `tk_get_mpl` and `tk_rel_mpl` walk the areas of the pool with
-interrupts disabled. The time grows with the number of areas, which `mplsz / 16`
-bounds. A call that serves waiters walks once for each task that it serves and
-once more for the first waiter that stays.
+`tk_ref_mpl`, `tk_get_mpl` and `tk_rel_mpl` work on the areas with interrupts
+disabled. A call that serves waiters looks for memory once for each task that it
+serves and once more for the first waiter that stays.
+
+- With `TKM_MPL_BEST_FIT`, each call walks the areas of the pool, and so does
+  each search for a waiter. The time grows with the number of areas, which
+  `mplsz / 16` bounds.
+- With `TKM_MPL_HALF_FIT`, no call walks the areas. The time does not depend on
+  their number or on `mplsz`, only on the number of tasks that a call serves.
 
 When a first waiter leaves, the call that ended its wait serves the waiters
 behind it. For a time limit, that happens in the timer interrupt. The kernel
 sets no limit of its own on `mplsz`, and so none on the number of areas.
-Therefore it promises no limit on the time (see the [timer
-note](../../developer/notes/timer-delay-budget.md#variable-size-memory-pool-waiters)).
+Therefore it promises no limit on the time with `TKM_MPL_BEST_FIT` (see the
+[timer note](../../developer/notes/timer-delay-budget.md#variable-size-memory-pool-waiters)).
 
 ### Tests
 
@@ -432,6 +496,13 @@ note](../../developer/notes/timer-delay-budget.md#variable-size-memory-pool-wait
   - a first waiter that leaves
   - a change of priority
   - the queue checks of `host_check_kernel_queues`
+- `test/host/test_mpl_methods.c` (PC), with each method:
+  - that blocks start at a multiple of 8, keep apart, keep their contents and
+    stay inside the buffer, in a long random run
+  - the merging of free memory
+  - that a small request leaves a larger area to a larger request
+  - a refused block
+  - the serving of a waiter when every block is back
 - `test/host/test_object_id.c`: the range of the IDs.
 - `test/host/test_wait_disable.c`: the ban of `TTW_MPL`.
 - `test/host/test_task_terminate.c`: the end of a waiting task by `tk_ter_tsk`.

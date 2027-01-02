@@ -52,8 +52,8 @@ other measurement notes.
   that stay on the queue. The optimized presets take 6325 at most, in
   `minsizerel` (see [mutex-di-budget.md](mutex-di-budget.md)).
 - A time-out of the first waiter of a variable-size memory pool makes the
-  handler walk the areas of the pool for each waiter it serves. No suite builds
-  that case.
+  handler walk the areas of the pool for each waiter it serves, with
+  `TKM_MPL_BEST_FIT`. No suite builds that case.
 
 ## The budget
 
@@ -504,12 +504,17 @@ behind the first does not call it: the first waiter stays, and its request still
 does not fit, so the walk would change nothing and cost each of those time-outs
 a walk of the areas.
 
-The call walks the areas of the pool once for each waiter that it serves, and
-once more for the first waiter that stays. A walk reads the headers of the areas,
-up to the first free one of exactly the size needed or else of all. A pool of
-`mplsz` bytes has at most `mplsz / 16` areas, so `mplsz` alone bounds the time of
-one call of `tkmc_mpl_serve_waiters()`. One call of the timer handler can end
-several time-outs that each make such a call.
+The call looks for memory once for each waiter that it serves, and once more for
+the first waiter that stays. With `TKM_MPL_HALF_FIT`, a search reads the lists of
+the pool and its time does not depend on the number of areas. With
+`TKM_MPL_BEST_FIT`, the default of `TKM_MPL_ALLOCATOR`, a search walks the areas.
+The rest of this section is about that walk.
+
+A walk reads the headers of the areas, up to the first free one of exactly the
+size needed or else of all. A pool of `mplsz` bytes has at most `mplsz / 16`
+areas, so `mplsz` alone bounds the time of one call of
+`tkmc_mpl_serve_waiters()`. One call of the timer handler can end several
+time-outs that each make such a call.
 
 The `api-cost` suite measures `tk_get_mpl()` and `tk_rel_mpl()` on a pool of 128
 areas, called by a task. No cost suite makes the timer handler walk a pool with

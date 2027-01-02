@@ -167,11 +167,11 @@ makes this check after the context check and after `E_NOEXS`, because it needs
 the object. A call in a context that cannot wait therefore returns `E_CTX`, and
 a deleted object returns `E_NOEXS`, even for a value above the old limit.
 
-| Call         | Returns `E_PAR` at this point when                                      | `E_PAR` cases checked before the context   |
-| ------------ | ----------------------------------------------------------------------- | ------------------------------------------ |
-| `tk_wai_sem` | `cnt > maxsem`                                                          | `cnt <= 0`, `tmout <= -2`                  |
-| `tk_snd_mbf` | `msgsz > maxmsz`                                                        | `msgsz <= 0`, a NULL `msg`, `tmout <= -2`  |
-| `tk_get_mpl` | `blksz` is above `mplsz - 8`, the most a pool of `mplsz` bytes can hold | A NULL `p_blk`, `blksz < 1`, `tmout <= -2` |
+| Call         | Returns `E_PAR` at this point when                                                                        | `E_PAR` cases checked before the context   |
+| ------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `tk_wai_sem` | `cnt > maxsem`                                                                                            | `cnt <= 0`, `tmout <= -2`                  |
+| `tk_snd_mbf` | `msgsz > maxmsz`                                                                                          | `msgsz <= 0`, a NULL `msg`, `tmout <= -2`  |
+| `tk_get_mpl` | `blksz` is above the [largest block](behavior/memory-pools.md#methods-of-finding-free-memory) of the pool | A NULL `p_blk`, `blksz < 1`, `tmout <= -2` |
 
 For `tk_wai_sem`, `maxsem` is the maximum set when the semaphore was created,
 not the count available at the moment. A request for `cnt=2` against `maxsem=1`

@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [examples/serial/README.md](examples/serial/README.md))
 - Add the UART of the Raspberry Pi Pico 2 W to `examples/serial`. It has not run on the board yet
   (see [examples/serial/README.md](examples/serial/README.md))
+- Add `TKM_MPL_ALLOCATOR`, which selects how variable-size memory pools and `Kmalloc` find free memory: best fit, as
+  before, or Half-Fit (see [docs/kernel/behavior/memory-pools.md](docs/kernel/behavior/memory-pools.md#methods-of-finding-free-memory))
 
 ### Changed
 

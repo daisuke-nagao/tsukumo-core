@@ -310,11 +310,13 @@ static ER get_mpl_ticks(ID mplid, SZ blksz, void **p_blk, D tmout) {
  * Writes the start address of a block of at least blksz bytes to *p_blk. The
  * address is a multiple of 8. The block is not cleared, so it holds whatever it
  * held. The call is for a task that may wait, so it is refused even when
- * memory is free if the caller could not wait (see tk_slp_tsk()). When no free
- * area is large enough, a poll (TMO_POL) returns E_TMOUT, and any other call
- * waits for tmout ms, counted as in tk_slp_tsk(), or for ever (TMO_FEVR). The
- * waiting tasks queue in the order they came, or under TA_TPRI by priority,
- * behind the waiters of their own priority.
+ * memory is free if the caller could not wait (see tk_slp_tsk()). When the
+ * pool finds no free area for the block, a poll (TMO_POL) returns E_TMOUT, and
+ * any other call waits for tmout ms, counted as in tk_slp_tsk(), or for ever
+ * (TMO_FEVR). With a TKM_MPL_ALLOCATOR other than TKM_MPL_BEST_FIT, that can
+ * happen although a free area is large enough. The waiting tasks queue in the
+ * order they came, or under TA_TPRI by priority, behind the waiters of their
+ * own priority.
  *
  * The first waiter has the first claim on memory, as the specification
  * requires, so a task that finds tasks waiting does not take a block ahead of
@@ -347,8 +349,8 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
  * area of the block joins the free areas that touch it, so that the pool offers
  * their sizes together as one block. The records of the pool lie between the
  * blocks: a task must write only inside its own block, since a spoiled record
- * can make a call hand out memory that is in use, refuse a good block, or never
- * end.
+ * can make a call hand out memory that is in use, write outside the buffer,
+ * refuse a good block, or never end.
  *
  * The free memory then goes to the tasks that wait for a block, the first
  * waiter first, for as long as the request of the first waiter fits: each of
@@ -362,7 +364,11 @@ ER tk_get_mpl(ID mplid, SZ blksz, void **p_blk, TMO tmout) {
  * E_CTX in an ISR, then E_NOEXS if the pool does not exist, then E_PAR if blk
  * is not the start of a block that the pool has handed out and that is still
  * out. A block that came back is refused too, unless the pool has handed the
- * same address out again. A refusal changes nothing.
+ * same address out again. A refusal changes nothing. With a TKM_MPL_ALLOCATOR
+ * other than TKM_MPL_BEST_FIT, the check looks only at the records around blk,
+ * so it takes an address for a block if the bytes there look like them: bytes
+ * that a task wrote into its block, the records of another pool that was made
+ * in such a block, or those that a pool that was deleted left in the buffer.
  */
 ER tk_rel_mpl(ID mplid, void *blk) {
   if (!tkmc_id_in_range(mplid, CFN_MAX_MPLID)) {

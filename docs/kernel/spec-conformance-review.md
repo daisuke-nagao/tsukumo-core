@@ -781,7 +781,7 @@ it is an invalid `blf` (see the
   and `TA_DSNAME` is refused without object names.
 - The sizes and addresses at their limits, on the PC and with the pointers of the
   target on QEMU.
-- Creation writes only the first 8 bytes of the buffer.
+- Creation writes only the first 8 bytes of the buffer, with `TKM_MPL_BEST_FIT`.
 - The IDs in order and exhaustion.
 - A call with interrupts disabled.
 
@@ -803,8 +803,8 @@ The requirement of `TA_USERBUF`, the size rules and the capacity of a pool are
 Errors:
 
 - Order of checks: `E_ID`, `E_PAR`, `E_CTX`, `E_NOEXS`, `E_PAR`. The last is for
-  a `blksz` above `mplsz - 8`. A refusal changes nothing and leaves `*p_blk`
-  unwritten.
+  a `blksz` above the largest block of the pool. A refusal changes nothing and
+  leaves `*p_blk` unwritten.
 - `E_CTX` in an ISR, with interrupts or dispatch disabled and before the first
   task, also for `TMO_POL` and when a free area holds the block (on QEMU with
   interrupts disabled).
@@ -817,8 +817,11 @@ Blocks:
 
 - Blocks of every size are handed out inside the buffer, at a multiple of 8 and
   apart from each other.
-- A block comes from the smallest free area that holds the request. Placement
-  and free sizes are checked against a model of the areas.
+- With the default method, a block comes from the smallest free area that holds
+  the request. Placement and free sizes are checked against a model of the areas.
+- With each method of `TKM_MPL_ALLOCATOR`, a random run checks that blocks keep
+  apart, that a block of `maxsz` bytes can be had and that the free memory comes
+  back whole.
 
 Waits:
 
@@ -845,8 +848,8 @@ Errors:
 - Order of checks: `E_ID`, `E_PAR`, `E_CTX`, `E_NOEXS`, `E_PAR`. The last is for
   an address that is no start of a block that the pool has handed out and that
   is still out. A refusal changes nothing, a waiter included.
-- A block that came back, and an address after bytes that look like a header,
-  are refused.
+- A block that came back is refused. So is an address after bytes that look like
+  a header, with `TKM_MPL_BEST_FIT`.
 - A call with interrupts disabled.
 
 The returned area:
@@ -874,15 +877,15 @@ implementation (see the
 
 - Order of checks: `E_ID`, `E_PAR`, `E_CTX`, `E_NOEXS`. A refusal writes
   nothing.
-- `exinf`, and the free bytes (`frsz`) and the largest free area (`maxsz`) as
-  gets and releases change them.
+- `exinf`, and the free bytes (`frsz`) and the largest block to be had (`maxsz`)
+  as gets and releases change them.
 - The first waiter under `TA_TFIFO` and `TA_TPRI`, and the new first waiter when
   that task leaves.
 - Free memory and a waiting task at the same time.
 - A call before the first task and with interrupts disabled, the latter on QEMU
   too.
 
-`frsz` and `maxsz` count the free areas without their headers, a
+`frsz` and `maxsz` count bytes of blocks and no headers, a
 [defined choice](spec-conformance-choices.md#tk_get_mpl-tk_rel_mpl-and-tk_ref_mpl).
 
 ### Time management
