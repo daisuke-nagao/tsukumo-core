@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/device-interfaces.md](docs/device-interfaces.md))
 - Add `examples/serial`, a serial port driver for the device management calls, with a part for QEMU `virt`
   (see [examples/serial/README.md](examples/serial/README.md))
+- Add the UART of the Raspberry Pi Pico 2 W to `examples/serial`. Reception has not run on the board
+  (see [examples/serial/README.md](examples/serial/README.md))
 
 ### Changed
 
@@ -86,6 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/developer/notes/optimization-trials.md](docs/developer/notes/optimization-trials.md))
 - HOSHIFURI and TASKBALLS use the serial port through the device management calls
   (see [examples/serial/README.md](examples/serial/README.md))
+- `examples/pico2w-tasks` uses the serial port through the device management calls and repeats what you type
+  (see [docs/developer/notes/pico2w-bringup.md](docs/developer/notes/pico2w-bringup.md#expected-output))
 
 ## [0.1.0] - 2026-12-22
 
