@@ -1318,6 +1318,134 @@ test_a_bad_descriptor_or_time_limit_is_refused_and_a_bad_time_limit_is_e_par(
   TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
 }
 
+// ---- Request numbers and the lists of the descriptors
+// -------------------------------------------------------
+
+// The requests of the descriptor are these n, oldest first.
+static void check_request_order(ID dd, const ID *ids, UINT n) {
+  const REQCB *r = tkmc_opncbs[dd - 1].first_req;
+  for (UINT i = 0; i < n; ++i, r = r->link) {
+    TEST_ASSERT_NOT_NULL_MESSAGE(r, "too few requests are left");
+    TEST_ASSERT_EQUAL_INT(ids[i], r - tkmc_reqcbs + 1);
+  }
+  TEST_ASSERT_NULL_MESSAGE(r, "too many requests are left");
+  host_check_kernel_state();
+}
+
+static char s_request_buffer[4];
+
+static ID start_read(ID dd) {
+  return tk_rea_dev(dd, 0, s_request_buffer, 1, TMO_FEVR);
+}
+static void start_expecting(ID dd, ID reqid) {
+  TEST_ASSERT_EQUAL_INT(reqid, start_read(dd));
+}
+static void end_request(ID dd, ID reqid) {
+  SZ asize;
+  ER ioer;
+  TEST_ASSERT_EQUAL_INT(reqid, tk_wai_dev(dd, reqid, &asize, &ioer, TMO_FEVR));
+}
+
+static void test_requests_can_end_in_any_order(void) {
+  enum { STARTED = 5 };
+  _Static_assert(STARTED <= CFN_MAX_REQDEV, "the rows start five requests");
+  static const ID orders[][STARTED] = {
+      {1, 2, 3, 4, 5}, {5, 4, 3, 2, 1}, {3, 1, 5, 2, 4}};
+  for (UINT row = 0; row < HOST_COUNT(orders); ++row) {
+    start();
+    const ID dd = open_ok("hda", TD_UPDATE);
+    ID left[STARTED];
+    for (UINT i = 0; i < STARTED; ++i) {
+      left[i] = (ID)(i + 1);
+      start_expecting(dd, left[i]);
+    }
+    for (UINT ended = 0; ended < STARTED; ++ended) {
+      end_request(dd, orders[row][ended]);
+      UINT n = 0;
+      for (UINT i = 0; i < STARTED - ended; ++i) {
+        if (left[i] != orders[row][ended]) {
+          left[n++] = left[i];
+        }
+      }
+      check_request_order(dd, left, n);
+    }
+    TEST_ASSERT_EQUAL_UINT(0, request_count());
+  }
+}
+
+static void test_a_new_request_takes_the_lowest_free_id(void) {
+  _Static_assert(CFN_MAX_REQDEV >= 16, "the test ends the requests up to 14");
+  start();
+  const ID dd = open_ok("hda", TD_UPDATE);
+  for (ID id = 1; id <= CFN_MAX_REQDEV; ++id) {
+    start_expecting(dd, id);
+  }
+  end_request(dd, 9);
+  end_request(dd, 2);
+  end_request(dd, 14);
+  static const ID freed[] = {2, 9, 14};
+  ID order[CFN_MAX_REQDEV];
+  UINT n = 0;
+  for (ID id = 1; id <= CFN_MAX_REQDEV; ++id) {
+    if (id != 2 && id != 9 && id != 14) {
+      order[n++] = id;
+    }
+  }
+  check_request_order(dd, order, n);
+  for (UINT i = 0; i < HOST_COUNT(freed); ++i) {
+    start_expecting(dd, freed[i]);
+    order[n++] = freed[i];
+  }
+  check_request_order(dd, order, n);
+}
+
+static void test_requests_of_two_descriptors_keep_their_own_order(void) {
+  start();
+  const ID first = open_ok("hda0", TD_UPDATE);
+  const ID second = open_ok("hda1", TD_UPDATE);
+  start_expecting(first, 1);
+  start_expecting(second, 2);
+  start_expecting(first, 3);
+  start_expecting(second, 4);
+
+  end_request(first, 3);
+  check_request_order(first, (ID[]){1}, 1);
+  check_request_order(second, (ID[]){2, 4}, 2);
+  start_expecting(first, 3);
+  check_request_order(first, (ID[]){1, 3}, 2);
+  check_request_order(second, (ID[]){2, 4}, 2);
+}
+
+static void test_a_refused_start_gives_its_id_back(void) {
+  start();
+  const ID dd = open_ok("hda", TD_UPDATE);
+  start_expecting(dd, 1);
+  start_expecting(dd, 2);
+  m.exec_result = E_BUSY;
+  TEST_ASSERT_EQUAL_INT(E_BUSY, start_read(dd));
+  m.exec_result = E_OK;
+  start_expecting(dd, 3);
+  check_request_order(dd, (ID[]){1, 2, 3}, 3);
+}
+
+static void test_closing_with_every_request_used_gives_all_of_them_back(void) {
+  start();
+  const ID dd = open_ok("hda", TD_UPDATE);
+  for (ID id = 1; id <= CFN_MAX_REQDEV; ++id) {
+    start_expecting(dd, id);
+  }
+  end_request(dd, CFN_MAX_REQDEV / 2);
+  TEST_ASSERT_EQUAL_INT(E_OK, tk_cls_dev(dd, 0));
+  TEST_ASSERT_EQUAL_UINT(0, request_count());
+  host_check_kernel_state();
+
+  const ID again = open_ok("hda", TD_UPDATE);
+  for (ID id = 1; id <= CFN_MAX_REQDEV; ++id) {
+    start_expecting(again, id);
+  }
+  TEST_ASSERT_EQUAL_INT(E_LIMIT, start_read(again));
+}
+
 // ---- Waiting for a request
 // -------------------------------------------------------
 
@@ -2122,6 +2250,11 @@ void run_deviceio_tests(void) {
   RUN_TEST(test_the_start_function_error_is_returned_and_no_request_is_kept);
   RUN_TEST(test_a_driver_without_a_start_function_is_e_nospt);
   RUN_TEST(test_requests_are_limited_to_cfn_max_reqdev_and_then_e_limit);
+  RUN_TEST(test_requests_can_end_in_any_order);
+  RUN_TEST(test_a_new_request_takes_the_lowest_free_id);
+  RUN_TEST(test_requests_of_two_descriptors_keep_their_own_order);
+  RUN_TEST(test_a_refused_start_gives_its_id_back);
+  RUN_TEST(test_closing_with_every_request_used_gives_all_of_them_back);
   RUN_TEST(
       test_a_bad_descriptor_or_time_limit_is_refused_and_a_bad_time_limit_is_e_par);
   RUN_TEST(

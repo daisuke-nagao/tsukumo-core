@@ -497,6 +497,33 @@ static void check_timer_order(void) {
   }
 }
 
+// Each open device links its own requests, from first_req to last_req, and no
+// request is in use outside those lists.
+static void check_device_requests(void) {
+  UINT linked = 0;
+  for (UINT i = 0; i < CFN_MAX_OPNDEV; ++i) {
+    const OPNCB *opncb = &tkmc_opncbs[i];
+    const REQCB *last = NULL;
+    for (const REQCB *r = opncb->first_req; r != NULL; r = r->link) {
+      TEST_ASSERT_EQUAL_PTR_MESSAGE(opncb, r->opncb,
+                                    "an open device links a request that is "
+                                    "not its own");
+      ++linked;
+      TEST_ASSERT_LESS_OR_EQUAL_UINT_MESSAGE(
+          CFN_MAX_REQDEV, linked, "the requests of a device form a ring");
+      last = r;
+    }
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(last, opncb->last_req,
+                                  "last_req is not the last request");
+  }
+  UINT used = 0;
+  for (UINT i = 0; i < CFN_MAX_REQDEV; ++i) {
+    used += tkmc_reqcbs[i].opncb != NULL;
+  }
+  TEST_ASSERT_EQUAL_UINT_MESSAGE(used, linked,
+                                 "a request in use is in no list");
+}
+
 void host_check_kernel_queues(void) {
   for (UINT prio = 0; prio < CFN_MAX_PRI; ++prio) {
     check_ring(&tkmc_ready_queue[prio]);
@@ -625,6 +652,7 @@ void host_check_kernel_queues(void) {
           "a suspended task that does not wait is still on a wait queue");
     }
   }
+  check_device_requests();
 }
 
 void host_take_snapshot(host_snapshot_t *s) {

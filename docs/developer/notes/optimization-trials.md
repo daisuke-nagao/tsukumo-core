@@ -318,3 +318,26 @@ A first version searched in `tkmc_schedule_timer()` itself. In `debug` its two
 variables made the frame of that function larger during the deepest calls of a
 wait, and the initial task overflowed its stack of 512 bytes in `timer-cost-max`.
 The search is therefore in a function of its own.
+
+### Bitmap of the device requests in use
+
+`start_request()` looks through the request table for the first free entry. The
+trial keeps one bit for each entry that is in use, and takes the lowest clear
+one. It has no result yet; these are the values before the change.
+
+A row `-last-one` starts the 16th request, or ends the request that started last
+of 16. A row with `-16` is the sum of 16 calls.
+
+| Row                          | `debug` avg | `relwithdebinfo` avg | `relwithdebinfo` di-max | `minsizerel` avg | `minsizerel` di-max |
+| ---------------------------- | ----------- | -------------------- | ----------------------- | ---------------- | ------------------- |
+| `device-one-read`            | 2411        | 741                  | 222                     | 753              | 222                 |
+| `device-start-last-one`      | 1659        | 466                  | 312                     | 475              | 311                 |
+| `device-end-last-one`        | 1406        | 481                  | 198                     | 470              | 188                 |
+| `device-start-16`            | 23217       | 6611                 | 312                     | 6756             | 311                 |
+| `device-end-16-newest-first` | 21255       | 7213                 | 198                     | 7020             | 188                 |
+| `device-end-16-oldest-first` | 19827       | 6671                 | 137                     | 6494             | 128                 |
+
+| Size in bytes         | `relwithdebinfo` | `minsizerel` |
+| --------------------- | ---------------- | ------------ |
+| ROM (`text` + `data`) | 92141            | 65231        |
+| RAM (`data` + `bss`)  | 119336           | 119332       |

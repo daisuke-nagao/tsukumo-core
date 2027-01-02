@@ -162,7 +162,8 @@ extern void host_assert_unchanged(const host_snapshot_t *s, const char *what);
 // fixed-size memory pool are the ones on its free list and those never handed
 // out, with no task waiting while one is free, and the areas of a
 // variable-size memory pool fill its buffer, with no two free areas side by
-// side.
+// side. Each open device links its own requests, and every request in use is in
+// one of those lists.
 extern void host_check_kernel_queues(void);
 
 // host_check_kernel_queues(), and fails the running test if the call before

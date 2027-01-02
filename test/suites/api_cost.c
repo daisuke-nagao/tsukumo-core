@@ -741,6 +741,124 @@ static void timer_queue_calls_stay_within_budget(void) {
   }
 }
 
+// The requests of a device.
+
+enum { REQUESTS = 16 };
+_Static_assert(REQUESTS <= CFN_MAX_REQDEV, "the rows start 16 requests");
+static ID s_ids[CFN_MAX_REQDEV], s_ended[CFN_MAX_REQDEV];
+
+static ER device_exec(T_DEVREQ *req, TMO tmout, void *exinf) {
+  (void)req;
+  (void)tmout;
+  (void)exinf;
+  return E_OK;
+}
+static INT device_wait(T_DEVREQ *req, INT nreq, TMO tmout, void *exinf) {
+  (void)nreq;
+  (void)tmout;
+  (void)exinf;
+  req->asize = req->size;
+  req->error = E_OK;
+  return 0; // The first request of the list has ended.
+}
+
+static void call_read_once(void) {
+  s_ercd = tk_srea_dev(s_dd, 0, s_device_buffer, 1, &s_asize);
+}
+static void finish_read(void) {
+  TEST_ASSERT_EQUAL(E_OK, s_ercd);
+  TEST_ASSERT_EQUAL_INT(1, s_asize);
+}
+
+static void call_start_all(void) {
+  for (UINT i = 0; i < REQUESTS; ++i) {
+    s_ids[i] = tk_rea_dev(s_dd, 0, s_device_buffer, 1, TMO_FEVR);
+  }
+}
+static void call_end_all(void) {
+  for (UINT i = 0; i < REQUESTS; ++i) {
+    const UINT k = s_param != 0 ? REQUESTS - 1 - i : i;
+    s_ended[k] = tk_wai_dev(s_dd, s_ids[k], &s_asize, &s_ioer, TMO_FEVR);
+  }
+}
+// The IDs count from 1 only if no request of the run before is left.
+static void expect_all_started(void) {
+  for (UINT i = 0; i < REQUESTS; ++i) {
+    TEST_ASSERT_EQUAL_INT(i + 1, s_ids[i]);
+  }
+}
+static void prepare_started(void) {
+  call_start_all();
+  expect_all_started();
+}
+static void finish_ended(void) {
+  for (UINT i = 0; i < REQUESTS; ++i) {
+    TEST_ASSERT_EQUAL_INT(s_ids[i], s_ended[i]);
+  }
+}
+static void finish_started(void) {
+  expect_all_started();
+  call_end_all();
+  finish_ended();
+}
+
+// The two calls with the longest search: the start that takes the last free
+// slot and the end of the request that started last.
+static void start_first(UINT count) {
+  for (UINT i = 0; i < count; ++i) {
+    s_ids[i] = tk_rea_dev(s_dd, 0, s_device_buffer, 1, TMO_FEVR);
+    TEST_ASSERT_EQUAL_INT(i + 1, s_ids[i]);
+  }
+}
+static void end_first(UINT count) {
+  for (UINT i = 0; i < count; ++i) {
+    TEST_ASSERT_EQUAL_INT(
+        s_ids[i], tk_wai_dev(s_dd, s_ids[i], &s_asize, &s_ioer, TMO_FEVR));
+  }
+}
+static void prepare_all_but_one(void) { start_first(CFN_MAX_REQDEV - 1); }
+static void prepare_all(void) { start_first(CFN_MAX_REQDEV); }
+static void call_start_last(void) {
+  s_ids[CFN_MAX_REQDEV - 1] = tk_rea_dev(s_dd, 0, s_device_buffer, 1, TMO_FEVR);
+}
+static void call_end_last(void) {
+  s_ended[CFN_MAX_REQDEV - 1] =
+      tk_wai_dev(s_dd, s_ids[CFN_MAX_REQDEV - 1], &s_asize, &s_ioer, TMO_FEVR);
+}
+static void finish_start_last(void) {
+  TEST_ASSERT_EQUAL_INT(CFN_MAX_REQDEV, s_ids[CFN_MAX_REQDEV - 1]);
+  end_first(CFN_MAX_REQDEV);
+}
+static void finish_end_last(void) {
+  TEST_ASSERT_EQUAL_INT(CFN_MAX_REQDEV, s_ended[CFN_MAX_REQDEV - 1]);
+  end_first(CFN_MAX_REQDEV - 1);
+}
+
+static const cost_row_t s_device_request_rows[] = {
+    {"device-one-read", NULL, call_read_once, finish_read, 0},
+    {"device-start-last-one", prepare_all_but_one, call_start_last,
+     finish_start_last, 0},
+    {"device-end-last-one", prepare_all, call_end_last, finish_end_last, 0},
+    {"device-start-16", NULL, call_start_all, finish_started, 1},
+    {"device-end-16-newest-first", prepare_started, call_end_all, finish_ended,
+     1},
+    {"device-end-16-oldest-first", prepare_started, call_end_all, finish_ended,
+     0},
+};
+
+static void device_requests_stay_within_budget(void) {
+  T_DDEV ddev = {.devatr = TDK_DISK_RAM,
+                 .blksz = 512,
+                 .execfn = (FP)device_exec,
+                 .waitfn = (FP)device_wait};
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qda", &ddev, NULL));
+  s_dd = tk_opn_dev((UB *)"qda", TD_READ);
+  TEST_ASSERT_GREATER_THAN(0, s_dd);
+  MEASURE(s_device_request_rows);
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  TEST_ASSERT_GREATER_THAN(0, tk_def_dev((UB *)"qda", NULL, NULL));
+}
+
 static const test_case_t s_cases[] = {
     CASE(nothing_costs_a_few_instructions),
 #ifdef TEST_MEASURE_DI
@@ -754,6 +872,7 @@ static const test_case_t s_cases[] = {
     CASE(mutex_handover_stays_within_budget),
     CASE(inheriting_mutex_handover_stays_within_budget),
     CASE(timer_queue_calls_stay_within_budget),
+    CASE(device_requests_stay_within_budget),
 };
 
 TEST_SUITE_MAIN("api-cost", s_cases, 20000)
