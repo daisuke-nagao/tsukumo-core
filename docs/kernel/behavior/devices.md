@@ -429,6 +429,49 @@ The initial value of `TDN_EVENT` is the `evtmbfid` that `tk_def_dev()` gives the
 driver. It is 0 (see [Initial information](#initial-information)), so a driver
 sends no events until an application writes the ID of a message buffer.
 
+#### Messages of TDN_EVENT
+
+A driver reports an event, such as an inserted medium, as a message to the
+message buffer of `TDN_EVENT`. The kernel does not send or read these messages.
+
+| Type          | Members                    | Use                                                       |
+| ------------- | -------------------------- | --------------------------------------------------------- |
+| `T_DEVEVT`    | `evttyp`                   | The common start of all messages                          |
+| `T_DEVEVT_ID` | `evttyp`, `devid`          | An event of one device                                    |
+| `T_DEVEVT_EX` | `evttyp`, `devid`, `exdat` | An event with 16 bytes more, for event types 0x80 to 0xFF |
+
+The value of `evttyp` shows the kind of the event:
+
+| `evttyp`         | Event                                                 |
+| ---------------- | ----------------------------------------------------- |
+| 0x0001 to 0x002F | Basic events, such as `TDE_MOUNT`                     |
+| 0x0030 to 0x007F | Events of the whole system, such as `TDE_POWERLOW`    |
+| 0x0080 to 0x00FF | Events with more information, which use `T_DEVEVT_EX` |
+| 0x0100 to 0xFFFF | Your own events, which need a cast: `(TDEvtTyp)0x100` |
+
+Each event type may add data at the end, so a receiver uses the size of the
+message that `tk_rcv_mbf()` returns.
+
+A full message buffer must not stop the other work of the driver. The simplest
+way is to send with `TMO_POL`. An event is then lost when the buffer is full,
+and the receiver must be able to go on without it:
+
+```c
+// Reports that a medium was inserted in the device devid. mbfid is the value of
+// TDN_EVENT, and 0 means that no one wants the events.
+void report_mount(ID mbfid, ID devid) {
+  if (mbfid > 0) {
+    T_DEVEVT_ID event = {.evttyp = TDE_MOUNT, .devid = devid};
+    (void)tk_snd_mbf(mbfid, &event, sizeof event, TMO_POL);
+  }
+}
+```
+
+Call such a function from a task only. In an interrupt handler or a time event
+handler, `tk_snd_mbf()` returns `E_CTX` even with `TMO_POL`, and the event is
+lost (see
+[Contexts and disabled waits](message-buffers.md#contexts-and-disabled-waits)).
+
 ### Requests
 
 At most `CFN_MAX_REQDEV` requests (16) can be started and not yet ended. The call

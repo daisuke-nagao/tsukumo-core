@@ -443,6 +443,31 @@ _Static_assert(
         _Generic(&((DiskInfo_D *)0)->blocksize, W *: 1, default: 0) &&
         _Generic(&((DiskInfo_D *)0)->blockcont_d, D *: 1, default: 0),
     "DiskInfo_D layout changed");
+_Static_assert(TDE_unknown == 0 && TDE_MOUNT == 0x01 && TDE_EJECT == 0x02 &&
+                   TDE_POWEROFF == 0x31 && TDE_POWERLOW == 0x32 &&
+                   TDE_POWERFAIL == 0x33 && TDE_POWERSUS == 0x34,
+               "device event types changed");
+_Static_assert(sizeof(TDEvtTyp) == 4 && sizeof(T_DEVEVT) == 4 &&
+                   offsetof(T_DEVEVT, evttyp) == 0 &&
+                   _Generic(&((T_DEVEVT *)0)->evttyp,
+                       TDEvtTyp *: 1,
+                       default: 0),
+               "T_DEVEVT layout changed");
+_Static_assert(sizeof(T_DEVEVT_ID) == 8 && offsetof(T_DEVEVT_ID, evttyp) == 0 &&
+                   offsetof(T_DEVEVT_ID, devid) == 4 &&
+                   _Generic(&((T_DEVEVT_ID *)0)->evttyp,
+                       TDEvtTyp *: 1,
+                       default: 0) &&
+                   _Generic(&((T_DEVEVT_ID *)0)->devid, ID *: 1, default: 0),
+               "T_DEVEVT_ID layout changed");
+_Static_assert(
+    sizeof(T_DEVEVT_EX) == 24 && offsetof(T_DEVEVT_EX, evttyp) == 0 &&
+        offsetof(T_DEVEVT_EX, devid) == 4 &&
+        offsetof(T_DEVEVT_EX, exdat) == 8 &&
+        _Generic(&((T_DEVEVT_EX *)0)->evttyp, TDEvtTyp *: 1, default: 0) &&
+        _Generic(&((T_DEVEVT_EX *)0)->devid, ID *: 1, default: 0) &&
+        _Generic(&((T_DEVEVT_EX *)0)->exdat, UB (*)[16]: 1, default: 0),
+    "T_DEVEVT_EX layout changed");
 _Static_assert(_Generic(&tk_cls_dev, ER (*)(ID, UINT): 1, default: 0),
                "tk_cls_dev() must return ER and take an ID and a UINT");
 _Static_assert(_Generic(&tk_rea_dev,

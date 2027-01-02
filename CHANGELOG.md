@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (see [docs/developer/notes/run-qemu.md](docs/developer/notes/run-qemu.md#the-api-cost-suite))
 - Add the common attribute data numbers of devices, such as `TDN_EVENT`, and the types `DiskInfo` and `DiskInfo_D`
   (see [docs/kernel/behavior/devices.md](docs/kernel/behavior/devices.md#common-attributes))
+- Add the types of device event messages, such as `T_DEVEVT_ID`, and the event types `TDE_*`
+  (see [docs/kernel/behavior/devices.md](docs/kernel/behavior/devices.md#messages-of-tdn_event))
 
 ### Changed
 
