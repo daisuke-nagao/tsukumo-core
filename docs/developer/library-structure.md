@@ -376,11 +376,13 @@ next section.
 `TKM_MPL_ALLOCATOR` selects the method for every variable-size memory pool, and
 so for the memory allocation library:
 
-| Value                        | Method                                                                                                                                      | File              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `TKM_MPL_BEST_FIT` (default) | The smallest free area that fits. A call walks the areas of the pool.                                                                       | `mpl_best_fit.c`  |
-| `TKM_MPL_HALF_FIT`           | Lists of free areas by power of 2. The time of a call does not depend on the number of areas, but a free area that fits can be left unused. | `mpl_class_fit.c` |
-| `TKM_MPL_TLSF`               | As `TKM_MPL_HALF_FIT`, but 8 lists for each power of 2: less is left unused, for more bytes of records in each pool.                        | `mpl_class_fit.c` |
+| Value                        | Method                                                                                                                                                              | File              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `TKM_MPL_BEST_FIT` (default) | The smallest free area that fits. A call walks the areas of the pool.                                                                                               | `mpl_best_fit.c`  |
+| `TKM_MPL_HALF_FIT`           | Lists of free areas by power of 2. The time of a call does not depend on the number of areas, but a free area that fits can be left unused.                         | `mpl_class_fit.c` |
+| `TKM_MPL_TLSF`               | As `TKM_MPL_HALF_FIT`, but 8 lists for each power of 2: less is left unused, for more bytes of records in each pool.                                                | `mpl_class_fit.c` |
+| `TKM_MPL_O1HEAP`             | As `TKM_MPL_HALF_FIT`, but every area in use has a size that is a power of 2: blocks take more, but a free area of the size that a call needs is never left unused. | `mpl_class_fit.c` |
+| `TKM_MPL_SYS_HEAP`           | As `TKM_MPL_HALF_FIT`, but a call first tries 3 areas that could be too small: less is left unused, and a call can take a little longer.                            | `mpl_class_fit.c` |
 
 A value that names no method does not compile. [Methods of finding free
 memory](../kernel/behavior/memory-pools.md#methods-of-finding-free-memory) says

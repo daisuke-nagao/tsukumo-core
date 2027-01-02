@@ -223,11 +223,13 @@ queue, the alignment of the blocks and the merging of free areas are the same
 with each method. What differs is how the pool keeps its free areas, and so how
 long a call takes:
 
-| `TKM_MPL_ALLOCATOR`          | Free areas                              | Time of a call                              |
-| ---------------------------- | --------------------------------------- | ------------------------------------------- |
-| `TKM_MPL_BEST_FIT` (default) | No lists: a call walks all areas.       | Grows with the number of areas in the pool. |
-| `TKM_MPL_HALF_FIT`           | Lists by size, one for each power of 2. | Does not depend on the number of areas.     |
-| `TKM_MPL_TLSF`               | Lists by size, 8 for each power of 2.   | Does not depend on the number of areas.     |
+| `TKM_MPL_ALLOCATOR`          | Free areas                                                                                | Time of a call                              |
+| ---------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `TKM_MPL_BEST_FIT` (default) | No lists: a call walks all areas.                                                         | Grows with the number of areas in the pool. |
+| `TKM_MPL_HALF_FIT`           | Lists by size, one for each power of 2.                                                   | Does not depend on the number of areas.     |
+| `TKM_MPL_TLSF`               | Lists by size, 8 for each power of 2.                                                     | Does not depend on the number of areas.     |
+| `TKM_MPL_O1HEAP`             | Lists as with `TKM_MPL_HALF_FIT`. Every area in use has a size that is a power of 2.      | Does not depend on the number of areas.     |
+| `TKM_MPL_SYS_HEAP`           | Lists as with `TKM_MPL_HALF_FIT`. A call tries a few areas that could be too small first. | Does not depend on the number of areas.     |
 
 The sizes of a pool differ too:
 
@@ -236,11 +238,14 @@ The sizes of a pool differ too:
 | `TKM_MPL_BEST_FIT` (default) | 16            | None                              | 1016 and 8184                           |
 | `TKM_MPL_HALF_FIT`           | 48            | 56 and 64                         | 504 and 4088                            |
 | `TKM_MPL_TLSF`               | 88            | 192 and 296                       | 824 and 7672                            |
+| `TKM_MPL_O1HEAP`             | 48            | 56 and 64                         | 504 and 4088                            |
+| `TKM_MPL_SYS_HEAP`           | 48            | 56 and 64                         | 960 and 8120                            |
 
 The records are bytes of the buffer that no block can use. The largest block is
 the most that one call can ask for. A pool always gives it while no other block
-is out. With `TKM_MPL_BEST_FIT`, it is `mplsz - 8`. With lists, it is 8 less than
-the greatest size that fits behind the records and at which a list starts (see
+is out. With `TKM_MPL_BEST_FIT` and `TKM_MPL_SYS_HEAP`, it is `mplsz` less the
+records and 8. With the other methods, it is 8 less than the greatest size that
+fits behind the records and at which a list starts (see
 [which memory the call takes](#which-memory-the-call-takes)).
 
 ### Layout of the buffer
@@ -248,7 +253,8 @@ the greatest size that fits behind the records and at which a list starts (see
 The pool keeps its records in the buffer. The buffer is a run of areas. Each
 area starts with a header of 8 bytes that holds the size of the area and whether
 a block uses it. A block takes the header and its `blksz` rounded up to a
-multiple of 8, and starts at a multiple of 8.
+multiple of 8, and starts at a multiple of 8. With `TKM_MPL_O1HEAP`, the two
+together are rounded up to a power of 2, so a block of 48 bytes takes 64.
 
 With `TKM_MPL_BEST_FIT`, the areas fill the buffer. Creation writes the header
 of the one free area that spans the buffer, in its first 8 bytes, and touches
@@ -354,7 +360,8 @@ A refusal changes nothing and writes nothing into `*p_blk`.
 
 ### Which memory the call takes
 
-The request needs a header of 8 bytes and `blksz` rounded up to a multiple of 8.
+The request needs a header of 8 bytes and `blksz` rounded up to a multiple of 8,
+and both together rounded up to a power of 2 with `TKM_MPL_O1HEAP`.
 The [method](#methods-of-finding-free-memory) decides which free area the call
 takes.
 
@@ -364,21 +371,24 @@ one at the lowest address among equals.
 With lists, each list holds the free areas from one size up to the next, header
 included:
 
-| `TKM_MPL_ALLOCATOR` | Sizes at which a list starts, in bytes                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `TKM_MPL_HALF_FIT`  | 16, 32, 64, 128, 256, 512 and every further power of 2                                                  |
-| `TKM_MPL_TLSF`      | Each multiple of 8 up to 128, then 144, 160, 176 and so on: 8 equal steps from a power of 2 to the next |
+| `TKM_MPL_ALLOCATOR`                                         | Sizes at which a list starts, in bytes                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `TKM_MPL_HALF_FIT`, `TKM_MPL_O1HEAP` and `TKM_MPL_SYS_HEAP` | 16, 32, 64, 128, 256, 512 and every further power of 2                                                  |
+| `TKM_MPL_TLSF`                                              | Each multiple of 8 up to 128, then 144, 160, 176 and so on: 8 equal steps from a power of 2 to the next |
 
 The call rounds the size it needs up to the next one at which a list starts, and
 takes an area from the first list from there on that has one. The kernel does
-not promise which area of a list comes first.
+not promise which area of a list comes first. With `TKM_MPL_SYS_HEAP`, the call
+first looks at up to 3 areas of the list that the size belongs to, and takes the
+first of them that holds the request.
 
 With lists, the call can therefore fail although a free area could hold the
 block. For example, a block of 144 bytes needs 152 with its header. With
-`TKM_MPL_HALF_FIT` the call looks for an area of 256 bytes or more, with
-`TKM_MPL_TLSF` for one of 160 or more, and neither uses a free area of 152. A
-request for a power of 2 less 8 bytes, such as 56, 120 or 248, loses nothing this
-way.
+`TKM_MPL_HALF_FIT` and `TKM_MPL_O1HEAP`, the call looks for an area of 256 bytes
+or more, and with `TKM_MPL_TLSF` for one of 160 or more. None of them uses a free
+area of 152. With `TKM_MPL_SYS_HEAP`, the call uses it if it is among the areas
+that the call looks at first. A request for a power of 2 less 8 bytes, such as 56, 120
+or 248, loses nothing this way.
 
 On this page a request *fits* when the method finds a free area for it. Every
 request up to the largest block fits at the latest when all blocks are back.

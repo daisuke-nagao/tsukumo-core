@@ -21,12 +21,13 @@ from this area.
 
 - The address of a block is a multiple of 8.
 - Each block takes 8 bytes more than you ask for, for its header. The pool
-  rounds the sum up to a multiple of 8.
+  rounds the sum up as for any [block of a
+  pool](memory-pools.md#layout-of-the-buffer).
 - The largest block is 8 bytes less than the [largest block of a
   pool](memory-pools.md#methods-of-finding-free-memory) of `TKM_KMALLOC_SIZE`
   bytes. For an area of 8192 bytes, that is 8176 with `TKM_MPL_BEST_FIT`, the
-  default of `TKM_MPL_ALLOCATOR`, 4080 with `TKM_MPL_HALF_FIT` and 7664 with
-  `TKM_MPL_TLSF`.
+  default of `TKM_MPL_ALLOCATOR`, 4080 with `TKM_MPL_HALF_FIT` and
+  `TKM_MPL_O1HEAP`, 7664 with `TKM_MPL_TLSF` and 8112 with `TKM_MPL_SYS_HEAP`.
 - `Kmalloc()` leaves the block as it was. `Kcalloc()` clears it.
 
 ## Allocating
