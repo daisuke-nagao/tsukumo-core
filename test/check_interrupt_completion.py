@@ -148,7 +148,7 @@ EXPECTED_SETS = {
         "a_close_waits_until_all_is_sent": [10],
         "a_close_waits_while_bytes_go_out": [10] * 4,
         "a_new_speed_waits_until_all_is_sent": [10],
-        "a_byte_sent_at_the_last_moment_delays_a_new_speed": [10],
+        "a_byte_sent_at_the_last_moment_delays_a_new_speed": [10] * 2,
         "a_close_gives_up_and_the_next_open_starts_empty": [10],
         "the_16550_gets_its_line_settings": [],
         "the_16550_sends_and_receives": [10] * 201,

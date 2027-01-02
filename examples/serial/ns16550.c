@@ -106,7 +106,6 @@ static ER configure(UW mode, UW speed) {
   out_b(IER, (UB)(div >> 8));
   out_b(LCR, lcr);
   out_b(MCR, MCR_DTR_RTS);
-  s_line_errors = 0;
   out_b(IER, IER_RECEIVE);
   return E_OK;
 }

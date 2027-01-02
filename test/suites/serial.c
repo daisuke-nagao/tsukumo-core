@@ -33,7 +33,10 @@ static volatile UINT s_out_count;
 static volatile UINT s_room;
 static volatile BOOL s_transmit_on;
 static volatile BOOL s_idle;
-static volatile BOOL s_late_byte; // Another task sends after the next look.
+static volatile BOOL s_late_byte; // The next look is followed by a byte that
+                                  // the interrupt handler sends.
+static volatile BOOL s_late_byte_comes;
+static volatile BOOL s_unmasked; // A call came with interrupts enabled.
 static BOOL s_idle_at_configure;
 static UW s_mode;
 static UW s_speed;
@@ -42,7 +45,19 @@ static ER s_configured;
 static UINT s_stops;
 static INT s_break;
 
+static void raise_interrupt(void) { out_b(UART_IER, IER_THRE); }
+
+static void check_masked(void) {
+  UINT intsts;
+  DI(intsts);
+  if (!isDI(intsts)) {
+    s_unmasked = TRUE;
+  }
+  EI(intsts);
+}
+
 static ER fake_configure(UW mode, UW speed) {
+  check_masked();
   if (s_configured >= E_OK) {
     s_mode = mode;
     s_speed = speed;
@@ -51,9 +66,17 @@ static ER fake_configure(UW mode, UW speed) {
   }
   return s_configured;
 }
-static void fake_stop(void) { s_stops++; }
+static void fake_stop(void) {
+  check_masked();
+  s_stops++;
+}
 static INT fake_receive(UW *errors) {
+  check_masked();
   out_b(UART_IER, 0);
+  if (s_late_byte_comes) {
+    s_late_byte_comes = FALSE;
+    s_idle = FALSE;
+  }
   if (s_in_next == s_in_count) {
     return -1;
   }
@@ -61,6 +84,7 @@ static INT fake_receive(UW *errors) {
   return s_in[s_in_next++];
 }
 static BOOL fake_send(UB byte) {
+  check_masked();
   if (s_room == 0) {
     return FALSE;
   }
@@ -68,16 +92,24 @@ static BOOL fake_send(UB byte) {
   s_out[s_out_count++] = byte;
   return TRUE;
 }
-static void fake_transmit_interrupt(BOOL on) { s_transmit_on = on; }
+static void fake_transmit_interrupt(BOOL on) {
+  check_masked();
+  s_transmit_on = on;
+}
 static BOOL fake_idle(void) {
+  check_masked();
   const BOOL idle = s_idle;
   if (s_late_byte) {
     s_late_byte = FALSE;
-    s_idle = FALSE;
+    s_late_byte_comes = TRUE;
+    raise_interrupt();
   }
   return idle;
 }
-static void fake_break(BOOL on) { s_break = on; }
+static void fake_break(BOOL on) {
+  check_masked();
+  s_break = on;
+}
 
 static const SerHw s_fake = {.intno = UART_IRQ,
                              .level = 1,
@@ -88,8 +120,6 @@ static const SerHw s_fake = {.intno = UART_IRQ,
                              .transmit_interrupt = fake_transmit_interrupt,
                              .idle = fake_idle,
                              .set_break = fake_break};
-
-static void raise_interrupt(void) { out_b(UART_IER, IER_THRE); }
 
 // The bytes first, first + 1 and so on arrive.
 static void arrive(UB first, UINT count) {
@@ -115,7 +145,8 @@ static void setup(void) {
   s_out_count = 0;
   s_room = sizeof s_out;
   s_idle = TRUE;
-  s_late_byte = FALSE;
+  s_late_byte = s_late_byte_comes = FALSE;
+  s_unmasked = FALSE;
   s_configured = E_OK;
   s_stops = 0;
   TEST_ASSERT_EQUAL(E_OK, ser_register(&s_fake));
@@ -129,7 +160,10 @@ static void setup(void) {
   tk_swri_dev(s_dd, TDN_SER_SPEED, &speed, sizeof speed, &s_asize);
 }
 
-static void close_port(void) { TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0)); }
+static void close_port(void) {
+  TEST_ASSERT_EQUAL(E_OK, tk_cls_dev(s_dd, 0));
+  TEST_ASSERT_FALSE(s_unmasked);
+}
 
 static ER set(W number, UW value) {
   return tk_swri_dev(s_dd, number, &value, sizeof value, &s_asize);

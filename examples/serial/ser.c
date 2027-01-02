@@ -143,7 +143,13 @@ static ER transfer(T_DEVREQ *devreq) {
   }
 }
 
-static BOOL all_sent(void) { return s_tx_count == 0 && s_hw->idle(); }
+static BOOL all_sent(void) {
+  UINT intsts;
+  DI(intsts);
+  const BOOL sent = s_tx_count == 0 && s_hw->idle();
+  EI(intsts);
+  return sent;
+}
 
 // Waits until the last byte has left the UART. Gives up when no byte has left
 // for DRAIN_LIMIT_MS, as the other end can hold the line.

@@ -18,8 +18,8 @@
 // Bytes that wait in the driver, in each direction.
 enum { SER_RX_BYTES = 64, SER_TX_BYTES = 256 };
 
-// What a UART gives to ser.c. ser.c calls every function except configure()
-// with interrupts disabled or in the interrupt handler.
+// What a UART gives to ser.c. ser.c calls every function with interrupts
+// disabled or in the interrupt handler.
 typedef struct {
   UINT intno;
   INT level; // The level for EnableInt().
@@ -33,11 +33,13 @@ typedef struct {
   INT (*receive)(UW *errors);
   BOOL (*send)(UB byte);               // FALSE when the UART is full.
   void (*transmit_interrupt)(BOOL on); // An interrupt when it has room again.
-  BOOL (*idle)(void);                  // TRUE when the last bit has left.
+  // TRUE when the last bit has left. Also called before the first configure().
+  BOOL (*idle)(void);
   void (*set_break)(BOOL on);
 } SerHw;
 
-// Registers "sera". Call it once, from a task. hw must stay valid.
+// Registers "sera". Call it from a task, and only while the device is closed.
+// hw must stay valid.
 extern ER ser_register(const SerHw *hw);
 
 #endif /* UUID_01A2D499_DD2D_7EC2_B627_26C72E909287 */
