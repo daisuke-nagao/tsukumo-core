@@ -6,7 +6,7 @@
 
 // What the serial port driver of the examples does to the registers of UART0 of
 // the RP2350 (examples/serial/pl011.c), on a PC. No QEMU has this UART on
-// RISC-V. The registers are variables here, and the receive FIFO is a list.
+// RISC-V. The registers are variables here.
 
 #include <device/dev_ser.h>
 #include <sys/ioport.h>
@@ -29,6 +29,7 @@ enum {
 static UW s_reg[0x48];
 static UINT s_cr_writes;
 static UW s_cr_when_line_changed;
+static UW s_divisor; // In use, in units of 1/64.
 
 UD host_in(INT port, UINT width) {
   TEST_ASSERT_EQUAL(4, width);
@@ -45,7 +46,7 @@ void host_out(INT port, UINT width, UD data) {
   if (port == BASE + LCR_H) {
     // The divisor takes effect with this write.
     s_cr_when_line_changed = s_reg[CR];
-    TEST_ASSERT_NOT_EQUAL(0, s_reg[IBRD]);
+    s_divisor = s_reg[IBRD] << 6 | s_reg[FBRD];
   }
   s_reg[port - BASE] = (UW)data;
 }
@@ -55,6 +56,7 @@ void setUp(void) {
     s_reg[i] = 0;
   }
   s_cr_writes = 0;
+  s_divisor = 0;
   s_reg[CR] = 0x301;
 }
 void tearDown(void) {}
@@ -72,8 +74,7 @@ static void the_line_settings_reach_the_registers(void) {
   for (UINT i = 0; i < sizeof cases / sizeof cases[0]; i++) {
     setUp();
     TEST_ASSERT_EQUAL(E_OK, pl011.configure(cases[i].mode, cases[i].speed));
-    TEST_ASSERT_EQUAL(cases[i].ibrd, s_reg[IBRD]);
-    TEST_ASSERT_EQUAL(cases[i].fbrd, s_reg[FBRD]);
+    TEST_ASSERT_EQUAL(cases[i].ibrd * 64 + cases[i].fbrd, s_divisor);
     TEST_ASSERT_EQUAL_HEX32(cases[i].lcr, s_reg[LCR_H]);
     TEST_ASSERT_EQUAL_HEX32(0, s_cr_when_line_changed);
     TEST_ASSERT_EQUAL_HEX32(0x301, s_reg[CR]);
@@ -136,7 +137,6 @@ static void the_interrupts_and_the_break_change_one_bit(void) {
   TEST_ASSERT_EQUAL_HEX32(0x50, s_reg[IMSC]);
   pl011.stop();
   TEST_ASSERT_EQUAL_HEX32(0, s_reg[IMSC]);
-  s_reg[IBRD] = 6;
   s_reg[LCR_H] = 0x70;
   pl011.set_break(TRUE);
   TEST_ASSERT_EQUAL_HEX32(0x71, s_reg[LCR_H]);
