@@ -212,6 +212,15 @@ static void test_an_address_outside_the_blocks_is_refused(void) {
   TEST_ASSERT_EQUAL(unused.maxsz, state_of(mplid).maxsz);
 }
 
+// The pool ends where s_buffer ends, so that AddressSanitizer reports a check
+// that reads behind it.
+static void test_the_check_of_an_address_reads_nothing_behind_the_pool(void) {
+  const ID mplid = create_pool(sizeof(s_buffer));
+  const uintptr_t end = (uintptr_t)s_buffer + sizeof(s_buffer);
+  TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, (void *)end));
+  TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, (void *)(end + 8)));
+}
+
 // Taking one free area must not hide another of a nearby size from a smaller
 // request: a pool with no other free memory gives both.
 static void test_two_free_areas_of_nearby_sizes_are_both_found(void) {
@@ -289,8 +298,8 @@ static void test_a_block_that_shrinks_gives_the_rest_of_its_area_back(void) {
 // area by its header alone still refuses the address unless everything agrees.
 // Its header has the size of the area, with bit 0 set while it is in use, and
 // the size of the area before it. Each row has the bytes of a block with an
-// area of 16 bytes at 0, one in use at 16 and one at 32, but for one thing that
-// does not agree.
+// area of 16 bytes at 0, one in use at 16 and one behind that, but for one
+// thing that does not agree.
 static void test_bytes_that_look_like_headers_are_refused(void) {
   const ID mplid = create_pool(1024);
   void *blk;
@@ -330,6 +339,31 @@ static void test_bytes_that_look_like_headers_are_refused(void) {
     host_assert_unchanged(&before, ROWS[i].what);
     TEST_ASSERT_EQUAL_MESSAGE(frsz, state_of(mplid).frsz, ROWS[i].what);
   }
+  TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
+}
+
+// The bytes of one block look like the header of a block, at every place and
+// with every size for the area before it that stays in the pool. No such area
+// starts inside the block. What a pool keeps in front of its first area is no
+// area either, although a word there can have that size.
+static void test_a_header_without_an_area_before_it_is_refused(void) {
+  enum { SIZE = 480 };
+  const ID mplid = create_pool(1024);
+  void *blk;
+  TEST_ASSERT_EQUAL(E_OK, tk_get_mpl(mplid, SIZE, &blk, TMO_POL));
+  memset(blk, 0, SIZE);
+  const SZ frsz = state_of(mplid).frsz;
+  for (UW at = 0; at + 24 <= SIZE; at += 8) {
+    UW *const header = (UW *)((UB *)blk + at);
+    header[0] = 16 | 1;
+    header[5] = 16;
+    for (UB *before = s_buffer; before < (UB *)header; before += 8) {
+      header[1] = (UW)((UB *)header - before);
+      TEST_ASSERT_EQUAL(E_PAR, tk_rel_mpl(mplid, header + 2));
+    }
+    memset(header, 0, 24);
+  }
+  TEST_ASSERT_EQUAL(frsz, state_of(mplid).frsz);
   TEST_ASSERT_EQUAL(E_OK, tk_rel_mpl(mplid, blk));
 }
 
@@ -389,12 +423,14 @@ int main(void) {
   RUN_TEST(test_a_pool_gives_its_largest_block_and_refuses_a_larger_one);
   RUN_TEST(test_a_random_run_keeps_every_promise);
   RUN_TEST(test_an_address_outside_the_blocks_is_refused);
+  RUN_TEST(test_the_check_of_an_address_reads_nothing_behind_the_pool);
   RUN_TEST(test_a_waiter_is_served_when_every_block_is_back);
   RUN_TEST(test_two_free_areas_of_nearby_sizes_are_both_found);
   RUN_TEST(test_a_small_request_leaves_the_larger_area_to_a_larger_one);
   RUN_TEST(test_the_shortest_rest_of_an_area_stays_free);
   RUN_TEST(test_a_block_that_shrinks_gives_the_rest_of_its_area_back);
   RUN_TEST(test_bytes_that_look_like_headers_are_refused);
+  RUN_TEST(test_a_header_without_an_area_before_it_is_refused);
   RUN_TEST(test_the_method_is_the_one_that_was_selected);
   RUN_TEST(test_kmalloc_gives_the_largest_block_less_its_own_header);
   return UNITY_END();
